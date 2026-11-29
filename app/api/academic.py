@@ -258,7 +258,7 @@ async def course_status(request: Request):
     unavailable = {
         "status": "needs_program_binding", "blocking_reasons": [],
         "courses": None, "progress": None, "plan": None,
-        "latest_collection": (await session(request)).latest_collection,
+        "latest_collection": value.latest_collection,
     }
     snapshot = saved.get("snapshot") or {}
     unavailable["collection_status"] = {
