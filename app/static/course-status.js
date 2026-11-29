@@ -589,7 +589,7 @@
       const response = await fetch(`/me/course-status?${params}`, {credentials: 'same-origin', cache: 'no-store', signal: loadController.signal});
       if (current !== sequence) return;
       if (response.status === 401) { failed = true; board = null; document.dispatchEvent(new Event('workspace:session-expired')); return; }
-      if (response.status === 422 && activePlan && (track || path)) {
+      if (response.status === 422 && (track || path)) {
         track = ''; path = ''; planDirty = true;
         planMessage = copy('Hướng/nhánh cũ không còn phù hợp. Chọn lại theo chương trình hiện tại.', 'The old track/path is unavailable. Select from your current curriculum.');
         return load(focusKey);
