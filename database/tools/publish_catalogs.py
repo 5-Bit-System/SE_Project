@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
+from dotenv import load_dotenv
 from sqlalchemy import Engine, MetaData, Table, select, text
 from sqlalchemy.dialects.postgresql import insert
 
@@ -15,6 +16,7 @@ from app.models import Catalog
 from database.hus_db.catalog_builder import build_catalogs
 from database.hus_db.connection import connect
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path(__file__).resolve().parents[1] / "data" / "hus_source.json"
 NATURAL_KEYS = {
     "faculties": ("faculty_code",),
@@ -164,6 +166,7 @@ def main() -> None:
         catalogs = build_catalogs(bundle)
         print(json.dumps({c.program.program_id: len(c.courses) for c in catalogs}, sort_keys=True))
         return
+    load_dotenv(PROJECT_ROOT / ".env", override=False)
     engine = connect()
     try:
         if args.activate:
