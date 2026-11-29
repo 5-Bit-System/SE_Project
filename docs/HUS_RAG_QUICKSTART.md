@@ -28,6 +28,11 @@ AI đã lưu; đó không phải sinh nội dung mới khi hỏi.
 Lần cài dependency cần Internet hoặc bộ wheel phù hợp. Sau khi cài, RAG và file
 PDF/DOCX local chạy offline; mở URL web nguồn vẫn cần mạng.
 
+Trong ngành Khoa học dữ liệu, hỏi “Thị giác máy tính thì sao?” rồi nhập
+“tín chỉ” hoặc “môn tiên quyết”. Demo dùng học phần vừa xác định trong tab.
+Chọn ngành khác, tra nguồn khác phiên bản hoặc bấm **Chat mới** sẽ xóa học phần
+đang nhớ. Khi hỏi nội dung môn, quyền tham khảo AI vẫn được kiểm riêng.
+
 ## 2. Bật Gemini thật trên backend — tùy chọn
 
 Dừng server cũ bằng Ctrl+C. Nếu đã lưu **`HUS_LLM_API_KEY` trong `.env` ở gốc

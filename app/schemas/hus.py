@@ -103,6 +103,8 @@ class HUSDiagnostic(BaseModel):
                   'clarification_required', 'permission_required', 'output_rejected',
                   'provider_error', 'configuration_error', 'context_budget', 'busy', 'quota']
     suggested_major: HUSMajor | None = Field(default=None, exclude_if=lambda value: value is None)
+    suggested_course_code: str | None = Field(default=None, pattern=r'^[A-Z]{3}\d{4}[A-Z]?$',
+                                              exclude_if=lambda value: value is None)
     http_status: int | None = Field(default=None, ge=100, le=599, strict=True,
                                     exclude_if=lambda value: value is None)
 

@@ -272,6 +272,7 @@
 
   const major = document.getElementById('rag-major');
   const version = document.getElementById('rag-version');
+  const newChat = document.getElementById('rag-new-chat');
   const question = document.getElementById('rag-question');
   const send = document.getElementById('rag-send');
   const generated = document.getElementById('rag-generated');
@@ -290,6 +291,7 @@
   const catalogRetry = document.getElementById('rag-catalog-retry');
   let config = null;
   let busy = false;
+  let courseContext = null;
   let scopeGeneration = 0;
   let requestController = null;
   let catalogController = null;
@@ -316,6 +318,7 @@
       ? 'Khi hỏi, câu hỏi và bằng chứng phù hợp sẽ được gửi tới Google Gemini. Khi cần hiểu ý hỏi, AI cũng nhận ngành/phiên bản và danh mục mã/tên môn. Không gửi lịch sử hội thoại, tài khoản hay bảng điểm. Đổi ngành tắt quyền F3; chế độ Gemini tự động vẫn giữ.'
       : manualDisclosure;
     major.disabled = unavailable;
+    newChat.disabled = unavailable;
     question.disabled = unavailable || busy;
     generated.disabled = unavailable || busy;
     rewrite.disabled = unavailable || busy || config?.llm_rewrite_available !== true;
@@ -569,6 +572,7 @@
     requestController?.abort();
     requestController = null;
     busy = false;
+    courseContext = null;
     generated.checked = false;
     rewrite.checked = false;
     catalogSearch.value = '';
@@ -579,10 +583,28 @@
     if (selected) {
       appendMessage('assistant', 'Xin chào! Bạn đang tra cứu ngành ' + selected.label
         + '. Bạn có thể hỏi giới thiệu ngành, tín chỉ, môn tiên quyết hoặc nội dung học phần.');
-      setStatus('Đã chọn ' + selected.label + '. Đổi ngành sẽ bắt đầu hội thoại mới.');
+      setStatus('Đang tra cứu ngành ' + selected.label + '.');
     }
     updateControls();
     loadCatalog();
+  }
+
+  function confirmedCourse(answer, payload) {
+    if (!answer || answer.major !== payload.major || answer.version !== payload.version) return null;
+    let code;
+    if (answer.status === 'needs_clarification' && answer.diagnostic?.code === 'clarification_required') {
+      code = answer.diagnostic.suggested_course_code;
+    } else if (answer.status === 'answered' && answer.citations?.length) {
+      if (answer.dataset === 'f2') {
+        code = answer.facts?.course_code;
+      } else if (answer.dataset === 'f3') {
+        const codes = new Set(answer.citations.map(citation => citation.metadata?.course_code));
+        if (codes.size === 1) [code] = codes;
+      }
+    }
+    return typeof code === 'string' && /^[A-Z]{3}\d{4}[A-Z]?$/.test(code)
+      ? {major: answer.major, version: answer.version, course_code: code}
+      : null;
   }
 
   async function submit(event, catalogRequest = null) {
@@ -596,6 +618,11 @@
     const payload = {...(catalogRequest || {}), question: text, major: selected.id,
       version: catalogRequest?.version || selected.version,
       allow_generated_reference: generated.checked === true};
+    if (courseContext && (courseContext.major !== payload.major || courseContext.version !== payload.version)) {
+      courseContext = null;
+    }
+    delete payload.course_context;
+    if (!catalogRequest && courseContext) payload.course_context = courseContext;
     const wantsRewrite = config.llm_auto === true
       || (rewrite.checked === true && config.llm_rewrite_available === true);
     // Catalog requests supply scope hints, never permission to send data externally.
@@ -628,6 +655,7 @@
       if (result.mode === 'hus_rag' && !['answered', 'needs_clarification', 'no_information']
         .includes(answer?.status)) throw new Error('invalid_response');
       const info = generationInfo(result, wantsRewrite);
+      courseContext = confirmedCourse(result.hus_answer, payload) || courseContext;
       if (config.llm_auto && result.generation?.used === true) config.llm_quota_exhausted = false;
       if (config.llm_auto && [result.generation, result.interpretation].some(
         item => item?.fallback_reason === 'http_error' && item.http_status === 429)) {
@@ -668,7 +696,7 @@
       } else if (answer.status === 'no_information') {
         message = 'Chưa có thông tin đủ căn cứ trong phạm vi đã chọn.';
       } else {
-        message = answer.facts?.field === 'prerequisites'
+        message = ['prerequisites', 'credits_and_prerequisites'].includes(answer.facts?.field)
           && answer.facts?.prerequisite_status === 'unknown'
           ? 'Đã đối chiếu nguồn; điều kiện tiên quyết vẫn chưa rõ.'
           : 'Đã trả lời theo phạm vi dữ liệu đã chọn.';
@@ -708,6 +736,10 @@
     }
   });
   major.addEventListener('change', resetScope);
+  newChat.addEventListener('click', () => {
+    resetScope();
+    question.focus();
+  });
   generated.addEventListener('change', updateControls);
   catalogSearch.addEventListener('input', filterCatalog);
   catalogRetry.addEventListener('click', loadCatalog);

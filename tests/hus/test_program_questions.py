@@ -87,6 +87,22 @@ def test_parent_child_values_are_never_reconciled_or_summed(client):
     assert 'không cộng' in parent['reply'].lower()
 
 
+@pytest.mark.parametrize(('question', 'major', 'version', 'key', 'course_type'), [
+    ('Nhóm IV.2 của Toán học có những học phần nào?', 'mathematics', 'QD3565-2023', 'IV.2', 'elective'),
+    ('Nhóm III của Toán tin bao gồm những môn nào?', 'mathematics_informatics', 'QD3567-2023', 'III', 'required'),
+])
+def test_list_courses_keeps_exact_group_and_course_type(client, question, major, version, key, course_type):
+    answer = ask(client, question, major=major, version=version)
+    assert answer['status'] == 'answered'
+    assert answer['facts']['field'] == 'group_rules' and answer['facts']['value']['group_key'] == key
+    courses = answer['facts']['courses']
+    assert next(c for c in courses if c['course_code'] == 'MAT2505')['course_type'] == course_type
+    assert 'MAT2505 — Lập trình cơ bản' in answer['reply']
+    assert all(c['metadata']['scope']['major'] == major for c in answer['citations'])
+    pointers = answer['citations'][1]['locator']['json_pointers']
+    assert len(pointers) >= len(courses)
+
+
 @pytest.mark.parametrize('question,hints,status', [
     ('Tổng tín chỉ chương trình?', {'version': None}, 'needs_clarification'),
     ('Tổng tín chỉ chương trình?', {'version': 'QD3565-2023'}, 'no_information'),
@@ -117,6 +133,7 @@ def test_parent_child_values_are_never_reconciled_or_summed(client):
     ('Giới thiệu ngành?', {'dataset': 'f2', 'field': 'program_credits'}, 'needs_clarification'),
     ('Các nhóm kiến thức chương trình?', {'dataset': 'f2', 'field': 'credits', 'course_code': 'MAT3533'}, 'needs_clarification'),
     ('Nhóm X.9.9 gồm những học phần nào?', {}, 'no_information'),
+    ('Nhóm II gồm những học phần nào nếu chỉ tính môn tự chọn?', {}, 'needs_clarification'),
     ('Tổng tín chỉ chương trình theo xác nhận hiện hành?', {}, 'no_information'),
     ('Nhóm II giúp tôi đủ điều kiện tốt nghiệp không?', {}, 'no_information'),
     ('Chọn môn nhóm II cho tôi?', {}, 'no_information'),

@@ -233,6 +233,15 @@ VARIANT_BODY_PHRASES = {
     'advanced': ('he tien tien', 'chuong trinh tien tien', 'he cu nhan tien tien'),
 }
 
+# Match complete descriptions to concepts that occur in a single excerpt.
+# Extra claims and conditions remain subject to the regular evidence checks.
+F3_CONTENT_EQUIVALENTS = {
+    'tru di ky truoc': 'sai phan',
+    'tru gia tri ky truoc': 'sai phan',
+    'ghep hai bang theo cot chung': 'phep noi',
+    'ghep hai bang theo cot khoa chung': 'phep noi',
+}
+
 
 def _study_request_condition(condition, aliases, codes, hits):
     """Only a full benign desire wrapper; added qualifications never disappear."""
@@ -427,6 +436,21 @@ def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
             continue
         domain_ids = {key for key, body in bodies.items() if has(body, *domain_phrases)}
         context_ids = former_name_ids | basis_ids | domain_ids | condition_ids
+        needed = specific
+        if (group[0].chunk.dataset == 'f3' and group[0].chunk.metadata.get('field') == 'content'
+                and group[0].chunk.metadata.get('course_code') in codes
+                and not conditional_objects and not condition_requested
+                and not has(requested.removesuffix(' khong'), 'khong', 'chua', 'neu', 'khi', 'tru khi')):
+            equivalent_query = ' ' + query + ' '
+            for phrase, concept in F3_CONTENT_EQUIVALENTS.items():
+                alias = ' ' + phrase + ' '
+                if alias not in equivalent_query:
+                    continue
+                concept_ids = {key for key, body in bodies.items() if has(body, concept)}
+                if concept_ids:
+                    equivalent_query = equivalent_query.replace(alias, ' ' + concept + ' ')
+                    context_ids |= concept_ids
+            needed = set(_tokens(equivalent_query)) - neutral
         if variant_enumeration:
             if any(not any(has(body, *VARIANT_BODY_PHRASES[v]) for body in bodies.values()) for v in variants):
                 continue
@@ -438,7 +462,7 @@ def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
                 continue
             context_ids |= {key for key, body in bodies.items() if any(f" {place} " in body for place in workplaces)}
         words = {hit.chunk.chunk_id: set(_tokens(_body(hit.chunk))) for hit in group}
-        if not specific <= set().union(*words.values()):
+        if not needed <= set().union(*words.values()):
             continue
         if whole_fields:
             if group[0].chunk.metadata.get('field') not in whole_fields or source_catalog is None:
@@ -452,7 +476,7 @@ def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
                         if _chunk_scope(chunk, coverage_identity=True) == identity}
             if not required or required != {hit.chunk.chunk_id for hit in group}:
                 continue
-        selected = [hit for hit in group if whole_fields or not specific or specific & words[hit.chunk.chunk_id]
+        selected = [hit for hit in group if whole_fields or not needed or needed & words[hit.chunk.chunk_id]
                     or hit.chunk.chunk_id in context_ids]
         # Render continuations in physical source order, rather than BM25 order.
         return tuple(sorted(selected, key=lambda h: h.chunk.metadata.get('locator', {}).get('start_char', 0)))

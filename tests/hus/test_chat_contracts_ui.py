@@ -31,13 +31,18 @@ def test_unknown_is_visible_and_still_has_a_source(page):
 
 def test_multifield_and_followup_show_clarification_without_citations(page):
     send(page, 'Số tín chỉ MAT3533?')
-    for question in ['MAT3533 có tên gì, bao nhiêu tín chỉ và tiên quyết gì?', 'Môn đó có bao nhiêu tín chỉ?']:
-        answer = send(page, question)['hus_answer']
-        assert answer['status'] == 'needs_clarification'
-        expect(page.locator('#rag-status')).to_contain_text('làm rõ')
-        if answer['diagnostic']['code'] == 'unsupported_operation':
-            expect(page.locator('#rag-status')).to_contain_text('Yêu cầu này chưa được triển khai')
-        expect(page.locator('.rag-message-assistant').last.locator('.rag-citations a')).to_have_count(0)
+    answer = send(page, 'MAT3533 có tên gì, bao nhiêu tín chỉ và tiên quyết gì?')['hus_answer']
+    assert answer['status'] == 'needs_clarification'
+    assert answer['diagnostic']['code'] == 'unsupported_operation'
+    expect(page.locator('#rag-status')).to_contain_text('Yêu cầu này chưa được triển khai')
+    expect(page.locator('.rag-message-assistant').last.locator('.rag-citations a')).to_have_count(0)
+
+    page.get_by_role('button', name='Chat mới', exact=True).click()
+    answer = send(page, 'Môn đó có bao nhiêu tín chỉ?')['hus_answer']
+    assert answer['status'] == 'needs_clarification'
+    assert answer['diagnostic']['code'] == 'clarification_required'
+    expect(page.locator('#rag-status')).to_contain_text('làm rõ')
+    expect(page.locator('.rag-message-assistant').last.locator('.rag-citations a')).to_have_count(0)
     expect(page.locator('#rag-question')).to_have_attribute('aria-describedby', 'rag-single-turn')
 
 

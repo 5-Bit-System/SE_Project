@@ -4,13 +4,24 @@ from __future__ import annotations
 
 from collections import defaultdict
 from pathlib import Path
+from typing import Literal
+import json
 import re
 from urllib.parse import urlsplit
 
+from pydantic import ValidationError
+
 from app.hus.citation_assets import CitationAssetError, CitationAssets, DEFAULT_ASSET_ROOT
-from app.hus.rag_loader import F2Course, HUSRAGData, RAGChunk
+from app.hus.rag_loader import MAJOR_CODES, F2Course, HUSRAGData, RAGChunk
 from app.hus.release_text import display_text
 from app.schemas.hus import HUSCitation
+from app.schemas.metadata import FieldEvidenceItem, Hours
+
+
+_COURSE_FIELD_LOCATOR = re.compile(
+    r"PDF page=(?P<page>[1-9]\d*); printed page=(?P<printed>[1-9]\d*); "
+    r"row=(?P<row>[1-9]\d*|None); code=(?P<code>[A-Z]{3}\d{4}[A-Z]?); column=(?P<field>name_en|hours)"
+)
 
 
 def _compact(value):
@@ -114,8 +125,6 @@ class CitationResolver:
 
     def program_record(self, record: dict, value: dict, number: int) -> HUSCitation:
         """Cite the pinned canonical JSON pointer; no inferred physical PDF page."""
-        import json
-
         citation = record["citation"]
         url = _web_url(citation.get("url"))
         return HUSCitation(citation_id=str(number), dataset="f2", label=citation["title"],
@@ -129,6 +138,96 @@ class CitationResolver:
                            evidence_kind="web" if url else "unavailable", display_label=citation["title"],
                            open_url=url, availability="unverified" if url else "unavailable",
                            availability_note="Vị trí JSON theo bản chép nguồn đã ghim; chưa xác minh hiệu lực hoặc truy cập lại URL.")
+
+    def course_metadata(
+        self, course: F2Course, field: Literal["name_en", "hours"], *, program_scope: dict | None,
+    ) -> tuple[str | dict[str, int | None], list[HUSCitation]] | None:
+        """Cite the transcribed field only after binding its locator to the selected course."""
+        metadata = course.course_metadata
+        if not isinstance(metadata, dict):
+            return None
+        values, fields = metadata.get("values"), metadata.get("field_evidence")
+        if metadata.get("code") != course.course_code or not isinstance(values, dict) or not isinstance(fields, dict):
+            return None
+        record = course.provenance.get("portable_record", {})
+        program_id = metadata.get("program_id")
+        curriculum = course.curriculum
+        major_code, cohort = curriculum["major_code"], curriculum["cohort_year"]
+        if (not isinstance(program_id, str) or not program_id.endswith(f"_{major_code.lower()}_{cohort}")
+                or MAJOR_CODES.get(major_code) != course.major or curriculum["curriculum_version"] != course.version):
+            return None
+        if program_scope is not None and (record.get("scope") != program_scope
+                or record.get("course_code") != course.course_code
+                or record.get("program_id") != program_id
+                or program_scope.get("program_id") != program_id):
+            return None
+        evidence = fields.get(field)
+        if not isinstance(evidence, list) or not evidence:
+            return None
+        value = values.get(field)
+        try:
+            if field == "hours":
+                value = Hours.model_validate(value).model_dump(exclude_unset=True)
+                if not any(hours is not None for hours in value.values()):
+                    return None
+            elif not isinstance(value, str) or not value.strip() or (record and record.get("name_en") != value):
+                return None
+            entries = [FieldEvidenceItem.model_validate(item) for item in evidence]
+        except ValidationError:
+            return None
+        scope = program_scope or {"major": course.major, "curriculum_version": course.version}
+        citations = []
+        for number, item in enumerate(entries, 1):
+            citation = self._course_field_citation(course, field, value, item, number, scope)
+            if citation is None:
+                return None
+            citations.append(citation)
+        return value, citations
+
+    def _course_field_citation(
+        self, course: F2Course, field: str, value: str | dict[str, int | None],
+        item: FieldEvidenceItem, number: int, scope: dict,
+    ) -> HUSCitation | None:
+        match = _COURSE_FIELD_LOCATOR.fullmatch(item.locator)
+        if (match is None or match["code"] != course.course_code or match["field"] != field
+                or item.method != "transcription" or item.status == "conflict"):
+            return None
+        page = int(match["page"])
+        row_number = None if match["row"] == "None" else int(match["row"])
+        document = item.source_ref
+        rows = [row for row in course.source_rows if (
+            row["curriculum_id"], row["course_code"], row["pdf_document"], row["pdf_page"], row["source_row_number"],
+        ) == (course.curriculum["curriculum_id"], course.course_code, document, page, row_number)]
+        manifests = [
+            source for source in course.provenance.get("source_manifests", ())
+            if source["source_ref"] == document and source["decision"] == course.version
+            and source["cohort_year"] == course.curriculum["cohort_year"]
+            and page in source["pdf_table_pages"] and field in source["scope"]
+        ]
+        if len(rows) != 1 or len(manifests) != 1:
+            return None
+        sha = manifests[0]["sha256"]
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
+            return None
+        record = course.provenance.get("portable_record", {})
+        locators = record.get("citation", {}).get("pdf_locators", ())
+        pdf = next((locator for locator in locators if (
+            locator["document"], locator["page"], locator["row"], locator["sha256"],
+        ) == (document, page, row_number, sha)), None)
+        if record and (pdf is None or self.pdfs.get(document, {}).get("sha256") != sha):
+            return None
+        base = dict(
+            citation_id=str(number), dataset="f2", label=document, source_id="canonical_f2:" + document,
+            source_url=_web_url(pdf.get("url")) if pdf else None,
+            quote=json.dumps({field: value}, ensure_ascii=False),
+            locator={"source_ref": document, "pdf_page": page, "source_row_number": row_number,
+                     "course_code": course.course_code, "field": field, "field_locator": item.locator},
+            review_status=item.status, content_origin="structured_source_draft",
+            metadata={"scope": scope, "course_code": course.course_code,
+                      "field": "name" if field == "name_en" else field,
+                      "field_evidence": item.model_dump(exclude_none=True), **self.release_identity},
+        )
+        return self._file(base, sha, "pdf", [page], "Trang và cột theo bản chép dữ kiện học phần.")
 
     def course_row(self, course: F2Course, row: dict, number: int, quote: str) -> HUSCitation:
         record = course.provenance.get("portable_record", {})

@@ -122,6 +122,8 @@ def test_auto_ui_quota_stops_further_calls(llm_ui, monkeypatch):
     _, first = ask(page)
     _, second = ask(page)
     assert len(calls) == 1
+    payload = json.loads(json.loads(calls[0].content)['messages'][1]['content'])
+    assert payload['scope']['dataset'] == 'f2' and 'operations' not in payload
     assert first['generation']['http_status'] == second['generation']['http_status'] == 429
     expect(page.locator('#rag-auto-note')).to_contain_text('offline')
 
@@ -135,12 +137,14 @@ def test_auto_ui_intent_quota_shows_offline_and_stops_calls(llm_ui, monkeypatch)
     monkeypatch.setattr(demo, 'auto_policy', AutoLLMPolicy())
     mode['failure'] = 'quota'
     page.reload(wait_until='networkidle')
-    _, first = ask(page, 'MAT3533 được tính mấy TC?')
+    _, first = ask(page, 'MAT3533 quy định mức TC bao nhiêu?')
     assert first['interpretation']['http_status'] == 429
     expect(page.locator('#rag-auto-note')).to_contain_text('Gemini đã báo chạm hạn mức (429)')
     _, second = ask(page)
     assert second['generation']['http_status'] == 429
     assert len(calls) == 1
+    payload = json.loads(json.loads(calls[0].content)['messages'][1]['content'])
+    assert 'operations' in payload and 'facts' not in payload
 
 
 def test_auto_ui_other_error_reports_without_offline_answer(llm_ui, monkeypatch):

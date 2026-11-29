@@ -10,9 +10,11 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.hus.chat import HUSChatReply, chat
+from app.hus.demo_course_context import DemoQuestion, explicit_course_question, follow_up_field
 from app.hus.diagnostics import generation_diagnostic, log_block, model_error_message
 from app.hus.llm.auto import AutoLLMPolicy, AutoLLMUnavailable, auto_enabled
 from app.hus.llm.config import llm_rewrite_available
+from app.hus.llm.generation import generate_reply
 from app.hus.question_catalog import question_catalog
 from app.hus.rag_loader import RAGDataError
 from app.hus.retrieval_config import HUSRetrievalSettings
@@ -61,12 +63,26 @@ def config():
 
 
 @app.post("/hus/chat", response_model=HUSChatReply)
-def reply(request: HUSQuestion):
+def reply(payload: DemoQuestion):
     try:
-        if auto_enabled():
-            result = auto_policy.reply(request, current_answerer())
+        answerer = current_answerer()
+        context = payload.course_context
+        request = HUSQuestion.model_validate(payload.model_dump(exclude={'course_context'}))
+        automatic = auto_enabled()
+        field = follow_up_field(request, has_course_context=context is not None)
+        if field and (context is None or (context.major, context.version) != (request.major, request.version)
+                      or answerer.data.get_f2_course(context.course_code, major=context.major,
+                                                     version=context.version) is None):
+            answer = answerer._missing(request, None, 'Bạn đang hỏi môn nào? Hãy ghi mã hoặc tên học phần.',
+                                       clarify=True)
+            if automatic:
+                request = request.model_copy(update={'allow_llm_rewrite': not auto_policy.quota_exhausted})
+            reply_text, generation = generate_reply(request, answer, answer.reply)
+            result = HUSChatReply(mode='hus_rag', reply=reply_text, hus_answer=answer, generation=generation)
         else:
-            result = chat(request, current_answerer())
+            if field and context:
+                request = explicit_course_question(request, context, field)
+            result = auto_policy.reply(request, answerer) if automatic else chat(request, answerer)
         log_block((result.hus_answer.diagnostic if result.hus_answer else None)
                   or generation_diagnostic(result.generation))
         return result

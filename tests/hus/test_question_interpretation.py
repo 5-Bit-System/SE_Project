@@ -23,7 +23,7 @@ def configured(monkeypatch):
     monkeypatch.setenv('HUS_LLM_INTENT_ENABLED', 'true')
 
 
-def request(text='MAT2300 được tính mấy TC?', **updates):
+def request(text='MAT2300 quy định mức TC bao nhiêu?', **updates):
     return HUSQuestion(question=text, major='mathematics', version='QD3565-2023', **updates)
 
 
@@ -127,6 +127,7 @@ def test_auto_understands_then_presents_backend_facts(configured, answerer):
     def present(context):
         seen.append(context)
         return HUSF2Presentation(style='direct', model='synthetic-model')
+    assert answerer.answer(request()).diagnostic.code == 'routing_unknown'
     result = AutoLLMPolicy().reply(request(), answerer, interpreter=interpreter(), rewriter=present)
     assert result.hus_answer.status == 'answered'
     assert result.hus_answer.facts['value'] == 4 and result.generation.used
@@ -248,8 +249,17 @@ def test_interpretation_waiting_for_preparation_rechecks_quota(configured, answe
     assert not calls and result.interpretation.http_status == 429
 
 
-@pytest.mark.parametrize('status', [200, 429, 503])
-def test_api_default_intent_client_then_real_validator_with_mock_http(configured, answerer, monkeypatch, status):
+@pytest.mark.parametrize(('first_request', 'first_stage', 'status'), [
+    (request(), 'interpretation', 200),
+    (request(), 'interpretation', 403),
+    (request(), 'interpretation', 429),
+    (request(), 'interpretation', 503),
+    (request('MAT2300 được tính mấy TC?'), 'generation', 403),
+    (request('MAT2300 được tính mấy TC?'), 'generation', 429),
+    (request('MAT2300 được tính mấy TC?'), 'generation', 503),
+])
+def test_api_first_provider_call_uses_expected_stage(configured, answerer, monkeypatch,
+                                                     first_request, first_stage, status):
     import httpx
     from fastapi.testclient import TestClient
 
@@ -260,9 +270,9 @@ def test_api_default_intent_client_then_real_validator_with_mock_http(configured
     def respond(req):
         payload = json.loads(json.loads(req.content)['messages'][1]['content'])
         calls_seen.append(payload)
+        if status != 200:
+            return httpx.Response(status, text='private rejected response synthetic-intent-key')
         if 'operations' in payload:
-            if status != 200:
-                return httpx.Response(status, text='private rejected response synthetic-intent-key')
             return httpx.Response(200, json=completion(json.loads(raw())))
         return httpx.Response(200, json=completion({'kind': 'facts', 'style': 'direct',
             'fact_keys': list(payload['facts']), 'citation_ids': ['1']}))
@@ -270,9 +280,21 @@ def test_api_default_intent_client_then_real_validator_with_mock_http(configured
     monkeypatch.setenv('HUS_LLM_AUTO', 'true')
     monkeypatch.setattr(demo, 'auto_policy', AutoLLMPolicy())
     monkeypatch.setattr(demo, 'current_answerer', lambda: answerer)
+    known_f2 = request('MAT2300 được tính mấy TC?')
+    canonical = answerer.answer(known_f2)
     with TestClient(demo.app) as client:
-        response = client.post('/hus/chat', json=request().model_dump())
-    assert response.status_code == (502 if status == 503 else 200)
+        response = client.post('/hus/chat', json=first_request.model_dump())
+        config = client.get('/hus/config').json()
+        if status == 429:
+            follow_up = client.post('/hus/chat', json=known_f2.model_dump())
+            assert follow_up.status_code == 200
+            offline = follow_up.json()
+            assert offline['generation']['http_status'] == 429
+            assert offline['hus_answer']['facts'] == canonical.facts
+            assert offline['hus_answer']['citations'] == [c.model_dump(mode='json') for c in canonical.citations]
+    assert response.status_code == (502 if status in {403, 503} else 200)
+    assert config['llm_quota_exhausted'] is (status == 429)
+    assert ('operations' in calls_seen[0]) is (first_stage == 'interpretation')
     result = response.json()
     assert 'synthetic-intent-key' not in response.text
     assert 'private rejected' not in response.text
@@ -280,6 +302,17 @@ def test_api_default_intent_client_then_real_validator_with_mock_http(configured
         assert len(calls_seen) == 2
         assert result['generation']['used'] and result['interpretation']['used']
         assert result['hus_answer']['facts']['value'] == 4
-        assert all(p['question'] == request().question for p in calls_seen)
+        assert all(p['question'] == first_request.question for p in calls_seen)
+        return
+
+    assert len(calls_seen) == 1
+    if status == 429:
+        assert result[first_stage]['http_status'] == 429
+        if first_stage == 'interpretation':
+            assert not result['hus_answer']['facts']
+        else:
+            assert 'interpretation' not in result
+            assert result['hus_answer']['facts'] == canonical.facts
     else:
-        assert len(calls_seen) == 1
+        assert result['detail']['diagnostic']['http_status'] == status
+        assert 'hus_answer' not in result

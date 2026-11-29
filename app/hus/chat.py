@@ -51,8 +51,9 @@ def basic_reply(question: str) -> str | None:
         return ("Tôi hỗ trợ thông tin ngành học, dữ kiện chương trình và nội dung học phần. "
                 "Bạn có thể hỏi giới thiệu ngành, tín chỉ hoặc tiên quyết theo mã môn. "
                 "Câu hỏi cấp chương trình/nhóm không cần mã môn; chọn đúng ngành và phiên bản. "
-                "Mỗi lượt hỏi một loại thông tin; câu cấp môn ghi lại mã hoặc tên đầy đủ của môn; "
-                "câu sau không tự lấy môn từ câu trước. "
+                "Mỗi lượt hỏi một chủ đề. Có thể hỏi cùng lúc tín chỉ và môn tiên quyết của một học phần. "
+                "Câu cấp môn ghi lại mã hoặc tên đầy đủ của môn; "
+                "Trong demo, bạn có thể hỏi tiếp về môn vừa được xác định trong cùng tab. "
                 "Nội dung học phần AI cần bật cho phép kiến thức AI tham khảo.")
     return None
 
@@ -70,8 +71,11 @@ def chat(request: HUSQuestion, answerer: HUSAnswerer, *,
     match_codes = getattr(answerer, "_matched_course_codes", None)
     if (request.dataset == "auto" and dataset == "f1" and request.version in decision_versions
             and not (match_codes and match_codes(request))):
-        # The selector's decision version belongs to F2/F3, not F1 source editions.
-        request = request.model_copy(update={"version": None})
+        scoped_f2_match = getattr(answerer, "scoped_f2_match", None)
+        match = scoped_f2_match(request)[1] if callable(scoped_f2_match) else None
+        if not match or not (match.codes or match.foreign_title):
+            # The selector's decision version belongs to F2/F3, not F1 source editions.
+            request = request.model_copy(update={"version": None})
     prepare = getattr(answerer, 'prepare_evidence', None)
     if request.allow_llm_rewrite and callable(prepare):
         plan = prepare(request)

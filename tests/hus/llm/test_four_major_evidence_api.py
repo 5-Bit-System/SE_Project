@@ -42,6 +42,45 @@ def echo(wire):
     return httpx.Response(200, json=completion(output))
 
 
+@pytest.mark.parametrize('question, field, code', [
+    ('MAT3507 có bao nhiêu tín chỉ và tiên quyết gì?', 'credits_and_prerequisites', 'MAT3507'),
+    ('MAT2505 có phải tiên quyết của MAT3507 không?', 'prerequisites', 'MAT3507'),
+    ('Nhóm III có những học phần nào?', 'group_rules', None),
+])
+def test_new_f2_requests_preserve_canonical_response_with_model(client, monkeypatch, question, field, code):
+    payload = {'question': question, 'major': 'computer_science', 'version': 'QD3568-2023'}
+    baseline = client.post('/hus/chat', json=payload).json()
+    calls = transport(monkeypatch, echo)
+    rewritten = client.post('/hus/chat', json={**payload, 'allow_llm_rewrite': True})
+    assert rewritten.status_code == 200, rewritten.text
+    body = rewritten.json()
+    assert body['generation']['used'] and len(calls) == 1
+    assert body['hus_answer'] == baseline['hus_answer']
+    assert body['hus_answer']['facts']['field'] == field
+    bundle = json.loads(json.loads(calls[0].content)['messages'][1]['content'])
+    assert all(source['scope']['course_code'] == code for source in bundle['sources'])
+    assert body['reply'].endswith(baseline['reply'])
+
+
+@pytest.mark.parametrize('question, major, version, allow_generated, lead', [
+    ('MAT3305 có khó không?', 'mathematics', 'QD3565-2023', True, 'Độ khó tùy vào nền tảng'),
+    ('MAT1207 khó không?', 'computer_science', 'QD3568-2023', False, 'chưa thể kết luận môn dễ hay khó'),
+    ('Nên bắt đầu học MAT3533 như thế nào?', 'data_science', 'QD3569-2023', True, 'Dữ liệu và biểu diễn'),
+])
+def test_study_guidance_preserves_grounded_reply_and_limits_with_model(
+        client, monkeypatch, question, major, version, allow_generated, lead):
+    payload = {'question': question, 'major': major, 'version': version,
+               'allow_generated_reference': allow_generated}
+    baseline = client.post('/hus/chat', json=payload).json()
+    calls = transport(monkeypatch, echo)
+    response = client.post('/hus/chat', json={**payload, 'allow_llm_rewrite': True})
+    assert response.status_code == 200
+    rewritten = response.json()
+    assert rewritten['generation']['used'] and len(calls) == 1
+    assert rewritten['hus_answer'] == baseline['hus_answer']
+    assert lead in rewritten['reply']
+
+
 @pytest.mark.parametrize('major,version', MAJORS)
 @pytest.mark.parametrize('family', ['f1', 'f2', 'f3'])
 def test_actual_api_retrieval_adapter_and_citations_for_each_family(client, answerer, monkeypatch,

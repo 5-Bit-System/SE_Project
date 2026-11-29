@@ -35,6 +35,57 @@ def click_and_answer(page, button):
     return json.loads(event.value.request.post_data), result
 
 
+def test_demo_follows_confirmed_subject_and_resets_for_new_chat_or_major(page):
+    def ask(question):
+        page.locator('#rag-question').fill(question)
+        return click_and_answer(page, page.locator('#rag-send'))
+
+    _, first = ask('Thị giác máy tính thì sao?')
+    assert first['hus_answer']['diagnostic']['suggested_course_code'] == 'MAT3562'
+    payload, credits = ask('tín chỉ')
+    assert payload['course_context'] == {
+        'major': 'data_science', 'version': 'QD3569-2023', 'course_code': 'MAT3562',
+    }
+    assert credits['hus_answer']['facts']['value'] == 3
+    expect(page.locator('.rag-message-assistant').last.locator('.rag-citations a')).not_to_have_count(0)
+
+    _, new_subject = ask('Môn MAT3533 có bao nhiêu tín chỉ và tiên quyết gì?')
+    assert new_subject['hus_answer']['facts']['field'] == 'credits_and_prerequisites'
+    payload, follow_up = ask('Môn đó mấy tín chỉ?')
+    assert payload['course_context']['course_code'] == 'MAT3533'
+    assert follow_up['hus_answer']['facts']['course_code'] == 'MAT3533'
+
+    page.locator('#rag-generated').check()
+    page.get_by_role('button', name='Chat mới', exact=True).click()
+    expect(page.locator('.rag-message-user')).to_have_count(0)
+    expect(page.locator('#rag-generated')).not_to_be_checked()
+    payload, follow_up = ask('Môn đó mấy tín chỉ?')
+    assert 'course_context' not in payload
+    assert follow_up['hus_answer']['diagnostic']['code'] == 'clarification_required'
+
+    ask('Số tín chỉ MAT3562?')
+    page.locator('#rag-major').select_option('mathematics')
+    expect(page.locator('#rag-version')).to_have_text('QD3565-2023')
+    payload, follow_up = ask('Môn đó mấy tín chỉ?')
+    assert 'course_context' not in payload
+    assert follow_up['hus_answer']['diagnostic']['code'] == 'clarification_required'
+
+
+def test_demo_drops_context_when_changing_source_edition(page):
+    page.locator('#rag-question').fill('Số tín chỉ MAT3562?')
+    _, first = click_and_answer(page, page.locator('#rag-send'))
+    assert first['hus_answer']['facts']['course_code'] == 'MAT3562'
+    f1 = page.locator('[data-family="f1"]')
+    f1.locator('.rag-catalog-section summary').first.click()
+    payload, selected = click_and_answer(page, f1.get_by_role('button', name='Giới thiệu ngành', exact=True))
+    assert payload['version'] == 'unknown' and 'course_context' not in payload
+    assert selected['hus_answer']['status'] == 'answered'
+    page.locator('#rag-question').fill('Còn môn tiên quyết thì sao?')
+    payload, follow_up = click_and_answer(page, page.locator('#rag-send'))
+    assert 'course_context' not in payload
+    assert follow_up['hus_answer']['diagnostic']['code'] == 'clarification_required'
+
+
 def test_click_questions_keeps_sources_and_ai_consent(page):
     expect(page.locator('[data-family]')).to_have_count(4)
     page.locator('#rag-catalog-search').fill('MAT3533')

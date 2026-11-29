@@ -6,14 +6,18 @@ from app.hus.question_routing import requested_text
 from app.schemas.hus import HUSAnswer
 
 
-def catalog_request_is_unfiltered(question, aliases):
-    # Fail closed on modifiers/conditions this aggregate does not implement.
-    # Consume whole scope/request phrases, never delete negation globally.
+def _catalog_request_text(question, aliases):
     text = ' ' + requested_text(question) + ' '
     for alias in sorted((a for values in aliases.values() for a in values), key=len, reverse=True):
         text = text.replace(' ' + alias + ' ', ' ')
     text = re.sub(r'\b(?:qd\s*\d+\s+\d{4}|quyet dinh\s+\d+\s+\d{4})\b', ' ', text)
     text = re.sub(r'\b(?:he chuan|chuong trinh chuan)\b', ' ', text)
+    return text
+
+
+def catalog_request_is_unfiltered(question, aliases):
+    # Fail closed on modifiers/conditions this aggregate does not implement.
+    text = _catalog_request_text(question, aliases)
     text = re.sub(r'\btoan bo\b', ' ', text)
     # Explicit deduplication describes this operation, not a student's eligibility.
     # Consume only this complete prefix; any later filter/negation stays active.
@@ -25,6 +29,40 @@ def catalog_request_is_unfiltered(question, aliases):
                'dang', 'chon', 'theo', 'phien', 'ban', 'neu', 'tra', 'du', 'lieu', 'sach',
                'giup', 'xem'}
     return not (set(text.split()) - allowed)
+
+
+def group_course_listing(answerer, request, group, aliases):
+    key = group['group_key']
+    text = _catalog_request_text(request.question, aliases)
+    key_words = key.lower().replace('.', ' ')
+    text = re.sub(r'\bnhom ' + re.escape(key_words) + r'\b', ' ', text)
+    allowed = {'nhom', 'co', 'gom', 'bao', 'mon', 'hoc', 'phan', 'cac', 'nhung', 'nao', 'gi',
+               'danh', 'sach', 'liet', 'ke', 'cua', 'nganh', 'chuong', 'trinh', 'dao', 'tao',
+               'ctdt', 'trong', 'thuoc', 'cho', 'xem', 'biet', 'toi', 'minh', 'em', 'hay',
+               'xin', 'vui', 'long', 'giup', 'theo', 'phien', 'ban', 'duoc', 'ghi'}
+    if set(text.split()) - allowed:
+        return answerer._missing(request, 'f2',
+            'Chỉ có danh sách học phần ghi trong một nhóm. Hãy hỏi riêng nhóm, không kèm điều kiện lọc.',
+            clarify=True, diagnostic_code='unsupported_operation')
+    memberships = answerer.data.f2_courses_in_group(key, major=request.major, version=request.version)
+    if not memberships:
+        return [], None, 'Nguồn chưa liệt kê học phần cho nhóm này.'
+    memberships = sorted(memberships, key=lambda course: course.course_code)
+    courses = [{'course_code': course.course_code, 'course_name': course.course['course_name'],
+                'credits': course.course.get('credits'), 'course_type': course.membership['course_type']}
+               for course in memberships]
+    pointers = sorted({course.provenance['portable_record']['citation']['json_pointer']
+                       for course in memberships})
+    citation = answerer.citation_resolver.program_record(group, {'group_key': key,
+        'course_codes': [course['course_code'] for course in courses]}, 2)
+    citation = citation.model_copy(update={
+        'locator': {'evidence_path': citation.locator['evidence_path'], 'json_pointers': pointers},
+    })
+    labels = {'required': 'bắt buộc', 'compulsory': 'bắt buộc', 'elective': 'tự chọn'}
+    rows = [f"- {course['course_code']} — {course['course_name']} "
+            f"({course['credits'] if course['credits'] is not None else 'chưa rõ'} tín chỉ, "
+            f"{labels.get(course['course_type'], 'chưa rõ loại')})" for course in courses]
+    return courses, citation, '\n'.join([f'Học phần thuộc nhóm {key} [2]', *rows])
 
 
 def catalog_answer(answerer, request, program, field, aliases):

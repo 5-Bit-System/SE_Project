@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 MAX_PROMPT_CHARS = 12000
 _FACT_KEYS = {'course_code', 'course_name', 'field', 'value', 'review_status',
               'prerequisite_status', 'has_prerequisite_conflict', 'unresolved_prerequisites',
-              'program_id'}
+              'program_id', 'credits', 'prerequisites', 'related_course_code', 'prerequisite_relation'}
 _GROUP_KEYS = {'group_key', 'group_title', 'source_heading', 'group_note',
                'min_credits_if_selected', 'offered_credits'}
 
@@ -41,6 +41,11 @@ def _facts(source: dict) -> dict:
     dict_keys = {'hours': {'lecture', 'practice', 'self_study', 'total'},
                  'course_info': {'course_name', 'credits'},
                  'program_credits': {'credits_required'}, 'group_rules': _GROUP_KEYS}
+    if field == 'group_rules' and isinstance(value, dict) and 'courses' in value:
+        # The backend renders the membership list. Keep the presentation
+        # contract on the same scalar group fields as the other group answers.
+        value = {key: item for key, item in value.items() if key not in {'courses', 'course_count'}}
+        facts['value'] = value
     if field in dict_keys:
         if not isinstance(value, dict) or set(value) - dict_keys[field]:
             _invalid()
@@ -74,6 +79,12 @@ def _facts(source: dict) -> dict:
     elif field == 'prerequisites':
         if not isinstance(value, list) or any(v is not None and type(v) is not str for v in value):
             _invalid()
+    elif field == 'credits_and_prerequisites':
+        rows = facts.get('prerequisites')
+        if ('value' in facts or type(facts.get('credits')) not in {int, float}
+                or not isinstance(rows, list) or not rows
+                or any(v is not None and type(v) is not str for v in rows)):
+            _invalid()
     elif field == 'credits':
         if type(value) not in {int, float}:
             _invalid()
@@ -82,7 +93,17 @@ def _facts(source: dict) -> dict:
             _invalid()
     else:
         _invalid()
-    for key in set(facts) - {'value', 'has_prerequisite_conflict', 'unresolved_prerequisites'}:
+    if field != 'credits_and_prerequisites' and {'credits', 'prerequisites'} & facts.keys():
+        _invalid()
+    if {'related_course_code', 'prerequisite_relation'} & facts.keys():
+        related = facts.get('related_course_code')
+        if (field != 'prerequisites' or not isinstance(related, str)
+                or re.fullmatch(r'[A-Z]{3}\d{4}[A-Z]?', related) is None
+                or related == facts.get('course_code')
+                or facts.get('prerequisite_relation') not in ('unknown', 'listed', 'not_listed')):
+            _invalid()
+    for key in set(facts) - {'value', 'has_prerequisite_conflict', 'unresolved_prerequisites',
+                             'credits', 'prerequisites'}:
         if type(facts[key]) is not str:
             _invalid()
     if ('has_prerequisite_conflict' in facts and type(facts['has_prerequisite_conflict']) is not bool):
@@ -115,6 +136,16 @@ def build_bundle(context: HUSRewriteContext, *, check_budget=True) -> HUSEvidenc
         _invalid()
     if answer.dataset == 'f3' and not question.allow_generated_reference:
         raise HUSLLMError('disabled')
+    facts = _facts(answer.facts) if answer.dataset == 'f2' else {}
+    question_codes = {code.upper() for code in re.findall(
+        r'(?<!\w)[A-Za-z]{3}\d{4}[A-Za-z]?(?!\w)', question.question)}
+    if related := facts.get('related_course_code'):
+        from app.hus.question_routing import prerequisite_pair
+
+        course = facts.get('course_code')
+        if prerequisite_pair(question.question) != (course, related) or question_codes != {course, related}:
+            _invalid()
+        question_codes.remove(related)
     sources, ids, groups = [], set(), set()
     for citation in answer.citations:
         if (citation.dataset != answer.dataset or type(citation.citation_id) is not str
@@ -160,7 +191,7 @@ def build_bundle(context: HUSRewriteContext, *, check_budget=True) -> HUSEvidenc
             _invalid()
         codes = [meta.get('course_code'), record.get('course_code'),
                  answer.facts.get('course_code'), question.course_code]
-        codes.extend(re.findall(r'(?<!\w)[A-Za-z]{3}\d{4}[A-Za-z]?(?!\w)', question.question))
+        codes.extend(sorted(question_codes))
         if any(code is not None and (type(code) is not str or
                not re.fullmatch(r'[A-Za-z]{3}\d{4}[A-Za-z]?', code)) for code in codes):
             _invalid()
@@ -192,7 +223,7 @@ def build_bundle(context: HUSRewriteContext, *, check_budget=True) -> HUSEvidenc
                'release': {'id': answer.release_id, 'sha256': answer.release_sha256},
                'scope': {'dataset': answer.dataset, 'major': answer.major,
                          'version': answer.version, 'group_key': question.group_key},
-               'facts': _facts(answer.facts) if answer.dataset == 'f2' else {}, 'sources': sources}
+               'facts': facts, 'sources': sources}
     try:
         encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True,
                              separators=(',', ':'), allow_nan=False)
