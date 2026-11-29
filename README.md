@@ -4,7 +4,7 @@
 
 ## Trạng thái hiện tại
 
-- Runtime dùng database HUS `ai07` theo `DATABASE_URL`. Có thể dùng Neon hoặc Docker local (`127.0.0.1:5433`, container `se_hus_db`); không mặc định hai máy dùng cùng cấu hình.
+- Runtime dùng database HUS `ai07` theo `DATABASE_URL`. Khuyên dùng **PostgreSQL Docker local** (`127.0.0.1:5433`, container `se_hus_db`) để đạt tốc độ phản hồi nhanh và ổn định; có thể khởi tạo nhanh bằng một lệnh `python -m database.tools.setup_local_db --sync-env` (xem chi tiết tại [docs/LOCAL_SETUP.md](docs/LOCAL_SETUP.md)). Neon cloud vẫn được hỗ trợ tùy cấu hình.
 - Có bốn catalog HUS: Toán học, Toán tin, Khoa học máy tính và thông tin, và Khoa học dữ liệu. Snapshot hiện có lần lượt 65, 67, 90 và 68 học phần; 174 mã học phần dùng chung tạo thành 290 membership trong các chương trình. Catalog được giữ theo revision và công bố cùng một transaction.
 - Catalog hiện mang trạng thái `draft_unverified`: import thành công không đồng nghĩa nguồn PDF hoặc quy định học vụ đã được xác minh. Điều kiện tiên quyết chưa rõ sẽ khóa môn liên quan.
 - Sinh viên đăng nhập trực tiếp bằng tài khoản cổng đào tạo VNU; admin dùng tài khoản/mật khẩu riêng. Không cần đăng ký email cá nhân. Bảng điểm nguồn được lưu theo tài khoản đã xác minh; giao diện nhập điểm thủ công đã được gỡ.
