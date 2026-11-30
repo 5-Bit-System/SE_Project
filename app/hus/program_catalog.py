@@ -62,7 +62,7 @@ def group_course_listing(answerer, request, group, aliases):
     rows = [f"- {course['course_code']} — {course['course_name']} "
             f"({course['credits'] if course['credits'] is not None else 'chưa rõ'} tín chỉ, "
             f"{labels.get(course['course_type'], 'chưa rõ loại')})" for course in courses]
-    return courses, citation, '\n'.join([f'Học phần thuộc nhóm {key} [2]', *rows])
+    return courses, citation, '\n'.join([f'Danh sách học phần thuộc nhóm: {key} [2]', *rows])
 
 
 def catalog_answer(answerer, request, program, field, aliases):

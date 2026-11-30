@@ -107,6 +107,9 @@ _F2_COURSE_ABBREVIATIONS = {
     "co so du lieu web va he thong thong tin": "csdl web",
     "nguyen li he dieu hanh": "hdh",
 }
+_F2_NON_COURSE_PHRASES = {
+    phrase for phrases in (*MAJOR_NAMES.values(), *COURSE_FIELD_TERMS.values()) for phrase in phrases
+}
 
 
 @dataclass(frozen=True)
@@ -172,7 +175,7 @@ class HUSAnswerer:
                                             "generated_reference_allowed": request.allow_generated_reference})
         return HUSPreparedAnswer(evidence, render)
 
-    def _f2_course_matches(self, request: HUSQuestion, text: str, *,
+    def _f2_course_matches(self, request: HUSQuestion, text: str, courses: tuple[F2Course, ...], *,
                            include_codes: bool = False) -> _F2CourseMatch:
         if request.version is None:
             return _F2CourseMatch(set(), False, text)
@@ -182,9 +185,13 @@ class HUSAnswerer:
             scopes.update(self.programs.values())
         spans: dict[tuple[int, int], set[str]] = defaultdict(set)
         codes: set[str] = set()
+        non_course_spans = [
+            match.span() for phrase in _F2_NON_COURSE_PHRASES if _has(text, phrase)
+            for match in re.finditer(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text)
+        ]
         for major, version in scopes:
             in_scope = (major, version) == scope
-            for course in self.data.f2_courses(major=major, version=version):
+            for course in courses if in_scope else self.data.f2_courses(major=major, version=version):
                 for name in _f2_course_names(course):
                     if name and _has(text, name):
                         for match in re.finditer(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text):
@@ -194,26 +201,31 @@ class HUSAnswerer:
                 if in_scope and include_codes and (course.course_code == request.course_code
                                                     or _has(text, course.course_code.lower())):
                     codes.add(course.course_code)
-        # Names fully contained in a longer mention cannot introduce a second
-        # subject. A foreign-only mention can block a match but cannot supply a code.
+        # A longer name, major or field phrase can contain a short course name.
+        # A foreign-only mention can block a match but cannot supply a code.
         residual = list(text)
         foreign_title = False
+        containing_spans = [*spans, *non_course_spans]
         for (start, end), candidates in spans.items():
-            if any(a <= start and end <= b and (a, b) != (start, end) for a, b in spans):
+            if any(a <= start and end <= b and (a, b) != (start, end) for a, b in containing_spans):
                 continue
             foreign_title |= not candidates
             codes.update(candidates)
             residual[start:end] = " " * (end - start)
         return _F2CourseMatch(codes, foreign_title, " ".join("".join(residual).split()))
 
-    def scoped_f2_match(self, request: HUSQuestion) -> tuple[tuple[str, ...], _F2CourseMatch | None]:
+    def scoped_f2_match(
+        self, request: HUSQuestion, courses: tuple[F2Course, ...] | None = None,
+    ) -> tuple[tuple[str, ...], _F2CourseMatch | None]:
         """Resolve supplemental F2 phrasing against the selected curriculum."""
         if not request.version:
             return (), None
         fields = scoped_f2_fields(request.question)
         if not fields:
             return (), None
-        return fields, self._f2_course_matches(request, scoped_f2_text(request.question), include_codes=True)
+        if courses is None:
+            courses = self.data.f2_courses(major=request.major, version=request.version)
+        return fields, self._f2_course_matches(request, scoped_f2_text(request.question), courses, include_codes=True)
 
     def _answer(self, request: HUSQuestion) -> HUSAnswer | HUSPreparedAnswer:
         if request.source_id and self.answer_policy != 'focused':
@@ -249,13 +261,14 @@ class HUSAnswerer:
             return self._missing(request, dataset, "Cần một mã học phần thống nhất cho mỗi câu hỏi.",
                                  clarify=True, diagnostic_code='unsupported_operation')
         code = pair[0] if pair else request.course_code or next(iter(codes), None)
-        scoped_fields, scoped_match = self.scoped_f2_match(request)
+        courses = self.data.f2_courses(major=request.major, version=request.version) if request.version else ()
+        scoped_fields, scoped_match = self.scoped_f2_match(request, courses)
         scoped_codes = scoped_match.codes if scoped_match else set()
         program_fields = requested_program_fields(request.question)
         program_request = bool(program_fields or request.group_key or request.field in PROGRAM_FIELDS)
         name_match = scoped_match
         if name_match is None and dataset == "f2" and request.version and not program_request:
-            name_match = self._f2_course_matches(request, requested_text(request.question))
+            name_match = self._f2_course_matches(request, requested_text(request.question), courses)
         if scoped_match and scoped_match.foreign_title:
             return self._missing(request, dataset, "Tên học phần không khớp ngành và phiên bản đã chọn.",
                                  diagnostic_code="scope_conflict")
@@ -314,7 +327,11 @@ class HUSAnswerer:
         if scoped_codes and (program_request or major_intro):
             return self._missing(request, "f2", "Cần hỏi dữ kiện chương trình hoặc học phần riêng từng lượt.",
                                  clarify=True, diagnostic_code="unsupported_operation")
-        alias_matches, alias_tokens = self._matched_courses_with_aliases(request) if request.version else (set(), set())
+        alias_matches, alias_tokens = set(), set()
+        if dataset != "f2":
+            alias_matches, alias_tokens = match_scoped_courses(
+                request.question, courses, major_aliases=MAJOR_NAMES, field_terms=COURSE_FIELD_TERMS,
+            )
         if request.dataset == "auto" and request.field is None and (code or alias_matches):
             if dataset == "f1" and field == "objectives" and not _has(
                 requested_text(request.question), "muc tieu nganh", "muc tieu chuong trinh",
@@ -339,11 +356,14 @@ class HUSAnswerer:
             # major/version. Never guess a code from a fuzzy/global title match.
             matches = alias_matches
             if dataset == "f2":
-                match = name_match or self._f2_course_matches(request, requested_text(request.question))
+                match = name_match or self._f2_course_matches(request, requested_text(request.question), courses)
                 if match.foreign_title:
                     return self._missing(request, dataset, "Tên học phần không khớp ngành và phiên bản đã chọn.",
                                          diagnostic_code="scope_conflict")
-                matches = match.codes or alias_matches
+                alias_matches, alias_tokens = match_scoped_courses(
+                    match.text_without_titles, courses, major_aliases=MAJOR_NAMES, field_terms=COURSE_FIELD_TERMS,
+                )
+                matches = match.codes | alias_matches
             if code and matches and code not in matches:
                 return self._missing(request, dataset, "Tên và mã học phần không khớp; cần làm rõ môn được hỏi.", clarify=True)
             if len(matches) > 1:
