@@ -1,7 +1,9 @@
 """Real-browser acceptance of the question menu and its scope/consent boundaries."""
 
 import json
+import re
 import unicodedata
+from urllib.parse import urljoin
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
@@ -33,6 +35,46 @@ def click_and_answer(page, button):
     result = event.value.json()
     check_displayed_reply(page, result)
     return json.loads(event.value.request.post_data), result
+
+
+def test_f1_display_joins_pdf_wrapping_and_preserves_source(page):
+    page.locator('#rag-major').select_option('mathematics_informatics')
+    section = page.locator('[data-family="f1"] .rag-catalog-section').filter(
+        has=page.locator('summary', has_text='Nguồn 2015 · Hệ chuẩn'))
+    section.locator('summary').click()
+    with page.expect_response(lambda response: response.url.endswith('/hus/chat')) as pending:
+        section.get_by_role('button', name='Mục tiêu đào tạo của ngành là gì?', exact=True).click()
+    answer = pending.value.json()['hus_answer']
+    assert answer['status'] == 'answered' and answer['dataset'] == 'f1'
+    assert '<!-- Page' in answer['citations'][0]['quote']
+
+    message = page.locator('.rag-message-assistant').last
+    text = message.locator('.rag-message-text')
+    expect(text).to_contain_text('tính toán hình thức')
+    expect(text).not_to_contain_text('<!-- Page')
+    expect(text).not_to_contain_text(re.compile(r'^[ \t]*6(?:[ \t]+\[1\])?[ \t]*$', re.MULTILINE))
+    source_url = urljoin(page.url, answer['citations'][0]['open_url'])
+    expect(message.locator('.rag-citations a').first).to_have_attribute('href', source_url)
+
+
+def test_f3_sql_join_display_keeps_ai_label_and_consent(page):
+    page.locator('#rag-major').select_option('computer_science')
+    question = 'Nội dung MAT3507 có dạy ghép hai bảng theo cột chung bằng SQL không?'
+    page.locator('#rag-question').fill(question)
+    _, denied = click_and_answer(page, page.locator('#rag-send'))
+    assert denied['hus_answer']['diagnostic']['code'] == 'permission_required'
+
+    page.locator('#rag-generated').check()
+    page.locator('#rag-question').fill(question)
+    _, result = click_and_answer(page, page.locator('#rag-send'))
+    answer = result['hus_answer']
+    assert answer['status'] == 'answered' and answer['dataset'] == 'f3'
+    assert len(answer['citations']) == 1
+    assert answer['citations'][0]['metadata']['course_code'] == 'MAT3507'
+    message = page.locator('.rag-message-assistant').last
+    expect(message.locator('.rag-message-text')).to_contain_text('phép nối', ignore_case=True)
+    expect(message.locator('.rag-ai-notice')).to_have_text('kiến thức AI · tham khảo')
+    expect(message.locator('.rag-citations')).to_have_count(0)
 
 
 def test_demo_follows_confirmed_subject_and_resets_for_new_chat_or_major(page):
@@ -84,6 +126,59 @@ def test_demo_drops_context_when_changing_source_edition(page):
     payload, follow_up = click_and_answer(page, page.locator('#rag-send'))
     assert 'course_context' not in payload
     assert follow_up['hus_answer']['diagnostic']['code'] == 'clarification_required'
+
+
+@pytest.mark.parametrize(('question', 'family', 'status'), [
+    ('Giới thiệu ngành', 'f1', 'answered'),
+    ('Tổng tín chỉ của chương trình đào tạo?', 'f2', 'answered'),
+    ('Nhóm X.9.9 của chương trình có những học phần nào?', 'f2', 'no_information'),
+])
+def test_typed_major_or_program_question_clears_course_context(page, question, family, status):
+    def ask(text):
+        page.locator('#rag-question').fill(text)
+        return click_and_answer(page, page.locator('#rag-send'))
+
+    _, fresh_follow_up = ask('Còn mục tiêu thì sao?')
+    assert fresh_follow_up['hus_answer']['dataset'] == 'f1'
+
+    ask('Số tín chỉ MAT3507?')
+    _, answer = ask(question)
+    assert answer['hus_answer']['dataset'] == family
+    assert answer['hus_answer']['status'] == status
+
+    payload, follow_up = ask('mục tiêu')
+    assert 'course_context' not in payload
+    assert follow_up['hus_answer']['dataset'] == 'f1'
+    assert follow_up['hus_answer']['status'] == fresh_follow_up['hus_answer']['status']
+    assert follow_up['hus_answer']['citations'] == fresh_follow_up['hus_answer']['citations']
+
+    payload, follow_up = ask('Môn đó mấy tín chỉ?')
+    assert 'course_context' not in payload
+    assert follow_up['hus_answer']['diagnostic']['code'] == 'clarification_required'
+
+
+def test_course_context_answers_combined_facts_and_difficulty(page):
+    def ask(text):
+        page.locator('#rag-question').fill(text)
+        return click_and_answer(page, page.locator('#rag-send'))
+
+    ask('Số tín chỉ MAT3507?')
+    payload, combined = ask('Môn đó mấy tín chỉ và tiên quyết gì?')
+    assert payload['course_context']['course_code'] == 'MAT3507'
+    assert combined['hus_answer']['facts']['field'] == 'credits_and_prerequisites'
+    assert combined['hus_answer']['facts']['course_code'] == 'MAT3507'
+    assert combined['hus_answer']['citations']
+
+    _, difficulty = ask('Môn đó có khó không?')
+    assert difficulty['hus_answer']['dataset'] == 'f2'
+    assert difficulty['hus_answer']['facts']['course_code'] == 'MAT3507'
+    assert 'chưa thể kết luận môn dễ hay khó' in difficulty['reply']
+
+    page.locator('#rag-generated').check()
+    _, difficulty = ask('Môn đó có khó không?')
+    assert difficulty['hus_answer']['dataset'] == 'f3'
+    assert 'Độ khó tùy vào nền tảng' in difficulty['reply']
+    assert all(c['metadata']['course_code'] == 'MAT3507' for c in difficulty['hus_answer']['citations'])
 
 
 def test_click_questions_keeps_sources_and_ai_consent(page):

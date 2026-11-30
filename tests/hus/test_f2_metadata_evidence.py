@@ -52,6 +52,10 @@ def test_hours_keep_field_locator_even_when_source_row_has_no_number(answerer):
     assert result.status == "answered"
     assert result.facts["field"] == "hours"
     assert result.facts["value"] == {"lecture": 75, "practice": 60, "self_study": 215}
+    assert "Lý thuyết: 75 giờ" in result.reply
+    assert "Thực hành: 60 giờ" in result.reply
+    assert "Tự học: 215 giờ" in result.reply
+    assert '"lecture"' not in result.reply
     citation, = result.citations
     assert json.loads(citation.quote) == {"hours": result.facts["value"]}
     assert citation.locator["source_row_number"] is None

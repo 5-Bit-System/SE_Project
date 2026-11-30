@@ -165,6 +165,30 @@ def test_auto_ui_other_error_reports_without_offline_answer(llm_ui, monkeypatch)
     expect(answer).not_to_contain_text('3 tín chỉ')
 
 
+@pytest.mark.parametrize('question', ['Giới thiệu ngành', 'Tổng tín chỉ của chương trình đào tạo?'])
+def test_auto_ui_drops_old_course_when_major_answer_has_provider_error(llm_ui, monkeypatch, question):
+    from app.hus import demo
+    from app.hus.llm.auto import AutoLLMPolicy
+
+    page, calls, mode = llm_ui
+    monkeypatch.setenv('HUS_LLM_AUTO', 'true')
+    monkeypatch.setattr(demo, 'auto_policy', AutoLLMPolicy())
+    page.reload(wait_until='networkidle')
+    ask(page)
+
+    mode['http_status'] = 503
+    page.locator('#rag-question').fill(question)
+    with page.expect_response(lambda r: r.url.endswith('/hus/chat')) as pending:
+        page.locator('#rag-send').click()
+    assert pending.value.status == 502 and len(calls) == 2
+    expect(page.locator('#rag-form')).to_have_attribute('aria-busy', 'false')
+
+    del mode['http_status']
+    payload, follow_up = ask(page, 'Còn mục tiêu thì sao?')
+    assert 'course_context' not in payload
+    assert follow_up['hus_answer']['dataset'] == 'f1'
+
+
 def ask(page, question='MAT3533 có bao nhiêu tín chỉ?'):
     page.locator('#rag-question').fill(question)
     with page.expect_response(lambda r: r.url.endswith('/hus/chat')) as event:

@@ -314,10 +314,6 @@ class HUSAnswerer:
             short = self._short_course_answer(request)
             if short is not None:
                 return short
-        course_credits = dataset == "f2" and field == "credits" and not program_request
-        if ((scoped_codes and scoped_f2_has_unsupported_qualifier(request.question))
-                or (course_credits and credit_count_negated(request.question))):
-            return self._missing(request, dataset, "Chưa có dữ kiện cho điều kiện được hỏi.")
         if request.dataset == 'auto' and request.field is None and ambiguous_major_request(request.question):
             return self._missing(request, 'f1',
                 'Bạn muốn hỏi giới thiệu/mục tiêu ngành, định hướng nghề nghiệp hay danh mục môn trong chương trình? '
@@ -380,8 +376,6 @@ class HUSAnswerer:
         # Both fields use the same source rows. Other combinations still need clarification.
         if dataset == "f2" and request.field in {None, "credits", "prerequisites"} and (
                 course_fields == {"credits", "prerequisites"}):
-            if scoped_f2_has_unsupported_qualifier(request.question):
-                return self._missing(request, dataset, "Chưa có dữ kiện cho điều kiện được hỏi.")
             return self._f2(request, code, "credits_and_prerequisites")
         if dataset in {"f2", "f3"} and len(course_fields) > 1:
             if _verified_requested(request.question):
@@ -758,6 +752,9 @@ class HUSAnswerer:
         course = self.data.get_f2_course(code, major=request.major, version=request.version)
         if course is None:
             return self._missing(request, "f2", "Không có môn này trong ngành và phiên bản đã chọn.")
+        if (scoped_f2_has_unsupported_qualifier(request.question, field, course_names=_f2_course_names(course))
+                or credit_count_negated(request.question)):
+            return self._missing(request, "f2", "Chưa có dữ kiện cho điều kiện được hỏi.")
         if _verified_requested(request.question):
             if course.review_status == "verified":
                 return self._missing(request, "f2", "Nguồn có sign-off cấp dự án; chưa có chứng cứ xác nhận hiện hành/chứng nhận của trường.")
@@ -838,8 +835,12 @@ class HUSAnswerer:
                 rendered = lead[relation] + "\n" + rendered
         elif field == "course_info":
             rendered = f"Tên: {value['course_name']}; số tín chỉ: {value['credits']}"
+        elif field == "hours":
+            hours = (("lecture", "Lý thuyết"), ("practice", "Thực hành"), ("self_study", "Tự học"))
+            rendered = ", ".join(f"{label}: {value[key]} giờ" if value.get(key) is not None
+                                 else f"{label}: chưa ghi" for key, label in hours)
         else:
-            rendered = json.dumps(value, ensure_ascii=False) if isinstance(value, dict) else str(value)
+            rendered = str(value)
         if review_status == "verified":
             warnings = ["Trạng thái: verified theo sign-off cấp dự án đã ghi trong nguồn; không phải chứng nhận của trường."]
         else:

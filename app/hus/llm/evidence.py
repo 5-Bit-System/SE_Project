@@ -19,9 +19,11 @@ if TYPE_CHECKING:
 MAX_PROMPT_CHARS = 12000
 _FACT_KEYS = {'course_code', 'course_name', 'field', 'value', 'review_status',
               'prerequisite_status', 'has_prerequisite_conflict', 'unresolved_prerequisites',
-              'program_id', 'credits', 'prerequisites', 'related_course_code', 'prerequisite_relation'}
+              'program_id', 'credits', 'prerequisites', 'related_course_code', 'prerequisite_relation',
+              'courses'}
 _GROUP_KEYS = {'group_key', 'group_title', 'source_heading', 'group_note',
                'min_credits_if_selected', 'offered_credits'}
+_GROUP_COURSE_KEYS = {'course_code', 'course_name', 'credits', 'course_type'}
 
 
 def _invalid() -> None:
@@ -41,9 +43,13 @@ def _facts(source: dict) -> dict:
     dict_keys = {'hours': {'lecture', 'practice', 'self_study', 'total'},
                  'course_info': {'course_name', 'credits'},
                  'program_credits': {'credits_required'}, 'group_rules': _GROUP_KEYS}
-    if field == 'group_rules' and isinstance(value, dict) and 'courses' in value:
-        # The backend renders the membership list. Keep the presentation
-        # contract on the same scalar group fields as the other group answers.
+    if field == 'group_rules' and isinstance(value, dict) and {'courses', 'course_count'} & value.keys():
+        # The API keeps both copies for existing callers. Validate their identity
+        # and send the membership list once in the model's evidence bundle.
+        courses = facts.get('courses')
+        count = value.get('course_count')
+        if type(courses) is not list or value.get('courses') != courses or type(count) is not int or count != len(courses):
+            _invalid()
         value = {key: item for key, item in value.items() if key not in {'courses', 'course_count'}}
         facts['value'] = value
     if field in dict_keys:
@@ -93,6 +99,18 @@ def _facts(source: dict) -> dict:
             _invalid()
     else:
         _invalid()
+    if 'courses' in facts:
+        courses = facts['courses']
+        if (field != 'group_rules' or type(courses) is not list or not courses
+                or any(type(row) is not dict or set(row) != _GROUP_COURSE_KEYS
+                       or type(row['course_code']) is not str
+                       or not re.fullmatch(r'[A-Z]{3}\d{4}[A-Z]?', row['course_code'])
+                       or type(row['course_name']) is not str or not row['course_name'].strip()
+                       or type(row['credits']) not in {int, float, type(None)}
+                       or row['course_type'] not in ('required', 'compulsory', 'elective', 'thesis')
+                       for row in courses)
+                or len({row['course_code'] for row in courses}) != len(courses)):
+            _invalid()
     if field != 'credits_and_prerequisites' and {'credits', 'prerequisites'} & facts.keys():
         _invalid()
     if {'related_course_code', 'prerequisite_relation'} & facts.keys():
@@ -103,7 +121,7 @@ def _facts(source: dict) -> dict:
                 or facts.get('prerequisite_relation') not in ('unknown', 'listed', 'not_listed')):
             _invalid()
     for key in set(facts) - {'value', 'has_prerequisite_conflict', 'unresolved_prerequisites',
-                             'credits', 'prerequisites'}:
+                             'credits', 'prerequisites', 'courses'}:
         if type(facts[key]) is not str:
             _invalid()
     if ('has_prerequisite_conflict' in facts and type(facts['has_prerequisite_conflict']) is not bool):

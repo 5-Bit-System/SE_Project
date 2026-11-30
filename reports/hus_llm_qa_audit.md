@@ -1,6 +1,6 @@
 # Audit hỏi đáp học vụ HUS trên checkout local
 
-**Cập nhật ngày 29/11/2026 · `hus-llm-rag` · HEAD `a859f346c6435cf45fa168c1135ad19009a8a946`**
+**Cập nhật ngày 30/11/2026 · `hus-llm-rag` local · HEAD `a859f346c6435cf45fa168c1135ad19009a8a946`**
 
 Lượt quét gốc đo working tree có bản sửa định tuyến F2 chưa commit. Bản kiểm kê ghi nhận **2.713 tệp được Git theo dõi** và mã băm của **85 đầu vào audit**. Các lượt kiểm sau dùng cùng HEAD với thay đổi local bổ sung. Lượt tích hợp ngữ cảnh dùng policy `legacy`, BM25 (`lexical`) và tắt Gemini trên server thử riêng. [Bản kiểm kê lượt gốc](../.cache/hus/qa_audit_local_a859f34/rescan_20261129_01/checkout_manifest.json)
 
@@ -18,6 +18,7 @@ Các phép đo dùng **`hus-data-20261111-v4`**, SHA-256 `ed4c1ccb93da50829c6b6b
 | Sau tích hợp, tính G3 theo hội thoại | 74/77 (96,1%) | 65 ca API ngoài G3 và 12 lượt G3 chạy theo chuỗi trên Chromium |
 | Sau bổ sung câu hỏi độ khó và cách bắt đầu học | 72/77 (93,5%) | Chạy lại API độc lập với cùng bộ câu hỏi và kỳ vọng |
 | Sau bổ sung, tính G3 theo hội thoại | **77/77** | 65 ca API ngoài G3 và 12 lượt G3 chạy theo chuỗi trên Chromium |
+| Kiểm lại 30/11 trên `legacy` và `focused` (tắt LLM / Auto LLM giả lập) | **77/77** (4/4 cấu hình) | Mô phỏng ngữ cảnh tab cho G3; 0 lượt Gemini thật |
 
 **Cả bảy ca sửa F2/F3 đạt.** F2 trả được tín chỉ cùng dòng tiên quyết (G4-03/09), kiểm quan hệ giữa hai mã theo dòng nguồn (G2-11) và liệt kê học phần theo đúng nhóm, kèm loại bắt buộc hoặc tự chọn (G1-04/11). F3 lấy đúng đoạn về sai phân và phép nối SQL (G2-05/07). Hai ca F3 cũng đạt khi kiểm riêng trên Hybrid với index v4 đã ghim. Replay toàn bộ 37 câu của lượt mới chỉ chạy lexical và đạt **37/37**, từ 32/37 ở mốc gốc. [Log sau sửa F2/F3](../.cache/hus/qa_audit_local_a859f34/f2_guard_20261129_r2/audit.jsonl) · [Log API sau tích hợp](../.cache/hus/qa_audit_local_a859f34/course_context_20261129_r1/audit.jsonl)
 
@@ -36,6 +37,73 @@ Kiểm thử trình duyệt xác nhận câu nêu môn mới cập nhật ngữ 
 **Ba ca cuối đều đạt khi kiểm lại.** G1-05 dùng hồ sơ F3 của MAT3305 về tập mở và nêu độ khó tùy nền tảng. G1-19 giữ dữ kiện F2 có PDF của MAT1207 khi quyền F3 tắt và nêu rằng số tín chỉ chưa đủ để kết luận độ khó. G1-26 lấy đúng hồ sơ F3 của MAT3533 và gợi ý bắt đầu với “Dữ liệu và biểu diễn”. Hai ca F3 lấy đúng đoạn đã ghim. Replay lexical vẫn đạt 37/37. Lượt mới kiểm lại G3 qua Chromium, dùng v4/lexical/`legacy` và **0 lượt Gemini thật**. [Đối chiếu 74/77 và 77/77](../.cache/hus/qa_audit_local_a859f34/study_guidance_20261129_r2/comparison.json)
 
 Lượt bổ sung câu hỏi độ khó và cách bắt đầu học có **485 kiểm thử liên quan đạt**, gồm diễn đạt qua transport giả lập. Ruff và `--check` 20 ca API cũng đạt. Ở lượt tích hợp ngữ cảnh trước đó, bộ kiểm rộng có 332 ca đạt và một test UI còn giả định thiếu ngữ cảnh. Sau khi chỉnh ca đó để bấm **Chat mới** trước lượt hỏi, nhóm trình duyệt chạy lại đạt 11/11. Tám test JavaScript đạt ở lượt đó. [Kiểm hồi quy API](../tests/hus/test_scoped_f2_api.py) · [Kiểm giao diện](../tests/hus/test_question_catalog_ui.py)
+
+### Kiểm tra bổ sung offline và Hybrid + Gemini thật ngày 30/11
+
+Chạy kiểm tra độc lập trên cùng checkout local (`hus-llm-rag`, `HEAD a859f34` kèm 22 tệp sửa và 8 tệp mới chưa commit):
+
+- **Bộ kiểm thử tự động offline (0 lượt Gemini thật):** `ruff check`, `node --check app/static/hus-rag-demo.js` và tiền kiểm `tools.run_hus_llm --retrieval hybrid --check` trên `.venv-hybrid` đạt (`actual_mode=hybrid`, đúng `index_id` v4, 0 fallback). Danh mục `hus-data-20261111-v4` trả đủ 4 ngành và **2.124** câu hỏi menu. Pytest HUS/LLM đạt **982/982** unit test lõi (31 tệp) và **234/234** test API HTTP, Auto LLM, Intent, launcher và trình duyệt Playwright Chromium (9 tệp; các lỗi cũ ở `test_question_interpretation.py` và `test_llm_rewrite_ui.py` từ lượt quét gốc đã hết). Bộ 77 ca QA (mô phỏng ngữ cảnh tab cho G3) đạt **77/77** trên cả 4 cấu hình (`legacy`/`focused` × tắt LLM/Auto LLM giả lập). Hai ca biên import `app.main:app` ([test_rag_merge_boundaries.py](../tests/integrations/test_rag_merge_boundaries.py) và test cuối [test_client.py](../tests/hus/llm/test_client.py)) báo thiếu `argon2` của phần portal chính trên Python 3.11 hệ thống; không ảnh hưởng demo HUS RAG độc lập.
+- **Lỗi mới phát hiện qua kiểm thử biên và frontend JS (ngoài 77 ca QA):**
+
+| Hạng mục lỗi (30/11) | Hiện tượng tái hiện | Vị trí liên quan |
+|---|---|---|
+| Guard điều kiện và phủ định ở đường F2 cơ bản | Khi viết đầy đủ `"tín chỉ"` / `"học trước"` (áp dụng giống nhau cho cả **mã môn** `MAT2300` và **tên môn trực tiếp** `"Đại số tuyến tính 1"`, `"Cơ sở dữ liệu"`), các câu có điều kiện *"nếu học lại"*, *"khi được miễn thực hành"*, *"chỉ tính riêng phần lý thuyết"*, *"quy đổi sang đơn vị học trình"* và các phủ định *"không có mấy tín chỉ?"*, *"không phải mấy tín chỉ?"*, *"chưa được tính mấy TC?"* vẫn trả đáp án khẳng định. Chỉ các câu vào nhánh `scoped_f2_match` (như viết tắt `"mấy tc"`) hoặc đúng cụm `"không được tính"` mới bị chặn. | `app/hus/answering.py:248-251`, `app/hus/question_routing.py:302-312` |
+| 1 test frontend JavaScript fail | `node --test tests/frontend/chat.test.cjs tests/frontend/llm-ui.test.cjs` đạt **10/11** (`chat.test.cjs` 8/8, `llm-ui.test.cjs` 2/3). `llm-ui.test.cjs:33` vẫn assert `/kết nối/` cho fallback HTTP 503 trong khi UI trả `'Dịch vụ AI tạm thời chưa sẵn sàng; hiển thị bản trích nguồn.'`. | `tests/frontend/llm-ui.test.cjs:33`, `app/static/hus-rag-demo.js:114-115` |
+| Ngữ cảnh `courseContext` bám dai sau câu tự gõ F1 | Sau khi hỏi 1 môn (vd `MAT3507`), nếu tự gõ *"Giới thiệu ngành"* (không bấm nút menu), `payload.version` giữ nguyên nên `courseContext` không bị xóa; lượt sau gõ *"mục tiêu"* bị chuyển thành mục tiêu môn cũ. Khi chưa có môn nào, *"Còn mục tiêu thì sao?"* vẫn bị `follow_up_field` chặn hỏi mã môn. Câu nối tiếp 2 trường hoặc hỏi độ khó chưa dùng ngữ cảnh. | `app/static/hus-rag-demo.js:433-473`, `app/hus/demo.py:72-85`, `app/hus/demo_course_context.py:41-74` |
+| Guard F1 chặn câu nghề nghiệp mở đầu bằng `"Em học ngành …"` | *"Em học ngành Toán tin ra làm nghề gì?"* ở `legacy` trả `no_information` (`evidence_rejected`) vì `CAREER_QUESTION_SUBJECT` chỉ chấp nhận `em` ngay trước `lam viec\|lam o dau\|lam nghe`. | `app/hus/answer_support.py:62-64` |
+| Hiển thị và đồng bộ nội bộ nhỏ | Số giờ F2 (`hours`) in chuỗi JSON thô `{"lecture": 45, "practice": 30, "self_study": 125}`; `facts['courses']` của danh sách nhóm chưa có trong `_FACT_KEYS` của `evidence.py` (không làm sai reply vì F2 giữ `reply` gốc và citation `[2]`, nhưng thiếu kiểm tra schema); `hus-rag-demo.js:56` thiếu dấu cách ở `'sau429'`. | `app/hus/answering.py:728`, `app/hus/llm/evidence.py:20-22`, `app/static/hus-rag-demo.js:56` |
+
+- **Kiểm thử Hybrid v4 + Gemini thật (trần 6/6 lượt đã thống nhất, ngày 30/11):** Chạy một lần bằng `.venv-hybrid` với `legacy`, `HUS_LLM_AUTO=true`, `HUS_LLM_INTENT_ENABLED=false`, giãn cách ≥5 giây/lượt, trần 1.024 output tokens/lượt. Tiền kiểm Hybrid cold mất **37,61 s**, khớp `index_id` v4. Kết quả: **6/6** ca dương tính trả HTTP 200 với model thật `gemini-3.5-flash-lite`, `generation.used=true`, **0 fallback**, **0 đầu ra bị chặn**, giữ nguyên 100% `facts`, `citations`, `warnings`; **2/2** ca đối chứng dừng trước model với **0 lượt gọi Gemini** và **0 search vector**. Tổng token: **6.730 input + 1.299 output = 8.029 tokens** (tối đa 652 output tokens/lượt).
+
+| Ca live (30/11) | Nhóm kiểm thử | Hybrid search | Gọi Gemini | Độ trễ RAG / Gemini (chưa gồm chờ 5s) | Token (in / out) | Kết quả |
+|---|---|---|---:|---|---|---|
+| `LIVE-C1` | Control tắt quyền F3 (`MAT3507`) | Không | 0 | 30 ms / — | — | `needs_clarification` (`permission_required`) |
+| `LIVE-C2` | Control lệch ngành (`MAT3388` ở Toán học) | Không | 0 | 23 ms / — | — | `no_information` (`scope_conflict`) |
+| `LIVE-01` | F1 — Mục tiêu Toán tin hệ chuẩn 2015 | `hybrid` (1/1) | 1 | 3,30 s / 1,88 s | 1.042 / 307 | `answered`, `used=true` |
+| `LIVE-02` | F2 mới — 2 trường `MAT2307` (tín chỉ + tiên quyết) | Không | 1 | 55 ms / 1,16 s | 962 / 56 | `answered`, `used=true` |
+| `LIVE-03` | F2 mới — Quan hệ 2 mã `MAT2505` → `MAT3507` | Không | 1 | 55 ms / 1,16 s | 913 / 64 | `answered`, `used=true` |
+| `LIVE-04` | F2 mới — Danh sách nhóm `IV.2` Toán học | Không | 1 | 25 ms / 1,19 s | 1.050 / 33 | `answered`, `used=true` |
+| `LIVE-05` | F3 mới — Gợi ý bắt đầu học `MAT3533` | Không | 1 | 23 ms / 1,53 s | 913 / 187 | `answered`, `used=true` |
+| `LIVE-06` | F3 mới — Paraphrase SQL join `MAT3507` | `hybrid` (5/5) | 1 | 3,92 s / 2,34 s | 1.850 / 652 | `answered`, `used=true` |
+
+Quan sát chất lượng từ đáp án live ngày 30/11: (1) `LIVE-01` còn lộ rác trích xuất PDF/Markdown từ nguồn F1 ngay giữa câu (`6 [1]`, `<!-- Page 5 --> [1]`, ngắt dòng cứng) do ràng buộc giữ nguyên từng dòng của `rewrite_v3`; (2) `LIVE-06` ở `legacy` gửi 4 đoạn F3 (652 output tokens, tổng thời gian RAG + Gemini ~6,25 s) nên câu trả lời còn dài so với ý hỏi riêng về phép nối SQL. Đợt live đã dùng đủ 6/6 lượt và khép lại.
+
+### Hồi quy sau sửa ngày 30/11
+
+Kiểm lại cùng bộ 77 câu trên v4/BM25, gồm 65 ca qua API và 12 lượt G3 theo
+hội thoại Chromium. Mỗi cấu hình đều đạt **77/77**. Hai cấu hình Auto LLM
+dùng đầu ra giả lập cho 64 câu mỗi lượt. Không gọi Gemini thật.
+
+| Policy | LLM tắt | Auto LLM giả lập |
+|---|---|---|
+| `legacy` | [77/77](../.cache/hus/qa_audit_local_a859f34/qa30_legacy_disabled_1796035292989.json) | [77/77](../.cache/hus/qa_audit_local_a859f34/qa30_legacy_mock_1796035292989.json) |
+| `focused` | [77/77](../.cache/hus/qa_audit_local_a859f34/qa30_focused_disabled_1796035292989.json) | [77/77](../.cache/hus/qa_audit_local_a859f34/qa30_focused_mock_1796035292989.json) |
+
+Kiểm bổ sung các câu F2 có điều kiện và phủ định theo mã hoặc tên môn, câu
+“Em học ngành Toán tin ra làm nghề gì?”, chuyển ngữ cảnh môn sang ngành hoặc
+chương trình, hiển thị số giờ và dữ kiện học phần theo nhóm. **624 test Python
+liên quan, 45 test trình duyệt và 11/11 test JavaScript** đều đạt. Bộ kiểm có
+ca mô phỏng HTTP 503. Các log trong bảng được lưu dưới `.cache` của máy kiểm.
+
+### Hiển thị F1 và đoạn giải thích F3 sau sửa
+
+- Demo F1 hiển thị liền cụm “tính toán hình thức” ở mục tiêu Toán tin hệ
+  chuẩn 2015. Bản trích API, trích dẫn, URL nguồn và payload diễn đạt giữ
+  nguyên. Cách dọn số trang dựa trên dấu vết phân trang của bản PDF.
+- Với câu hỏi ghép hai bảng theo cột chung bằng SQL (MAT3507), cả `legacy`
+  và `focused` giảm từ **4 xuống 1 đoạn** trên BM25 và Hybrid v4. Đoạn “Truy
+  vấn và phép nối” giữ phần giải thích, ví dụ và nhãn **kiến thức AI · tham
+  khảo**. Khi tắt quyền F3, cả hai policy hỏi lại và gọi model 0 lần.
+- Trên cùng câu hỏi với transport giả lập, bản diễn đạt `legacy` từ **1.950
+  xuống 570 ký tự**. Đây là số ký tự đo offline. Mốc **652 token** ở bảng
+  trên thuộc lượt Gemini thật trước sửa. Lượt hồi quy này gọi Gemini thật
+  0 lần và đạt **77/77** ở cả bốn cấu hình BM25 đã kiểm.
+  [Kết quả trước](../.cache/hus/qa_audit_local_a859f34/f1_f3_before_20261130.json) · [Kết quả sau](../.cache/hus/qa_audit_local_a859f34/f1_f3_after_20261130_r1.json).
+
+Khi ghép bản sửa lên nền `056c15e`, kiểm lại v4/BM25 đạt **77/77** ở từng cấu
+hình `legacy` và `focused`, với LLM tắt hoặc giả lập. Hai lượt giả lập đều
+có 64 câu dùng đầu ra model và 0 lời gọi Gemini thật. Bộ Node trên nhánh
+tích hợp đạt **22/22**. Tiền kiểm `--check` đọc đủ 2.124 câu hỏi menu.
 
 ## 1. Kết quả chạy lại
 
@@ -139,23 +207,18 @@ Bảng dưới đây bao phủ **15 lượt** chưa đạt trong nhóm 1–4 ở
 
 | Hạng mục | Trạng thái | Bằng chứng hoặc tiêu chí còn lại |
 |---|---|---|
-| P0 · Định tuyến và metadata F2 | Đã kiểm offline | 11/11 ca định tuyến mục tiêu đạt. Tên Anh và số giờ dùng vị trí nguồn đã kiểm theo phạm vi. |
-| P0 · Phủ định tín chỉ và quota | Đã kiểm offline | “Không được tính mấy TC?” báo thiếu dữ kiện. Câu xác nhận có “đúng không?” vẫn giữ 4 tín chỉ và nguồn. HTTP 403/429/503 đã được mô phỏng riêng ở bước hiểu ý định và bước diễn đạt. |
-| P0 · Câu F2 hai trường, quan hệ hai mã và danh sách nhóm | Đã kiểm offline | G4-03/09, G2-11 và G1-04/11 đạt. Kiểm hồi quy giữ dòng tiên quyết trống hoặc mâu thuẫn và chặn phạm vi xung đột. |
-| P0 · Cách hỏi tương đương trong F3 | Đã kiểm offline | G2-05/07 đạt với đoạn nguồn đúng trên lexical và Hybrid. Giữ kiểm điều kiện số, phủ định và quyền F3. |
-| P1 · Ngữ cảnh học phần trong tab | Đã tích hợp và kiểm Chromium | Năm câu nối tiếp đạt. Môn mới được nhận diện riêng. Đổi ngành, đổi phiên bản hoặc mở chat mới xóa ngữ cảnh. |
-| G1-05/19/26 · Độ khó và cách bắt đầu học | Đã kiểm offline | Cả ba ca đạt. F3 dùng đúng hồ sơ và quyền tham khảo. Khi quyền F3 tắt, câu hỏi độ khó ở G1-19 dùng dữ kiện F2 và nêu giới hạn. |
-| Retrieval và dữ liệu bổ sung | Còn mở | Mở rộng qrels F1/F3 trước khi so lại chất lượng và độ trễ ba chế độ. Chỉ bổ sung học kỳ hoặc loại quan hệ tiên quyết khi có nguồn. |
+| P0 · Định tuyến và metadata F2 | Đã kiểm offline (còn chỉnh hiển thị giờ) | 11/11 ca định tuyến mục tiêu đạt; 290/290 tên Anh và 282/282 bản ghi có giờ khớp locator. Cần định dạng tiếng Việt thay cho chuỗi JSON thô ở trường `hours`. |
+| P0 · Phủ định, điều kiện F2 và quota | Còn lỗ hổng ở đường F2 cơ bản | “Không được tính mấy TC?” và câu dùng `"mấy tc"` đã bị chặn; HTTP 403/429/503 đã mô phỏng và pass ở pytest. Kiểm thử biên 30/11 cho thấy câu tiếng Việt đầy đủ (`"tín chỉ"`/`"học trước"`, cả mã môn lẫn tên môn) kèm điều kiện (*nếu học lại*, *miễn thực hành*, *chỉ tính lý thuyết*, *đơn vị học trình*) hoặc phủ định khác (*không có/không phải/chưa được tính*) vẫn lọt guard; cần mở rộng guard cho cả đường F2 cơ bản. |
+| P0 · Câu F2 hai trường, quan hệ hai mã và danh sách nhóm | Đã kiểm offline và Gemini thật (30/11) | G4-03/09, G2-11 và G1-04/11 đạt cả offline lẫn live `gemini-3.5-flash-lite` (`LIVE-02/03/04`, `used=true`, giữ facts/citations). Cần bổ sung `'courses'` vào `_FACT_KEYS` của `app/hus/llm/evidence.py`. |
+| P0 · Cách hỏi tương đương trong F3 | Đã kiểm bản rút gọn offline | Ca phép nối SQL MAT3507 còn 1 đoạn trên BM25 và Hybrid v4. Câu tổng quan và ca hỏi nhiều chủ đề vẫn giữ các đoạn phục vụ câu hỏi. |
+| P1 · Ngữ cảnh học phần trong tab | Đã tích hợp; còn lỗi biên khi tự gõ F1 | 12/12 lượt G3 đạt trên Chromium. Kiểm thử 30/11 phát hiện `courseContext` chưa bị xóa khi người dùng tự gõ câu cấp ngành F1 (*"Giới thiệu ngành"*), *"Còn mục tiêu thì sao?"* khi chưa có môn bị hỏi mã môn, và câu nối tiếp 2 trường/độ khó chưa dùng ngữ cảnh. |
+| G1-05/19/26 · Độ khó và cách bắt đầu học | Đã kiểm offline và Gemini thật (30/11) | Cả ba ca đạt offline; `LIVE-05` đạt với Gemini thật (`used=true`, giữ nhãn AI và gợi ý “Dữ liệu và biểu diễn”). |
+| Frontend JS và F1 | Đã kiểm offline | Thông báo HTTP 503, câu nghề nghiệp “Em học ngành …” và hiển thị đoạn PDF có số trang export đều có test hồi quy. |
+| Retrieval và dữ liệu bổ sung | Còn mở | Hybrid v4 + Gemini thật đã chạy thông suốt 6/6 calls (0 fallback truy xuất). Vẫn cần mở rộng qrels F1/F3 trước khi so lại chất lượng/độ trễ ba chế độ, và chỉ bổ sung học kỳ hoặc loại quan hệ tiên quyết khi có nguồn. |
 
 ## Chạy lại và bằng chứng
 
-**Kiểm lại ngày 30/11 trên nhánh tích hợp từ `main`.** Với v4/BM25/`legacy`,
-API độc lập đạt **72/77**, replay đạt **37/37** và đối chứng truy xuất đạt
-**3/3**. Lượt này dùng 0 cuộc gọi Gemini. Điểm có ngữ cảnh trong tab ngày
-29/11 thuộc lượt Chromium ghi ở trên.
-
-Các log dưới `.cache` chỉ có trên máy đã chạy. Dùng các script trong nhánh
-`feat/hus-rag-qa-followup` để tạo log mới trên checkout khác.
+Log dưới `.cache` nằm trên máy đã chạy.
 
 - [Log lượt gốc gồm audit, replay ba chế độ và đối chứng LLM](../.cache/hus/qa_audit_local_a859f34/rescan_20261129_01/audit.jsonl) · [Manifest mã nguồn lượt gốc](../.cache/hus/qa_audit_local_a859f34/rescan_20261129_01/checkout_manifest.json)
 - [Audit API sau tích hợp](../.cache/hus/qa_audit_local_a859f34/course_context_20261129_r1/audit.jsonl) · [Hội thoại Chromium](../.cache/hus/qa_audit_local_a859f34/course_context_20261129_r1/g3_browser_r2.jsonl) · [Kết quả đối chiếu](../.cache/hus/qa_audit_local_a859f34/course_context_20261129_r1/comparison.json)

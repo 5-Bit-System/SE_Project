@@ -81,6 +81,22 @@ def llm_off(monkeypatch):
     monkeypatch.setenv('HUS_LLM_ENABLED', 'false')
 
 
+@pytest.mark.parametrize(('question', 'major', 'status'), [
+    ('Em học ngành Toán tin ra làm nghề gì?', 'mathematics_informatics', 'answered'),
+    ('Em học ngành Toán tin, sau khi tốt nghiệp có thể làm nghề gì?', 'mathematics_informatics', 'answered'),
+    ('Em học ngành Toán tin ra làm nghề gì?', 'data_science', 'no_information'),
+    ('Em học ngành Toán tin ra làm nghề phi hành gia được không?', 'mathematics_informatics', 'no_information'),
+])
+def test_career_question_from_student_keeps_major_and_evidence(answerer, question, major, status):
+    answer = chat(HUSQuestion(major=major, question=question), answerer).hus_answer
+    assert answer.status == status
+    if status == 'answered':
+        assert answer.dataset == 'f1' and answer.citations
+        assert all(citation.dataset == 'f1' for citation in answer.citations)
+    else:
+        assert not answer.citations
+
+
 def test_vietnamese_name_lookup_preserves_exact_canonical_fact(answerer):
     result = chat(HUSQuestion(major='data_science', version='QD3569-2023',
         question='Tên tiếng Việt của mã học phần MAT2403 là gì?'), answerer).hus_answer

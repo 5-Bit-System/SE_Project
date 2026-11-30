@@ -120,10 +120,38 @@ def test_out_of_catalog_qualifier_remains_a_separate_signal(question):
     assert routing.scoped_f2_has_unsupported_qualifier(question)
 
 
-@pytest.mark.parametrize("question", [
-    "Trước khi học MAT3374, bảng chương trình liệt kê điều kiện đầu vào nào?",
-    "MAT1207 được chia bao nhiêu giờ lý thuyết, thực hành và tự học?",
+@pytest.mark.parametrize(("question", "field"), [
+    ("Trước khi học MAT3374, bảng chương trình liệt kê điều kiện đầu vào nào?", "prerequisites"),
+    ("MAT1207 được chia bao nhiêu giờ lý thuyết, thực hành và tự học?", "hours"),
 ])
-def test_catalog_prerequisite_or_hours_aspects_are_not_unsupported_qualifiers(question):
+def test_catalog_prerequisite_or_hours_aspects_are_not_unsupported_qualifiers(question, field):
     assert routing.scoped_f2_fields(question)
-    assert not routing.scoped_f2_has_unsupported_qualifier(question)
+    assert not routing.scoped_f2_has_unsupported_qualifier(question, field)
+
+
+def test_lookup_framing_keeps_any_actual_condition():
+    framing = "Nếu em chuẩn bị học MAT1207 thì tìm số tín chỉ trong bảng ở đâu"
+    assert not routing.scoped_f2_has_unsupported_qualifier(framing + "?")
+    assert routing.scoped_f2_has_unsupported_qualifier(framing + " nếu được miễn lý thuyết?")
+
+
+@pytest.mark.parametrize(("question", "negated"), [
+    ("MAT2300 không có bao nhiêu tín?", True),
+    ("MAT2300 chưa được tính mấy tín vậy ạ?", True),
+    ("MAT2300 không có số tín chỉ nào?", True),
+    ("MAT2300 có 4 tín chỉ đúng không?", False),
+    ("MAT2300 có bao nhiêu tín?", False),
+    ("Cảm biến không có tín hiệu?", False),
+])
+def test_negated_credit_count_keeps_question_tags_and_other_uses_of_tin(question, negated):
+    assert routing.credit_count_negated(question) is negated
+
+
+def test_conditional_token_in_a_course_name_does_not_block_a_lookup():
+    assert not routing.scoped_f2_has_unsupported_qualifier(
+        "Môn Khí tượng học có bao nhiêu tín chỉ?", "credits", course_names={"khi tuong hoc"},
+    )
+    assert routing.scoped_f2_has_unsupported_qualifier(
+        "Môn Khí tượng học có bao nhiêu tín chỉ khi chuyển ngành?", "credits",
+        course_names={"khi tuong hoc"},
+    )

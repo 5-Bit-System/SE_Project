@@ -53,7 +53,7 @@
       configuration_error: ['Cần kiểm tra cấu hình AI', 'Kiểm tra key/project ở backend; không gửi key qua chat.'],
       context_budget: ['Cần thu hẹp câu hỏi', 'Bằng chứng chưa gửi được tới AI vì vượt giới hạn hoặc không phù hợp. Hãy hỏi phạm vi hẹp hơn.'],
       busy: ['AI đang bận', 'Đang xử lý yêu cầu AI khác; hãy thử lại sau.'],
-      quota: ['AI chạm hạn mức', 'Đang dùng RAG offline sau429; khởi động lại khi hạn mức hồi phục.'],
+      quota: ['AI chạm hạn mức', 'Đang dùng RAG offline sau 429; khởi động lại khi hạn mức hồi phục.'],
     };
     if (!diagnostic || !Object.hasOwn(labels, diagnostic.code)) return null;
     let [label, message] = labels[diagnostic.code];
@@ -62,6 +62,42 @@
       message = 'Kiểm tra key/project và quyền dịch vụ ở backend; không gửi key qua chat.';
     }
     return {label, message};
+  }
+
+  function displayF1PdfText(text) {
+    const citationSuffix = /[ \t]+(\[\d+\])$/;
+    // The extractor inserts comments before each physical page. A printed
+    // number can precede one, but a quantity in the prose can too.
+    const pageBreak = /^(?:([ \t]*(\d{1,3})(?:[ \t]+(\[\d+\]))?[ \t]*\n(?:[ \t]*\n)*))?[ \t]*(\[\d+\][ \t]+)?<!--[ \t]*Page[ \t]+(\d+)[ \t]*-->[ \t]*(\[\d+\])?[ \t]*(?:\n|$)/gm;
+    const numericIntroducer = /(?:^|\s)(?:là|từ|đến|bằng|gồm|có|khoảng|tối đa|tối thiểu|quá|ít nhất|nhiều nhất|trên|dưới|chiếm|đạt|tổng cộng)[ \t:]*$/iu;
+    const prose = text.replace(/\r\n/g, '\n').replace(pageBreak,
+      (_match, numericLine, printed, numberCitation, citationPrefix, physical, citationSuffixId, offset, original) => {
+        const previousLine = original.slice(0, offset).trimEnd().split('\n').at(-1);
+        const previousBody = previousLine.replace(citationSuffix, '');
+        const pageCitation = citationPrefix?.trim() || citationSuffixId;
+        const sameSource = !numberCitation || !pageCitation || numberCitation === pageCitation;
+        const isPageNumber = sameSource && Number(printed) === Number(physical) + 1
+          && !numericIntroducer.test(previousBody);
+        return (isPageNumber ? '' : numericLine || '') + (citationPrefix || '');
+      });
+    const headingOrSource = /^(?:\s*\[\d+\][ \t]+)?\s*(?:#{1,6}[ \t]+|(?:\d+[.)]|\d+(?:\.\d+)+[.)]?)[ \t]+|Nguồn \[)/;
+    const lines = [];
+    for (const line of prose.split('\n')) {
+      const previous = lines.at(-1)?.trimEnd() || '';
+      const marker = citationSuffix.exec(previous);
+      const previousBody = marker ? previous.slice(0, marker.index) : previous;
+      // An unfinished line followed by a lowercase word is a soft wrap.
+      // Keep paragraph breaks, headings, source links and distinct citations.
+      if (previousBody && /^\p{Ll}/u.test(line.trimStart())
+          && !/[.!?;:…]$/.test(previousBody)
+          && !headingOrSource.test(previousBody)
+          && marker?.[1] === citationSuffix.exec(line.trimEnd())?.[1]) {
+        lines[lines.length - 1] = previousBody + ' ' + line.trimStart();
+      } else {
+        lines.push(line);
+      }
+    }
+    return lines.join('\n');
   }
 
   function displayReply(reply, answer, keepMarkdown = false) {
@@ -78,8 +114,11 @@
     const notices = new Set((answer.warnings || []).filter(warning =>
       reviewNotices.has(warning) || /^Trạng thái (?:xác minh|review):/.test(warning)
       || (aiIds.size > 0 && aiNotice.test(warning))));
-    const text = !keepMarkdown && answer.dataset === 'f2' && typeof answer.reply === 'string'
+    let text = !keepMarkdown && answer.dataset === 'f2' && typeof answer.reply === 'string'
       ? answer.reply : reply;
+    if (answer.dataset === 'f1' && citations.length && citations.every(c => c.evidence_kind === 'pdf')) {
+      text = displayF1PdfText(text);
+    }
     const compact = text.split(/\r?\n/).filter(line => {
       const trimmed = line.trim();
       const footer = /^Nguồn \[(\d+)\]:/.exec(trimmed);
@@ -637,6 +676,8 @@
       const response = await fetch('/hus/chat', {method: 'POST',
         headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload),
         signal: controller.signal, cache: 'no-store'});
+      if (epoch === scopeGeneration && requestController === controller
+          && response.headers.get('X-HUS-Reset-Course-Context') === '1') courseContext = null;
       if (!response.ok) {
         const error = new Error('http_' + response.status);
         if (response.status === 502) {

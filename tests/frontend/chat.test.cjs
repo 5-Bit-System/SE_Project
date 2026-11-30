@@ -243,6 +243,45 @@ test('F1 shows content and reference markers without repeated source information
     '4. Nghề nghiệp [1]\n- Nếu đủ điều kiện, có thể giảng dạy. [1]\n\nXem ký hiệu [99].');
 });
 
+test('F1 PDF prose hides export pagination and joins a sentence across pages', () => {
+  const quote = '2. Mục tiêu đào tạo\nChương trình trang bị cho\nsinh viên kỹ năng tính toán hình\n'
+    + '6\n\n<!-- Page 5 -->\nthức và bảo mật thông tin.\n\n- Mục tiêu 1\n- Mục tiêu 2';
+  const citation = {...pdf(4), citation_id: '1', quote};
+  const answer = {status: 'answered', dataset: 'f1', citations: [citation]};
+  const raw = '[1] ' + quote + '\nNguồn [1]: CTDT-TTUD-130815.pdf';
+  const echo = quote.split('\n').map(line => line ? line + ' [1]' : '').join('\n');
+  assert.equal(displayReply(raw, answer), '[1] 2. Mục tiêu đào tạo\n'
+    + 'Chương trình trang bị cho sinh viên kỹ năng tính toán hình thức và bảo mật thông tin.\n\n'
+    + '- Mục tiêu 1\n- Mục tiêu 2');
+  assert.equal(displayReply(echo, answer), '2. Mục tiêu đào tạo [1]\n'
+    + 'Chương trình trang bị cho sinh viên kỹ năng tính toán hình thức và bảo mật thông tin. [1]\n\n'
+    + '- Mục tiêu 1 [1]\n- Mục tiêu 2 [1]');
+  assert.equal(answer.citations[0].quote, quote);
+  assert.equal(citationURL(citation, origin), origin + citation.open_url);
+});
+
+test('F1 PDF rendering preserves standalone data, lists and different citations', () => {
+  const answer = {status: 'answered', dataset: 'f1',
+    citations: [{...pdf(4), citation_id: '1'}, {...pdf(5), citation_id: '2'}]};
+  const reply = '## Thông tin [1]\nSố học phần là\n6 [1]\n'
+    + '- Mục thứ nhất [1]\n- Mục thứ hai [1]\n'
+    + 'dẫn chứng từ tài liệu thứ hai [2]';
+  assert.equal(displayReply(reply, answer),
+    'Thông tin [1]\nSố học phần là\n6 [1]\n'
+    + '- Mục thứ nhất [1]\n- Mục thứ hai [1]\ndẫn chứng từ tài liệu thứ hai [2]');
+  const acrossPages = '1. Nội dung đào tạo [1]\nkiến thức và kỹ năng [1]\n\n'
+    + 'Mỗi lớp có số sinh viên tối đa là [1]\n6 [1]\n<!-- Page 5 --> [1]\n'
+    + 'cho mỗi nhóm thực hành. [1]\n\nSố liệu thống kê [1]\n42 [1]\n<!-- Page 6 --> [1]\n';
+  assert.equal(displayReply(acrossPages, answer),
+    '1. Nội dung đào tạo [1]\nkiến thức và kỹ năng [1]\n\n'
+    + 'Mỗi lớp có số sinh viên tối đa là [1]\n6 cho mỗi nhóm thực hành. [1]\n\n'
+    + 'Số liệu thống kê [1]\n42 [1]');
+  assert.equal(displayReply('Thống kê [1]\n6 [1]\n<!-- Page 5 --> [2]\nTrang khác [2]', answer),
+    'Thống kê [1]\n6 [1]\nTrang khác [2]');
+  assert.equal(displayReply('Giữ chú thích.\n6\n<!-- Page 5 -->', {...answer, dataset: 'f3'}),
+    'Giữ chú thích.\n6\n<!-- Page 5 -->');
+});
+
 test('F2 uses the direct answer and keeps meaningful prerequisite uncertainty', () => {
   const warning = 'Trạng thái: verified theo sign-off cấp dự án đã ghi trong nguồn; không phải chứng nhận của trường.';
   const uncertainty = 'Có mâu thuẫn điều kiện tiên quyết giữa các dòng nguồn; chưa kết luận điều kiện đúng.';
@@ -289,7 +328,8 @@ test('requested canonical fallbacks use stable, safe human messages', () => {
     [{used: false, fallback_reason: 'busy'}, /bận/],
     [{used: false, fallback_reason: 'timeout'}, /thời gian/],
     [{used: false, fallback_reason: 'http_error', http_status: 429}, /hạn mức/],
-    [{used: false, fallback_reason: 'http_error', http_status: 503}, /tạm thời/],
+    [{used: false, fallback_reason: 'http_error', http_status: 503}, /tạm thời chưa sẵn sàng/],
+    [{used: false, fallback_reason: 'transport_error'}, /kết nối/],
     [{used: false, fallback_reason: 'prompt_budget'}, /giới hạn/],
     [{used: false, fallback_reason: 'output_budget'}, /giới hạn/],
     [{used: false, fallback_reason: 'invalid_output'}, /kiểm tra/],

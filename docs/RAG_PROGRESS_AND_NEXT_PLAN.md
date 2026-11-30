@@ -2,12 +2,19 @@
 
 Cập nhật **30/11/2026** · Phạm vi **đồ án sinh viên**.
 
-PR #189 đã đưa bản HUS RAG trước đó vào `main` tại merge commit `a930588`,
-với 6/6 job CI đạt. Các thay đổi hỏi tiếp theo môn, F2/F3 và audit được
-đưa lên nhánh `feat/hus-rag-qa-followup`, tạo từ `main` tại `22cbf52`.
-Các số liệu ngày 29/11 thuộc checkout local `hus-llm-rag` tại `a859f34`.
-Log dưới `.cache` chỉ có trên máy đã chạy.
+PR #189 đưa bản HUS RAG vào `main` tại merge commit `a930588`.
+PR #190 bổ sung HUS Workspace tại `22cbf52`. Nhánh `hus-llm-rag` đã có
+`056c15e` với 5/5 job CI đạt trước các thay đổi tiếp theo. Các số liệu
+ngày 29–30/11 ghi theo checkout và cấu hình của từng lượt kiểm.
+Log dưới `.cache` nằm trên máy đã chạy.
 [PR #189](https://github.com/5-Bit-System/SE_Project/pull/189).
+
+**Đã xử lý các lỗi từ lượt kiểm ngày 30/11.** F2 kiểm điều kiện và phủ định cả
+khi nhập mã lẫn tên đầy đủ. Demo cập nhật ngữ cảnh khi chuyển sang hỏi ngành
+hoặc chương trình. Câu nghề nghiệp dạng “Em học ngành …” trả kèm nguồn khi đủ
+căn cứ. Số giờ hiển thị bằng tiếng Việt, danh sách học phần theo nhóm đi vào
+gói dữ kiện LLM và bộ JavaScript đạt **11/11**.
+[Chi tiết ngày 30/11](#kiểm-tra-hệ-thống-hỏi-đáp-offline-ngày-3011).
 
 **Audit offline sau sửa đạt 77/77, từ mốc 74/77.** Số này ghép 65 ca API độc
 lập với 12 lượt G3 trên Chromium có ngữ cảnh trong tab. Khi chạy cả 77 ca qua
@@ -342,6 +349,45 @@ phiên bản và môn trước khi lấy hồ sơ. F3 vẫn cần quyền tham k
 điều kiện và diễn đạt qua transport giả lập. Ruff và `--check` cũng đạt.
 [Đối chiếu với mốc 74/77](../.cache/hus/qa_audit_local_a859f34/study_guidance_20261129_r2/comparison.json).
 
+### Kiểm tra hệ thống hỏi đáp offline ngày 30/11
+
+Chạy kiểm thử độc lập trên checkout local `hus-llm-rag` (`HEAD a859f34` cùng 22
+tệp sửa và 8 tệp mới chưa commit; **0 lượt gọi Gemini thật**, không đọc `.env`,
+đường LLM dùng `httpx.MockTransport` qua adapter và validator thật).
+
+- **Phần đạt:** `ruff check` và `node --check app/static/hus-rag-demo.js` đạt.
+  Pytest HUS/LLM đạt **982/982** unit test lõi (31 tệp) và **234/234** test API
+  HTTP, Auto LLM, Intent, launcher và trình duyệt Playwright Chromium (9 tệp; các
+  lỗi cũ ở `test_question_interpretation.py` và `test_llm_rewrite_ui.py` từ lượt
+  quét gốc 29/11 đã hết). Gói `hus-data-20261111-v4` trả đủ 4 ngành và **2.124
+  câu hỏi** menu. Tiền kiểm `tools.run_hus_llm --retrieval hybrid --check` trên
+  `.venv-hybrid` đạt `actual_mode=hybrid`, khớp đúng `index_id` v4 và 0 fallback.
+  Bộ 77 ca QA ([hus_llm_qa_cases.py](../tools/hus_llm_qa_cases.py), mô phỏng
+  ngữ cảnh tab cho G3) đạt **77/77** trên cả 4 cấu hình: `legacy` tắt LLM,
+  `legacy` Auto LLM giả lập, `focused` tắt LLM và `focused` Auto LLM giả lập.
+- **Lưu ý môi trường:** Hai ca kiểm thử biên import `app.main:app` của phần
+  portal chính ([test_rag_merge_boundaries.py](../tests/integrations/test_rag_merge_boundaries.py)
+  và test cuối trong [test_client.py](../tests/hus/llm/test_client.py)) báo
+  thiếu `argon2` trên Python 3.11 hệ thống; không ảnh hưởng demo HUS RAG độc lập
+  `app.hus.demo:app`.
+
+| Lỗi / điểm cần sửa phát hiện ngày 30/11 | Hiện tượng tái hiện và vị trí |
+| --- | --- |
+| **1 — Lọt guard điều kiện và phủ định ở đường F2 cơ bản** | `scoped_f2_has_unsupported_qualifier` chỉ chạy khi có `scoped_codes` (như cách viết tắt `tc`) hoặc câu gộp 2 trường; `credit_count_negated` chỉ bắt `khong tinh` / `khong duoc tinh`. Câu tiếng Việt đầy đủ như *“MAT2300 nếu học lại thì có bao nhiêu tín chỉ?”*, *“...khi được miễn thực hành?”*, *“...chỉ tính riêng phần lý thuyết?”*, *“...quy đổi sang đơn vị học trình?”*, *“MAT2300 học trước môn nào nếu em học lại?”*, hoặc phủ định *“không có mấy tín chỉ?”*, *“không phải mấy tín chỉ?”*, *“chưa được tính mấy TC?”* vẫn trả đáp án khẳng định ([answering.py](../app/hus/answering.py), [question_routing.py](../app/hus/question_routing.py)). |
+| **2 — 1 test frontend JavaScript fail** | Lượt local đạt **10/11**. Test `llm-ui.test.cjs` kiểm regex `/kết nối/` cho HTTP 503 trong khi [hus-rag-demo.js](../app/static/hus-rag-demo.js) trả “Dịch vụ AI tạm thời chưa sẵn sàng”. Bản tích hợp kiểm cả 503 và lỗi kết nối trong [chat.test.cjs](../tests/frontend/chat.test.cjs). |
+| **3 — Ngữ cảnh `courseContext` bám dai khi tự gõ câu F1** | Sau khi hỏi một môn (vd `MAT3507`), nếu người dùng tự gõ *“Giới thiệu ngành”* (không bấm nút menu), `payload.version` giữ nguyên nên `courseContext` không bị xóa; lượt sau gõ *“mục tiêu”* bị chuyển thành mục tiêu học phần cũ. Khi chưa có môn nào, *“Còn mục tiêu thì sao?”* vẫn bị `follow_up_field` chặn hỏi mã môn. Câu nối tiếp 2 trường (*“Môn đó mấy tín chỉ và tiên quyết gì?”*) hoặc hỏi độ khó (*“Môn đó có khó không?”*) chưa dùng ngữ cảnh ([hus-rag-demo.js](../app/static/hus-rag-demo.js), [demo.py](../app/hus/demo.py), [demo_course_context.py](../app/hus/demo_course_context.py)). |
+| **4 — Guard F1 chặn câu nghề nghiệp mở đầu bằng “Em học ngành …”** | *“Em học ngành Toán tin ra làm nghề gì?”* ở chế độ `legacy` trả `no_information` (`evidence_rejected`) vì `CAREER_QUESTION_SUBJECT` chỉ bắt `em` ngay trước `lam viec|lam o dau|lam nghe` ([answer_support.py](../app/hus/answer_support.py)). |
+| **5 — Lỗi hiển thị và đồng bộ nội bộ nhỏ** | Số giờ F2 (`hours`) in chuỗi JSON thô `{"lecture": 45, "practice": 30, "self_study": 125}` ([answering.py](../app/hus/answering.py)); `facts['courses']` của danh sách nhóm chưa có trong `_FACT_KEYS` của [evidence.py](../app/hus/llm/evidence.py) nên bị lọc khỏi `bundle.payload['facts']` khi gửi LLM (reply hiển thị không sai vì F2 giữ `reply` gốc và citation `[2]`, nhưng bỏ qua kiểm tra schema); [hus-rag-demo.js](../app/static/hus-rag-demo.js) dòng 56 thiếu dấu cách ở `'sau429'`. |
+
+**Sau sửa.** Bản kiểm F2 bao gồm câu có điều kiện, câu phủ định và câu xác nhận
+có “đúng không?”. Kiểm Chromium bao gồm hỏi tiếp mục tiêu ngành sau câu hỏi
+chương trình, hỏi gộp tín chỉ và tiên quyết, và hỏi độ khó của môn đang nhắc đến.
+Test HTTP 503 kiểm đúng thông báo dịch vụ tạm thời chưa sẵn sàng.
+Cùng bộ QA v4/BM25 đạt **77/77 ở cả bốn cấu hình** `legacy`/`focused` với LLM
+tắt hoặc giả lập. Mỗi cấu hình gồm 65 ca API và 12 lượt hội thoại trên Chromium.
+Hai lượt giả lập đều có 64 câu dùng đầu ra model. Lượt kiểm dùng 0 lời gọi Gemini thật.
+[Kết quả hồi quy](../reports/hus_llm_qa_audit.md#hồi-quy-sau-sửa-ngày-3011).
+
 ## 4. Hướng cải thiện phù hợp đồ án — đã triển khai một phần
 
 **Câu hỏi tự nhiên → hiểu ý hỏi/ngành/môn/phép toán → lấy dữ liệu phù hợp →
@@ -474,13 +520,17 @@ tự biết chính xác chỉ từ kiến thức huấn luyện.
 
 ## 5. Các bước tiếp theo
 
-Thành viên khác cài thử bản có sửa F2, ngữ cảnh học phần và gợi ý học từ F3.
-Khi cần đo Gemini thật, thống nhất số lượt gọi và lưu kết quả riêng.
+Lượt kiểm **Hybrid v4 + Gemini thật ngày 30/11** đạt **6/6** ca dương tính.
+Sau lượt đó, demo đã dọn chú thích và số trang trích xuất ở phần hiển thị F1.
+Câu F3 về phép nối SQL của MAT3507 còn **1 đoạn đúng chủ đề**, từ 4 đoạn trước
+sửa. Kiểm lại trên BM25 và Hybrid v4 với LLM tắt và transport giả lập.
+[Đối chiếu sau sửa](../reports/hus_llm_qa_audit.md#hiển-thị-f1-và-đoạn-giải-thích-f3-sau-sửa).
 
 | Ưu tiên | Công việc | Hoàn thành khi |
 | --- | --- | --- |
-| **1 — Thành viên cài thử và đọc đáp án** | Dùng Windows 64-bit/Python 3.11, chạy `--check` rồi thử F1/F2/F3, câu hỏi nối tiếp và câu hỏi cách bắt đầu học. Nhóm đọc thêm kết quả các câu ngoài menu. [Quickstart](HUS_RAG_QUICKSTART.md) · [CSV 30 câu](../data/hus/review/student_content_ai_draft_20261114_r1/review_group_return.csv) · [CSV 100 câu](../.cache/hus/ambiguity_100_20261127_r1/results.csv). | Thành viên khác chạy được từ source đã nhận, ghi nhận đúng ý, đủ ý, dữ kiện, nguồn và nhãn AI. Với câu còn vướng, ghi ngành, phiên bản và nguyên văn câu hỏi. |
-| **2 — Diễn tập và ghi kết quả demo** | Chạy kịch bản F1/F2/F3 trên cấu hình trình bày. Chuẩn bị index và cache trước nếu dùng Gemini mặc định Hybrid. [Kịch bản 6 phút](HUS_RAG_MANUAL_DEMO.md) · [Báo cáo đồ án](HUS_RAG_PROJECT_REPORT.md). | Nhóm kiểm được nguồn và nhãn AI. Nếu chạy Gemini, ghi riêng câu dùng model, lỗi, fallback và đối chứng. |
+| **1 — Duyệt thiết kế PostgreSQL cho hội thoại và LLM** | Đọc [bản thiết kế A+B](#6-thiết-kế-postgresql-cho-luồng-hus-ragllm), chốt lưu lịch sử ẩn danh, dữ liệu hội thoại cũ, quota và thời hạn giữ dữ liệu. | Chốt ERD, DDL, hợp đồng API và bộ test trước khi viết migration. |
+| **2 — Thành viên cài thử và đọc đáp án** | Dùng Windows 64-bit/Python 3.11, chạy `--check` rồi thử F1/F2/F3, câu hỏi nối tiếp và câu hỏi cách bắt đầu học. Nhóm đọc thêm kết quả các câu ngoài menu. [Quickstart](HUS_RAG_QUICKSTART.md) · [CSV 30 câu](../data/hus/review/student_content_ai_draft_20261114_r1/review_group_return.csv) · [CSV 100 câu](../.cache/hus/ambiguity_100_20261127_r1/results.csv). | Thành viên khác chạy được từ source đã nhận, ghi nhận đúng ý, đủ ý, dữ kiện, nguồn và nhãn AI. Với câu còn vướng, ghi ngành, phiên bản và nguyên văn câu hỏi. |
+| **3 — Diễn tập và ghi kết quả demo** | Chạy kịch bản F1/F2/F3 trên cấu hình trình bày. Chuẩn bị index và cache trước nếu chạy Gemini với Hybrid. [Kịch bản 6 phút](HUS_RAG_MANUAL_DEMO.md) · [Báo cáo đồ án](HUS_RAG_PROJECT_REPORT.md). | Nhóm kiểm được nguồn và nhãn AI. Nếu chạy Gemini, ghi riêng câu dùng model, lỗi, fallback và đối chứng. |
 
 **Cách làm từ đây:** ưu tiên hoàn thiện luồng hỏi đáp trước. Các quy trình A7/L5/L6
 chi tiết, A/B nhiều lượt, review chuyên môn toàn bộ dữ liệu và đóng gói nhiều
@@ -493,12 +543,450 @@ diagnostic đã dùng đủ **1/1 call riêng**, xác nhận prompt F2 sau sửa
 **1/1 call mới**; không retry/đổi model.1 call chưa dùng của tác vụ trước đã dừng, không chuyển sang
 tác vụ này. Đợt live tiếp theo cần thống nhất số call mới. Trước mắt giữ cap
 1.024 output token/call; chỉ điều chỉnh sau khi thấy nhu cầu thực tế và được thống
-nhất. Key lưu ở backend. Khi đưa thay đổi vào `main`, dùng feature branch, PR và
-**Create a merge commit**
+nhất. Key lưu ở backend. Lượt cập nhật tài liệu này thực hiện local. Khi đưa
+thay đổi vào `main`, dùng feature branch, PR và **Create a merge commit**
 theo quy định nhóm.
 
 Lượt ý định/F2 kết thúc với **11/12 lượt**, lượt focused ngày 19/11 dùng đủ
-**3/3 lượt**, và lượt 100 câu ngày 27/11 kết thúc với **62/92 lượt**. 30 lượt
-còn lại thuộc trần của lượt đã kết thúc. Mỗi lượt mới cần ngân sách riêng và
-ghim code, dữ liệu, prompt và model. Trần hiện tại là 1.024 token đầu ra mỗi
-lần gọi. Các bộ đã lưu là mốc đối chiếu của từng lượt.
+**3/3 lượt**, lượt 100 câu ngày 27/11 kết thúc với **62/92 lượt** (30 lượt còn
+lại thuộc trần của lượt đã kết thúc), và lượt Hybrid + Gemini thật ngày 30/11
+đã dùng đủ **6/6 lượt** (`gemini-3.5-flash-lite`, HTTP 200, 6/6 `used=true`,
+0 fallback, 2 ca đối chứng 0 lượt, tổng 8.029 token). Mỗi lượt mới cần ngân sách
+riêng và ghim code, dữ liệu, prompt và model. Trần hiện tại là 1.024 token đầu ra
+mỗi lần gọi. Các bộ đã lưu là mốc đối chiếu của từng lượt.
+
+## 6. Thiết kế PostgreSQL cho luồng HUS RAG–LLM
+
+**Bản thiết kế chờ duyệt.** Phạm vi A gồm hội thoại, lịch sử và ngữ cảnh học
+phần. Phạm vi B gồm telemetry LLM, quota, truy xuất và feedback.
+
+### 6.1. Quyết định kiến trúc (ADR)
+
+- Dùng PostgreSQL 16 của HUS (`ai07` trên Docker/Neon), schema `public` với
+  prefix `hus_chat_*`, `hus_llm_*` và `hus_rag_*`. Dùng cùng chuỗi migration
+  HUS. Tách repository của chat khỏi luồng tài khoản, portal và học vụ.
+  [Schema nền](../database/SCHEMA.md) · [Thiết kế AI-07](../database/DESIGN.md) ·
+  [Migration revision chương trình](../database/hus_alembic/versions/20261017_02_runtime.py).
+- Portal xác thực theo cơ chế hiện có và lấy `accounts.id` UUID đã được
+  migration auth đặt `UNIQUE`. `username` tiếp tục dùng ở lớp đăng nhập.
+  Demo ẩn danh dùng cookie `HttpOnly`, `SameSite=Strict`, `Path=/hus`,
+  `Secure` khi dùng HTTPS và ngoại lệ HTTP cho loopback. Cookie chứa token
+  ngẫu nhiên 256 bit, DB giữ SHA-256 và hạn dùng. Mỗi cuộc chat thuộc đúng
+  một tài khoản hoặc phiên ẩn danh. Đăng nhập mở phạm vi tài khoản riêng.
+  [Migration auth](../database/hus_alembic/versions/20261025_04_system_auth.py).
+- Giữ kho F1/F2/F3 ở release bất biến `hus-data-20261111-v4`. PostgreSQL lưu
+  định danh release và bằng chứng đã dùng trong từng lượt. Backend đối chiếu
+  mã môn với ngành/phiên bản/release đã chọn. `curricula`, `courses` và
+  `hus_catalog_revisions` thuộc catalog portal. Một nguồn F1 có thể thuộc
+  edition khác phiên bản CTĐT đang chọn, nên lưu edition nguồn riêng trong
+  citation. Việc chuyển kho tri thức và embedding sang pgvector thuộc miền C,
+  ngoài phạm vi A+B. [Release đang chọn](../data/hus/rag/CURRENT.json) ·
+  [Profile Hybrid v4](../data/hus/vector_profiles/hybrid_v4_20261114.json).
+- Dùng cột chuẩn hóa cho khóa, scope, quyền F3, trạng thái, kiểu nguồn, mã
+  lỗi, token và độ trễ. Dùng JSONB cho facts đã kiểm và locator có cấu trúc
+  theo loại nguồn. Mỗi citation là một dòng để SQL kiểm được quyền F3 và
+  định danh nguồn. Chỗ ghi telemetry nhận từng trường qua allowlist của
+  `HUSGeneration`, `HUSLLMDiagnostic`, `HUSDiagnostic` và retrieval trace.
+  [Hợp đồng RAG](../app/schemas/hus.py) · [Hợp đồng LLM](../app/hus/llm/contracts.py) ·
+  [Mã chẩn đoán LLM](../app/hus/llm/diagnostics.py) · [Mã chẩn đoán chat](../app/hus/diagnostics.py).
+
+Demo 8011 nhận `course_context` theo tab. Bản tích hợp ở `056c15e` có API
+lịch sử Workspace lưu JSON theo tài khoản/ngành. Router hỗ trợ được gắn
+trong demo, nhưng lịch sử hiện cần xác thực tài khoản. Thiết kế đề xuất
+thay cách lưu trên Workspace và thêm lưu lịch sử ẩn danh khi bật cho demo.
+[Demo](../app/hus/demo.py) · [Ngữ cảnh theo tab](../app/hus/demo_course_context.py) ·
+[Router Workspace tại 056c15e](https://github.com/5-Bit-System/SE_Project/blob/056c15e/app/hus/router.py).
+
+### 6.2. ERD
+
+```mermaid
+erDiagram
+    accounts {
+        uuid id UK
+        text username PK
+    }
+    hus_chat_guest_sessions {
+        uuid id PK
+        text token_digest UK
+        timestamptz expires_at
+    }
+    hus_chat_conversations {
+        uuid id PK
+        uuid account_id FK
+        uuid guest_session_id FK
+        text major
+        text curriculum_version
+        text active_course_code
+        bigint context_revision
+    }
+    hus_chat_turns {
+        uuid id PK
+        uuid conversation_id FK
+        uuid request_id
+        text dataset
+        text status
+        text release_sha256
+    }
+    hus_chat_citations {
+        uuid turn_id PK, FK
+        text citation_id PK
+        text content_origin
+        jsonb locator
+    }
+    hus_chat_feedback {
+        uuid turn_id PK, FK
+        smallint rating
+    }
+    hus_llm_quota {
+        text bucket_id PK
+        timestamptz blocked_at
+        timestamptz blocked_until
+    }
+    hus_llm_calls {
+        uuid turn_id PK, FK
+        text stage PK
+        text bucket_id FK
+        boolean used
+    }
+    hus_rag_retrieval_traces {
+        uuid turn_id PK, FK
+        smallint attempt_no PK
+        text actual_mode
+        text index_id
+    }
+    accounts o|--o{ hus_chat_conversations : owns
+    hus_chat_guest_sessions o|--o{ hus_chat_conversations : owns
+    hus_chat_conversations ||--o{ hus_chat_turns : contains
+    hus_chat_turns ||--o{ hus_chat_citations : cites
+    hus_chat_turns ||--o| hus_chat_feedback : receives
+    hus_chat_turns ||--o{ hus_llm_calls : records
+    hus_llm_quota ||--o{ hus_llm_calls : governs
+    hus_chat_turns ||--o{ hus_rag_retrieval_traces : records
+```
+
+Hai quan hệ chủ sở hữu trong ERD loại trừ nhau bằng `CHECK`. Quan hệ với
+catalog RAG được kiểm qua bộ định danh release và phạm vi môn trong service.
+
+### 6.3. Đặc tả bảng và DDL PostgreSQL 16
+
+| Bảng | Vai trò và vòng đời |
+| --- | --- |
+| `hus_chat_guest_sessions` | Ánh xạ digest cookie sang chủ sở hữu ẩn danh, kiểm hết hạn trước khi đọc/ghi. Dọn phiên hết hạn sẽ xóa các chat thuộc phiên. |
+| `hus_chat_conversations` | Lưu chủ sở hữu, ngành, phiên bản CTĐT, policy, quyền F3 hiện tại và môn đã xác nhận theo release. Xóa chủ sở hữu sẽ xóa hội thoại. |
+| `hus_chat_turns` | Lưu cặp hỏi–đáp đã qua lọc, quyền F3 tại thời điểm hỏi, trạng thái và danh tính release. Khóa request theo chat chống tạo trùng. |
+| `hus_chat_citations` | Snapshot trích dẫn đã kiểm, giữ quote, review, edition, locator, URL và hash tài liệu. FK ghép khóa chặt dataset, trạng thái và quyền F3 của lượt. |
+| `hus_chat_feedback` | Một đánh giá có cấu trúc cho câu trả lời, cập nhật được. Service chỉ ghi cho chủ cuộc chat. |
+| `hus_llm_quota` | Một hàng cho mỗi nhóm hạn mức của provider. Hỗ trợ trần lượt tùy chọn theo cửa sổ đã cấu hình và chặn sau HTTP 429. |
+| `hus_llm_calls` | Một hàng cho mỗi giai đoạn được cấp lượt trong MVP. Ghi riêng trạng thái đã cấp lượt, kết quả hoàn tất hoặc lần gián đoạn chưa rõ có chạm provider. |
+| `hus_rag_retrieval_traces` | Một hàng cho mỗi lần truy xuất thực tế, gồm chế độ, index, số ứng viên và trạng thái fallback. F2 đọc facts trực tiếp có thể có 0 hàng. |
+
+<details>
+<summary>DDL tham chiếu PostgreSQL 16 (chờ duyệt)</summary>
+
+```sql
+CREATE DOMAIN public.hus_sha256 AS text
+  CHECK (VALUE ~ '^[0-9a-f]{64}$');
+
+CREATE TABLE public.hus_chat_guest_sessions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  token_digest public.hus_sha256 NOT NULL UNIQUE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL CHECK (expires_at > created_at)
+);
+CREATE INDEX ix_hus_guest_expiry ON public.hus_chat_guest_sessions (expires_at);
+
+CREATE TABLE public.hus_chat_conversations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id uuid REFERENCES public.accounts(id) ON DELETE CASCADE,
+  guest_session_id uuid REFERENCES public.hus_chat_guest_sessions(id) ON DELETE CASCADE,
+  major text NOT NULL CHECK (major IN ('mathematics', 'mathematics_informatics',
+                                     'computer_science', 'data_science')),
+  curriculum_version text NOT NULL CHECK (length(btrim(curriculum_version)) BETWEEN 1 AND 80),
+  answer_policy text NOT NULL DEFAULT 'legacy' CHECK (answer_policy IN ('legacy', 'focused')),
+  allow_generated_reference boolean NOT NULL DEFAULT false,
+  active_course_code text CHECK (active_course_code ~ '^[A-Z]{3}[0-9]{4}[A-Z]?$'),
+  context_release_sha256 public.hus_sha256,
+  context_revision bigint NOT NULL DEFAULT 0 CHECK (context_revision >= 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now() CHECK (updated_at >= created_at),
+  CHECK (num_nonnulls(account_id, guest_session_id) = 1),
+  CHECK ((active_course_code IS NULL) = (context_release_sha256 IS NULL))
+);
+CREATE INDEX ix_hus_chat_account_recent
+  ON public.hus_chat_conversations (account_id, major, updated_at DESC, id DESC)
+  WHERE account_id IS NOT NULL;
+CREATE INDEX ix_hus_chat_guest_recent
+  ON public.hus_chat_conversations (guest_session_id, major, updated_at DESC, id DESC)
+  WHERE guest_session_id IS NOT NULL;
+
+CREATE TABLE public.hus_chat_turns (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  conversation_id uuid NOT NULL REFERENCES public.hus_chat_conversations(id) ON DELETE CASCADE,
+  request_id uuid NOT NULL,
+  request_sha256 public.hus_sha256 NOT NULL,
+  context_revision bigint NOT NULL CHECK (context_revision >= 0),
+  allow_generated_reference boolean NOT NULL,
+  allow_llm_rewrite boolean NOT NULL,
+  question_safe text NOT NULL CHECK (length(btrim(question_safe)) BETWEEN 1 AND 1000),
+  reply_safe text,
+  dataset text CHECK (dataset IN ('f1', 'f2', 'f3')),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN (
+    'pending', 'answered', 'needs_clarification', 'no_information', 'basic_chat', 'error')),
+  reply_mode text CHECK (reply_mode IN ('rag', 'gemini', 'rag_offline_quota', 'basic_chat')),
+  diagnostic_code text CHECK (diagnostic_code IN (
+    'routing_unknown', 'scope_conflict', 'unsupported_operation', 'retrieval_empty',
+    'evidence_rejected', 'evidence_unavailable', 'clarification_required', 'permission_required',
+    'output_rejected', 'provider_error', 'configuration_error', 'context_budget',
+    'busy', 'quota', 'interrupted')),
+  release_id text CHECK (length(btrim(release_id)) BETWEEN 1 AND 128),
+  release_sha256 public.hus_sha256,
+  facts jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(facts) = 'object'),
+  answer_details jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(answer_details) = 'object'),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  completed_at timestamptz,
+  UNIQUE (conversation_id, request_id),
+  UNIQUE (id, dataset, allow_generated_reference, status),
+  UNIQUE (id, status),
+  CHECK ((status = 'pending') = (completed_at IS NULL)),
+  CHECK (completed_at IS NULL OR completed_at >= created_at),
+  CHECK ((release_id IS NULL) = (release_sha256 IS NULL)),
+  CHECK (status <> 'answered' OR (dataset IS NOT NULL AND release_sha256 IS NOT NULL
+         AND NULLIF(btrim(reply_safe), '') IS NOT NULL AND reply_mode IS NOT NULL
+         AND reply_mode <> 'basic_chat')),
+  CHECK (status <> 'answered' OR dataset <> 'f3' OR allow_generated_reference),
+  CHECK (reply_mode IS DISTINCT FROM 'rag_offline_quota'
+         OR (status = 'answered' AND diagnostic_code IS NOT DISTINCT FROM 'quota'))
+);
+CREATE UNIQUE INDEX uq_hus_chat_one_pending_turn
+  ON public.hus_chat_turns (conversation_id) WHERE status = 'pending';
+CREATE INDEX ix_hus_chat_turn_history
+  ON public.hus_chat_turns (conversation_id, created_at DESC, id DESC);
+
+CREATE TABLE public.hus_chat_citations (
+  turn_id uuid NOT NULL,
+  citation_id text NOT NULL CHECK (length(btrim(citation_id)) BETWEEN 1 AND 80),
+  position smallint NOT NULL CHECK (position > 0),
+  dataset text NOT NULL CHECK (dataset IN ('f1', 'f2', 'f3')),
+  allow_generated_reference boolean NOT NULL,
+  turn_status text NOT NULL DEFAULT 'answered' CHECK (turn_status = 'answered'),
+  content_origin text NOT NULL CHECK (btrim(content_origin) <> ''),
+  evidence_kind text NOT NULL CHECK (evidence_kind IN ('ai', 'pdf', 'web', 'file', 'unavailable')),
+  review_status text NOT NULL CHECK (btrim(review_status) <> ''),
+  label text NOT NULL CHECK (btrim(label) <> ''),
+  display_label text NOT NULL CHECK (btrim(display_label) <> ''),
+  availability text NOT NULL CHECK (availability IN (
+    'available', 'unverified', 'missing', 'hash_mismatch', 'invalid_file', 'invalid_page', 'unavailable')),
+  availability_note text,
+  media_type text,
+  source_id text,
+  source_version text,
+  program_variant text,
+  source_url text,
+  open_url text,
+  document_sha256 public.hus_sha256,
+  pdf_page integer CHECK (pdf_page > 0),
+  pdf_pages integer[] NOT NULL DEFAULT '{}'::integer[],
+  quote text NOT NULL CHECK (btrim(quote) <> ''),
+  locator jsonb NOT NULL CHECK (jsonb_typeof(locator) = 'object'),
+  PRIMARY KEY (turn_id, citation_id),
+  UNIQUE (turn_id, position),
+  FOREIGN KEY (turn_id, dataset, allow_generated_reference, turn_status)
+    REFERENCES public.hus_chat_turns (id, dataset, allow_generated_reference, status) ON DELETE CASCADE,
+  CHECK (dataset <> 'f3' OR allow_generated_reference),
+  CHECK ((content_origin = 'generated') = (evidence_kind = 'ai')),
+  CHECK (content_origin <> 'generated' OR
+         (dataset = 'f3' AND display_label = 'kiến thức AI'
+          AND source_url IS NULL AND open_url IS NULL AND document_sha256 IS NULL AND pdf_page IS NULL)),
+  CHECK (evidence_kind = 'pdf' OR (pdf_page IS NULL AND cardinality(pdf_pages) = 0)),
+  CHECK (cardinality(pdf_pages) = 0 OR
+         (pdf_page IS NOT NULL AND array_position(pdf_pages, NULL::integer) IS NULL
+          AND 1 <= ALL(pdf_pages) AND pdf_pages[1] = pdf_page))
+);
+
+CREATE TABLE public.hus_chat_feedback (
+  turn_id uuid PRIMARY KEY,
+  turn_status text NOT NULL DEFAULT 'answered' CHECK (turn_status = 'answered'),
+  rating smallint NOT NULL CHECK (rating IN (-1, 1)),
+  reason text CHECK (reason IN ('wrong_scope', 'wrong_fact', 'missing_source', 'unclear', 'other')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now() CHECK (updated_at >= created_at),
+  FOREIGN KEY (turn_id, turn_status) REFERENCES public.hus_chat_turns(id, status) ON DELETE CASCADE
+);
+
+CREATE TABLE public.hus_llm_quota (
+  bucket_id text PRIMARY KEY CHECK (bucket_id ~ '^[A-Za-z0-9_-]{1,64}$'),
+  window_started_at timestamptz,
+  window_ends_at timestamptz,
+  call_limit integer CHECK (call_limit > 0),
+  reserved_calls integer NOT NULL DEFAULT 0 CHECK (reserved_calls >= 0),
+  blocked_at timestamptz,
+  blocked_until timestamptz,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK ((call_limit IS NULL AND window_started_at IS NULL AND window_ends_at IS NULL
+          AND reserved_calls = 0)
+     OR (call_limit IS NOT NULL AND window_started_at IS NOT NULL AND window_ends_at IS NOT NULL
+         AND window_ends_at > window_started_at AND reserved_calls <= call_limit)),
+  CHECK (blocked_until IS NULL OR (blocked_at IS NOT NULL AND blocked_until >= blocked_at))
+);
+
+CREATE TABLE public.hus_llm_calls (
+  turn_id uuid NOT NULL REFERENCES public.hus_chat_turns(id) ON DELETE CASCADE,
+  stage text NOT NULL CHECK (stage IN ('interpretation', 'generation')),
+  bucket_id text NOT NULL REFERENCES public.hus_llm_quota(bucket_id) ON DELETE RESTRICT,
+  state text NOT NULL DEFAULT 'reserved' CHECK (state IN ('reserved', 'finished', 'interrupted')),
+  requested_model text NOT NULL CHECK (requested_model ~ '^[A-Za-z0-9._:/-]{1,100}$'),
+  actual_model text CHECK (actual_model ~ '^[A-Za-z0-9._:/-]{1,100}$'),
+  prompt_sha256 public.hus_sha256 NOT NULL,
+  prompt_tokens integer CHECK (prompt_tokens >= 0),
+  completion_tokens integer CHECK (completion_tokens >= 0),
+  total_tokens integer CHECK (total_tokens >= 0),
+  latency_ms integer CHECK (latency_ms >= 0),
+  http_status smallint CHECK (http_status BETWEEN 100 AND 599),
+  used boolean,
+  fallback_reason text CHECK (fallback_reason IN (
+    'http_error', 'timeout', 'transport_error', 'invalid_response', 'configuration',
+    'prompt_budget', 'output_budget', 'invalid_output', 'evidence_coverage',
+    'unsafe_prompt', 'busy', 'invalid_result', 'provider_error', 'adapter_error')),
+  error_stage text CHECK (error_stage IN (
+    'provider_http', 'provider_envelope', 'provider_budget', 'document_budget',
+    'output_json', 'output_schema', 'output_ids', 'output_text', 'output_atoms',
+    'output_symbols', 'output_coverage', 'output_budget')),
+  issue_code text CHECK (issue_code IN (
+    'key_reported_leaked', 'verification_required', 'project_access_denied', 'unspecified',
+    'blank', 'raw_line_break', 'decoded_line_break', 'structure', 'link_or_html', 'restored_length',
+    'budget', 'json', 'kind', 'style', 'schema', 'duplicate_fact_keys', 'duplicate_citation_ids',
+    'fact_keys', 'citation_ids', 'presentation', 'credential_echo')),
+  reserved_at timestamptz NOT NULL DEFAULT now(),
+  completed_at timestamptz,
+  PRIMARY KEY (turn_id, stage),
+  CHECK ((state = 'reserved') = (completed_at IS NULL)),
+  CHECK ((state = 'finished') = (used IS NOT NULL)),
+  CHECK (used IS DISTINCT FROM true OR (actual_model IS NOT NULL
+         AND fallback_reason IS NULL AND error_stage IS NULL AND (http_status IS NULL OR http_status < 400))),
+  CHECK (used IS DISTINCT FROM false OR fallback_reason IS NOT NULL),
+  CHECK (issue_code IS NULL OR error_stage IS NOT NULL),
+  CHECK (completed_at IS NULL OR completed_at >= reserved_at)
+);
+CREATE INDEX ix_hus_llm_usage
+  ON public.hus_llm_calls (bucket_id, reserved_at DESC, stage) WHERE state = 'finished';
+CREATE INDEX ix_hus_llm_429
+  ON public.hus_llm_calls (bucket_id, completed_at DESC) WHERE http_status = 429;
+
+CREATE TABLE public.hus_rag_retrieval_traces (
+  turn_id uuid NOT NULL REFERENCES public.hus_chat_turns(id) ON DELETE CASCADE,
+  attempt_no smallint NOT NULL CHECK (attempt_no > 0),
+  requested_mode text NOT NULL CHECK (requested_mode IN ('lexical', 'vector', 'hybrid')),
+  actual_mode text NOT NULL CHECK (actual_mode IN ('lexical', 'vector', 'hybrid')),
+  index_id public.hus_sha256,
+  lexical_candidates integer NOT NULL CHECK (lexical_candidates >= 0),
+  vector_candidates integer NOT NULL CHECK (vector_candidates >= 0),
+  final_hits integer NOT NULL CHECK (final_hits >= 0),
+  latency_ms integer NOT NULL CHECK (latency_ms >= 0),
+  fallback_reason text CHECK (fallback_reason IN ('vector_unavailable', 'model_unavailable',
+    'index_unavailable', 'vector_no_hits', 'other')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (turn_id, attempt_no),
+  CHECK (actual_mode = 'lexical' OR index_id IS NOT NULL)
+);
+CREATE INDEX ix_hus_rag_mode_recent
+  ON public.hus_rag_retrieval_traces (requested_mode, actual_mode, created_at DESC);
+```
+
+</details>
+
+### 6.4. Hợp đồng API, repository và vận hành
+
+| Endpoint | Hợp đồng dự kiến |
+| --- | --- |
+| `GET /hus/chat/history` | Liệt kê chat theo ngành của chủ sở hữu, hoặc trả lượt hỏi–đáp nếu có `conversation_id`. Phân trang bằng cursor thời gian và ID, giới hạn 50 mục mỗi trang. |
+| `POST /hus/chat/history` | Mở chat mới. Nhận ngành, phiên bản, policy và quyền F3. Backend xác nhận scope, tạo chat và trả `201` kèm ID. |
+| `DELETE /hus/chat/history?conversation_id=…` | Xóa chat của chủ sở hữu và dữ liệu liên quan, trả `204`. ID không tồn tại hoặc thuộc chủ khác cùng trả `404`. |
+| `POST /hus/chat` | Giữ hợp đồng hỏi đáp. Khi lưu lịch sử, nhận `conversation_id` và `request_id`, backend tự ghi lượt, facts và nguồn đã kiểm. Cùng ID và cùng nội dung thì trả kết quả đã ghi, khác nội dung hoặc đang xử lý thì trả `409`. |
+| `POST /hus/chat/messages/{id}/feedback` | `id` là ID lượt đã trả lời. Nhận `rating` và `reason` theo danh sách cho phép. Ghi hoặc cập nhật đánh giá của chủ chat, trả `200`. |
+
+- `app/hus/storage/` có giao diện chung cho hội thoại, telemetry và quota.
+  `PostgresRepository` ghi bền vững. `InMemoryRepository` hỗ trợ chat ẩn
+  danh trong bộ nhớ một tiến trình với giới hạn dung lượng và hạn dùng.
+  `NoopRepository` giữ đường demo offline hiện có khi tính năng lịch sử tắt.
+  Demo có thể bật PostgreSQL bằng cấu hình rõ ràng. Workspace lấy chủ sở hữu
+  từ session auth phía server. API lịch sử và feedback dùng `Cache-Control:
+  no-store`, kiểm origin/CSRF khi ghi qua cookie và lọc chủ sở hữu ngay trong
+  câu SQL. Nếu DB đã cấu hình gặp lỗi, API lưu trữ báo `503`; UI hiển thị
+  trạng thái lưu thực tế.
+- Khi hỏi, lấy scope và quyền đã xác nhận. Đổi ngành, phiên bản, policy hoặc
+  bấm **Chat mới** tạo cuộc hội thoại mới. Hỏi cấp ngành F1 hoặc chương trình
+  xóa môn đang nhớ trong cuộc hiện tại, kể cả khi provider lỗi sau khi đã xác
+  định cấp hỏi. Snapshot quyền F3 theo lượt. Khi release đổi, xác nhận lại
+  môn trước khi dùng. Ghi cập nhật theo `context_revision` và chủ sở hữu để
+  phản hồi đến muộn không khôi phục môn cũ hay chat đã xóa.
+- Cấp một lượt `pending` trong transaction ngắn. Với mỗi giai đoạn đủ điều
+  kiện, khóa hàng bucket, kiểm chặn quota và trần cấu hình, tăng số lượt đã
+  cấp nếu dùng trần, rồi ghi hàng `hus_llm_calls` trong cùng transaction.
+  Gọi Gemini sau khi commit. Nếu tiến trình gián đoạn, lượt chưa rõ kết quả
+  được đánh dấu `interrupted`; request cũ không tự kích hoạt lại provider.
+  Sau khi kiểm output, lưu đáp án, citation và cập nhật ngữ cảnh cùng một
+  transaction. `answer_details` chỉ chứa trường API đã duyệt như warnings,
+  lựa chọn nguồn và gợi ý làm rõ. Metadata LLM được dựng lại từ các hàng
+  call và mã chặn của lượt. Một lần bị chặn trước provider ghi trạng thái
+  chat và có 0 hàng call của giai đoạn đó.
+- `bucket_id` là nhãn cấu hình không bí mật, dùng chung cho các worker cùng
+  hạn mức. HTTP 429 từ provider cập nhật trạng thái bucket; nếu biết mốc mở
+  lại thì lưu `blocked_until`, nếu thiếu mốc thì chờ operator xác nhận.
+  Trong chế độ Auto Gemini, trạng thái 429 mới dùng RAG offline; 403/503 báo
+  lỗi. Trần cục bộ chặn lượt mới và báo lý do riêng. Thống kê tách
+  `interpretation` và `generation`, tách call đã gửi, call chưa rõ và đáp
+  án thực sự dùng Gemini. Yêu cầu đã được cấp lượt trước khi bucket nhận
+  429 được tính trong ngân sách. Trên demo Noop, quota tiếp tục theo tiến
+  trình và số liệu chỉ có trong phiên chạy. [Policy Auto hiện tại](../app/hus/llm/auto.py).
+- Luồng hỏi đáp công khai chỉ lưu nội dung đã qua lọc hoặc bản câu hỏi chuẩn
+  hóa an toàn. Nếu nội dung tự do có thông tin cá nhân, bảng điểm hoặc không
+  thể xác nhận an toàn thì từ chối lưu/gửi provider theo chính sách đã duyệt.
+  Mặc định dữ liệu công khai lưu bền vững dùng câu chuẩn hóa từ mã, phạm vi
+  và loại câu hỏi đã kiểm. Với phiên muốn dùng lịch sử văn bản gốc, cần chốt
+  chính sách nội dung trước khi bật.
+  Bảng telemetry chỉ nhận trường đã kiểm; không có trường chứa secret, token
+  cookie gốc, prompt thô, dữ liệu bảng điểm, raw output bị từ chối hoặc raw
+  HTTP error body. Không chuyển tài khoản, cookie hay lịch sử chat cho model.
+  SQL bảo đảm kiểu và quan hệ; kiểm nội dung, quyền sở hữu và locator URL ở
+  repository/service. Giữ scope và quote của citation khi đổi release. Resolver
+  mở tài liệu theo hash; nếu file cũ không còn, hiển thị trạng thái nguồn.
+
+### 6.5. Kế hoạch Alembic và kiểm thử
+
+1. **Chốt thiết kế và kiểm head.** Kiểm đầu nhánh tích hợp và head migration
+   HUS ở DB thử nghiệm. Lúc lập thiết kế, nhánh tích hợp tại `056c15e` có
+   `hus_20261105_13`. Dùng head thực tế làm `down_revision`.
+   Đối chiếu sự hiện diện của `accounts.id` và backup trước triển khai vào
+   môi trường dùng chung. [Công cụ migration HUS](../database/tools/migrate.py).
+2. **Tạo migration bổ sung.** Tạo domain, bảng và index theo thứ tự phụ thuộc
+   ở DDL. Kiểm DB mới và DB đã có catalog/auth với bộ dữ liệu test. Giữ tính
+   năng tắt trong lúc triển khai schema. Kế hoạch quay lui là tắt tích hợp
+   storage để dùng demo bình thường và giữ dữ liệu đã lưu; phục hồi backup
+   nếu cần khôi phục DB. Xóa dữ liệu khi downgrade là quyết định riêng.
+3. **Nối repository, API và UI.** Chạy riêng các đường Postgres, in-memory
+   và Noop. Chuyển Workspace từ POST tin nhắn do client gửi sang backend ghi
+   kết quả ở `POST /hus/chat`. Chuyển frontend và backend theo cùng phiên
+   bản API hoặc qua cờ tương thích. Nếu duyệt nhập JSON lịch sử cũ, chạy
+   dry-run, ánh xạ theo chủ sở hữu, nhập idempotent và ghi rõ các bản ghi
+   thiếu scope hoặc provenance trước khi đổi nguồn lưu.
+4. **Chạy hồi quy theo lớp.** Giữ suite hiện tại và 77 ca QA trước khi bật
+   cấu hình dùng DB. Dùng Gemini giả lập cho test quota/validator.
+
+| Nhóm test dự kiến | Ca bắt buộc |
+| --- | --- |
+| `@pytest.mark.hus_postgres` · schema | Upgrade DB mới và DB đã migrate. Thử vi phạm XOR chủ sở hữu, SHA sai, token/latency âm, request trùng, FK lệch dataset, F3 tắt quyền, nguồn AI ở F1/F2 và citation ở lượt từ chối. Kiểm xóa theo FK. |
+| `@pytest.mark.hus_postgres` · đồng thời | Hai transaction tranh lượt pending/quota, gửi lại cùng request, chặn 429 ở cả hai giai đoạn, phục hồi sau gián đoạn, đổi scope hoặc xóa chat khi provider đang xử lý. Kiểm dữ liệu và số lượt gọi bằng mock. |
+| API và quyền | Hai tài khoản và hai phiên ẩn danh truy cập cách ly, cookie hết hạn, ID lạ, phân trang, feedback trùng và chuyển ngành/phiên bản. Kiểm 403/503 khác 429, và F2 tra trực tiếp có 0 trace khi không truy xuất. |
+| Dữ liệu được lưu | Dùng giá trị giả cho secret, MSSV, bảng điểm, raw rejected output và HTTP body. Xác nhận giá trị không xuất hiện trong DB, response hay log. Kiểm mỗi stage chỉ lưu metadata cho phép, giữ nguyên review/locator/hash trong citation. |
+| Demo độc lập | Chạy `--check`, các test API/UI offline và bộ QA 77 câu khi thiếu PostgreSQL. Kiểm in-memory có hạn dùng và Noop báo đúng khả năng lưu. |
+
+### 6.6. Các quyết định cần chốt trước migration
+
+1. **Phiên ẩn danh.** Đề xuất mặc định in-memory ở demo 8011 và chỉ bật
+   PostgreSQL cho phiên ẩn danh khi cần lưu qua lần khởi động lại. Chốt TTL.
+2. **Lịch sử Workspace.** Chọn khởi tạo lịch sử mới hay nhập JSON cũ. Chốt
+   thời hạn lưu, giới hạn số lượt và cách xử lý chat hết hạn.
+3. **Nội dung tự do và feedback.** Chốt kiểu câu hỏi được lưu khi luồng mở
+   công khai. Đề xuất feedback có mã lựa chọn và điểm, chưa có nhận xét tự do.
+4. **Quota.** Chốt cách đặt bucket theo hạn mức thực tế, số lượt/cửa sổ cục
+   bộ nếu áp dụng và cách operator mở lại khi thiếu thời điểm reset.

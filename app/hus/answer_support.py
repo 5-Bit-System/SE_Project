@@ -61,7 +61,7 @@ REQUEST_OPENING = re.compile(r'^(?:cho (?:em|minh|toi) (?:hoi|biet)|'
                              r'(?:em|minh|toi) muon hoi|ban cho (?:em|minh|toi) biet)\b')
 CAREER_QUESTION_SUBJECT = re.compile(
     r'^(?P<context>(?:(?:sau khi tot nghiep|tot nghiep|hoc xong|ra truong)\b.*?)?\s*)'
-    r'\bem (?=(?:co the )?(?:lam viec|lam o dau|lam nghe)\b)')
+    r'\bem (?=(?:(?:co the )?(?:lam viec|lam o dau|lam nghe)|hoc nganh)\b)')
 GREETING_CLAUSE = re.compile(r'^(?:xin )?chao(?: ban)?$')
 # Only explicit refusal of a bounded workplace request is presentation syntax.
 # Factual negation ("không có ...") and later affirmative objects stay active.
@@ -241,6 +241,24 @@ F3_CONTENT_EQUIVALENTS = {
     'ghep hai bang theo cot chung': 'phep noi',
     'ghep hai bang theo cot khoa chung': 'phep noi',
 }
+
+
+def _f3_named_topic_hits(hits, query, needed, required_context_ids, bodies, words):
+    """Select descriptions for named topics when they still cover every requirement."""
+    topic_phrases = {concept for concept in F3_CONTENT_EQUIVALENTS.values() if has(query, concept)}
+    topics = []
+    for hit in hits:
+        if type(hit.chunk.metadata.get('unit_index')) is not int:
+            continue
+        title = ' '.join(_tokens(_body(hit.chunk).split('\n', 1)[0]))
+        if (title and has(query, title)) or has(title, *topic_phrases):
+            topics.append(hit)
+    ids = {hit.chunk.chunk_id for hit in topics}
+    if (not topics or not required_context_ids <= ids
+            or not needed <= set().union(*(words[key] for key in ids))
+            or any(not any(has(bodies[key], phrase) for key in ids) for phrase in topic_phrases)):
+        return hits
+    return topics
 
 
 def _study_request_condition(condition, aliases, codes, hits):
@@ -436,11 +454,15 @@ def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
             continue
         domain_ids = {key for key, body in bodies.items() if has(body, *domain_phrases)}
         context_ids = former_name_ids | basis_ids | domain_ids | condition_ids
+        required_context_ids = context_ids
         needed = specific
-        if (group[0].chunk.dataset == 'f3' and group[0].chunk.metadata.get('field') == 'content'
-                and group[0].chunk.metadata.get('course_code') in codes
-                and not conditional_objects and not condition_requested
-                and not has(requested.removesuffix(' khong'), 'khong', 'chua', 'neu', 'khi', 'tru khi')):
+        f3_positive_content = (group[0].chunk.dataset == 'f3'
+                               and group[0].chunk.metadata.get('field') == 'content'
+                               and group[0].chunk.metadata.get('course_code') in codes
+                               and not conditional_objects and not condition_requested
+                               and not has(requested.removesuffix(' khong'),
+                                           'khong', 'chua', 'neu', 'khi', 'tru khi'))
+        if f3_positive_content:
             equivalent_query = ' ' + query + ' '
             for phrase, concept in F3_CONTENT_EQUIVALENTS.items():
                 alias = ' ' + phrase + ' '
@@ -449,7 +471,7 @@ def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
                 concept_ids = {key for key, body in bodies.items() if has(body, concept)}
                 if concept_ids:
                     equivalent_query = equivalent_query.replace(alias, ' ' + concept + ' ')
-                    context_ids |= concept_ids
+                    context_ids = context_ids | concept_ids
             needed = set(_tokens(equivalent_query)) - neutral
         if variant_enumeration:
             if any(not any(has(body, *VARIANT_BODY_PHRASES[v]) for body in bodies.values()) for v in variants):
@@ -478,6 +500,10 @@ def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
                 continue
         selected = [hit for hit in group if whole_fields or not needed or needed & words[hit.chunk.chunk_id]
                     or hit.chunk.chunk_id in context_ids]
+        if (f3_positive_content and needed and not whole_fields
+                and not has(requested, 'toan bo', 'day du', 'tat ca', 'tong quan', 'gioi thieu',
+                            'cac chu de', 'nhung chu de', 'chu de nao', 'chu de gi', 'gom nhung', 'gom cac')):
+            selected = _f3_named_topic_hits(selected, equivalent_query, needed, required_context_ids, bodies, words)
         # Render continuations in physical source order, rather than BM25 order.
         return tuple(sorted(selected, key=lambda h: h.chunk.metadata.get('locator', {}).get('start_char', 0)))
     return ()

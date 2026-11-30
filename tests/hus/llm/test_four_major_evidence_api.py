@@ -7,7 +7,10 @@ from fastapi.testclient import TestClient
 
 from app.hus.answering import HUSAnswerer
 from app.hus.demo import app
-from app.hus.rag_loader import HUSRAGData
+from app.hus.llm.contracts import HUSRewriteContext
+from app.hus.llm.evidence import build_bundle
+from app.hus.rag_loader import HUSRAGData, RAGDataError
+from app.schemas.hus import HUSQuestion
 from tests.hus.llm.test_pipeline import completion, transport
 
 MAJORS = [('mathematics', 'QD3565-2023'), ('mathematics_informatics', 'QD3567-2023'),
@@ -60,6 +63,41 @@ def test_new_f2_requests_preserve_canonical_response_with_model(client, monkeypa
     bundle = json.loads(json.loads(calls[0].content)['messages'][1]['content'])
     assert all(source['scope']['course_code'] == code for source in bundle['sources'])
     assert body['reply'].endswith(baseline['reply'])
+    if field == 'group_rules':
+        facts = body['hus_answer']['facts']
+        assert bundle['facts']['courses'] == facts['courses'] == facts['value']['courses']
+        assert 'courses' not in bundle['facts']['value']
+        assert facts['value']['course_count'] == len(facts['courses'])
+        assert [source['citation_id'] for source in bundle['sources']] == ['1', '2']
+
+
+@pytest.mark.parametrize('invalid_courses', ['empty', 'duplicate', 'unexpected_field', 'invalid_code', 'invalid_credits'])
+def test_group_listing_rejects_malformed_courses(answerer, invalid_courses):
+    question = HUSQuestion(question='Nhóm III có những học phần nào?', major='computer_science',
+                           version='QD3568-2023', allow_llm_rewrite=True)
+    answer = answerer.answer(question)
+    courses = answer.facts['courses']
+    row = courses[0]
+    invalid = {
+        'empty': [],
+        'duplicate': [*courses, row],
+        'unexpected_field': [{**row, 'private_note': 'keep out of the prompt'}],
+        'invalid_code': [{**row, 'course_code': 'not-a-course-code'}],
+        'invalid_credits': [{**row, 'credits': True}],
+    }[invalid_courses]
+    answer.facts['courses'] = invalid
+    answer.facts['value'].update(courses=invalid, course_count=len(invalid))
+    with pytest.raises(RAGDataError):
+        build_bundle(HUSRewriteContext(question=question, answer=answer, requested_model='mock'))
+
+
+def test_group_listing_rejects_conflicting_membership_snapshots(answerer):
+    question = HUSQuestion(question='Nhóm III có những học phần nào?', major='computer_science',
+                           version='QD3568-2023', allow_llm_rewrite=True)
+    answer = answerer.answer(question)
+    answer.facts['courses'] = answer.facts['courses'][1:]
+    with pytest.raises(RAGDataError):
+        build_bundle(HUSRewriteContext(question=question, answer=answer, requested_model='mock'))
 
 
 @pytest.mark.parametrize('question, major, version, allow_generated, lead', [

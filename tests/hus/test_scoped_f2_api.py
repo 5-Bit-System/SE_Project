@@ -78,6 +78,7 @@ def test_scoped_catalog_fact(client, scope, question, code, field, value):
     (MATH, "MAT2300 không được tính mấy TC?", {}),
     (MATH, "MAT2300 không tính bao nhiêu tín chỉ?", {}),
     (MATH, "MAT2300 không được tính bao nhiêu tín chỉ?", {"dataset": "f2", "field": "credits"}),
+    (MATH, "MAT2300 không có mấy tín chỉ?", {"dataset": "f2", "field": "course_info"}),
     (MATH_IT, "Tổng tín chỉ toàn khóa của chương trình Toán tin và CSDL mấy tc?", {}),
     (CS, "Giới thiệu ngành và cho biết MAT3550E mấy tc?", {}),
     (MATH_IT, "CSDL của ngành Khoa học dữ liệu mấy tc?", {}),
@@ -96,6 +97,37 @@ def test_new_phrasing_does_not_bypass_scope_or_field_guards(client, scope, quest
     assert answer["status"] in {"no_information", "needs_clarification"}
     assert not answer["facts"]
     assert not answer["citations"]
+
+
+@pytest.mark.parametrize("subject", ["MAT2300", "môn Đại số tuyến tính 1"])
+@pytest.mark.parametrize("wording", [
+    "{subject} nếu học lại thì có bao nhiêu tín chỉ?",
+    "{subject} có bao nhiêu tín chỉ khi được miễn thực hành?",
+    "{subject} có bao nhiêu tín chỉ nếu chỉ tính riêng phần lý thuyết?",
+    "{subject} có bao nhiêu tín chỉ khi quy đổi sang đơn vị học trình?",
+    "{subject} có bao nhiêu tín chỉ khi chuyển ngành?",
+    "{subject} có bao nhiêu tín chỉ khi học chương trình song bằng?",
+    "{subject} có bao nhiêu tín chỉ khi rút môn?",
+    "{subject} có 4 tín chỉ khi nào?",
+    "{subject} học trước môn nào nếu em học lại?",
+    "{subject} không có mấy tín chỉ?",
+    "{subject} không phải mấy tín chỉ?",
+    "{subject} không bao gồm mấy tín chỉ?",
+    "{subject} chưa được tính mấy TC?",
+])
+def test_basic_f2_keeps_course_conditions_and_negations(client, subject, wording):
+    answer = ask(client, MATH, wording.format(subject=subject))
+    assert answer["status"] in {"no_information", "needs_clarification"}
+    assert not answer["facts"]
+    assert not answer["citations"]
+
+
+@pytest.mark.parametrize("subject", ["MAT2300", "môn Đại số tuyến tính 1"])
+def test_basic_f2_confirmation_keeps_positive_credit_fact(client, subject):
+    answer = ask(client, MATH, f"{subject} có 4 tín chỉ đúng không?")
+    assert answer["status"] == "answered"
+    assert answer["facts"]["value"] == 4
+    assert answer["citations"]
 
 
 @pytest.mark.parametrize("question", [
@@ -174,6 +206,40 @@ def test_f3_phrasing_matches_a_specific_scoped_excerpt(client, scope, question, 
     blocked = ask(client, scope, question)
     assert blocked["diagnostic"]["code"] == "permission_required"
     assert not blocked["citations"]
+
+
+@pytest.mark.parametrize("policy", ["legacy", "focused"])
+@pytest.mark.parametrize("question", [
+    "Nội dung MAT3507 có dạy ghép hai bảng theo cột chung bằng SQL không?",
+    "Nội dung MAT3507: phép nối trong SQL là gì?",
+])
+def test_f3_specific_sql_topic_drops_background_without_cutting_its_quote(client, monkeypatch, policy, question):
+    monkeypatch.setenv("HUS_ANSWER_POLICY", policy)
+    answer = ask(client, CS, question, allow_generated_reference=True)
+    assert answer["status"] == "answered"
+    [citation] = answer["citations"]
+    assert citation["quote"].startswith("Truy vấn và phép nối\n")
+    assert "một–nhiều" in citation["quote"]
+    assert "Ví dụ minh họa" in citation["quote"]
+    assert citation["display_label"] == "kiến thức AI" and citation["open_url"] is None
+    assert citation["content_origin"] == "generated"
+    broader = ask(client, CS, "Nội dung MAT3507 gồm những chủ đề nào?", allow_generated_reference=True)
+    original = next(item for item in broader["citations"]
+                    if item["metadata"]["chunk_id"] == citation["metadata"]["chunk_id"])
+    assert citation == {**original, "citation_id": citation["citation_id"]}
+
+
+@pytest.mark.parametrize("question", [
+    "Nội dung MAT3507 gồm những chủ đề nào?",
+    "Nội dung MAT3507: phép nối và mô hình quan hệ.",
+    "Nội dung MAT3507 gồm những chủ đề nào? Có dạy ghép hai bảng theo cột chung bằng SQL không?",
+])
+def test_f3_broader_requests_keep_more_than_sql_topic(client, question):
+    answer = ask(client, CS, question, allow_generated_reference=True)
+    assert answer["status"] == "answered"
+    assert {"Mô hình quan hệ và khóa", "Truy vấn và phép nối"} <= {
+        citation["quote"].splitlines()[0] for citation in answer["citations"]
+    }
 
 
 @pytest.mark.parametrize(("scope", "question"), [

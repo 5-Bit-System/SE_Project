@@ -10,13 +10,20 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.hus.chat import HUSChatReply, chat
-from app.hus.demo_course_context import DemoQuestion, explicit_course_question, follow_up_field
+from app.hus.demo_course_context import (
+    DemoQuestion,
+    explicit_course_question,
+    explicit_major_question,
+    follow_up_field,
+)
 from app.hus.diagnostics import generation_diagnostic, log_block, model_error_message
 from app.hus.llm.auto import AutoLLMPolicy, AutoLLMUnavailable, auto_enabled
 from app.hus.llm.config import llm_rewrite_available
 from app.hus.llm.generation import generate_reply
 from app.hus.question_catalog import question_catalog
+from app.hus.question_routing import PROGRAM_FIELDS, question_intent, requested_program_fields
 from app.hus.rag_loader import RAGDataError
+from app.hus.retrieval import _tokens
 from app.hus.retrieval_config import HUSRetrievalSettings
 from app.hus.router import LABELS, support_router
 from app.hus.source_response import source_response
@@ -26,6 +33,7 @@ from app.services.hus_service import get_hus_answerer
 app = FastAPI(title="HUS RAG — demo local", docs_url=None, redoc_url=None)
 auto_policy = AutoLLMPolicy()
 STATIC = Path(__file__).resolve().parents[1] / "static"
+RESET_COURSE_CONTEXT = 'X-HUS-Reset-Course-Context'
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.include_router(support_router, prefix="/hus", tags=["hus"])
 
@@ -62,14 +70,22 @@ def config():
             'llm_quota_exhausted': auto_enabled() and auto_policy.quota_exhausted}
 
 
+def _program_question(request: HUSQuestion) -> bool:
+    return (request.dataset in {'auto', 'f2'} and request.course_code is None
+            and (request.field in PROGRAM_FIELDS or request.group_key is not None
+                 or bool(requested_program_fields(request.question))))
+
+
 @app.post("/hus/chat", response_model=HUSChatReply)
-def reply(payload: DemoQuestion):
+def reply(payload: DemoQuestion, response: Response):
     try:
         answerer = current_answerer()
         context = payload.course_context
         request = HUSQuestion.model_validate(payload.model_dump(exclude={'course_context'}))
         automatic = auto_enabled()
         field = follow_up_field(request, has_course_context=context is not None)
+        if major_question := explicit_major_question(request, field):
+            request, field = major_question, None
         if field and (context is None or (context.major, context.version) != (request.major, request.version)
                       or answerer.data.get_f2_course(context.course_code, major=context.major,
                                                      version=context.version) is None):
@@ -85,11 +101,24 @@ def reply(payload: DemoQuestion):
             result = auto_policy.reply(request, answerer) if automatic else chat(request, answerer)
         log_block((result.hus_answer.diagnostic if result.hus_answer else None)
                   or generation_diagnostic(result.generation))
+        answer = result.hus_answer
+        if answer:
+            program_answer = answer.dataset == 'f2' and not answer.facts.get('course_code') and (
+                answer.facts.get('program_id') or _program_question(request)
+            )
+            if answer.dataset == 'f1' or program_answer:
+                response.headers[RESET_COURSE_CONTEXT] = '1'
         return result
     except AutoLLMUnavailable as error:
         log_block(error.diagnostic)
+        # An explicit scope change also takes effect when Gemini is unavailable.
+        major_question = request.dataset == 'f1' or (
+            request.dataset == 'auto' and request.course_code is None and 'nganh' in _tokens(request.question)
+            and question_intent(request.question)[0] == 'f1'
+        )
+        headers = {RESET_COURSE_CONTEXT: '1'} if major_question or _program_question(request) else None
         raise HTTPException(502, {'diagnostic': error.diagnostic.model_dump(mode='json'),
-                                 'message': model_error_message(error.diagnostic)}) from None
+                                 'message': model_error_message(error.diagnostic)}, headers=headers) from None
     except RAGDataError:
         raise HTTPException(503, "Dữ liệu hỏi đáp chưa sẵn sàng.") from None
 

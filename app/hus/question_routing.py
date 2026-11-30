@@ -356,16 +356,38 @@ def scoped_f2_text(question: str) -> str:
     return ' '.join(_requested_clauses(question, extra_field_patterns=_SCOPED_F2_OBJECTS))
 
 
-def scoped_f2_has_unsupported_qualifier(question: str) -> bool:
+_CATALOG_LOOKUP_FRAMING = re.compile(
+    r'^neu (?:(?:em|minh|toi) )?(?:dang )?'
+    r'(?=(?:chuan bi (?:cho|hoc)|(?:chi )?(?:ghi|chep|tra cuu|doi chieu))\b)'
+)
+_PREREQUISITE_LOOKUP_FRAMING = re.compile(r'\btruoc khi (?=(?:hoc|dang ky|vao (?:mon|hoc))\b)')
+_NEGATED_CREDIT_COUNT = re.compile(
+    r'\b(?:khong|chua) (?:co(?: phai)?|phai|bao gom|(?:duoc )?(?:tinh|cong|cong nhan))'
+    r'(?: (?:la|co))?(?: (?:so|may|bao nhieu|\d+(?: \d+)?))? '
+    r'(?:tin chi|tc|tin(?=$| (?:nao|vay|a|the|nhi|ha)\b))\b'
+)
+
+
+def scoped_f2_has_unsupported_qualifier(
+    question: str, field: str | None = None, *, course_names: set[str] | None = None,
+) -> bool:
     """Identify conditions that require more than the recorded catalog field."""
     text = scoped_f2_text(question)
-    return has(text, 'neu', 'hoc lai', 'chuyen doi', 'chi tinh', 'rieng phan', 'don vi hoc trinh',
+    for name in sorted(course_names or (), key=len, reverse=True):
+        text = re.sub(r'\b' + re.escape(name) + r'\b', ' ', text)
+    if field in {'prerequisites', 'credits_and_prerequisites'}:
+        text = _PREREQUISITE_LOOKUP_FRAMING.sub('', text)
+    # Preparing for a course or writing a fact down does not change the lookup.
+    text = _CATALOG_LOOKUP_FRAMING.sub('', ' '.join(text.split()))
+    return has(text, 'neu', 'khi', 'hoc lai', 'hoc vuot', 'hoc cai thien', 'chuyen doi', 'quy doi',
+               'chi tinh', 'rieng phan', 'don vi hoc trinh',
                'khong tinh', 'khong duoc tinh',
                'mien thuc hanh', 'mien ly thuyet', 'mien tu hoc', 'mien mon', 'mien hoc phan', 'mien tin chi')
 
 
 def credit_count_negated(question: str) -> bool:
-    return has(scoped_f2_text(question), 'khong tinh', 'khong duoc tinh')
+    """Detect a negated credit claim, including how many, without consuming a question tag."""
+    return bool(_NEGATED_CREDIT_COUNT.search(scoped_f2_text(question)))
 
 
 def prerequisite_pair(question: str) -> tuple[str, str] | None:
