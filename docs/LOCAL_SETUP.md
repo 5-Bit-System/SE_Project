@@ -153,25 +153,29 @@ admin để giải quyết lỗi khởi động. Production có yêu cầu HTTPS
 
 ## 4. Chọn database
 
-### Database Neon đã có
+### PostgreSQL Docker local (Khuyên dùng khi chạy trên máy)
 
-Dùng chuỗi kết nối Neon trong cả hai biến URL của `.env`, giữ tham số TLS của
-provider (`sslmode=require`, có thể kèm `channel_binding=require`).
-Không cần khởi động Docker. Với database đã có catalog, không publish lại hoặc
-seed tài khoản chỉ để chạy app.
+Chạy PostgreSQL cục bộ (`127.0.0.1:5433`, DB `ai07`, `sslmode=disable`) cho tốc độ phản hồi dưới 50 ms và tránh lỗi timeout 20 giây do độ trễ mạng tới cloud.
 
-### PostgreSQL Docker mới
+**Cách nhanh (1 lệnh):** tạo `database/.env.docker` (nếu chưa có), đồng bộ 2 biến URL trong `.env`, bật container `se_hus_db`, chạy migration và publish đủ 4 khung chương trình HUS:
 
-Chỉ khi chọn Docker: tạo `database/.env.docker` từ `database/.env.example` nếu
-chưa có; thay mật khẩu và kiểm tra URL của file đó khớp `.env` gốc. Mẫu Docker
-mặc định dùng user `ai07`, host `127.0.0.1`, port `5433`, DB `ai07`,
-`sslmode=disable` thay cho `require` vì PostgreSQL local không bật TLS.
+```bash
+python -m database.tools.setup_local_db --sync-env
+```
+
+*(Thêm `--seed-admin` nếu muốn tạo luôn tài khoản quản trị dev trên DB local; dùng `--dry-run` để xem trước các bước mà không ghi file/DB).*
+
+**Cách chạy từng bước thủ công:** tạo `database/.env.docker` từ `database/.env.example` nếu chưa có, đổi mật khẩu và kiểm tra URL khớp `.env` gốc (`user=ai07`, `port=5433`, `sslmode=disable`):
 
 ```bash
 docker compose --env-file database/.env.docker -f database/docker-compose.yml up -d --wait
 ```
 
-Giữ nguyên volume đang dùng. Không chạy `docker compose down -v` để sửa lỗi app.
+Giữ nguyên volume đang dùng (`se_hus_pgdata`). Không chạy `docker compose down -v` để sửa lỗi app.
+
+### Database Neon cloud (Tùy chọn)
+
+Chỉ dùng khi cần kết nối DB Neon dùng chung của nhóm: giữ chuỗi kết nối Neon trong cả hai biến URL của `.env` với tham số TLS của provider (`sslmode=require`, có thể kèm `channel_binding=require`). Không cần khởi động Docker. Lưu ý: kết nối sang Neon ở vùng US có độ trễ mạng cao hơn đáng kể so với Docker local; với database đã có catalog, không publish lại hoặc seed tài khoản chỉ để chạy app.
 
 ## 5. Migration và catalog
 
@@ -183,16 +187,13 @@ python -m database.tools.migrate upgrade
 python -m database.tools.migrate current
 ```
 
-Head hiện tại: `hus_20261028_08 (head)`; cách in thứ tự nhãn có thể
-khác. Migration trước đó nối lịch sử cũ với auth; head hiện tại bổ sung kế hoạch học kỳ.
 Không chạy root Alembic, sửa `hus_alembic_version` hoặc dùng `stamp` để vượt lỗi.
 
-**Chỉ database mới/chưa có catalog:** sau migration, kiểm tra rồi publish nguồn
-HUS. Publisher không tự nạp `.env` nên dùng wrapper nạp file trong cùng tiến trình:
+**Chỉ database mới/chưa có catalog (hoặc sau khi cập nhật `database/data/hus_source.json`):** sau migration, kiểm tra rồi publish nguồn HUS. Cả `migrate` và `publish_catalogs` đều tự nạp `.env` gốc:
 
 ```bash
 python -m database.tools.publish_catalogs --dry-run
-python -c "from dotenv import load_dotenv; load_dotenv('.env'); from database.tools.publish_catalogs import main; main()"
+python -m database.tools.publish_catalogs
 ```
 
 Dry-run không kết nối/ghi DB. Lệnh thứ hai ghi catalog và active revisions vào
