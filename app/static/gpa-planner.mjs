@@ -78,6 +78,7 @@ function initPlanner() {
   const form = node('gpa-form');
   const ids = ['current', 'earned', 'target', 'total', 'counted', 'remaining', 'points'];
   const inputs = Object.fromEntries(ids.map(key => [key, node('gpa-' + key)]));
+  const useVnu = node('gpa-import');
   const presets = [...form.querySelectorAll('[data-gpa-target]')];
   const translated = new Map([...document.querySelectorAll('[data-gpa-en]')].map(el => [el, el.textContent]));
   const en = () => window.workspaceI18n.language === 'en';
@@ -86,7 +87,21 @@ function initPlanner() {
     minimumFractionDigits: 2, maximumFractionDigits, useGrouping: false,
   }).format(number);
 
-  let sessionKey = null;
+  let source = null, imported = false, hasVnuValues = false, sessionKey = null;
+
+  function currentSource() {
+    const current = units(source?.summary?.gpa4, 4, MAX_GPA);
+    const earned = units(source?.summary?.earnedCredits, 0, 9999);
+    return Number.isInteger(current) && Number.isInteger(earned) ? {current, earned} : null;
+  }
+
+  function sourceMessage() {
+    if (imported) return copy('Dùng GPA và tín chỉ tích lũy từ VNU. Bạn có thể nhập tổng tín chỉ chương trình.',
+      'Using GPA and earned credits from VNU. You can enter the program credit total.');
+    return currentSource()
+      ? copy('Nhập tay hoặc lấy số từ bảng điểm VNU đã lưu.', 'Enter values or use your saved VNU transcript.')
+      : copy('Bạn có thể nhập tay khi chưa có bảng điểm VNU.', 'You can enter values without a VNU transcript.');
+  }
 
   function render() {
     const values = Object.fromEntries(ids.map(key => [key, inputs[key].value]));
@@ -96,6 +111,9 @@ function initPlanner() {
     for (const preset of presets) {
       preset.setAttribute('aria-pressed', String(units(preset.dataset.gpaTarget, 2, 400) === target));
     }
+    useVnu.disabled = !currentSource();
+    node('gpa-source').textContent = sourceMessage();
+
     node('gpa-message').closest('.gpa-results').dataset.state = result.state;
     const messages = {
       waiting: copy('Nhập GPA hiện tại, mục tiêu và các tín chỉ để tính dự báo.',
@@ -134,22 +152,46 @@ function initPlanner() {
   }
 
   function reset() {
+    imported = false; hasVnuValues = false;
     ids.forEach(key => { inputs[key].value = ''; });
     inputs.target.value = format(3.6);
     render();
   }
 
-  form.addEventListener('input', render);
+  useVnu.addEventListener('click', () => {
+    const values = currentSource();
+    if (!values) return;
+    imported = true; hasVnuValues = true;
+    inputs.current.value = format(values.current / SCALE, 4);
+    inputs.earned.value = String(values.earned);
+    for (const key of ['counted', 'remaining', 'points']) inputs[key].value = '';
+    render();
+  });
+
+  form.addEventListener('input', event => {
+    if ([inputs.current, inputs.earned, inputs.total].includes(event.target)) {
+      imported = false;
+    }
+    render();
+  });
   form.addEventListener('submit', event => event.preventDefault());
   form.addEventListener('reset', event => { event.preventDefault(); reset(); });
   presets.forEach(preset => preset.addEventListener('click', () => {
     inputs.target.value = format(Number(preset.dataset.gpaTarget)); render();
   }));
+  document.addEventListener('workspace:portal-data', event => {
+    const latest = event.detail;
+    if (!latest && hasVnuValues) {
+      source = null; reset(); return;
+    }
+    source = latest;
+    render();
+  });
   document.addEventListener('workspace:account-change', event => {
     const account = event.detail;
     const next = account?.role === 'student' ? account.account_id + ':' + account.session_id : null;
     if (next !== sessionKey) {
-      sessionKey = next; reset();
+      sessionKey = next; source = null; reset();
     }
   });
   function translate() {
