@@ -49,6 +49,7 @@
   window.workspaceNavigate = target => {
     if (window.systemAuth?.account?.role === 'admin') return;
     if (target === 'tab-transcript') target = 'portal-dialog';
+    if (target === 'gpa-planner') target = 'tab-gpa';
     const selected = buttons.find(button => button.dataset.tab === target) || buttons[0];
     buttons.forEach(button => {
       const active = button === selected;
@@ -61,6 +62,12 @@
     if (location.hash !== `#${route}`) history.pushState(null, '', `#${route}`);
     document.getElementById('workspace-heading').textContent = selected.querySelector('.tab-label').firstChild.textContent;
     document.dispatchEvent(new CustomEvent('workspace:navigate', {detail: selected.dataset.tab}));
+    if (selected.dataset.tab === 'tab-gpa') {
+      document.dispatchEvent(new CustomEvent('workspace:gpa-open'));
+      requestAnimationFrame(() => {
+        document.getElementById('gpa-heading')?.focus({preventScroll: true});
+      });
+    }
   };
   buttons.forEach((button, index) => {
     button.addEventListener('click', () => window.workspaceNavigate(button.dataset.tab));
@@ -83,7 +90,8 @@
     }
     if (window.systemAuth?.account?.role === 'admin') return;
     if (route === 'transcript') history.replaceState(null, '', '#profile');
-    window.workspaceNavigate(['profile', 'transcript'].includes(route) ? 'portal-dialog' : `tab-${route || 'dashboard'}`);
+    const target = {profile: 'portal-dialog', transcript: 'portal-dialog', gpa: 'tab-gpa'};
+    window.workspaceNavigate(target[route] || `tab-${route || 'dashboard'}`);
   }
   window.addEventListener('popstate', restoreRoute);
   window.addEventListener('hashchange', restoreRoute);

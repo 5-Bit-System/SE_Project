@@ -55,7 +55,7 @@ def main():
         assert page.locator(".tab-panel.active").count() == 1
         page.wait_for_function("document.querySelectorAll('#analytics-trend .chart-point').length>0")
         assert page.locator('#tab-transcript, #dashboard-manual-plan').count() == 0
-        assert page.locator(".workspace-body > .tab-panel").count() == 5
+        assert page.locator(".workspace-body > .tab-panel").count() == 6
         assert page.evaluate("new Set([...document.querySelectorAll('[id]')].map(e=>e.id)).size === document.querySelectorAll('[id]').length")
         page.locator("#tab-btn-profile").click()
         page.wait_for_function("!document.getElementById('portal-profile').hidden")
@@ -80,7 +80,7 @@ def main():
         page.locator("#tab-btn-dashboard").click()
         assert "Study dashboard" in page.locator("#dashboard-content").inner_text()
         page.set_viewport_size({"width": 390, "height": 900})
-        for panel in ("tab-btn-dashboard", "tab-btn-profile", "tab-btn-rules", "tab-btn-recommend", "tab-btn-lookup"):
+        for panel in ("tab-btn-dashboard", "tab-btn-profile", "tab-btn-gpa", "tab-btn-rules", "tab-btn-recommend", "tab-btn-lookup"):
             page.locator(f"#{panel}").click()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), panel
             if panel in {"tab-btn-dashboard", "tab-btn-profile"}:

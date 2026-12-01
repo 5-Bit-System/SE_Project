@@ -30,6 +30,8 @@
     "Tổng quan học tập": "Your study overview",
     "Hồ sơ của tôi": "My profile",
     "Tài khoản và bảng điểm VNU": "Account and VNU transcript",
+    "Lập kế hoạch GPA": "GPA planner",
+    "Dự tính GPA mục tiêu": "Plan your target GPA",
     "Nhập điểm": "Enter grades",
     "Dữ liệu cho kế hoạch": "Data for your study plan",
     "Dữ liệu nhập tay và hội thoại chỉ dùng trong phiên. Hồ sơ VNU được lưu riêng theo tài khoản.": "Manual data and chat stay in this session. Your VNU profile is saved separately under your account.",
@@ -269,7 +271,7 @@
   try { if (localStorage.getItem(storageKey) === "en") language = "en"; } catch { /* Optional preference. */ }
   const originals = new WeakMap();
   const attributes = new WeakMap();
-  const skip = 'script,style,textarea,[data-course-code],.course-code-name,.table-course-code,#portal-dialog,#curriculum-reference,.portal-source,.portal-transcript-table td,.source-profile-value,#catalog-name-text,.chat-message:not([data-ui-copy])';
+  const skip = 'script,style,textarea,[data-course-code],.course-code-name,.table-course-code,#portal-dialog,#tab-gpa,[data-gpa-en],#curriculum-reference,.portal-source,.portal-transcript-table td,.source-profile-value,#catalog-name-text,.chat-message:not([data-ui-copy])';
 
   function translate(source) {
     if (language !== "en") return source;
@@ -343,7 +345,7 @@
       if (node.textContent !== output) node.textContent = output;
     }
     document.querySelectorAll('[placeholder],[aria-label],[title],[data-prompt]').forEach(node => {
-      if (node.closest('[data-course-code],.portal-transcript-table td,.chat-message:not([data-ui-copy])')) return;
+      if (node.closest('[data-course-code],#tab-gpa,.portal-transcript-table td,.chat-message:not([data-ui-copy])')) return;
       if (!attributes.has(node)) attributes.set(node, new Map());
       for (const key of ['placeholder', 'aria-label', 'title', 'data-prompt']) {
         if (node.hasAttribute(key)) updateValue(node, node.getAttribute(key), attributes.get(node), key, value => node.setAttribute(key, value));
