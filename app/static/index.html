@@ -26,6 +26,8 @@
   <link rel="stylesheet" href="/static/workspace.css">
   <link rel="stylesheet" href="/static/analytics.css">
   <script src="/static/analytics.js" type="module"></script>
+  <link rel="stylesheet" href="/static/gpa-planner.css">
+  <script src="/static/gpa-planner.mjs" type="module"></script>
   <link rel="stylesheet" href="/static/motion.css">
   <script src="/static/motion.js" defer></script>
   <link rel="stylesheet" href="/static/login-scene.css">
@@ -1562,6 +1564,44 @@
       <input id="portal-reauth-password" type="password" autocomplete="current-password" maxlength="512" required>
       <div class="portal-actions"><button type="submit" id="portal-reauth-submit" class="portal-button primary-action" data-portal-copy="reauthSubmit"></button><button type="button" id="portal-reauth-dismiss" class="portal-button" data-portal-copy="reauthDismiss"></button></div>
     </form>
+    <section id="gpa-planner" class="workspace-surface gpa-planner" aria-labelledby="gpa-heading">
+      <header class="gpa-heading">
+        <div>
+          <h3 id="gpa-heading" tabindex="-1" data-gpa-en="GPA target">GPA mục tiêu</h3>
+          <p data-gpa-en="Estimate the grades you need on your remaining credits.">Dự tính điểm cần đạt trên phần tín chỉ còn lại.</p>
+        </div>
+      </header>
+      <div class="gpa-grid">
+        <form id="gpa-form" novalidate autocomplete="off" aria-labelledby="gpa-heading">
+          <div class="gpa-fields">
+            <label><span data-gpa-en="Current GPA / 4">GPA hiện tại / 4</span><input id="gpa-current" type="text" inputmode="decimal" maxlength="6" placeholder="3,42"></label>
+            <label><span data-gpa-en="Earned program credits">Tín chỉ đã tích lũy</span><input id="gpa-earned" type="text" inputmode="numeric" maxlength="4" placeholder="92"></label>
+            <label><span data-gpa-en="Target GPA / 4">GPA mục tiêu / 4</span><input id="gpa-target" type="text" inputmode="decimal" maxlength="4" placeholder="3,60" value="3,60"></label>
+            <label><span data-gpa-en="Total program credits">Tổng tín chỉ chương trình</span><input id="gpa-total" type="text" inputmode="numeric" maxlength="4" placeholder="132"></label>
+          </div>
+          <details>
+            <summary data-gpa-en="Adjust GPA credits">Điều chỉnh tín chỉ tính GPA</summary>
+            <p data-gpa-en="Enter these separately if some program credits do not count toward GPA.">Nhập riêng nếu có tín chỉ trong chương trình không tính GPA.</p>
+            <div class="gpa-fields">
+              <label><span data-gpa-en="Credits already counted in GPA">Tín chỉ đã tính GPA</span><input id="gpa-counted" type="text" inputmode="numeric" maxlength="4"></label>
+              <label><span data-gpa-en="Future credits counted in GPA">Tín chỉ còn lại tính GPA</span><input id="gpa-remaining" type="text" inputmode="numeric" maxlength="4"></label>
+              <label class="gpa-points"><span data-gpa-en="Total grade points × credits (if known)">Tổng điểm nhân tín chỉ (nếu biết)</span><input id="gpa-points" type="text" inputmode="decimal" maxlength="10" aria-describedby="gpa-points-hint"></label>
+            </div>
+            <p id="gpa-points-hint" data-gpa-en="Fill in credits already counted in GPA. The weighted total may be at most four times those credits.">Nhập cả tín chỉ đã tính GPA. Tổng điểm không vượt quá bốn lần số tín chỉ đó.</p>
+          </details>
+        </form>
+        <section class="gpa-results" aria-labelledby="gpa-results-heading">
+          <div class="gpa-results-top"><h4 id="gpa-results-heading" data-gpa-en="Projection">Dự báo của bạn</h4><span id="gpa-estimate" class="gpa-estimate" hidden data-gpa-en="Estimate">Ước tính</span></div>
+          <p id="gpa-message" role="status"></p>
+          <dl id="gpa-metrics" hidden>
+            <div><dt data-gpa-en="Average needed on future GPA credits">GPA cần đạt trên phần còn lại</dt><dd id="gpa-needed">—</dd></div>
+            <div><dt data-gpa-en="Maximum final GPA">GPA tối đa</dt><dd id="gpa-maximum">—</dd></div>
+          </dl>
+          <p id="gpa-assumptions" class="gpa-assumptions"></p>
+          <p class="gpa-policy" data-gpa-en="A GPA projection. Graduation classification may depend on other academic requirements.">Đây là dự báo GPA. Hạng tốt nghiệp còn phụ thuộc các điều kiện học vụ khác.</p>
+        </section>
+      </div>
+    </section>
     <section id="portal-profile" hidden>
       <div class="profile-identity-strip"><div class="profile-emblem" aria-hidden="true">◎</div><div><p class="page-context" data-portal-copy="account"></p><h3 id="portal-identity"></h3><p id="portal-updated"></p></div><span class="subtle-tag" data-portal-copy="source"></span></div>
       <div class="profile-facts"><div><span data-portal-copy="name"></span><strong id="portal-name"></strong></div><div><span data-portal-copy="program"></span><strong id="portal-program"></strong></div><div><span data-portal-copy="cohort"></span><strong id="portal-cohort"></strong></div><div><span data-portal-copy="earnedCredits"></span><strong id="portal-earned-credits"></strong></div><div><span data-portal-copy="gpa4"></span><strong id="portal-gpa4"></strong></div></div>

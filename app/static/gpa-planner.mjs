@@ -66,3 +66,87 @@ export function projectGpa(values) {
     required: future ? Math.max(0, Math.ceil((threshold * credits - currentPoints) / future)) / SCALE : null,
   };
 }
+
+if (typeof document !== 'undefined') {
+  initPlanner();
+}
+
+function initPlanner() {
+  const node = id => document.getElementById(id);
+  const planner = node('gpa-planner');
+  if (!planner) return;
+  const form = node('gpa-form');
+  const ids = ['current', 'earned', 'target', 'total', 'counted', 'remaining', 'points'];
+  const inputs = Object.fromEntries(ids.map(key => [key, node('gpa-' + key)]));
+  const translated = new Map([...document.querySelectorAll('[data-gpa-en]')].map(el => [el, el.textContent]));
+  const en = () => window.workspaceI18n.language === 'en';
+  const copy = (vi, english) => en() ? english : vi;
+  const format = (number, maximumFractionDigits = 2) => new Intl.NumberFormat(copy('vi-VN', 'en-GB'), {
+    minimumFractionDigits: 2, maximumFractionDigits, useGrouping: false,
+  }).format(number);
+
+  let sessionKey = null;
+
+  function render() {
+    const values = Object.fromEntries(ids.map(key => [key, inputs[key].value]));
+    const result = projectGpa(values);
+    for (const key of ids) inputs[key].setAttribute('aria-invalid', String(result.invalid?.includes(key) || false));
+    node('gpa-message').closest('.gpa-results').dataset.state = result.state;
+    const messages = {
+      waiting: copy('Nhập GPA hiện tại, mục tiêu và các tín chỉ để tính dự báo.',
+        'Enter a current GPA, target and credits to see your projection.'),
+      invalid: copy('Kiểm tra các ô được đánh dấu. GPA từ 0 đến 4, tín chỉ là số nguyên.',
+        'Check the marked fields. GPA ranges from 0 to 4 and credits are whole numbers.'),
+      'points-need-credits': copy('Nhập tín chỉ đã tính GPA cùng tổng điểm nhân tín chỉ.',
+        'Enter credits already counted in GPA along with the weighted grade total.'),
+      'no-credits': copy('Chưa có tín chỉ tính GPA trong kịch bản này.', 'There are no GPA credits in this scenario.'),
+      reachable: copy('Có thể đạt mục tiêu theo kịch bản này.', 'This target is reachable in this scenario.'),
+      borderline: copy('Sát ngưỡng. Kết quả phụ thuộc số liệu chính xác và làm tròn.',
+        'Close to the target. The outcome depends on exact grades and rounding.'),
+      unreachable: copy('Mục tiêu vượt mức tối đa theo kịch bản này.', 'The target exceeds the maximum in this scenario.'),
+    };
+    const hasMetrics = 'maximum' in result;
+    node('gpa-message').textContent = messages[result.state];
+    node('gpa-metrics').hidden = !hasMetrics;
+    node('gpa-estimate').hidden = !hasMetrics || !(result.estimatedCounts || result.estimatedPoints);
+    const notes = [];
+    if (hasMetrics) {
+      node('gpa-needed').textContent = result.required === null ? '—' : format(result.required, 4);
+      node('gpa-maximum').textContent = format(result.maximum);
+      notes.push(result.future === 0
+        ? copy('Không còn tín chỉ tính GPA trong kịch bản này.', 'There are no future GPA credits in this scenario.')
+        : copy(
+          'Tính trên ' + result.past + ' tín chỉ đã có và ' + result.future + ' tín chỉ tương lai. Điểm cần đạt tính theo mốc GPA làm tròn hai chữ số.',
+          'Based on ' + result.past + ' past and ' + result.future + ' future GPA credits. The required average uses the GPA rounded to two decimals.',
+        ));
+      if (result.estimatedCounts) notes.push(copy('Đang dùng tiến độ chương trình cho số tín chỉ tính GPA còn thiếu.',
+        'Program progress fills in the missing GPA credit counts.'));
+      if (result.estimatedPoints) notes.push(copy('GPA hiện tại có thể đã được làm tròn.', 'The current GPA may already be rounded.'));
+      if (result.state === 'borderline') notes.push(copy('GPA tối đa trước khi làm tròn: ', 'Maximum GPA before rounding: ')
+        + format(result.unroundedMaximum, 4) + '.');
+    }
+    node('gpa-assumptions').textContent = notes.join(' ');
+  }
+
+  function reset() {
+    ids.forEach(key => { inputs[key].value = ''; });
+    inputs.target.value = format(3.6);
+    render();
+  }
+
+  form.addEventListener('input', render);
+  form.addEventListener('submit', event => event.preventDefault());
+  document.addEventListener('workspace:account-change', event => {
+    const account = event.detail;
+    const next = account?.role === 'student' ? account.account_id + ':' + account.session_id : null;
+    if (next !== sessionKey) {
+      sessionKey = next; reset();
+    }
+  });
+  function translate() {
+    for (const [el, vi] of translated) el.textContent = copy(vi, el.dataset.gpaEn);
+    render();
+  }
+  document.addEventListener('workspace:language-change', translate);
+  translate();
+}
