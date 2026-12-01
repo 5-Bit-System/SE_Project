@@ -78,6 +78,7 @@ function initPlanner() {
   const form = node('gpa-form');
   const ids = ['current', 'earned', 'target', 'total', 'counted', 'remaining', 'points'];
   const inputs = Object.fromEntries(ids.map(key => [key, node('gpa-' + key)]));
+  const presets = [...form.querySelectorAll('[data-gpa-target]')];
   const translated = new Map([...document.querySelectorAll('[data-gpa-en]')].map(el => [el, el.textContent]));
   const en = () => window.workspaceI18n.language === 'en';
   const copy = (vi, english) => en() ? english : vi;
@@ -90,7 +91,11 @@ function initPlanner() {
   function render() {
     const values = Object.fromEntries(ids.map(key => [key, inputs[key].value]));
     const result = projectGpa(values);
+    const target = units(values.target, 2, 400);
     for (const key of ids) inputs[key].setAttribute('aria-invalid', String(result.invalid?.includes(key) || false));
+    for (const preset of presets) {
+      preset.setAttribute('aria-pressed', String(units(preset.dataset.gpaTarget, 2, 400) === target));
+    }
     node('gpa-message').closest('.gpa-results').dataset.state = result.state;
     const messages = {
       waiting: copy('Nhập GPA hiện tại, mục tiêu và các tín chỉ để tính dự báo.',
@@ -136,6 +141,10 @@ function initPlanner() {
 
   form.addEventListener('input', render);
   form.addEventListener('submit', event => event.preventDefault());
+  form.addEventListener('reset', event => { event.preventDefault(); reset(); });
+  presets.forEach(preset => preset.addEventListener('click', () => {
+    inputs.target.value = format(Number(preset.dataset.gpaTarget)); render();
+  }));
   document.addEventListener('workspace:account-change', event => {
     const account = event.detail;
     const next = account?.role === 'student' ? account.account_id + ':' + account.session_id : null;
@@ -145,6 +154,8 @@ function initPlanner() {
   });
   function translate() {
     for (const [el, vi] of translated) el.textContent = copy(vi, el.dataset.gpaEn);
+    const presetsLabel = form.querySelector('[data-gpa-aria-en]');
+    presetsLabel.setAttribute('aria-label', copy('Mốc GPA tham chiếu', presetsLabel.dataset.gpaAriaEn));
     render();
   }
   document.addEventListener('workspace:language-change', translate);

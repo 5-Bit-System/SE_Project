@@ -1579,6 +1579,11 @@
             <label><span data-gpa-en="Target GPA / 4">GPA mục tiêu / 4</span><input id="gpa-target" type="text" inputmode="decimal" maxlength="4" placeholder="3,60" value="3,60"></label>
             <label><span data-gpa-en="Total program credits">Tổng tín chỉ chương trình</span><input id="gpa-total" type="text" inputmode="numeric" maxlength="4" placeholder="132"></label>
           </div>
+          <div class="gpa-presets" role="group" aria-label="Mốc GPA tham chiếu" data-gpa-aria-en="Reference GPA targets">
+            <button type="button" data-gpa-target="2.50" aria-pressed="false" data-gpa-en="Good · 2.50">Khá · 2,50</button>
+            <button type="button" data-gpa-target="3.20" aria-pressed="false" data-gpa-en="Very good · 3.20">Giỏi · 3,20</button>
+            <button type="button" data-gpa-target="3.60" aria-pressed="true" data-gpa-en="Excellent · 3.60">Xuất sắc · 3,60</button>
+          </div>
           <details>
             <summary data-gpa-en="Adjust GPA credits">Điều chỉnh tín chỉ tính GPA</summary>
             <p data-gpa-en="Enter these separately if some program credits do not count toward GPA.">Nhập riêng nếu có tín chỉ trong chương trình không tính GPA.</p>
@@ -1589,6 +1594,7 @@
             </div>
             <p id="gpa-points-hint" data-gpa-en="Fill in credits already counted in GPA. The weighted total may be at most four times those credits.">Nhập cả tín chỉ đã tính GPA. Tổng điểm không vượt quá bốn lần số tín chỉ đó.</p>
           </details>
+          <button type="reset" class="text-action gpa-reset" data-gpa-en="Reset entries">Xóa số đã nhập</button>
         </form>
         <section class="gpa-results" aria-labelledby="gpa-results-heading">
           <div class="gpa-results-top"><h4 id="gpa-results-heading" data-gpa-en="Projection">Dự báo của bạn</h4><span id="gpa-estimate" class="gpa-estimate" hidden data-gpa-en="Estimate">Ước tính</span></div>
