@@ -1,0 +1,156 @@
+.gpa-shortcut,
+.gpa-heading,
+.gpa-results-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.gpa-shortcut {
+  margin: 0 0 20px;
+  border-inline-start: 3px solid var(--accent-purple);
+}
+
+.gpa-shortcut h3,
+.gpa-heading h3,
+.gpa-results h4 { margin: 0; }
+
+.gpa-heading h3 { font-size: clamp(23px, 3vw, 32px); }
+#gpa-heading { scroll-margin-block-start: 100px; }
+
+.gpa-shortcut p,
+.gpa-heading p {
+  margin: 5px 0 0;
+  color: var(--text-muted);
+}
+
+.gpa-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 7px 12px;
+  border-radius: var(--radius-control);
+  background: var(--selected-surface);
+  color: var(--accent-purple);
+  font-weight: 600;
+}
+
+.gpa-link:hover { background: var(--hover-surface); }
+.gpa-planner { margin: 20px 0; }
+
+.gpa-source {
+  min-height: 1.4em;
+  margin: 12px 0 18px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.gpa-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  align-items: start;
+  gap: clamp(18px, 3vw, 32px);
+}
+
+.gpa-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.gpa-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.gpa-fields input {
+  width: 100%;
+  min-height: 46px;
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-control);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font: inherit;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gpa-fields input[aria-invalid="true"] { border-color: var(--accent-rose); }
+.gpa-points { grid-column: 1 / -1; }
+
+.gpa-presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.gpa-presets button {
+  min-height: 38px;
+  padding: 6px 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-card);
+  color: var(--text-main);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.gpa-presets button:hover,
+.gpa-presets button[aria-pressed="true"] { background: var(--selected-surface); }
+.gpa-presets button[aria-pressed="true"] { border-color: var(--accent-purple); color: var(--accent-purple); }
+.gpa-progress { margin: 16px 0; }
+.gpa-progress p { margin: 0 0 5px; }
+.gpa-progress progress { display: block; width: 100%; height: 9px; accent-color: var(--accent-primary); }
+.gpa-progress progress[hidden] { display: none; }
+
+.gpa-planner details {
+  margin-top: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.gpa-planner summary { cursor: pointer; color: var(--accent-purple); font-weight: 600; }
+.gpa-planner details p { color: var(--text-muted); font-size: var(--text-sm); }
+.gpa-reset { margin-top: 12px; }
+
+.gpa-results {
+  padding: clamp(14px, 2.5vw, 24px);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-surface);
+  background: var(--soft-surface);
+  overflow-wrap: anywhere;
+}
+
+.gpa-results[data-state="reachable"] { border-color: var(--accent-emerald); }
+.gpa-results[data-state="borderline"] { border-color: var(--accent-amber); }
+.gpa-results[data-state="reachable"] #gpa-message { color: var(--accent-emerald); }
+.gpa-results[data-state="borderline"] #gpa-message { color: var(--accent-amber); }
+.gpa-results #gpa-message { font-weight: 600; }
+.gpa-estimate {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--warning-bg);
+  color: var(--accent-amber);
+  font-size: var(--text-xs);
+}
+
+.gpa-results dl { margin: 12px 0; }
+.gpa-results dl div { border-top: 1px solid var(--border-subtle); padding: 12px 0; }
+.gpa-results dt { color: var(--text-muted); font-size: var(--text-sm); }
+.gpa-results dd {
+  margin: 3px 0 0;
+  color: var(--text-main);
+  font-size: clamp(24px, 3.6vw, 34px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.gpa-results .gpa-assumptions,
+.gpa-results .gpa-policy { color: var(--text-muted); font-size: var(--text-sm); }
+.gpa-policy { margin-bottom: 0; }
