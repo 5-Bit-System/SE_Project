@@ -127,6 +127,20 @@ function initPlanner() {
     useVnu.disabled = !currentSource() || Boolean(importRequest);
     node('gpa-source').textContent = sourceMessage();
 
+    const progress = result.progress;
+    node('gpa-progress').hidden = !progress;
+    if (progress) {
+      const {earned, total, remaining} = progress;
+      const bar = node('gpa-progress-bar');
+      bar.max = total; bar.value = Math.min(earned, total);
+      node('gpa-progress-label').textContent = copy(
+        'Đã tích lũy ' + earned + '/' + total + ' tín chỉ · còn ' + remaining,
+        earned + '/' + total + ' credits earned · ' + remaining + ' remaining',
+      );
+    }
+    inputs.counted.placeholder = Number.isInteger(units(values.earned, 0, 9999)) ? values.earned.trim() : '—';
+    inputs.remaining.placeholder = progress ? String(progress.remaining) : '—';
+
     node('gpa-message').closest('.gpa-results').dataset.state = result.state;
     const messages = {
       waiting: copy('Nhập GPA hiện tại, mục tiêu và các tín chỉ để tính dự báo.',
