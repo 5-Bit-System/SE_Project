@@ -60,6 +60,19 @@ def test_upsert_many_batches_and_uses_on_conflict_clauses() -> None:
     assert "ON CONFLICT (a, b) DO NOTHING" in executed[0]
 
 
+def test_upsert_many_delegates_when_upsert_is_monkeypatched(monkeypatch) -> None:
+    metadata = MetaData()
+    table = Table("curriculum_courses", metadata, Column("code", String, primary_key=True))
+    seen: list[str] = []
+
+    def fake_upsert(conn, target_table, row, keys):
+        seen.append(f"{target_table.name}:{row['code']}")
+
+    monkeypatch.setattr(tool, "_upsert", fake_upsert)
+    tool._upsert_many(None, table, [{"code": "MAT1001"}, {"code": "MAT1002"}], ("code",))
+    assert seen == ["curriculum_courses:MAT1001", "curriculum_courses:MAT1002"]
+
+
 def test_main_loads_root_dotenv_with_override_false(monkeypatch, tmp_path: Path) -> None:
     seen_dotenv: list[tuple[Path, bool]] = []
     activated: list[tuple[str, str]] = []

@@ -49,6 +49,9 @@ def _upsert(conn, table: Table, row: dict, keys: tuple[str, ...]) -> None:
     conn.execute(statement)
 
 
+_DEFAULT_UPSERT = _upsert
+
+
 def _upsert_many(
     conn,
     table: Table,
@@ -58,6 +61,10 @@ def _upsert_many(
     batch_size: int = UPSERT_BATCH_SIZE,
 ) -> None:
     if not rows:
+        return
+    if _upsert is not _DEFAULT_UPSERT:
+        for row in rows:
+            _upsert(conn, table, row, keys)
         return
     columns = tuple(rows[0].keys())
     for batch in _chunked(rows, batch_size):
