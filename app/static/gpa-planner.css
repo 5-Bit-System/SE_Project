@@ -154,3 +154,20 @@
 .gpa-results .gpa-assumptions,
 .gpa-results .gpa-policy { color: var(--text-muted); font-size: var(--text-sm); }
 .gpa-policy { margin-bottom: 0; }
+
+@media (max-width: 1020px) {
+  .gpa-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 540px) {
+  .gpa-shortcut, .gpa-heading { align-items: flex-start; flex-direction: column; }
+  .gpa-fields { gap: 10px; }
+}
+
+@media (max-width: 360px) {
+  .gpa-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gpa-presets button { transition: none; }
+}
