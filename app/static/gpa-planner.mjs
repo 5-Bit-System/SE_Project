@@ -87,7 +87,8 @@ function initPlanner() {
     minimumFractionDigits: 2, maximumFractionDigits, useGrouping: false,
   }).format(number);
 
-  let source = null, imported = false, hasVnuValues = false, sessionKey = null;
+  let source = null, imported = false, hasVnuValues = false, loadedDigest = null;
+  let importRequest = null, sessionKey = null, boundTotal = null;
 
   function currentSource() {
     const current = units(source?.summary?.gpa4, 4, MAX_GPA);
@@ -96,11 +97,23 @@ function initPlanner() {
   }
 
   function sourceMessage() {
-    if (imported) return copy('Dùng GPA và tín chỉ tích lũy từ VNU. Bạn có thể nhập tổng tín chỉ chương trình.',
-      'Using GPA and earned credits from VNU. You can enter the program credit total.');
-    return currentSource()
+    if (importRequest) return copy('Đang đối chiếu khung chương trình…', 'Checking the program curriculum…');
+    if (!imported) return currentSource()
       ? copy('Nhập tay hoặc lấy số từ bảng điểm VNU đã lưu.', 'Enter values or use your saved VNU transcript.')
       : copy('Bạn có thể nhập tay khi chưa có bảng điểm VNU.', 'You can enter values without a VNU transcript.');
+    if (loadedDigest !== source?.snapshot?.digest) {
+      return copy('Bảng điểm đã thay đổi. Bấm Dùng bảng điểm VNU để lấy số mới.',
+        'The transcript has changed. Use the VNU transcript again to get the latest values.');
+    }
+    if (boundTotal === 'draft_unverified') return copy(
+      'GPA và tín chỉ tích lũy từ VNU. Tổng tín chỉ theo khung đang rà soát.',
+      'GPA and earned credits from VNU. The curriculum credit total is under review.',
+    );
+    return boundTotal
+      ? copy('GPA và tín chỉ tích lũy từ VNU. Tổng tín chỉ theo khung đã chọn.',
+        'GPA and earned credits from VNU. Total credits from the selected curriculum.')
+      : copy('Dùng GPA và tín chỉ tích lũy từ VNU. Bạn có thể nhập tổng tín chỉ chương trình.',
+        'Using GPA and earned credits from VNU. You can enter the program credit total.');
   }
 
   function render() {
@@ -111,7 +124,7 @@ function initPlanner() {
     for (const preset of presets) {
       preset.setAttribute('aria-pressed', String(units(preset.dataset.gpaTarget, 2, 400) === target));
     }
-    useVnu.disabled = !currentSource();
+    useVnu.disabled = !currentSource() || Boolean(importRequest);
     node('gpa-source').textContent = sourceMessage();
 
     node('gpa-message').closest('.gpa-results').dataset.state = result.state;
@@ -151,26 +164,59 @@ function initPlanner() {
     node('gpa-assumptions').textContent = notes.join(' ');
   }
 
+  function cancelImport() {
+    importRequest?.abort();
+    importRequest = null;
+  }
+
   function reset() {
-    imported = false; hasVnuValues = false;
+    cancelImport();
+    imported = false; hasVnuValues = false; boundTotal = null; loadedDigest = null;
     ids.forEach(key => { inputs[key].value = ''; });
     inputs.target.value = format(3.6);
     render();
   }
 
-  useVnu.addEventListener('click', () => {
+  useVnu.addEventListener('click', async () => {
     const values = currentSource();
     if (!values) return;
-    imported = true; hasVnuValues = true;
+    cancelImport();
+    if (boundTotal) inputs.total.value = '';
+    imported = true; hasVnuValues = true; boundTotal = null;
     inputs.current.value = format(values.current / SCALE, 4);
     inputs.earned.value = String(values.earned);
     for (const key of ['counted', 'remaining', 'points']) inputs[key].value = '';
+    const digest = source?.snapshot?.digest;
+    loadedDigest = digest;
+    if (!digest) { render(); return; }
+
+    const controller = new AbortController();
+    importRequest = controller;
     render();
+    try {
+      const response = await fetch('/me/academic-program', {
+        credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
+      });
+      if (!response.ok) return;
+      const {binding, programs, snapshot_digest: responseDigest} = await response.json();
+      if (importRequest !== controller || digest !== responseDigest || binding?.verified !== true) return;
+      const match = programs?.find(item => item.program_id === binding.program_id
+        && item.catalog_revision === binding.catalog_revision);
+      if (Number.isSafeInteger(match?.total_credits) && match.total_credits > 0 && match.total_credits <= 9999) {
+        inputs.total.value = String(match.total_credits);
+        boundTotal = match.catalog_status || 'bound';
+      }
+    } catch {
+      // The manual form remains available when program binding can't be loaded.
+    } finally {
+      if (importRequest === controller) { importRequest = null; render(); }
+    }
   });
 
   form.addEventListener('input', event => {
     if ([inputs.current, inputs.earned, inputs.total].includes(event.target)) {
-      imported = false;
+      cancelImport();
+      imported = false; boundTotal = null;
     }
     render();
   });
@@ -184,6 +230,7 @@ function initPlanner() {
     if (!latest && hasVnuValues) {
       source = null; reset(); return;
     }
+    if (latest?.snapshot?.digest !== source?.snapshot?.digest) cancelImport();
     source = latest;
     render();
   });
