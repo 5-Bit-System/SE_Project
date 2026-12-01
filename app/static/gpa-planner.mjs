@@ -157,8 +157,8 @@ function initPlanner() {
         'Check the marked fields. GPA ranges from 0 to 4 and credits are whole numbers.'),
       'points-need-credits': copy('Nhập tín chỉ đã tính GPA cùng tổng điểm nhân tín chỉ.',
         'Enter credits already counted in GPA along with the weighted grade total.'),
-      'no-credits': copy('Chưa có tín chỉ tính GPA trong kịch bản này.', 'There are no GPA credits in this scenario.'),
-      reachable: copy('Có thể đạt mục tiêu theo kịch bản này.', 'This target is reachable in this scenario.'),
+      'no-credits': copy('Chưa có tín chỉ tính GPA trong kế hoạch này.', 'There are no GPA credits in this plan.'),
+      reachable: copy('Có thể đạt mục tiêu theo kế hoạch này.', 'This target is reachable with this plan.'),
       borderline: copy('Sát ngưỡng. Kết quả phụ thuộc số liệu chính xác và làm tròn.',
         'Close to the target. The outcome depends on exact grades and rounding.'),
     };
@@ -174,12 +174,12 @@ function initPlanner() {
       const band = referenceBand(result.maximum);
       node('gpa-warning-message').textContent = result.future
         ? copy(
-          `Theo kịch bản này, bạn không thể đạt GPA ${goal} kể cả khi tất cả học phần còn tính GPA đều đạt A+.`,
-          `In this scenario, a GPA of ${goal} is out of reach even with an A+ in every remaining course that counts toward GPA.`,
+          `Theo kế hoạch này, bạn không thể đạt GPA ${goal} kể cả khi tất cả học phần còn tính GPA đều đạt A+.`,
+          `With this plan, a GPA of ${goal} is out of reach even with an A+ in every remaining course that counts toward GPA.`,
         )
         : copy(
-          `Bạn không thể đạt GPA ${goal} trong kịch bản này vì không còn tín chỉ tính GPA.`,
-          `A GPA of ${goal} is out of reach in this scenario because there are no GPA credits remaining.`,
+          `Bạn không thể đạt GPA ${goal} trong kế hoạch này vì không còn tín chỉ tính GPA.`,
+          `A GPA of ${goal} is out of reach in this plan because there are no GPA credits remaining.`,
         );
       const label = band ? copy(` · ${band} theo GPA`, ` · ${band} by GPA`) : '';
       node('gpa-warning-maximum').textContent = format(result.maximum) + label;
@@ -193,7 +193,7 @@ function initPlanner() {
       node('gpa-maximum').textContent = format(result.maximum);
       if (!unreachable) {
         notes.push(result.future === 0
-          ? copy('Không còn tín chỉ tính GPA trong kịch bản này.', 'There are no future GPA credits in this scenario.')
+          ? copy('Không còn tín chỉ tính GPA trong kế hoạch này.', 'There are no future GPA credits in this plan.')
           : copy(
             'Tính trên ' + result.past + ' tín chỉ đã có và ' + result.future + ' tín chỉ tương lai. Điểm cần đạt tính theo mốc GPA làm tròn hai chữ số.',
             'Based on ' + result.past + ' past and ' + result.future + ' future GPA credits. The required average uses the GPA rounded to two decimals.',
