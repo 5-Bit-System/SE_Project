@@ -5,11 +5,11 @@ from urllib.parse import urlsplit
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect, sync_playwright
 
-from tests.frontend.auth_fixture import session_payload
+from tests.frontend.auth_fixture import EMPTY_PROFILE, session_payload
 from tests.frontend.presentation_fixture import common_route
 
 
-def test_gpa_shortcut_import_manual_override():
+def test_gpa_shortcut_import_manual_override_and_source_removal():
     profile = {
         "subject": "synthetic-only",
         "profile": {"program": "Khoa học dữ liệu", "cohort": "68"},
@@ -29,11 +29,15 @@ def test_gpa_shortcut_import_manual_override():
     requests = []
 
     def intercept(route):
+        nonlocal profile
         path = urlsplit(route.request.url).path
         if path == "/auth/session":
             route.fulfill(json=session_payload())
         elif path == "/me/profile":
             route.fulfill(json=profile)
+        elif path == "/me/portal-data" and route.request.method == "DELETE":
+            profile = EMPTY_PROFILE
+            route.fulfill(json={"deleted": True})
         elif path == "/me/academic-program":
             requests.append(route.request.method)
             route.fulfill(json={
@@ -84,5 +88,16 @@ def test_gpa_shortcut_import_manual_override():
         expect(page.locator("#gpa-estimate")).to_be_hidden()
         expect(page.locator("#gpa-maximum")).to_have_text("3,52")
 
+        # Edits to an imported scenario must still clear the source data on removal.
+        total.fill("130")
+        page.locator("#portal-delete").click()
+        page.locator("#portal-confirm button[type=submit]").click()
+        expect(current).to_have_value("")
+        expect(import_button).to_be_disabled()
+        current.fill("3.1")
+        page.locator("#gpa-earned").fill("50")
+        total.fill("120")
+        expect(page.locator("#gpa-progress-label")).to_contain_text("50/120")
+        expect(page.locator("#gpa-metrics")).to_be_visible()
         assert not errors
         browser.close()
