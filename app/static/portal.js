@@ -306,7 +306,10 @@
   });
   document.addEventListener('workspace:navigate', event => {
     if (event.detail === 'portal-dialog') openProfile();
-    else { requestedLetter = null; requestedYear = null; $('password').value = ''; $('reauth-password').value = ''; }
+    else {
+      if (event.detail === 'tab-gpa') openProfile();
+      requestedLetter = null; requestedYear = null; $('password').value = ''; $('reauth-password').value = '';
+    }
   });
   document.addEventListener('workspace:portal-refresh', () => openProfile());
   document.addEventListener('workspace:vnu-login', async event => {

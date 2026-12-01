@@ -48,8 +48,8 @@
 
   window.workspaceNavigate = target => {
     if (window.systemAuth?.account?.role === 'admin') return;
-    const openGpa = target === 'gpa-planner';
-    if (target === 'tab-transcript' || openGpa) target = 'portal-dialog';
+    if (target === 'tab-transcript') target = 'portal-dialog';
+    if (target === 'gpa-planner') target = 'tab-gpa';
     const selected = buttons.find(button => button.dataset.tab === target) || buttons[0];
     buttons.forEach(button => {
       const active = button === selected;
@@ -58,15 +58,16 @@
     });
     document.querySelectorAll('.tab-panel').forEach(panel => panel.classList.toggle('active', panel.id === selected.dataset.tab));
     document.documentElement.dataset.view = selected.dataset.tab;
-    const route = openGpa ? 'gpa' : selected.dataset.tab === 'portal-dialog' ? 'profile' : selected.dataset.tab.replace('tab-', '');
+    const route = selected.dataset.tab === 'portal-dialog' ? 'profile' : selected.dataset.tab.replace('tab-', '');
     if (location.hash !== `#${route}`) history.pushState(null, '', `#${route}`);
     document.getElementById('workspace-heading').textContent = selected.querySelector('.tab-label').firstChild.textContent;
     document.dispatchEvent(new CustomEvent('workspace:navigate', {detail: selected.dataset.tab}));
-    if (openGpa) requestAnimationFrame(() => {
-      const heading = document.getElementById('gpa-heading');
-      heading?.focus({preventScroll: true});
-      heading?.scrollIntoView({block: 'start'});
-    });
+    if (selected.dataset.tab === 'tab-gpa') {
+      document.dispatchEvent(new CustomEvent('workspace:gpa-open'));
+      requestAnimationFrame(() => {
+        document.getElementById('gpa-heading')?.focus({preventScroll: true});
+      });
+    }
   };
   buttons.forEach((button, index) => {
     button.addEventListener('click', () => window.workspaceNavigate(button.dataset.tab));
@@ -89,7 +90,7 @@
     }
     if (window.systemAuth?.account?.role === 'admin') return;
     if (route === 'transcript') history.replaceState(null, '', '#profile');
-    const target = {profile: 'portal-dialog', transcript: 'portal-dialog', gpa: 'gpa-planner'};
+    const target = {profile: 'portal-dialog', transcript: 'portal-dialog', gpa: 'tab-gpa'};
     window.workspaceNavigate(target[route] || `tab-${route || 'dashboard'}`);
   }
   window.addEventListener('popstate', restoreRoute);

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 from app.academic_policies import POLICY_VERSION
 from app.catalog import list_catalogs
-from app.catalog_contracts import digest
+from app.catalog_contracts import EXPECTED_PROGRAM_IDS, digest
 
 TALENT_PROGRAM_ID = "toan_hoc_tai_nang_7460101_2022"
 BINDING_SCHEMA_VERSION = 1
@@ -103,6 +103,21 @@ def options(saved: dict) -> dict:
                  "catalog_revision": catalog_fingerprint(catalog),
                  "catalog_status": catalog.program.catalog_status}
                 for catalog in list_catalogs()]
+    resolved_id = source_program(profile)
+    cohort = source_cohort(profile)
+    resolved = None
+    if resolved_id in EXPECTED_PROGRAM_IDS and cohort is not None:
+        match = next((item for item in programs if item["program_id"] == resolved_id), None)
+        if match is not None:
+            scope = source_scope(profile)
+            resolved = {
+                "binding_schema_version": BINDING_SCHEMA_VERSION,
+                "program_id": resolved_id, "cohort": cohort,
+                "catalog_revision": match["catalog_revision"],
+                "verified": True, "policy_version": POLICY_VERSION,
+                "confirmation_method": "portal_source_enrollment",
+                "source_scope": scope, "evidence_ref": f"portal-enrollment:{scope}",
+            }
     return {"programs": programs, "cohorts": list(range(67, current_cohort() + 1)),
             "suggested_program_id": source_program(profile),
             "program_candidates": source_program_candidates(profile),
@@ -111,7 +126,8 @@ def options(saved: dict) -> dict:
             "source_scope": source_scope(profile), "snapshot_digest": snapshot.get("digest"),
             "policy_version": POLICY_VERSION,
             "policy_source": "/academic-policy/vnu-3626-2022",
-            "binding": profile.get("academic_binding") if binding_current(profile) else None}
+            "binding": profile.get("academic_binding") if binding_current(profile) else None,
+            "resolved_binding": resolved}
 
 
 def confirm(saved: dict, *, program_id: str, cohort: int, expected_catalog_revision: str,

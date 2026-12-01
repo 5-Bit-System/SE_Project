@@ -38,7 +38,14 @@
 }
 
 .gpa-link:hover { background: var(--hover-surface); }
-.gpa-planner { margin: 20px 0; }
+.gpa-planner { margin: 0; }
+
+#gpa-import.is-ready {
+  border-color: var(--accent-purple);
+  background: var(--selected-surface);
+  color: var(--accent-purple);
+  font-weight: 600;
+}
 
 .gpa-source {
   min-height: 1.4em;
@@ -83,8 +90,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+.gpa-fields input::placeholder {
+  color: var(--text-muted);
+  opacity: 0.55;
+  font-style: italic;
+}
+
 .gpa-fields input[aria-invalid="true"] { border-color: var(--accent-rose); }
-.gpa-points { grid-column: 1 / -1; }
 
 .gpa-presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
 .gpa-presets button {
@@ -108,15 +120,6 @@
 .gpa-progress progress { display: block; width: 100%; height: 9px; accent-color: var(--accent-primary); }
 .gpa-progress progress[hidden] { display: none; }
 
-.gpa-planner details {
-  margin-top: 16px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-}
-
-.gpa-planner summary { cursor: pointer; color: var(--accent-purple); font-weight: 600; }
-.gpa-planner details p { color: var(--text-muted); font-size: var(--text-sm); }
 .gpa-reset { margin-top: 12px; }
 
 .gpa-results {
@@ -182,6 +185,16 @@
 
 .gpa-results .gpa-assumptions,
 .gpa-results .gpa-policy { color: var(--text-muted); font-size: var(--text-sm); }
+.gpa-transcript-note {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-inline-start: 3px solid var(--accent-purple);
+  border-radius: var(--radius-control);
+  background: var(--selected-surface);
+  color: var(--text-main);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
 .gpa-policy { margin-bottom: 0; }
 
 @media (max-width: 1020px) {
