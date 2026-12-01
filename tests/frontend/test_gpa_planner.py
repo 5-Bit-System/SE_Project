@@ -76,11 +76,20 @@ def test_gpa_shortcut_import_manual_override_and_source_removal():
         expect(page.locator("#gpa-message")).to_contain_text("Sát ngưỡng")
         expect(page.locator("#gpa-maximum")).to_have_text("3,60")
         expect(page.locator("#gpa-estimate")).to_be_visible()
+        warning = page.locator("#gpa-warning")
+        expect(warning).to_be_hidden()
         assert requests == ["GET", "GET"]
         assert page.locator("#gpa-planner").evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
 
+        current.fill("3,40")
+        expect(warning).to_be_visible()
+        expect(warning).to_contain_text("kể cả khi tất cả học phần còn tính GPA đều đạt A+")
+        expect(warning).to_contain_text("3,58 · Giỏi theo GPA")
+        expect(page.locator("#gpa-metrics")).to_be_hidden()
+
         page.get_by_role("button", name="Giỏi · 3,20").click()
         expect(page.locator("#gpa-message")).to_contain_text("Có thể đạt")
+        expect(warning).to_be_hidden()
         page.get_by_text("Điều chỉnh tín chỉ tính GPA", exact=True).click()
         page.locator("#gpa-counted").fill("80")
         page.locator("#gpa-remaining").fill("20")
@@ -99,5 +108,8 @@ def test_gpa_shortcut_import_manual_override_and_source_removal():
         total.fill("120")
         expect(page.locator("#gpa-progress-label")).to_contain_text("50/120")
         expect(page.locator("#gpa-metrics")).to_be_visible()
+        page.locator("#gpa-remaining").fill("0")
+        expect(warning).to_contain_text("không còn tín chỉ tính GPA")
+        expect(warning).not_to_contain_text("A+")
         assert not errors
         browser.close()
