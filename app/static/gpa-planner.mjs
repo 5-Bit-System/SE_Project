@@ -116,6 +116,14 @@ function initPlanner() {
         'Using GPA and earned credits from VNU. You can enter the program credit total.');
   }
 
+  function referenceBand(gpa) {
+    if (gpa >= 3.60) return copy('Xuất sắc', 'Excellent');
+    if (gpa >= 3.20) return copy('Giỏi', 'Very good');
+    if (gpa >= 2.50) return copy('Khá', 'Good');
+    if (gpa >= 2.00) return copy('Trung bình', 'Average');
+    return '';
+  }
+
   function render() {
     const values = Object.fromEntries(ids.map(key => [key, inputs[key].value]));
     const result = projectGpa(values);
@@ -153,22 +161,44 @@ function initPlanner() {
       reachable: copy('Có thể đạt mục tiêu theo kịch bản này.', 'This target is reachable in this scenario.'),
       borderline: copy('Sát ngưỡng. Kết quả phụ thuộc số liệu chính xác và làm tròn.',
         'Close to the target. The outcome depends on exact grades and rounding.'),
-      unreachable: copy('Mục tiêu vượt mức tối đa theo kịch bản này.', 'The target exceeds the maximum in this scenario.'),
     };
     const hasMetrics = 'maximum' in result;
-    node('gpa-message').textContent = messages[result.state];
-    node('gpa-metrics').hidden = !hasMetrics;
+    const unreachable = result.state === 'unreachable';
+    node('gpa-message').hidden = unreachable;
+    node('gpa-message').textContent = messages[result.state] ?? '';
+    node('gpa-warning').hidden = !unreachable;
+    node('gpa-metrics').hidden = !hasMetrics || unreachable;
     node('gpa-estimate').hidden = !hasMetrics || !(result.estimatedCounts || result.estimatedPoints);
+    if (unreachable) {
+      const goal = format(target / 100);
+      const band = referenceBand(result.maximum);
+      node('gpa-warning-message').textContent = result.future
+        ? copy(
+          `Theo kịch bản này, bạn không thể đạt GPA ${goal} kể cả khi tất cả học phần còn tính GPA đều đạt A+.`,
+          `In this scenario, a GPA of ${goal} is out of reach even with an A+ in every remaining course that counts toward GPA.`,
+        )
+        : copy(
+          `Bạn không thể đạt GPA ${goal} trong kịch bản này vì không còn tín chỉ tính GPA.`,
+          `A GPA of ${goal} is out of reach in this scenario because there are no GPA credits remaining.`,
+        );
+      const label = band ? copy(` · ${band} theo GPA`, ` · ${band} by GPA`) : '';
+      node('gpa-warning-maximum').textContent = format(result.maximum) + label;
+    } else {
+      node('gpa-warning-message').textContent = '';
+      node('gpa-warning-maximum').textContent = '';
+    }
     const notes = [];
     if (hasMetrics) {
       node('gpa-needed').textContent = result.required === null ? '—' : format(result.required, 4);
       node('gpa-maximum').textContent = format(result.maximum);
-      notes.push(result.future === 0
-        ? copy('Không còn tín chỉ tính GPA trong kịch bản này.', 'There are no future GPA credits in this scenario.')
-        : copy(
-          'Tính trên ' + result.past + ' tín chỉ đã có và ' + result.future + ' tín chỉ tương lai. Điểm cần đạt tính theo mốc GPA làm tròn hai chữ số.',
-          'Based on ' + result.past + ' past and ' + result.future + ' future GPA credits. The required average uses the GPA rounded to two decimals.',
-        ));
+      if (!unreachable) {
+        notes.push(result.future === 0
+          ? copy('Không còn tín chỉ tính GPA trong kịch bản này.', 'There are no future GPA credits in this scenario.')
+          : copy(
+            'Tính trên ' + result.past + ' tín chỉ đã có và ' + result.future + ' tín chỉ tương lai. Điểm cần đạt tính theo mốc GPA làm tròn hai chữ số.',
+            'Based on ' + result.past + ' past and ' + result.future + ' future GPA credits. The required average uses the GPA rounded to two decimals.',
+          ));
+      }
       if (result.estimatedCounts) notes.push(copy('Đang dùng tiến độ chương trình cho số tín chỉ tính GPA còn thiếu.',
         'Program progress fills in the missing GPA credit counts.'));
       if (result.estimatedPoints) notes.push(copy('GPA hiện tại có thể đã được làm tròn.', 'The current GPA may already be rounded.'));

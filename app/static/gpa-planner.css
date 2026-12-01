@@ -132,6 +132,35 @@
 .gpa-results[data-state="reachable"] #gpa-message { color: var(--accent-emerald); }
 .gpa-results[data-state="borderline"] #gpa-message { color: var(--accent-amber); }
 .gpa-results #gpa-message { font-weight: 600; }
+.gpa-warning {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  margin: 14px 0;
+  padding: 14px;
+  border-inline-start: 3px solid var(--accent-rose);
+  border-radius: var(--radius-control);
+  background: var(--danger-bg);
+  color: var(--accent-rose);
+}
+
+.gpa-warning-icon {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.gpa-warning p { margin: 0; line-height: 1.5; }
+.gpa-warning p + p { margin-top: 6px; }
+.gpa-warning-maximum strong { display: inline-block; margin-inline-start: 4px; }
+
 .gpa-estimate {
   padding: 3px 8px;
   border-radius: 999px;

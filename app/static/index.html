@@ -1611,7 +1611,19 @@
         </form>
         <section class="gpa-results" aria-labelledby="gpa-results-heading">
           <div class="gpa-results-top"><h4 id="gpa-results-heading" data-gpa-en="Projection">Dự báo của bạn</h4><span id="gpa-estimate" class="gpa-estimate" hidden data-gpa-en="Estimate">Ước tính</span></div>
-          <p id="gpa-message" role="status"></p>
+          <div role="status" aria-atomic="true">
+            <p id="gpa-message"></p>
+            <div id="gpa-warning" class="gpa-warning" hidden>
+              <span class="gpa-warning-icon" aria-hidden="true">!</span>
+              <div>
+                <p id="gpa-warning-message"></p>
+                <p class="gpa-warning-maximum">
+                  <span data-gpa-en="Highest possible GPA">GPA cao nhất có thể đạt</span>
+                  <strong id="gpa-warning-maximum"></strong>
+                </p>
+              </div>
+            </div>
+          </div>
           <dl id="gpa-metrics" hidden>
             <div><dt data-gpa-en="Average needed on future GPA credits">GPA cần đạt trên phần còn lại</dt><dd id="gpa-needed">—</dd></div>
             <div><dt data-gpa-en="Maximum final GPA">GPA tối đa</dt><dd id="gpa-maximum">—</dd></div>
