@@ -24,3 +24,25 @@ test('explicit GPA credits and grade points are separate from graduation progres
   assert.equal(result.estimatedPoints, false);
   assert.equal(result.progress.remaining, 40);
 });
+
+test('a precise half-hundredth rounds up and no remaining credits never divides by zero', () => {
+  const result = projectGpa({counted: '100', remaining: '0', points: '359,5', target: '3.60'});
+  assert.equal(result.maximum, 3.60);
+  assert.equal(result.state, 'borderline');
+  assert.equal(result.required, null);
+  const below = projectGpa({counted: '100', remaining: '0', points: '359.4999', target: '3.60'});
+  assert.equal(below.maximum, 3.59);
+  assert.equal(below.state, 'unreachable');
+});
+
+test('supports new students, impossible goals and invalid credits or grade totals', () => {
+  const first = projectGpa({earned: '0', total: '132', target: '3.20'});
+  assert.equal(first.maximum, 4);
+  assert.equal(first.state, 'reachable');
+  assert.equal(projectGpa({...example, current: '3.00'}).state, 'unreachable');
+  assert.equal(projectGpa({...example, current: '4.01'}).state, 'invalid');
+  assert.equal(projectGpa({...example, remaining: '1.5'}).state, 'invalid');
+  assert.equal(projectGpa({...example, counted: '20', points: '80.01'}).state, 'invalid');
+  assert.equal(projectGpa({...example, points: '1'}).state, 'points-need-credits');
+  assert.equal(projectGpa({counted: '0', remaining: '0', target: '3.20'}).state, 'no-credits');
+});
