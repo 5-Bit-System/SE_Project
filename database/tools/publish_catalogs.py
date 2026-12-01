@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
+from dotenv import load_dotenv
 from sqlalchemy import Engine, MetaData, Table, select, text
 from sqlalchemy.dialects.postgresql import insert
 
@@ -15,6 +16,7 @@ from app.models import Catalog
 from database.hus_db.catalog_builder import build_catalogs
 from database.hus_db.connection import connect
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path(__file__).resolve().parents[1] / "data" / "hus_source.json"
 NATURAL_KEYS = {
     "faculties": ("faculty_code",),
@@ -28,6 +30,15 @@ NATURAL_KEYS = {
 }
 
 
+UPSERT_BATCH_SIZE = 200
+
+
+def _chunked(rows: list[dict], size: int = UPSERT_BATCH_SIZE) -> list[list[dict]]:
+    if size < 1:
+        raise ValueError("Batch size must be at least 1")
+    return [rows[index : index + size] for index in range(0, len(rows), size)]
+
+
 def _upsert(conn, table: Table, row: dict, keys: tuple[str, ...]) -> None:
     statement = insert(table).values(**row)
     updates = {key: getattr(statement.excluded, key) for key in row if key not in keys}
@@ -36,6 +47,34 @@ def _upsert(conn, table: Table, row: dict, keys: tuple[str, ...]) -> None:
     else:
         statement = statement.on_conflict_do_nothing(index_elements=list(keys))
     conn.execute(statement)
+
+
+_DEFAULT_UPSERT = _upsert
+
+
+def _upsert_many(
+    conn,
+    table: Table,
+    rows: list[dict],
+    keys: tuple[str, ...],
+    *,
+    batch_size: int = UPSERT_BATCH_SIZE,
+) -> None:
+    if not rows:
+        return
+    if _upsert is not _DEFAULT_UPSERT:
+        for row in rows:
+            _upsert(conn, table, row, keys)
+        return
+    columns = tuple(rows[0].keys())
+    for batch in _chunked(rows, batch_size):
+        statement = insert(table).values(batch)
+        updates = {key: getattr(statement.excluded, key) for key in columns if key not in keys}
+        if updates:
+            statement = statement.on_conflict_do_update(index_elements=list(keys), set_=updates)
+        else:
+            statement = statement.on_conflict_do_nothing(index_elements=list(keys))
+        conn.execute(statement)
 
 
 def _mapped_rows(rows: list[dict], ids: dict[int, int]) -> list[dict]:
@@ -82,8 +121,7 @@ def publish_catalogs(engine: Engine, bundle: dict, catalogs: list[Catalog] | Non
         metadata = MetaData()
         tables = {name: Table(name, metadata, autoload_with=conn) for name in (*NATURAL_KEYS, "hus_catalog_revisions")}
         for name in ("faculties", "majors", "courses"):
-            for row in source[name]:
-                _upsert(conn, tables[name], row, NATURAL_KEYS[name])
+            _upsert_many(conn, tables[name], list(source[name]), NATURAL_KEYS[name])
         ids = {}
         catalog_by_id = {c.program.program_id: c for c in catalogs}
         from database.hus_db.catalog_builder import PROGRAM_IDS
@@ -106,18 +144,26 @@ def publish_catalogs(engine: Engine, bundle: dict, catalogs: list[Catalog] | Non
         program_by_id = {db_id: next(PROGRAM_IDS[(r["major_code"], r["cohort_year"], r["curriculum_version"])]
                                     for r in source["curricula"] if r["curriculum_id"] == source_id)
                          for source_id, db_id in ids.items()}
+        enriched_curriculum_courses = []
         for row in mapped["curriculum_courses"]:
             course = course_by_program[program_by_id[row["curriculum_id"]]][row["course_code"]]
             row["applicable_credits"] = course.credits
             row["counted_in_total"] = course.counted_in_total
             row["runtime_metadata"] = course.model_dump(mode="json")
             row["prerequisite_state"] = course.prerequisite_status
-            _upsert(conn, tables["curriculum_courses"], row, NATURAL_KEYS["curriculum_courses"])
+            enriched_curriculum_courses.append(row)
+        _upsert_many(
+            conn,
+            tables["curriculum_courses"],
+            enriched_curriculum_courses,
+            NATURAL_KEYS["curriculum_courses"],
+        )
         for name in ("course_prerequisites", "official_curriculum_groups", "official_curriculum_entries"):
-            for row in mapped[name]:
-                if name == "official_curriculum_entries":
+            batch_rows = mapped[name]
+            if name == "official_curriculum_entries":
+                for row in batch_rows:
                     row.pop("entry_id", None)
-                _upsert(conn, tables[name], row, NATURAL_KEYS[name])
+            _upsert_many(conn, tables[name], batch_rows, NATURAL_KEYS[name])
         revisions_table = tables["hus_catalog_revisions"]
         for source_row in source["curricula"]:
             program_id = PROGRAM_IDS[(source_row["major_code"], source_row["cohort_year"], source_row["curriculum_version"])]
@@ -164,6 +210,7 @@ def main() -> None:
         catalogs = build_catalogs(bundle)
         print(json.dumps({c.program.program_id: len(c.courses) for c in catalogs}, sort_keys=True))
         return
+    load_dotenv(PROJECT_ROOT / ".env", override=False)
     engine = connect()
     try:
         if args.activate:
