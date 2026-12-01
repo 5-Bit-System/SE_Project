@@ -1,12 +1,15 @@
 """F1/F2/F3 and basic conversation, with no course recommendation dependencies."""
 
+import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, PrivateAttr
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from app.hus.answering import HUSAnswerer, question_intent
+from app.hus.llm.contracts import HUSGeneration, HUSRewriteHandler
+from app.hus.llm.generation import generate_reply
 from app.hus.llm_answerer import generate_grounded_answer
-from app.hus.question_routing import CAREER_TERMS, has, requested_text
+from app.hus.question_routing import out_of_scope, unsupported_request
 from app.hus.retrieval import _tokens
 from app.schemas.hus import HUSAnswer, HUSQuestion
 
@@ -16,17 +19,13 @@ class HUSChatReply(BaseModel):
     mode: Literal["basic_chat", "hus_rag"]
     reply: str
     hus_answer: HUSAnswer | None = None
-    _generation_mode: str | None = PrivateAttr(default=None)
+    generation: HUSGeneration | None = Field(default=None, exclude_if=lambda value: value is None)
+    interpretation: HUSGeneration | None = Field(default=None, exclude_if=lambda value: value is None)
+    _generation_mode: Literal["grounded_llm", "extractive"] | None = PrivateAttr(default=None)
 
     @property
     def generation_mode(self) -> Literal["grounded_llm", "extractive"] | None:
-        if self._generation_mode is not None:
-            return self._generation_mode  # type: ignore[return-value]
-        if self.mode != "hus_rag" or self.hus_answer is None:
-            return None
-        if self.reply != self.hus_answer.reply:
-            return "grounded_llm"
-        return "extractive"
+        return self._generation_mode
 
 
 def basic_reply(question: str) -> str | None:
@@ -41,7 +40,8 @@ def basic_reply(question: str) -> str | None:
         return ('Đánh dấu “Cho phép kiến thức AI tham khảo” bên dưới ô nhập câu hỏi, '
                 'rồi chọn câu trong mục Tìm hiểu môn học. Bạn tự quyết định quyền này; '
                 'đổi ngành sẽ tắt lại. Nội dung AI không phải đề cương hay quy định đánh giá chính thức.')
-    if text in {"chao", "xin chao", "chao ban", "xin chao ban", "hi", "hello", "alo"}:
+    if (text in {"chao", "xin chao", "chao ban", "xin chao ban", "hi", "hello", "alo"}
+            or re.fullmatch(r'(?:xin )?chao(?: ban)? chuc (?:ban )?(?:mot )?ngay (?:tot lanh|vui ve)', text)):
         return "Chào bạn! Bạn muốn tìm hiểu về ngành học, chương trình đào tạo hay một học phần?"
     if text in {"cam on", "cam on ban", "thanks", "thank you", "ok cam on"}:
         return "Rất vui được giúp bạn. Bạn có thể hỏi tiếp về ngành học hoặc học phần."
@@ -57,43 +57,121 @@ def basic_reply(question: str) -> str | None:
     return None
 
 
-def chat(request: HUSQuestion, answerer: HUSAnswerer) -> HUSChatReply:
+def chat(request: HUSQuestion, answerer: HUSAnswerer, *,
+         rewriter: HUSRewriteHandler | None = None) -> HUSChatReply:
     if request.dataset == "auto" and request.course_code is None and request.field is None:
         reply = basic_reply(request.question)
         if reply is not None:
-            return HUSChatReply(mode="basic_chat", reply=reply)
-    dataset, _ = question_intent(request.question)
-    req_text = requested_text(request.question)
-    is_framework_groups = (
-        has(req_text, "khung chuong trinh", "khung dao tao")
-        and has(req_text, "khoi", "nhom", "cau truc", "phan bo", "chia thanh")
-        and not has(req_text, *CAREER_TERMS)
-    )
+            reply, generation = generate_reply(request, None, reply, rewriter=rewriter)
+            return HUSChatReply(mode="basic_chat", reply=reply, generation=generation)
+    route_question = getattr(answerer, "route_question", question_intent)
+    dataset, _ = route_question(request.question)
     decision_versions = {version for major, version in answerer.programs.values() if major == request.major}
-    if (
-        request.dataset == "auto"
-        and dataset == "f1"
-        and not is_framework_groups
-        and request.version in decision_versions
-        and not (request.version and answerer._matched_course_codes(request))
-    ):
+    match_codes = getattr(answerer, "_matched_course_codes", None)
+    if (request.dataset == "auto" and dataset == "f1" and request.version in decision_versions
+            and not (match_codes and match_codes(request))):
         # The selector's decision version belongs to F2/F3, not F1 source editions.
         request = request.model_copy(update={"version": None})
-    answer = answerer.answer(request)
-    reply = answer.reply
-    generation_mode: Literal["grounded_llm", "extractive"] = "extractive"
-    if answer.status == "answered":
-        llm_result = generate_grounded_answer(request, answerer, answer=answer)
-        if llm_result is not None:
-            if isinstance(llm_result, tuple):
-                llm_reply, llm_citations = llm_result
-            else:
-                llm_reply, llm_citations = llm_result, None
-            if llm_reply:
-                reply = llm_reply
-                generation_mode = "grounded_llm"
-            if llm_citations:
-                answer = answer.model_copy(update={"citations": llm_citations})
-    chat_reply = HUSChatReply(mode="hus_rag", reply=reply, hus_answer=answer)
-    chat_reply._generation_mode = generation_mode
-    return chat_reply
+    prepare = getattr(answerer, 'prepare_evidence', None)
+    if request.allow_llm_rewrite and callable(prepare):
+        plan = prepare(request)
+        evidence = plan.evidence
+        reply, generation = generate_reply(request, evidence, evidence.reply, rewriter=rewriter)
+        answer = plan.materialize()
+        if generation is None or not generation.used:
+            reply = answer.reply
+    else:
+        answer = answerer.answer(request)
+        reply, generation = generate_reply(request, answer, answer.reply, rewriter=rewriter)
+    return HUSChatReply(mode="hus_rag", reply=reply, hus_answer=answer, generation=generation)
+
+
+_DIFFICULTY_QUESTION = re.compile(
+    r"(?:(?P<subject>.+?) )?(?:co )?kho(?: lam)? (?:khong|k|ko|kh|hong|hok|ha|a)"
+)
+_STUDY_METHOD = (
+    re.compile(r"(?:(?:toi|minh|em) )?(?:(?:co the|nen|muon) )?(?:bat dau )?"
+               r"(?:hoc|on) (?P<subject>.+?) (?:nhu the nao|the nao|ra sao|tu dau)"),
+    re.compile(r"(?P<subject>.+?) (?:(?:co the|nen) )?(?:bat dau )?"
+               r"(?:hoc|on) (?:nhu the nao|the nao|ra sao|tu dau)"),
+)
+_COURSE_REFERENCE = re.compile(r"(?:mon|hoc phan) (?:nay|do|day)")
+_GEMINI_IDENTITY = re.compile(
+    r"ban (?:la|co phai(?: la)?|co dung|dung) gemini(?: (?:a|ha|khong|k|ko|dung khong))?"
+)
+
+
+def _workspace_course_guidance(request: HUSQuestion, answerer: HUSAnswerer) -> HUSChatReply | None:
+    if request.dataset != "auto" or request.field is not None or request.group_key is not None:
+        return None
+    text = " ".join(_tokens(request.question))
+    difficulty = _DIFFICULTY_QUESTION.fullmatch(text)
+    match = difficulty or _STUDY_METHOD[0].fullmatch(text) or _STUDY_METHOD[1].fullmatch(text)
+    if not match or out_of_scope(request.question) or unsupported_request(request.question):
+        return None
+
+    subject = match['subject'] or ''
+    if _COURSE_REFERENCE.fullmatch(subject):
+        subject = ''
+    if request.allow_generated_reference:
+        result = chat(request.model_copy(update={'question': f'Nội dung học phần {subject}'.strip()}), answerer)
+        answer = result.hus_answer
+        if answer.status == 'answered':
+            introduction = (
+                'Độ khó tùy vào nền tảng của bạn. Nguồn đang tra cứu chưa đánh giá độ khó. '
+                'Bạn có thể xem các chủ đề dưới đây để biết phần nào cần ôn trước.'
+                if difficulty else
+                'Bạn có thể bắt đầu bằng phần tổng quan bên dưới. Chọn một chủ đề nền tảng, '
+                'thử làm lại ví dụ bằng tay, rồi làm một bài tương tự để kiểm tra mình đã hiểu chưa.'
+            )
+            result.reply = introduction + '\n\n' + result.reply
+            return result
+        if not answer.diagnostic or answer.diagnostic.code != 'retrieval_empty':
+            return result
+
+    result = chat(request.model_copy(update={
+        'question': subject or 'Thông tin học phần', 'dataset': 'f2', 'field': 'course_info',
+    }), answerer)
+    if result.hus_answer.status == 'answered':
+        introduction = (
+            'Nguồn hiện có cho biết thông tin học phần dưới đây. '
+            'Chỉ dựa vào số tín chỉ thì chưa thể kết luận môn dễ hay khó.'
+            if difficulty else
+            'Mình có thông tin về học phần trong khung chương trình. '
+            'Để lên kế hoạch học từng chủ đề, bạn có thể đối chiếu thêm đề cương hoặc tài liệu giảng viên cung cấp.'
+        )
+        result.reply = introduction + '\n\n' + result.reply
+    return result
+
+
+def workspace_chat(request: HUSQuestion, answerer: HUSAnswerer) -> HUSChatReply:
+    if (request.dataset == 'auto' and request.field is None and request.course_code is None
+            and request.group_key is None and _GEMINI_IDENTITY.fullmatch(" ".join(_tokens(request.question)))):
+        return HUSChatReply(
+            mode='basic_chat',
+            reply=('Mình là Trợ lý HUS. Khi bạn bật tùy chọn Gemini, '
+                   'Gemini có thể giúp diễn đạt câu trả lời dựa trên dữ liệu và dẫn chứng của HUS.'),
+        )
+    guidance = _workspace_course_guidance(request, answerer)
+    if guidance is not None:
+        return guidance
+    result = chat(request, answerer)
+    answer = result.hus_answer
+    if answer is None or answer.status != "answered":
+        return result
+    # Workspace sends the user's choice explicitly. An opt-out must not fall
+    # through to the legacy automatic provider used by older API callers.
+    if 'allow_llm_rewrite' in request.model_fields_set:
+        mode = "grounded_llm" if result.generation and result.generation.used else "extractive"
+        result._generation_mode = mode
+        return result
+    result._generation_mode = "extractive"
+    grounded = generate_grounded_answer(request, answerer, answer=answer)
+    if grounded is not None:
+        reply, citations = grounded if isinstance(grounded, tuple) else (grounded, None)
+        if reply:
+            result.reply = reply
+            result._generation_mode = "grounded_llm"
+        if citations:
+            result.hus_answer = answer.model_copy(update={"citations": citations})
+    return result

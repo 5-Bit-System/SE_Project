@@ -127,6 +127,7 @@ def options(saved: dict) -> dict:
     profile = saved.get("profile") or {}
     snapshot = saved.get("snapshot") or {}
     programs = [{"program_id": catalog.program.program_id, "name": catalog.program.name,
+                 "total_credits": catalog.program.total_credits,
                  "catalog_revision": catalog_fingerprint(catalog),
                  "catalog_status": catalog.program.catalog_status}
                 for catalog in list_catalogs()]

@@ -249,7 +249,11 @@
     if (!errorKey && $('reauth').hidden) status(profile.latest_collection?.save_status === 'retained' ? '' : profile.snapshot ? 'saved' : 'empty', profile.latest_collection?.save_status === 'retained' ? 'incomplete_snapshot' : '');
     document.dispatchEvent(new CustomEvent('workspace:portal-data', {detail: {
       snapshot: result.snapshot, fetched_at: result.fetched_at, latest_collection: result.latest_collection,
-      profile: {program: result.profile?.program, cohort: result.profile?.cohort}
+      profile: {program: result.profile?.program, cohort: result.profile?.cohort},
+      summary: {
+        gpa4: sourceSummaryValue(result.snapshot?.source_summary, 'Điểm trung bình tích lũy hệ 4'),
+        earnedCredits: sourceSummaryValue(result.snapshot?.source_summary, 'Tổng tín chỉ tích lũy'),
+      },
     }}));
     clearTimeout(expiryTimer);
     if (Number.isFinite(result.expires_in)) expiryTimer = setTimeout(() => window.systemAuth?.refresh().catch(() => {}), result.expires_in * 1000);

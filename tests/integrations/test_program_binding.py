@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.academic_policies import POLICY_VERSION
 from app.auth import portal as account_portal
+from app.catalog import load_catalog
 from app.integrations.daotao import runtime, store
 from app.integrations.daotao.snapshot import PortalFailure
 from app.main import app
@@ -99,6 +100,11 @@ def test_two_accounts_keep_different_programs_cohorts_and_completed_facts(client
         assert owner not in client.writes  # Reading/suggesting never confirms automatically.
         response = client.post("/me/academic-program", json=body)
         assert response.status_code == 200
+        setup = client.get("/me/academic-program").json()
+        bound = setup["binding"]
+        option = next(item for item in setup["programs"] if item["program_id"] == bound["program_id"])
+        assert option["catalog_revision"] == bound["catalog_revision"]
+        assert option["total_credits"] == load_catalog(program).program.total_credits
         context = client.get(f"/me/academic-context?program_id={program}").json()
         assert context["status"] == "ready"
         assert context["completed_course_codes"] == expected
