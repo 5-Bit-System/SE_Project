@@ -327,8 +327,12 @@
     const labels = {required: copy('Bắt buộc', 'Required'), elective: copy('Tự chọn', 'Elective'), required_excluded: copy('Bắt buộc', 'Required'), graduation: copy('Tốt nghiệp', 'Graduation')};
     meta.append(el('span', credits(course.credits), 'course-status-badge'), el('span', labels[course.requirement_type] || '', 'course-status-badge'));
     if (course.is_retake) meta.append(el('span', copy('Học lại (điểm F)', 'Retake (grade F)'), 'course-status-badge course-status-retake'));
+    if (course.is_improvable === true) meta.append(el('span', copy('Có thể cải thiện (D/D+)', 'Improvable (D/D+)'), 'course-status-badge course-status-improvable'));
     node.append(meta);
     const reasons = el('ul', undefined, 'course-status-reasons');
+    if (state === 'completed' && course.is_improvable === true) {
+      reasons.append(el('li', copy('Học phần đạt điểm D/D+; theo quy chế VNU, có thể đăng ký học cải thiện để nâng GPA.', 'Completed with grade D/D+; under VNU policy, you may retake to improve your GPA.')));
+    }
     if (state === 'blocked') course.reasons.forEach(reason => {
       const item = el('li');
       if (reason.kind === 'missing_prerequisites') {

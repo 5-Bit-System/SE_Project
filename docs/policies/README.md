@@ -24,8 +24,9 @@ Phần được triển khai trong `app/academic_policies.py`:
   K67 trở đi. Nguồn/cohort và chương trình vẫn phải được chủ tài khoản xác nhận.
 
 Các phần chưa tự quyết định: R/miễn/chuyển đổi không có đủ căn cứ, mã có hậu tố,
-tương đương khác mã, điều kiện tốt nghiệp hoặc hiệu lực các văn bản sửa đổi
-chưa được đối chiếu. PDF này không thay việc xác nhận tính áp dụng CTĐT.
+tương đương khác mã, các điều kiện tốt nghiệp ngoài mốc GPA tích lũy >= 2,00
+hệ chuẩn tại Điều 46(1)(d) hoặc hiệu lực các văn bản sửa đổi chưa được đối chiếu.
+PDF này không thay việc xác nhận tính áp dụng CTĐT.
 Đợt tích hợp hiện tại chỉ dùng bốn catalog HUS đang có. Toán tài năng và các
 phần tra cứu mở rộng của nhánh nguồn chưa được đưa vào runtime này.
 
@@ -43,3 +44,12 @@ host; không tự gọi URL suy đoán. Không thay đổi điểm hoặc hồ s
 Đây là hợp đồng cho bố cục portal hiện tại, không chứng nhận mọi bố cục VNU
 trong tương lai. Bất kỳ kiểm tra nào không đạt đều giữ `completeness=unknown`
 và không được ghi đè snapshot cũ khi dữ liệu thay đổi.
+
+## Ngưỡng GPA (`GPA_GATE_POLICY_VERSION = "vnu-gpa-gate-v1"`)
+
+Chính sách ngưỡng GPA được khai báo trong [app/academic_policies.py](../../app/academic_policies.py) với phiên bản `GPA_GATE_POLICY_VERSION = "vnu-gpa-gate-v1"`:
+
+- **Ngưỡng tốt nghiệp `2,00` (`verified=true`):** đã xác minh chính thức theo **Điều 46.1.d Quyết định 3626/QĐ-ĐHQGHN**, trang PDF 48 (`docs/policies/vnu_3626_2022.pdf#page=48`), áp dụng cho chương trình đào tạo **hệ chuẩn**.
+- **Ngưỡng khóa luận tốt nghiệp (`verified=false`, tùy chỉnh, mặc định `2,70`):** không cố định trong Quyết định 3626/QĐ-ĐHQGHN mà do Khoa công bố hàng năm theo **Hướng dẫn 3585/HD-ĐHKHTN** và mục hỏi-đáp Khoa Toán - Cơ - Tin học (`mim.hus.vnu.edu.vn/vi/cauhoi`). Do đó ngưỡng khóa luận giữ `verified=false`, cho phép người dùng tự nhập lại qua tham số tùy chọn `thesis_min_gpa4` trên `GET /me/gpa-outlook`, `POST /me/gpa-what-if`, `POST /me/recommendations` và ô nhập `#gpa-thesis-threshold` trên `#tab-gpa`.
+
+Các ngưỡng này chỉ mang tính cảnh báo/tư vấn, không chặn cứng đăng ký học phần hay điều kiện xét học vụ. Xem [thiết kế GPA gate và cải thiện điểm](../GPA_GATE_AND_IMPROVEMENT.md).

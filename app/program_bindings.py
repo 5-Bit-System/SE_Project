@@ -126,11 +126,16 @@ def binding_current(profile: dict) -> bool:
 def options(saved: dict) -> dict:
     profile = saved.get("profile") or {}
     snapshot = saved.get("snapshot") or {}
+    catalogs = list_catalogs()
     programs = [{"program_id": catalog.program.program_id, "name": catalog.program.name,
                  "total_credits": catalog.program.total_credits,
                  "catalog_revision": catalog_fingerprint(catalog),
                  "catalog_status": catalog.program.catalog_status}
-                for catalog in list_catalogs()]
+                for catalog in catalogs]
+    resolved_id = resolved_program(profile)
+    resolved_catalog = next((catalog for catalog in catalogs
+                             if catalog.program.program_id == resolved_id), None)
+    resolved = source_binding(profile, resolved_catalog) if resolved_catalog else None
     return {"programs": programs, "cohorts": list(range(67, current_cohort() + 1)),
             "suggested_program_id": source_program(profile),
             "program_candidates": source_program_candidates(profile),
@@ -139,7 +144,8 @@ def options(saved: dict) -> dict:
             "source_scope": source_scope(profile), "snapshot_digest": snapshot.get("digest"),
             "policy_version": POLICY_VERSION,
             "policy_source": "/academic-policy/vnu-3626-2022",
-            "binding": profile.get("academic_binding") if binding_current(profile) else None}
+            "binding": profile.get("academic_binding") if binding_current(profile) else None,
+            "resolved_binding": resolved}
 
 
 def confirm(saved: dict, *, program_id: str, cohort: int, expected_catalog_revision: str,

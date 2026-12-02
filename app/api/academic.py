@@ -10,6 +10,8 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -19,7 +21,12 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.academic_context import AcademicContextError, build_context, require_ready
-from app.academic_policies import POLICIES
+from app.academic_policies import (
+    GPA_GATE_POLICY_VERSION,
+    POLICIES,
+    gpa_gate_view,
+    gpa_gates,
+)
 from app.api.portal import safe_call, session
 from app.auth import portal as account_portal
 from app.auth import repository as auth_repository
@@ -32,7 +39,17 @@ from app.models import RankingWeights, RecommendationRequest, StructuredPreferen
 from app.program_bindings import ProgramBindingError, resolved_program, source_binding
 from app.program_bindings import confirm as confirm_program
 from app.program_bindings import options as program_options
-from app.progress import calculate_progress
+from app.progress import calculate_progress, counts_toward_total
+from app.recommendation.gpa_improvement import (
+    LETTER_UNITS,
+    SCALE,
+    GpaAttempt,
+    GpaOutlook,
+    build_ledger,
+    gate_status,
+    solve_outlook,
+)
+from app.recommendation.gpa_improvement import what_if as gpa_what_if
 from app.recommendation.llm import configured_adapters
 from app.rules import _prepare_selection_context, evaluate_eligibility
 from app.schemas.advisor import AdvisorMessage, AdvisorRequest
@@ -106,6 +123,7 @@ class AcademicOperation(AcademicQuery):
     intent_version: int | None = Field(default=None, ge=0, strict=True)
     reset_intent: bool = Field(default=False, strict=True)
     include_narrative: bool = Field(default=False, strict=True)
+    thesis_min_gpa4: float | None = Field(default=None, ge=0.01, le=4.0)
 
 
 def parse_query(request: Request) -> AcademicQuery:
@@ -361,6 +379,206 @@ async def eligibility(request: Request):
     return {**result, "context_revision": context["revision"]}
 
 
+class GpaOutlookQuery(AcademicQuery):
+    target: Decimal = Field(default=Decimal("3.60"), allow_inf_nan=False)
+    future_credits: int | None = Field(default=None, ge=0, le=300)
+    improve_failed: bool = Field(default=True)
+    thesis_min_gpa4: Decimal | None = Field(
+        default=None, ge=Decimal("0.01"), le=Decimal("4.00"), allow_inf_nan=False
+    )
+
+
+class FuturePinnedInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(min_length=1, max_length=32)
+    name: str = Field(default="", max_length=200)
+    credits: int = Field(ge=1, le=30)
+    letter: str = Field(min_length=1, max_length=4)
+
+
+class GpaWhatIfRequest(AcademicQuery):
+    expected_revision: str | None = Field(default=None, max_length=64)
+    target: Decimal = Field(default=Decimal("3.60"), allow_inf_nan=False)
+    assumptions: dict[str, str] = Field(default_factory=dict, max_length=100)
+    future_credits: int | None = Field(default=None, ge=0, le=300)
+    future_pinned: list[FuturePinnedInput] = Field(default_factory=list, max_length=50)
+    improve_failed: bool = Field(default=True)
+    thesis_min_gpa4: Decimal | None = Field(
+        default=None, ge=Decimal("0.01"), le=Decimal("4.00"), allow_inf_nan=False
+    )
+
+
+def parse_gpa_outlook_query(request: Request) -> GpaOutlookQuery:
+    try:
+        return GpaOutlookQuery.model_validate(dict(request.query_params))
+    except ValidationError:
+        raise HTTPException(422, "invalid_academic_request") from None
+
+
+async def parse_gpa_what_if_body(request: Request) -> GpaWhatIfRequest:
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw) > 16384:
+            raise HTTPException(413, "invalid_academic_request")
+    try:
+        return GpaWhatIfRequest.model_validate_json(raw)
+    except (ValueError, ValidationError):
+        raise HTTPException(422, "invalid_academic_request") from None
+
+
+def _extract_official_gpa4(snapshot: dict | None) -> float | None:
+    """Read official cumulative GPA (scale 4) from VNU source_summary only; never fabricate."""
+    label = "Điểm trung bình tích lũy hệ 4"
+    rows = (snapshot or {}).get("source_summary")
+    if not isinstance(rows, list):
+        return None
+    for row in rows:
+        if not isinstance(row, list):
+            continue
+        for index, cell in enumerate(row):
+            value = str(cell or "").strip()
+            if not value.casefold().startswith(label.casefold()):
+                continue
+            suffix = value[len(label):].lstrip(" :：")
+            if not suffix and index + 1 < len(row):
+                suffix = str(row[index + 1] or "").strip()
+            if re.fullmatch(r"\d+(?:[.,]\d+)?", suffix):
+                try:
+                    parsed = float(Decimal(suffix.replace(",", ".")))
+                except InvalidOperation:
+                    continue
+                if 0.0 <= parsed <= 4.0:
+                    return parsed
+    return None
+
+
+def _parse_snapshot_credits(raw: Any, fallback: int) -> int:
+    text = str(raw if raw is not None else "").strip().replace(",", ".")
+    if re.fullmatch(r"\d+(?:\.0+)?", text):
+        try:
+            return int(Decimal(text))
+        except InvalidOperation:
+            pass
+    return fallback
+
+
+def _parse_grade4_units(letter: str, raw_grade4: Any) -> int | None:
+    if letter == "P":
+        return None
+    if letter in LETTER_UNITS:
+        return LETTER_UNITS[letter]
+    text = str(raw_grade4 if raw_grade4 is not None else "").strip().replace(",", ".")
+    if re.fullmatch(r"\d+(?:\.\d+)?", text):
+        try:
+            val = Decimal(text)
+        except InvalidOperation:
+            return None
+        if Decimal("0") <= val <= Decimal("4"):
+            return int((val * SCALE).to_integral_value(rounding=ROUND_HALF_UP))
+    return None
+
+
+_SNAPSHOT_TERM_RE = re.compile(
+    r"HỌC K[ỲÌ]\s+([1-3])\s*-\s*(\d{4})\s*[-–]\s*(\d{4})(?:\..*)?",
+    re.I,
+)
+
+
+def _snapshot_term_sort_key(term: str, index: int) -> tuple[int, int, int, int]:
+    match = _SNAPSHOT_TERM_RE.fullmatch(term.strip())
+    if match and int(match[3]) == int(match[2]) + 1:
+        return (1, int(match[2]), int(match[1]), index)
+    return (0, 0, 0, index)
+
+
+def _gpa_attempts_from_snapshot(snapshot: dict | None, catalog: Any) -> list[GpaAttempt]:
+    courses_by_code = {course.code.upper(): course for course in catalog.courses}
+    indexed_attempts: list[tuple[tuple[int, int, int, int], GpaAttempt]] = []
+    for index, row in enumerate((snapshot or {}).get("attempts") or []):
+        if not isinstance(row, dict):
+            continue
+        code = str(row.get("code") or "").strip().upper()
+        if not code:
+            continue
+        course = courses_by_code.get(code)
+        if course is not None and not counts_toward_total(catalog, course):
+            continue
+        credits = _parse_snapshot_credits(row.get("credits"), course.credits if course else 0)
+        letter = str(row.get("letter") or "").strip().upper()
+        grade4_units = _parse_grade4_units(letter, row.get("grade4"))
+        name = str(row.get("name") or (course.name if course else code)).strip() or code
+        term = str(row.get("term") or "").strip()
+        indexed_attempts.append(
+            (
+                _snapshot_term_sort_key(term, index),
+                GpaAttempt(
+                    code=code,
+                    name=name,
+                    credits=credits,
+                    letter=letter,
+                    grade4_units=grade4_units,
+                    term=term,
+                ),
+            )
+        )
+    indexed_attempts.sort(key=lambda item: item[0])
+    return [attempt for _, attempt in indexed_attempts]
+
+
+def _dec_or_none(value: Decimal | None) -> float | None:
+    return float(value) if value is not None else None
+
+
+def _serialize_outlook(outlook: GpaOutlook) -> dict[str, Any]:
+    return {
+        "state": outlook.state,
+        "target": float(outlook.target),
+        "current_gpa4": _dec_or_none(outlook.current_gpa4),
+        "counted_credits": outlook.counted_credits,
+        "future_credits": outlook.future_credits,
+        "max_gpa4": _dec_or_none(outlook.max_gpa4),
+        "required_level": outlook.required_level,
+        "items": [
+            {
+                "code": item.code,
+                "name": item.name,
+                "credits": item.credits,
+                "current_letter": item.current_letter,
+                "current_grade4": float(item.current_grade4),
+                "min_letter": item.min_letter,
+                "min_grade4": _dec_or_none(item.min_grade4),
+                "impact": float(item.impact),
+                "needs_retake": item.needs_retake,
+            }
+            for item in outlook.items
+        ],
+        "max_gpa4_after_all_improvements": _dec_or_none(outlook.max_gpa4_after_all_improvements),
+        "notes": list(outlook.notes),
+    }
+
+
+def _serialize_gpa_gates(
+    program_id: str,
+    current_gpa4: Decimal | None,
+    *,
+    thesis_min_gpa4: Decimal | None = None,
+) -> dict[str, dict[str, Any]]:
+    serialized: dict[str, dict[str, Any]] = {}
+    for gate_name, gate in gpa_gates(program_id).items():
+        if gate.gate_kind == "thesis" and thesis_min_gpa4 is not None:
+            effective_min = thesis_min_gpa4
+            user_configured = True
+        else:
+            effective_min = gate.min_gpa4
+            user_configured = False
+        serialized[gate_name] = {
+            **gpa_gate_view(gate, min_gpa4=effective_min, user_configured=user_configured),
+            "status": gate_status(current_gpa4, effective_min, verified=gate.verified),
+        }
+    return serialized
+
+
 @router.get("/me/academic-progress")
 async def progress(request: Request):
     await session(request)
@@ -373,33 +591,146 @@ async def progress(request: Request):
             "gpa": None, "gpa_source": "portal_only"}
 
 
-async def operation(request: Request):
-    await session(request)
+@router.get("/me/gpa-outlook")
+async def gpa_outlook_endpoint(request: Request):
+    value = await session(request)
+    query = parse_gpa_outlook_query(request)
+    saved = await safe_call(store.profile, value.owner)
+    catalog, context = await resolve_context(request, query, saved, source_session=value)
+    passed = ready(context)
+    if query.future_credits is not None:
+        future_credits = query.future_credits
+    else:
+        prog = calculate_progress(
+            catalog, passed, query.selected_track_id, query.selected_graduation_path_id
+        )
+        future_credits = max(0, int(prog.total.remaining_credits or 0))
+    attempts = _gpa_attempts_from_snapshot(saved.get("snapshot"), catalog)
+    try:
+        ledger = build_ledger(attempts, future_credits=future_credits)
+        outlook = solve_outlook(ledger, query.target, improve_failed=query.improve_failed)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return {
+        "context_revision": context["revision"],
+        "outlook": _serialize_outlook(outlook),
+        "gates": _serialize_gpa_gates(
+            catalog.program.program_id,
+            outlook.current_gpa4,
+            thesis_min_gpa4=query.thesis_min_gpa4,
+        ),
+        "policy_version": GPA_GATE_POLICY_VERSION,
+    }
+
+
+@router.post("/me/gpa-what-if")
+async def gpa_what_if_endpoint(request: Request):
+    value = await session(request)
+    body = await parse_gpa_what_if_body(request)
+    saved = await safe_call(store.profile, value.owner)
+    catalog, context = await resolve_context(request, body, saved, source_session=value)
+    passed = ready(context, body.expected_revision)
+    if body.expected_revision is None:
+        raise HTTPException(409, "context_revision_required")
+    if body.future_credits is not None:
+        future_credits = body.future_credits
+    else:
+        prog = calculate_progress(
+            catalog, passed, body.selected_track_id, body.selected_graduation_path_id
+        )
+        future_credits = max(0, int(prog.total.remaining_credits or 0))
+    attempts = _gpa_attempts_from_snapshot(saved.get("snapshot"), catalog)
+    snapshot_codes = {
+        str(row.get("code") or "").strip().upper()
+        for row in ((saved.get("snapshot") or {}).get("attempts") or [])
+        if isinstance(row, dict) and str(row.get("code") or "").strip()
+    } | {attempt.code for attempt in attempts}
+    seen_pinned: set[str] = set()
+    pinned_items: list[GpaAttempt] = []
+    for item in body.future_pinned:
+        code = item.code.strip().upper()
+        if not code:
+            raise HTTPException(422, "future_pinned_code_invalid")
+        if code in seen_pinned:
+            raise HTTPException(422, "future_pinned_duplicate_course")
+        if code in snapshot_codes:
+            raise HTTPException(422, "future_pinned_existing_course")
+        seen_pinned.add(code)
+        letter = item.letter.strip().upper()
+        pinned_items.append(
+            GpaAttempt(
+                code=code,
+                name=item.name.strip() or code,
+                credits=item.credits,
+                letter=letter,
+                grade4_units=LETTER_UNITS.get(letter),
+            )
+        )
+    pinned = tuple(pinned_items)
+    try:
+        outlook = gpa_what_if(
+            attempts,
+            target=body.target,
+            assumptions=body.assumptions,
+            future_credits=future_credits,
+            future_pinned=pinned,
+            improve_failed=body.improve_failed,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return {
+        "context_revision": context["revision"],
+        "outlook": _serialize_outlook(outlook),
+        "gates": _serialize_gpa_gates(
+            catalog.program.program_id,
+            outlook.current_gpa4,
+            thesis_min_gpa4=body.thesis_min_gpa4,
+        ),
+        "policy_version": GPA_GATE_POLICY_VERSION,
+    }
+
+
+async def _operation_with_saved(request: Request):
+    value = await session(request)
     query = await parse_body(request)
-    catalog, context = await resolve_context(request, query)
+    saved = await safe_call(store.profile, value.owner)
+    catalog, context = await resolve_context(request, query, saved, source_session=value)
     passed = ready(context, query.expected_revision)
     if query.expected_revision is None:
         raise HTTPException(409, "context_revision_required")
+    return query, catalog, context, passed, saved
+
+
+async def operation(request: Request):
+    query, catalog, context, passed, _ = await _operation_with_saved(request)
     return query, catalog, context, passed
 
 
 @router.post("/me/recommendations")
 @measured_consultation('recommendation')
 async def recommendations(request: Request):
-    query, catalog, context, passed = await operation(request)
+    query, catalog, context, passed, saved = await _operation_with_saved(request)
     failed_codes = sorted(
         outcome["code"] for outcome in context.get("outcomes", [])
         if outcome.get("state") == "not_completed"
     )
+    cumulative_gpa4 = _extract_official_gpa4(saved.get("snapshot"))
     internal = RecommendationRequest(**query.model_dump(include={
         "goal", "max_credits", "credit_tolerance", "target_remaining_terms",
         "limit", "selected_track_id", "selected_graduation_path_id",
-        "preference", "ranking_weights", "form_input", "include_narrative"}),
+        "preference", "ranking_weights", "form_input", "include_narrative",
+        "thesis_min_gpa4"}),
         program_id=catalog.program.program_id,
         passed_course_codes=sorted(passed), failed_course_codes=failed_codes)
     extractor, _ = configured_adapters(catalog)
-    result = await asyncio.to_thread(recommend, catalog, internal,
-                                     preference_extractor=extractor, llm_ranker=None)
+    result = await asyncio.to_thread(
+        recommend,
+        catalog,
+        internal,
+        preference_extractor=extractor,
+        llm_ranker=None,
+        cumulative_gpa4=cumulative_gpa4,
+    )
     await ensure_current(request, query, context)
     principal = await require_account(request)
     await record_activity_safely(principal['account_id'], 'recommendation')

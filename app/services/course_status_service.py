@@ -27,13 +27,18 @@ def course_board(
     selected_graduation_path_id: str | None = None,
 ) -> dict:
     passed = require_ready(context)
+    outcomes = context.get("outcomes", [])
     failed = {
-        outcome["code"] for outcome in context.get("outcomes", [])
+        outcome["code"] for outcome in outcomes
         if outcome.get("state") == "not_completed"
     }
+    improvable = {
+        outcome["code"] for outcome in outcomes
+        if outcome.get("state") == "completed" and outcome.get("letter") in {"D", "D+"}
+    } or None
     return _assemble_board(catalog, passed, context["revision"], max_credits,
                            selected_track_id, selected_graduation_path_id,
-                           failed=failed)
+                           failed=failed, improvable=improvable)
 
 
 def course_board_display(board: dict) -> dict:
@@ -132,8 +137,10 @@ def _assemble_board(catalog: Catalog, passed: set[str], context_revision: str,
                     max_credits: int, selected_track_id: str | None,
                     selected_graduation_path_id: str | None,
                     preview_unverified_metadata: bool = False,
-                    failed: set[str] | None = None) -> dict:
+                    failed: set[str] | None = None,
+                    improvable: set[str] | None = None) -> dict:
     failed_set = set(failed or ())
+    improvable_set = set(improvable or ())
     eligibility = evaluate_eligibility(
         catalog, passed, max_credits=30, selected_track_id=selected_track_id,
         selected_graduation_path_id=selected_graduation_path_id,
@@ -167,6 +174,7 @@ def _assemble_board(catalog: Catalog, passed: set[str], context_revision: str,
             "eligibility_basis": _default_eligibility_basis(catalog, course)
             if state == "eligible" else None,
             "is_retake": state == "eligible" and course.code in failed_set,
+            "is_improvable": state == "completed" and course.code in improvable_set,
             "suggested": False,
         }
         if (state == "eligible" and suggested_credits + course.credits <= max_credits
@@ -213,6 +221,9 @@ def reviewed_course_board(catalog: Catalog, context: dict, max_credits: int = 20
                  if outcome["state"] == "completed"}
     failed = {outcome["code"] for outcome in context["outcomes"]
               if outcome["state"] == "not_completed"}
+    improvable = {outcome["code"] for outcome in context["outcomes"]
+                  if outcome["state"] == "completed"
+                  and outcome.get("letter") in {"D", "D+"}} or None
     unresolved = {outcome["code"] for outcome in context["outcomes"]
                   if outcome["state"] == "unresolved"}
     outside = any(outcome["state"] == "out_of_catalog" for outcome in context["outcomes"])
@@ -225,7 +236,7 @@ def reviewed_course_board(catalog: Catalog, context: dict, max_credits: int = 20
     view = _assemble_board(catalog, completed, context["revision"], max_credits,
                            selected_track_id, selected_graduation_path_id,
                            preview_unverified_metadata=preview_unverified_metadata,
-                           failed=failed)
+                           failed=failed, improvable=improvable)
     pause_plan = (outside or bool(selection_blockers)
                   or bool(getattr(catalog.program, "planning_blockers", []))
                   or preview_unverified_metadata)

@@ -164,6 +164,7 @@ class RecommendationRequest(BaseModel):
     ranking_weights: RankingWeights | None = None
     form_input: FormInput | None = None
     include_narrative: bool = Field(default=False, strict=True)
+    thesis_min_gpa4: float | None = Field(default=None, ge=0.01, le=4.0)
 
 
 class WhatIfRequest(RecommendationRequest):

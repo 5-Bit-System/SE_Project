@@ -18,14 +18,20 @@ def test_gpa_shortcut_import_manual_override_and_source_removal():
             "source_summary": [
                 ["Điểm trung bình tích lũy hệ 4: 3.42", "Tổng tín chỉ tích lũy", "92"],
             ],
-            "attempts": [], "unknown_rows": [],
+            "attempts": [
+                {"row_key": "1", "code": "MAT3533", "name": "Học máy", "credits": "3",
+                 "grade10": "3.0", "letter": "F", "grade4": "0.0", "term": "HỌC KỲ 1 - 2024-2025"},
+            ],
+            "unknown_rows": [],
         },
     }
     catalog = {
-        "program_id": "test-program", "catalog_revision": "reviewed-revision",
+        "program_id": "test-program", "name": "Khoa học dữ liệu",
+        "catalog_revision": "reviewed-revision",
         "catalog_status": "draft_unverified", "total_credits": 132,
     }
     binding = None
+    resolved_binding = None
     requests = []
 
     def intercept(route):
@@ -41,7 +47,8 @@ def test_gpa_shortcut_import_manual_override_and_source_removal():
         elif path == "/me/academic-program":
             requests.append(route.request.method)
             route.fulfill(json={
-                "binding": binding, "programs": [catalog], "snapshot_digest": "synthetic-digest",
+                "binding": binding, "resolved_binding": resolved_binding,
+                "programs": [catalog], "snapshot_digest": "synthetic-digest",
             })
         elif not common_route(route):
             route.fulfill(status=404)
@@ -56,32 +63,57 @@ def test_gpa_shortcut_import_manual_override_and_source_removal():
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.route("**/*", intercept)
         page.goto("http://127.0.0.1:8000/#dashboard")
-        page.get_by_role("link", name="Lập kế hoạch GPA").click()
+        # Staying on Dashboard never triggers /me/academic-program, and no GPA shortcut card is shown there.
+        assert not requests
+        assert page.locator("#tab-dashboard .gpa-shortcut").count() == 0
+
+        page.locator("#tab-btn-gpa").click()
         expect(page).to_have_url("http://127.0.0.1:8000/#gpa")
         expect(page.locator("#gpa-heading")).to_be_focused()
-        expect(page.locator("#gpa-message")).to_contain_text("Nhập GPA")
-        assert not requests
+        expect(page.locator("#tab-btn-gpa")).to_have_attribute("aria-selected", "true")
+        expect(page.locator("#tab-btn-profile")).to_have_attribute("aria-selected", "false")
+        expect(page.locator("#tab-gpa")).to_be_visible()
+        expect(page.locator("#portal-dialog")).to_be_hidden()
+        # Verify #tab-btn-gpa sits directly below #tab-btn-profile in the sidebar.
+        tabs = page.locator(".nav-tabs .tab-btn").evaluate_all("els => els.map(e => e.id)")
+        assert tabs.index("tab-btn-gpa") == tabs.index("tab-btn-profile") + 1
+        assert page.locator("#gpa-counted, #gpa-remaining, #gpa-points").count() == 0
 
         import_button = page.get_by_role("button", name="Dùng bảng điểm VNU")
         current, total = page.locator("#gpa-current"), page.locator("#gpa-total")
-        import_button.click()
-        expect(import_button).to_be_enabled()
+        # Auto-imports VNU GPA & earned credits on #gpa; leaves total empty without resolved/confirmed binding.
         expect(current).to_have_value("3,42")
         expect(total).to_have_value("")
+        expect(import_button).to_be_enabled()
+        assert requests == ["GET"]
 
-        binding = {**catalog, "verified": True}
+        # Automatic resolved_binding fills program total credits without legacy manual binding.
+        resolved_binding = {**catalog, "verified": True, "confirmation_method": "portal_source_enrollment"}
         import_button.click()
         expect(total).to_have_value("132")
         expect(page.locator("#gpa-progress-label")).to_contain_text("92/132")
         expect(page.locator("#gpa-message")).to_contain_text("Sát ngưỡng")
         expect(page.locator("#gpa-maximum")).to_have_text("3,60")
         expect(page.locator("#gpa-estimate")).to_be_visible()
+        expect(page.locator("#gpa-transcript-note")).to_be_visible()
+        expect(page.locator("#gpa-transcript-note")).to_contain_text("1 học phần điểm F")
         warning = page.locator("#gpa-warning")
         expect(warning).to_be_hidden()
         assert requests == ["GET", "GET"]
         assert page.locator("#gpa-planner").evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
 
+        # Tight borderline case never shows required > 4,00.
+        current.fill("3,51")
+        page.locator("#gpa-earned").fill("100")
+        total.fill("120")
+        expect(page.locator("#gpa-message")).to_contain_text("Sát ngưỡng")
+        expect(page.locator("#gpa-needed")).to_have_text("4,00")
+        expect(page.locator("#gpa-assumptions")).to_contain_text("4,00")
+
+        # Unreachable warning appears and clears cleanly.
         current.fill("3,40")
+        page.locator("#gpa-earned").fill("92")
+        total.fill("132")
         expect(warning).to_be_visible()
         expect(warning).to_contain_text("kể cả khi tất cả học phần còn tính GPA đều đạt A+")
         expect(warning).to_contain_text("3,58 · Giỏi theo GPA")
@@ -90,17 +122,19 @@ def test_gpa_shortcut_import_manual_override_and_source_removal():
         page.get_by_role("button", name="Giỏi · 3,20").click()
         expect(page.locator("#gpa-message")).to_contain_text("Có thể đạt")
         expect(warning).to_be_hidden()
-        page.get_by_text("Điều chỉnh tín chỉ tính GPA", exact=True).click()
-        page.locator("#gpa-counted").fill("80")
-        page.locator("#gpa-remaining").fill("20")
-        page.locator("#gpa-points").fill("272")
-        expect(page.locator("#gpa-estimate")).to_be_hidden()
-        expect(page.locator("#gpa-maximum")).to_have_text("3,52")
 
-        # Edits to an imported scenario must still clear the source data on removal.
+        # Edits to an imported scenario must still clear the source data when removed on #profile.
         total.fill("130")
+        page.locator("#tab-btn-profile").click()
+        expect(page).to_have_url("http://127.0.0.1:8000/#profile")
+        expect(page.locator("#portal-profile")).to_be_visible()
+        expect(page.locator("#gpa-planner")).to_be_hidden()
         page.locator("#portal-delete").click()
         page.locator("#portal-confirm button[type=submit]").click()
+        page.locator("#tab-btn-gpa").click()
+        expect(page).to_have_url("http://127.0.0.1:8000/#gpa")
+        expect(page.locator("#tab-gpa")).to_be_visible()
+        expect(page.locator("#gpa-planner")).to_be_visible()
         expect(current).to_have_value("")
         expect(import_button).to_be_disabled()
         current.fill("3.1")
@@ -108,8 +142,237 @@ def test_gpa_shortcut_import_manual_override_and_source_removal():
         total.fill("120")
         expect(page.locator("#gpa-progress-label")).to_contain_text("50/120")
         expect(page.locator("#gpa-metrics")).to_be_visible()
-        page.locator("#gpa-remaining").fill("0")
+        page.locator("#gpa-earned").fill("120")
         expect(warning).to_contain_text("không còn tín chỉ tính GPA")
         expect(warning).not_to_contain_text("A+")
+        assert not errors
+        browser.close()
+
+
+def _launch_browser(p):
+    try:
+        return p.chromium.launch(headless=True)
+    except PlaywrightError:
+        return p.chromium.launch(channel="chrome", headless=True)
+
+
+def test_gpa_draft_gate_banner_thresholds():
+    def intercept(route):
+        path = urlsplit(route.request.url).path
+        if path == "/auth/session":
+            route.fulfill(json=session_payload())
+        elif path == "/me/profile":
+            route.fulfill(json=EMPTY_PROFILE)
+        elif not common_route(route):
+            route.fulfill(status=404)
+
+    with sync_playwright() as p:
+        browser = _launch_browser(p)
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/*", intercept)
+        page.goto("http://127.0.0.1:8000/#gpa")
+
+        gates = page.locator("#gpa-gates")
+        grad = page.locator("#gpa-gate-graduation")
+        thesis = page.locator("#gpa-gate-thesis")
+        thesis_input = page.locator("#gpa-thesis-threshold")
+        current = page.locator("#gpa-current")
+
+        expect(gates).to_be_hidden()
+
+        current.fill("1,95")
+        expect(gates).to_be_visible()
+        expect(page.locator("#gpa-gates-label")).to_have_text(
+            "Ngưỡng GPA (Tốt nghiệp 2,00 · Khóa luận tùy chỉnh)"
+        )
+        expect(grad).to_have_attribute("data-status", "below")
+        expect(grad).to_contain_text("2,00")
+        expect(thesis).to_have_attribute("data-status", "below")
+        expect(thesis).to_contain_text("2,70")
+
+        current.fill("2,60")
+        expect(grad).to_have_attribute("data-status", "ok")
+        expect(thesis).to_have_attribute("data-status", "below")
+
+        current.fill("2,70")
+        expect(grad).to_have_attribute("data-status", "ok")
+        expect(thesis).to_have_attribute("data-status", "ok")
+
+        current.fill("2,80")
+        expect(thesis).to_have_attribute("data-status", "ok")
+        thesis_input.fill("3,00")
+        expect(thesis).to_contain_text("3,00")
+        expect(thesis).to_have_attribute("data-status", "below")
+
+        page.locator("#gpa-form button[type=reset]").click()
+        expect(gates).to_be_hidden()
+        expect(thesis_input).to_have_value("2,70")
+        assert not errors
+        browser.close()
+
+
+def test_gpa_improvement_three_states_what_if_and_i18n():
+    xss_name = 'Giải tích <img src=x onerror="window.__gpaXss=1">'
+    profile = {
+        "subject": "synthetic-improvement",
+        "profile": {"program": "Khoa học máy tính", "cohort": "67"},
+        "snapshot": {
+            "digest": "imp-digest-1",
+            "source_summary": [
+                ["Điểm trung bình tích lũy hệ 4: 2.89", "Tổng tín chỉ tích lũy", "106"],
+            ],
+            "attempts": [
+                {
+                    "row_key": "1",
+                    "code": "BULK",
+                    "name": "Học phần tổng hợp",
+                    "credits": "100",
+                    "grade10": "7.5",
+                    "letter": "B",
+                    "grade4": "3.0",
+                    "term": "HỌC KỲ 1 - 2023-2024",
+                },
+                {
+                    "row_key": "2",
+                    "code": "MAT1001",
+                    "name": xss_name,
+                    "credits": "3",
+                    "grade10": "4.2",
+                    "letter": "D",
+                    "grade4": "1.0",
+                    "term": "HỌC KỲ 2 - 2023-2024",
+                },
+                {
+                    "row_key": "3",
+                    "code": "MAT1002",
+                    "name": "Đại số tuyến tính",
+                    "credits": "3",
+                    "grade10": "4.5",
+                    "letter": "D",
+                    "grade4": "1.0",
+                    "term": "HỌC KỲ 2 - 2023-2024",
+                },
+                {
+                    "row_key": "4",
+                    "code": "MAT1099",
+                    "name": "Xác suất thống kê",
+                    "credits": "3",
+                    "grade10": "3.0",
+                    "letter": "F",
+                    "grade4": "0.0",
+                    "term": "HỌC KỲ 1 - 2024-2025",
+                },
+            ],
+            "unknown_rows": [],
+        },
+    }
+    catalog = {
+        "program_id": "test-imp-program",
+        "name": "Khoa học máy tính",
+        "catalog_revision": "rev-1",
+        "catalog_status": "verified",
+        "total_credits": 128,
+    }
+    resolved_binding = {
+        **catalog,
+        "verified": True,
+        "confirmation_method": "portal_source_enrollment",
+    }
+
+    def intercept(route):
+        path = urlsplit(route.request.url).path
+        if path == "/auth/session":
+            route.fulfill(json=session_payload())
+        elif path == "/me/profile":
+            route.fulfill(json=profile)
+        elif path == "/me/academic-program":
+            route.fulfill(json={
+                "binding": None,
+                "resolved_binding": resolved_binding,
+                "programs": [catalog],
+                "snapshot_digest": "imp-digest-1",
+            })
+        elif not common_route(route):
+            route.fulfill(status=404)
+
+    with sync_playwright() as p:
+        browser = _launch_browser(p)
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/*", intercept)
+        page.goto("http://127.0.0.1:8000/#gpa")
+
+        # Auto-imports VNU data + total=128 (futureCredits=22). Default target is 3.60 -> unreachable.
+        panel = page.locator("#gpa-improvement")
+        expect(panel).to_be_visible()
+        expect(panel).to_have_attribute("data-state", "unreachable")
+        expect(page.locator("#gpa-improvement-badge")).to_have_text("Chưa thể đạt mục tiêu")
+        expect(page.locator("#gpa-imp-max-all")).to_have_text("3,24")
+
+        # XSS payload rendered as literal text and never executed.
+        row_m1 = page.locator('#gpa-improvement-tbody tr[data-course-code="MAT1001"]')
+        expect(row_m1).to_contain_text(xss_name)
+        assert page.evaluate("() => window.__gpaXss === undefined")
+
+        # Switch target to 3.20 -> needs_improvement (both D courses need >= B+).
+        page.get_by_role("button", name="Giỏi · 3,20").click()
+        expect(panel).to_have_attribute("data-state", "needs_improvement")
+        expect(page.locator("#gpa-improvement-badge")).to_have_text("Cần cải thiện điểm")
+        row_m2 = page.locator('#gpa-improvement-tbody tr[data-course-code="MAT1002"]')
+        row_f = page.locator('#gpa-improvement-tbody tr[data-course-code="MAT1099"]')
+        expect(row_m1).to_contain_text("≥ B+")
+        expect(row_m2).to_contain_text("≥ B+")
+        expect(row_f).to_be_visible()
+        reset_btn = page.locator("#gpa-whatif-reset")
+        expect(reset_btn).to_be_hidden()
+
+        # What-if: pin MAT1001 to C, then B, then A+ -> impact & max-with-what-if change while A+ ceiling stays 3,24.
+        select_m1 = page.locator('select.gpa-whatif-select[data-course-code="MAT1001"]')
+        select_m1.select_option("C")
+        impact_c = row_m1.locator(".gpa-impact-cell").text_content()
+        max_c = page.locator("#gpa-imp-max").text_content()
+        expect(page.locator("#gpa-imp-max-all")).to_have_text("3,24")
+        select_m1.select_option("A+")
+        impact_ap = row_m1.locator(".gpa-impact-cell").text_content()
+        max_ap = page.locator("#gpa-imp-max").text_content()
+        assert impact_c != impact_ap
+        assert max_c != max_ap
+        expect(page.locator("#gpa-imp-max-all")).to_have_text("3,24")
+
+        # Pin MAT1001 to B -> MAT1002 must now reach A+!
+        select_m1.select_option("B")
+        expect(reset_btn).to_be_visible()
+        expect(row_m1).to_contain_text("Đã ghim: B")
+        expect(row_m2).to_contain_text("≥ A+")
+        expect(page.locator("#gpa-imp-current")).to_have_text("2,94")
+        expect(page.locator("#gpa-imp-max-all")).to_have_text("3,24")
+
+        # Switch language to English and verify all new labels translate cleanly.
+        page.locator('button[data-language-choice="en"]').click()
+        expect(page.locator("#gpa-gates-label")).to_have_text(
+            "GPA thresholds (Graduation 2.00 · Custom thesis)"
+        )
+        expect(page.locator("#gpa-gate-graduation")).to_contain_text("Graduation ≥ 2.00")
+        expect(page.locator("#gpa-gate-thesis")).to_contain_text("Thesis ≥ 2.70")
+        expect(page.locator("#gpa-improvement-heading")).to_have_text("Grade improvement & what-if analysis")
+        expect(page.locator("#gpa-improvement-badge")).to_have_text("Improvement needed")
+        expect(reset_btn).to_have_text("Reset what-if")
+        expect(row_m1).to_contain_text("Pinned: B")
+        expect(page.locator("#gpa-improvement-table thead")).to_contain_text("What-if grade")
+
+        # Reset what-if clears assumption and restores B+ on both courses.
+        reset_btn.click()
+        expect(reset_btn).to_be_hidden()
+        expect(row_m1).to_contain_text("≥ B+")
+        expect(row_m2).to_contain_text("≥ B+")
+
+        # Switch target to 2.50 -> reachable without retakes.
+        page.get_by_role("button", name="Good · 2.50").click()
+        expect(panel).to_have_attribute("data-state", "reachable")
+        expect(page.locator("#gpa-improvement-badge")).to_have_text("Reachable without retakes")
+
         assert not errors
         browser.close()

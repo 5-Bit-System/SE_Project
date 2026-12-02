@@ -102,8 +102,12 @@ def test_two_accounts_keep_different_programs_cohorts_and_completed_facts(client
         assert response.status_code == 200
         setup = client.get("/me/academic-program").json()
         bound = setup["binding"]
+        resolved = setup["resolved_binding"]
         option = next(item for item in setup["programs"] if item["program_id"] == bound["program_id"])
         assert option["catalog_revision"] == bound["catalog_revision"]
+        assert resolved["program_id"] == program
+        assert resolved["verified"] is True
+        assert resolved["catalog_revision"] == option["catalog_revision"]
         assert option["total_credits"] == load_catalog(program).program.total_credits
         context = client.get(f"/me/academic-context?program_id={program}").json()
         assert context["status"] == "ready"
@@ -227,6 +231,7 @@ def test_mathematics_requires_disambiguation_and_unsupported_program_is_not_publ
     client.data["owner-a"]["profile"].update(program="Toán học", cohort="68")
     setup = client.get("/me/academic-program").json()
     assert setup["suggested_program_id"] is None
+    assert setup["resolved_binding"] is None
     assert len(setup["programs"]) == 4
     assert TALENT_PROGRAM_ID in setup["program_candidates"]
     assert TALENT_PROGRAM_ID not in {item["program_id"] for item in setup["programs"]}

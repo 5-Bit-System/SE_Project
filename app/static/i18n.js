@@ -30,6 +30,8 @@
     "Tổng quan học tập": "Your study overview",
     "Hồ sơ của tôi": "My profile",
     "Tài khoản và bảng điểm VNU": "Account and VNU transcript",
+    "Lập kế hoạch GPA": "GPA planner",
+    "Dự tính GPA mục tiêu": "Plan your target GPA",
     "Nhập điểm": "Enter grades",
     "Dữ liệu cho kế hoạch": "Data for your study plan",
     "Dữ liệu nhập tay và hội thoại chỉ dùng trong phiên. Hồ sơ VNU được lưu riêng theo tài khoản.": "Manual data and chat stay in this session. Your VNU profile is saved separately under your account.",
@@ -281,7 +283,7 @@
   try { if (localStorage.getItem(storageKey) === "en") language = "en"; } catch { /* Optional preference. */ }
   const originals = new WeakMap();
   const attributes = new WeakMap();
-  const skip = 'script,style,textarea,[data-course-code],.course-code-name,.table-course-code,#portal-dialog,#curriculum-reference,.portal-source,.portal-transcript-table td,.source-profile-value,#catalog-name-text,.chat-message:not([data-ui-copy]),[data-llm-narrative]';
+  const skip = 'script,style,textarea,[data-course-code],.course-code-name,.table-course-code,#portal-dialog,#tab-gpa,[data-gpa-en],#curriculum-reference,.portal-source,.portal-transcript-table td,.source-profile-value,#catalog-name-text,.chat-message:not([data-ui-copy]),[data-llm-narrative]';
 
   const topicEn = {
     "Trí tuệ nhân tạo": "Artificial Intelligence",
@@ -393,6 +395,13 @@
       [/^Học phần khóa luận tốt nghiệp thường đăng ký ở kỳ cuối; hiện còn chuỗi học phần bắt buộc tiên quyết cần hoàn thành trước\.$/, 'Graduation thesis is typically taken in the final semester; required prerequisite chains still remain to be completed first.'],
       [/^Đã tạm hoãn ([^()]+) \(Khóa luận tốt nghiệp\) khỏi gợi ý kỳ tới vì mục tiêu tốt nghiệp còn (\d+) học kỳ\.$/, 'Deferred $1 (Graduation Thesis) from next-term suggestions because your graduation goal is still $2 semester(s) away.'],
       [/^Đã tạm hoãn ([^()]+) \(Khóa luận tốt nghiệp\) khỏi gợi ý kỳ tới do bảng điểm hiện chưa ở giai đoạn tốt nghiệp cuối khóa\.$/, 'Deferred $1 (Graduation Thesis) from next-term suggestions because your transcript profile is not yet at the final graduation stage.'],
+      [/^(⚠️\s*)?GPA tích lũy (\d+(?:[.,]\d+)?) thấp hơn ngưỡng tham khảo (\d+(?:[.,]\d+)?) cho học phần khóa luận tốt nghiệp;\s*hãy kiểm tra quy định chính thức của nhà trường\.$/, (_, icon, gpa, minGpa) => `${icon || ''}Cumulative GPA ${gpa.replace(',', '.')} is below the reference threshold ${minGpa.replace(',', '.')} for the graduation thesis course; please check the official university regulations.`],
+      [/^(⚠️\s*)?(?=.*khóa luận)GPA tích lũy (\d+(?:[.,]\d+)?) thấp hơn ngưỡng (?:tham khảo |mặc định |khóa luận )*(?:\([^)]*\)\s*)?(\d+(?:[.,]\d+)?).*$/i, (full, icon, gpa, minGpa) => {
+        const suffix = /3585|Khoa/i.test(full)
+          ? 'the thesis threshold is announced annually by the Faculty (3585/HD-HUS); please check the latest Faculty notice.'
+          : 'please check the official university regulations.';
+        return `${icon || ''}Cumulative GPA ${gpa.replace(',', '.')} is below the reference threshold ${minGpa.replace(',', '.')} for the graduation thesis course; ${suffix}`;
+      }],
       [/^Đề xuất (\d+) môn \((\d+) TC\) — ([^·]+)$/, (_, count, cr, strategy) => `Suggested ${count} courses (${cr} cr) — ${strategyEn[strategy.trim()] || strategy.trim()}`],
       [/^ưu tiên học lại (\d+) môn$/, 'prioritizing $1 retake(s)'],
       [/^Chưa tìm thấy tổ hợp môn phù hợp \(([^,]+), mục tiêu (\d+) TC\)$/, (_, strategy, target) => `No matching bundle found (${strategyEn[strategy] || strategy}, target ${target} cr)`],
@@ -485,7 +494,7 @@
       if (node.textContent !== output) node.textContent = output;
     }
     document.querySelectorAll('[placeholder],[aria-label],[title],[data-prompt]').forEach(node => {
-      if (node.closest('[data-course-code],.portal-transcript-table td,.chat-message:not([data-ui-copy])')) return;
+      if (node.closest('[data-course-code],#tab-gpa,.portal-transcript-table td,.chat-message:not([data-ui-copy])')) return;
       if (!attributes.has(node)) attributes.set(node, new Map());
       for (const key of ['placeholder', 'aria-label', 'title', 'data-prompt']) {
         if (node.hasAttribute(key)) updateValue(node, node.getAttribute(key), attributes.get(node), key, value => node.setAttribute(key, value));

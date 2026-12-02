@@ -53,6 +53,8 @@ class TranscriptContext:
     unpassed_required_unlockers: int = 0
     unmet_group_credits: int = 0
     unpassed_non_grad_credits: int = 0
+    cumulative_gpa4: float | None = None
+    unmapped_failed_credits: int = 0
 
 
 def _metadata(course: Course) -> dict:
@@ -185,6 +187,7 @@ def compute_transcript_context(
     selected_track_id: str | None = None,
     selected_graduation_path_id: str | None = None,
     target_remaining_terms: int | None = None,
+    cumulative_gpa4: float | None = None,
 ) -> TranscriptContext:
     """Tổng hợp tiến độ tín chỉ, nhóm còn thiếu, DAG mở khóa và môn cần học lại."""
     progress = calculate_progress(
@@ -318,6 +321,7 @@ def compute_transcript_context(
         unpassed_required_unlockers=unpassed_required_unlockers,
         unmet_group_credits=unmet_group_credits,
         unpassed_non_grad_credits=unpassed_non_grad_credits,
+        cumulative_gpa4=cumulative_gpa4,
     )
 
 
@@ -368,6 +372,21 @@ def early_thesis_reason(course: Course, ctx: TranscriptContext) -> str | None:
             "hiện còn chuỗi học phần bắt buộc tiên quyết cần hoàn thành trước."
         )
     return None
+
+
+def gpa_thesis_advisory(
+    ctx: TranscriptContext,
+    thesis_min_gpa4: float = 2.7,
+) -> str | None:
+    """Trả về cảnh báo tham khảo nếu GPA tích lũy thấp hơn ngưỡng khóa luận (chỉ tư vấn)."""
+    if ctx.cumulative_gpa4 is None or ctx.cumulative_gpa4 >= thesis_min_gpa4:
+        return None
+    return (
+        f"GPA tích lũy {ctx.cumulative_gpa4:.2f} thấp hơn ngưỡng tham khảo "
+        f"{thesis_min_gpa4:.2f} cho học phần khóa luận tốt nghiệp "
+        "(ngưỡng thực tế do Khoa công bố hàng năm theo 3585/HD-DHKHTN); "
+        "hãy kiểm tra quy định chính thức của Khoa và nhà trường."
+    )
 
 
 def is_early_thesis(

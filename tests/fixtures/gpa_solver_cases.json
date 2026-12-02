@@ -1,0 +1,470 @@
+{
+  "scale": "GPA solver parity fixture v1: threshold = (target_hundredths*100 - 50) * total_credits; P = sum(grade4*credits); displayed = floor((P + 50*D) / (100*D)) / 100",
+  "ladder": {
+    "D": 1.0,
+    "D+": 1.5,
+    "C": 2.0,
+    "C+": 2.5,
+    "B": 3.0,
+    "B+": 3.5,
+    "A": 3.7,
+    "A+": 4.0
+  },
+  "cases": [
+    {
+      "id": "reachable_plain",
+      "description_vi": "100 TC điểm A (3.7) => P = 3.700.000, D = 100. Còn 10 TC kỳ cuối ở A+ => +400.000. Tổng P = 4.100.000 trên 110 TC. Ngưỡng 3,20: 31.950 x 110 = 3.514.500 <= 4.100.000 => đạt. GPA hiện tại = floor((3.700.000+5.000)/10.000)/100 = 3,70. GPA tối đa = floor((4.100.000+5.500)/11.000)/100 = 3,73.",
+      "attempts": [
+        {
+          "code": "BULK",
+          "name": "Học phần tổng hợp",
+          "credits": 100,
+          "letter": "A",
+          "grade4": 3.7
+        }
+      ],
+      "future_credits": 10,
+      "target": "3.20",
+      "expect": {
+        "state": "reachable",
+        "required_level": null,
+        "current_gpa4": 3.7,
+        "max_gpa4": 3.73,
+        "counted_credits": 100,
+        "items": []
+      }
+    },
+    {
+      "id": "needs_improvement_two_d_balanced",
+      "description_vi": "100 TC B (3.000.000) + 2 môn D 3TC (60.000) => P = 3.060.000, D = 106, còn 22 TC kỳ cuối ở A+ (880.000). Ngưỡng 3,20: 31.950 x 128 = 4.089.600. Tại mức B: 3.060.000 + 120.000 (2 môn 3TC lên 3,0) + 880.000 = 4.060.000 < ngưỡng. Tại B+: 3.060.000 + 150.000 + 880.000 = 4.090.000 >= 4.089.600 => cả hai môn D phải lên tối thiểu B+. GPA hiện tại = floor(3.065.300/10.600)/100 = 2,89. GPA tối đa (không cải thiện) = floor(3.946.400/1.280.000) = 3,08. Ảnh hưởng mỗi môn A+ tối đa = 90.000/1.280.000 = 0,0703.",
+      "attempts": [
+        {
+          "code": "BULK",
+          "name": "Học phần tổng hợp",
+          "credits": 100,
+          "letter": "B",
+          "grade4": 3.0
+        },
+        {
+          "code": "D1",
+          "name": "Học phần cải thiện 1",
+          "credits": 3,
+          "letter": "D",
+          "grade4": 1.0
+        },
+        {
+          "code": "D2",
+          "name": "Học phần cải thiện 2",
+          "credits": 3,
+          "letter": "D",
+          "grade4": 1.0
+        }
+      ],
+      "future_credits": 22,
+      "target": "3.20",
+      "expect": {
+        "state": "needs_improvement",
+        "required_level": "B+",
+        "current_gpa4": 2.89,
+        "max_gpa4": 3.08,
+        "counted_credits": 106,
+        "items": [
+          {
+            "code": "D1",
+            "min_letter": "B+",
+            "impact": 0.0703
+          },
+          {
+            "code": "D2",
+            "min_letter": "B+",
+            "impact": 0.0703
+          }
+        ]
+      }
+    },
+    {
+      "id": "needs_improvement_single_d_plus",
+      "description_vi": "100 TC B (3.000.000) + 1 môn D+ 4TC (1,5 => 60.000) => P = 3.060.000, D = 104, còn 10 TC A+ (400.000). Ngưỡng 3,09: 30.850 x 114 = 3.516.900. Tại C+: 3.060.000 + 40.000 + 400.000 = 3.500.000 < ngưỡng. Tại B: 3.060.000 + 60.000 + 400.000 = 3.520.000 >= 3.516.900 => môn D+ phải lên tối thiểu B. GPA hiện tại = floor(3.065.200/1.040.000)/100 = 2,94. GPA tối đa (không cải thiện) = floor(3.465.700/1.140.000) = 3,04. Ảnh hưởng = 100.000/1.140.000 = 0,0877.",
+      "attempts": [
+        {
+          "code": "BULK",
+          "name": "Học phần tổng hợp",
+          "credits": 100,
+          "letter": "B",
+          "grade4": 3.0
+        },
+        {
+          "code": "DP1",
+          "name": "Học phần D+",
+          "credits": 4,
+          "letter": "D+",
+          "grade4": 1.5
+        }
+      ],
+      "future_credits": 10,
+      "target": "3.09",
+      "expect": {
+        "state": "needs_improvement",
+        "required_level": "B",
+        "current_gpa4": 2.94,
+        "max_gpa4": 3.04,
+        "counted_credits": 104,
+        "items": [
+          {
+            "code": "DP1",
+            "min_letter": "B",
+            "impact": 0.0877
+          }
+        ]
+      }
+    },
+    {
+      "id": "unreachable_even_all_a_plus",
+      "description_vi": "Như trường hợp hai môn D nhưng không còn tín chỉ kỳ cuối. Tối đa khi cả hai môn D lên A+: 3.060.000 + 180.000 = 3.240.000 trên 106 TC, ngưỡng 3,20 cần 31.950 x 106 = 3.386.700 > 3.240.000 => bất khả thi. max_gpa4 (không cải thiện) = floor((3.060.000+5.300)/1.060.000)/100 = 2,89; max_gpa4_after_all_improvements = floor((3.240.000+5.300)/1.060.000)/100 = 3,06.",
+      "attempts": [
+        {
+          "code": "BULK",
+          "name": "Học phần tổng hợp",
+          "credits": 100,
+          "letter": "B",
+          "grade4": 3.0
+        },
+        {
+          "code": "D1",
+          "name": "Học phần cải thiện 1",
+          "credits": 3,
+          "letter": "D",
+          "grade4": 1.0
+        },
+        {
+          "code": "D2",
+          "name": "Học phần cải thiện 2",
+          "credits": 3,
+          "letter": "D",
+          "grade4": 1.0
+        }
+      ],
+      "future_credits": 0,
+      "target": "3.20",
+      "expect": {
+        "state": "unreachable",
+        "required_level": null,
+        "current_gpa4": 2.89,
+        "max_gpa4": 2.89,
+        "counted_credits": 106,
+        "items": [
+          {
+            "code": "D1",
+            "min_letter": null,
+            "impact": 0.0849
+          },
+          {
+            "code": "D2",
+            "min_letter": null,
+            "impact": 0.0849
+          }
+        ]
+      }
+    },
+    {
+      "id": "rounding_exact_threshold_reachable",
+      "description_vi": "99 TC B (2.970.000) + 1 TC C+ (25.000) => P = 2.995.000, D = 100. Ngưỡng 3,00: 29.950 x 100 = 2.995.000, P đúng bằng ngưỡng => đạt. GPA hiển thị = floor(3.000.000/10.000)/100 = 3,00.",
+      "attempts": [
+        {
+          "code": "B99",
+          "name": "Học phần B",
+          "credits": 99,
+          "letter": "B",
+          "grade4": 3.0
+        },
+        {
+          "code": "CP1",
+          "name": "Học phần C+",
+          "credits": 1,
+          "letter": "C+",
+          "grade4": 2.5
+        }
+      ],
+      "future_credits": 0,
+      "target": "3.00",
+      "expect": {
+        "state": "reachable",
+        "required_level": null,
+        "current_gpa4": 3.0,
+        "max_gpa4": 3.0,
+        "counted_credits": 100,
+        "items": []
+      }
+    },
+    {
+      "id": "rounding_one_unit_below_unreachable",
+      "description_vi": "98 TC B (2.940.000) + 2 TC C+ (50.000) => P = 2.990.000, D = 100. Ngưỡng 3,00 cần 2.995.000 > P và không còn tín chỉ => bất khả thi. GPA hiển thị = floor(2.995.000/10.000)/100 = 2,99.",
+      "attempts": [
+        {
+          "code": "B98",
+          "name": "Học phần B",
+          "credits": 98,
+          "letter": "B",
+          "grade4": 3.0
+        },
+        {
+          "code": "CP2",
+          "name": "Học phần C+",
+          "credits": 2,
+          "letter": "C+",
+          "grade4": 2.5
+        }
+      ],
+      "future_credits": 0,
+      "target": "3.00",
+      "expect": {
+        "state": "unreachable",
+        "required_level": null,
+        "current_gpa4": 2.99,
+        "max_gpa4": 2.99,
+        "counted_credits": 100,
+        "items": []
+      }
+    },
+    {
+      "id": "half_hundredth_rounds_up_reachable",
+      "description_vi": "19 TC A+ (760.000) + 81 TC B+ (2.835.000) => P = 3.595.000, D = 100, GPA thô 3,5945 nhưng quy tắc nửa phần trăm làm tròn lên: floor((3.595.000+5.000)/10.000)/100 = 3,60. Ngưỡng 3,60 = 35.950 x 100 = 3.595.000, P đúng bằng ngưỡng => đạt.",
+      "attempts": [
+        {
+          "code": "TOP",
+          "name": "Học phần A+",
+          "credits": 19,
+          "letter": "A+",
+          "grade4": 4.0
+        },
+        {
+          "code": "BULK",
+          "name": "Học phần B+",
+          "credits": 81,
+          "letter": "B+",
+          "grade4": 3.5
+        }
+      ],
+      "future_credits": 0,
+      "target": "3.60",
+      "expect": {
+        "state": "reachable",
+        "required_level": null,
+        "current_gpa4": 3.6,
+        "max_gpa4": 3.6,
+        "counted_credits": 100,
+        "items": []
+      }
+    },
+    {
+      "id": "half_hundredth_rounds_down_unreachable",
+      "description_vi": "18 TC A+ (720.000) + 82 TC B+ (2.870.000) => P = 3.590.000, D = 100, GPA hiển thị = floor(3.595.000/10.000)/100 = 3,59. Ngưỡng 3,60 cần 3.595.000 > P, không còn tín chỉ => bất khả thi dù GPA rất sát.",
+      "attempts": [
+        {
+          "code": "TOP",
+          "name": "Học phần A+",
+          "credits": 18,
+          "letter": "A+",
+          "grade4": 4.0
+        },
+        {
+          "code": "BULK",
+          "name": "Học phần B+",
+          "credits": 82,
+          "letter": "B+",
+          "grade4": 3.5
+        }
+      ],
+      "future_credits": 0,
+      "target": "3.60",
+      "expect": {
+        "state": "unreachable",
+        "required_level": null,
+        "current_gpa4": 3.59,
+        "max_gpa4": 3.59,
+        "counted_credits": 100,
+        "items": []
+      }
+    },
+    {
+      "id": "retake_needed_to_reach_target",
+      "description_vi": "100 TC C+ (2.500.000) + 20 TC F (0). Không học lại: chỉ 2.500.000 trên 100 TC < ngưỡng 2,55 (25.450 x 100 = 2.545.000) => không đạt. Học lại F đạt B: P = 2.500.000 + 600.000 = 3.100.000 trên 120 TC, ngưỡng 25.450 x 120 = 3.054.000 => đạt; các mức thấp hơn (C+: 3.000.000) vẫn thiếu => F phải học lại tối thiểu B. GPA hiện tại 2,50; tối đa khi học lại A+ = floor(3.306.000/1.200.000) = 2,75.",
+      "attempts": [
+        {
+          "code": "BULK",
+          "name": "Học phần tổng hợp",
+          "credits": 100,
+          "letter": "C+",
+          "grade4": 2.5
+        },
+        {
+          "code": "F1",
+          "name": "Học phần rớt",
+          "credits": 20,
+          "letter": "F",
+          "grade4": 0.0
+        }
+      ],
+      "future_credits": 0,
+      "target": "2.55",
+      "expect": {
+        "state": "needs_improvement",
+        "required_level": "B",
+        "current_gpa4": 2.5,
+        "max_gpa4": 2.5,
+        "counted_credits": 100,
+        "items": []
+      }
+    },
+    {
+      "id": "retake_variant_excluded_when_not_helpful",
+      "description_vi": "100 TC B + 2 môn D 3TC + 10 TC F, mục tiêu 3,00, không còn tín chỉ. Ngưỡng 29.950 x 106 = 3.174.700. Không học lại F, tại B: 3.060.000 + 120.000 = 3.180.000 >= ngưỡng => hai môn D lên B là đủ. Học lại F ở B sẽ thêm 300.000 điểm nhưng cũng thêm 10 TC (ngưỡng 3.474.200; 3.480.000 cũng đạt) — bộ giải ưu tiên phương án không học lại khi cùng mức. Ảnh hưởng mỗi môn = 90.000/1.060.000 = 0,0849.",
+      "attempts": [
+        {
+          "code": "BULK",
+          "name": "Học phần tổng hợp",
+          "credits": 100,
+          "letter": "B",
+          "grade4": 3.0
+        },
+        {
+          "code": "D1",
+          "name": "Học phần cải thiện 1",
+          "credits": 3,
+          "letter": "D",
+          "grade4": 1.0
+        },
+        {
+          "code": "D2",
+          "name": "Học phần cải thiện 2",
+          "credits": 3,
+          "letter": "D",
+          "grade4": 1.0
+        },
+        {
+          "code": "F1",
+          "name": "Học phần rớt",
+          "credits": 10,
+          "letter": "F",
+          "grade4": 0.0
+        }
+      ],
+      "future_credits": 0,
+      "target": "3.00",
+      "expect": {
+        "state": "needs_improvement",
+        "required_level": "B",
+        "current_gpa4": 2.89,
+        "max_gpa4": 2.89,
+        "counted_credits": 106,
+        "items": [
+          {
+            "code": "D1",
+            "min_letter": "B",
+            "impact": 0.0849
+          },
+          {
+            "code": "D2",
+            "min_letter": "B",
+            "impact": 0.0849
+          }
+        ]
+      }
+    },
+    {
+      "id": "letter_p_excluded_from_gpa",
+      "description_vi": "100 TC B (3.000.000) + 5 TC P (đạt không tính GPA, grade4 null) => P = 3.000.000, D = 100. Ngưỡng 3,00 = 2.995.000 => đạt ngay. Môn P không xuất hiện trong sổ GPA.",
+      "attempts": [
+        {
+          "code": "BULK",
+          "name": "Học phần tổng hợp",
+          "credits": 100,
+          "letter": "B",
+          "grade4": 3.0
+        },
+        {
+          "code": "PP1",
+          "name": "Học phần P",
+          "credits": 5,
+          "letter": "P",
+          "grade4": null
+        }
+      ],
+      "future_credits": 0,
+      "target": "3.00",
+      "expect": {
+        "state": "reachable",
+        "required_level": null,
+        "current_gpa4": 3.0,
+        "max_gpa4": 3.0,
+        "counted_credits": 100,
+        "items": []
+      }
+    },
+    {
+      "id": "what_if_fix_one_d_to_b",
+      "description_vi": "Cùng bối cảnh hai môn D với 22 TC A+ kỳ cuối. Ghim D1 = B: P = 3.060.000 + 60.000 = 3.120.000, chỉ còn D2 cải thiện được. Ngưỡng 31.950 x 128 = 4.089.600. Tại A: 3.120.000 + 81.000 + 880.000 = 4.081.000 < ngưỡng; tại A+: 3.120.000 + 90.000 + 880.000 = 4.090.000 >= ngưỡng => D2 phải đạt A+. GPA hiện tại sau giả định = floor(3.125.300/1.060.000)/100 = 2,94.",
+      "attempts": [
+        {
+          "code": "BULK",
+          "name": "Học phần tổng hợp",
+          "credits": 100,
+          "letter": "B",
+          "grade4": 3.0
+        },
+        {
+          "code": "D1",
+          "name": "Học phần cải thiện 1",
+          "credits": 3,
+          "letter": "D",
+          "grade4": 1.0
+        },
+        {
+          "code": "D2",
+          "name": "Học phần cải thiện 2",
+          "credits": 3,
+          "letter": "D",
+          "grade4": 1.0
+        }
+      ],
+      "future_credits": 22,
+      "target": "3.20",
+      "assumptions": {
+        "D1": "B"
+      },
+      "expect": {
+        "state": "needs_improvement",
+        "required_level": "A+",
+        "current_gpa4": 2.94,
+        "max_gpa4": 3.13,
+        "counted_credits": 106,
+        "items": [
+          {
+            "code": "D2",
+            "min_letter": "A+",
+            "impact": 0.0703
+          }
+        ]
+      }
+    },
+    {
+      "id": "what_if_unknown_course_errors",
+      "description_vi": "Ghim giả định cho mã không có trong bảng điểm phải báo lỗi unknown_assumption_course thay vì âm thầm bỏ qua.",
+      "attempts": [
+        {
+          "code": "BULK",
+          "name": "Học phần tổng hợp",
+          "credits": 100,
+          "letter": "B",
+          "grade4": 3.0
+        }
+      ],
+      "future_credits": 0,
+      "target": "3.00",
+      "assumptions": {
+        "NOPE": "A"
+      },
+      "expect_error": "unknown_assumption_course"
+    }
+  ]
+}

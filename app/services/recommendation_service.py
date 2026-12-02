@@ -2,6 +2,7 @@ import heapq
 import logging
 from dataclasses import dataclass
 
+from app.academic_policies import gpa_gates
 from app.models import (
     Catalog,
     Course,
@@ -25,6 +26,8 @@ from app.recommendation.scoring import (
     combine_scores,
     compute_transcript_context,
     early_thesis_reason,
+    gpa_thesis_advisory,
+    is_thesis_course,
     pref_fit_score,
     softmax_probabilities,
     transcript_need_score,
@@ -432,6 +435,7 @@ def recommend(
     eligibility: EligibilityResult | None = None,
     what_if: bool = False,
     plan_explainer: LLMPlanExplainer | None = None,
+    cumulative_gpa4: float | None = None,
 ) -> RecommendationResponse:
     if resolve_program_id(request.program_id) != catalog.program.program_id:
         raise ValueError("Ngành đã chọn không khớp catalog")
@@ -502,6 +506,7 @@ def recommend(
         selected_track_id=request.selected_track_id,
         selected_graduation_path_id=request.selected_graduation_path_id,
         target_remaining_terms=request.target_remaining_terms,
+        cumulative_gpa4=cumulative_gpa4,
     )
     if (
         transcript_ctx.remaining_total_credits is not None
@@ -528,6 +533,11 @@ def recommend(
         )
     )
     active_by_code = {c.code: c for c in active_candidates}
+    if request.thesis_min_gpa4 is not None:
+        thesis_min_gpa4 = float(request.thesis_min_gpa4)
+    else:
+        thesis_gate = gpa_gates(catalog.program.program_id).get("thesis")
+        thesis_min_gpa4 = float(thesis_gate.min_gpa4) if thesis_gate is not None else 2.7
     if early_thesis_reasons:
         deferred_codes = ", ".join(sorted(early_thesis_reasons))
         if transcript_ctx.target_remaining_terms is not None and transcript_ctx.target_remaining_terms > 1:
@@ -540,6 +550,9 @@ def recommend(
                 f"Đã tạm hoãn {deferred_codes} (Khóa luận tốt nghiệp) khỏi gợi ý kỳ tới "
                 "do bảng điểm hiện chưa ở giai đoạn tốt nghiệp cuối khóa."
             )
+        gpa_advisory = gpa_thesis_advisory(transcript_ctx, thesis_min_gpa4=thesis_min_gpa4)
+        if gpa_advisory and gpa_advisory not in warnings:
+            warnings.append(gpa_advisory)
 
     eval_by_code: dict[str, _CandidateEval] = {}
     for course in active_candidates:
@@ -679,6 +692,11 @@ def recommend(
         )
         total += course.credits
 
+    if any(is_thesis_course(ev.course) for ev in chosen_evals):
+        gpa_advisory = gpa_thesis_advisory(transcript_ctx, thesis_min_gpa4=thesis_min_gpa4)
+        if gpa_advisory and gpa_advisory not in warnings:
+            warnings.append(gpa_advisory)
+
     blocked_summary: dict[str, int] = {}
     for blocked in eligibility.blocked_courses:
         for reason in blocked.reasons:
@@ -704,6 +722,7 @@ def recommend(
         ranking_weights=ranking_weights,
         warnings=warnings,
         co_enrolled_prereqs=co_enrolled_prereqs,
+        thesis_min_gpa4=thesis_min_gpa4,
     )
     if request.include_narrative and selected:
         active_explainer = plan_explainer if plan_explainer is not None else configured_plan_explainer()
@@ -722,6 +741,7 @@ def recommend(
                 warnings=warnings,
                 fallback=deterministic_plan,
                 co_enrolled_prereqs=co_enrolled_prereqs,
+                thesis_min_gpa4=thesis_min_gpa4,
             )
         else:
             plan_explanation = deterministic_plan

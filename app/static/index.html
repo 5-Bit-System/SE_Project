@@ -1481,6 +1481,7 @@
       <nav class="nav-tabs" role="tablist" aria-label="Các bước lập kế hoạch học tập" aria-orientation="vertical">
         <button id="tab-btn-dashboard" class="tab-btn active" role="tab" aria-selected="true" aria-controls="tab-dashboard" data-tab="tab-dashboard"><span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span><span class="tab-label">Dashboard<small>Tổng quan học tập</small></span></button>
         <button id="tab-btn-profile" class="tab-btn" role="tab" aria-selected="false" aria-controls="portal-dialog" tabindex="-1" data-tab="portal-dialog"><span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg></span><span class="tab-label">Hồ sơ của tôi<small>Tài khoản và bảng điểm VNU</small></span></button>
+        <button id="tab-btn-gpa" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-gpa" tabindex="-1" data-tab="tab-gpa"><span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg></span><span class="tab-label">Lập kế hoạch GPA<small>Dự tính GPA mục tiêu</small></span></button>
         <button id="tab-btn-rules" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-rules" tabindex="-1" data-tab="tab-rules"><span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5h11M9 12h11M9 19h11M2.5 5l1 1 2-2M2.5 12l1 1 2-2M2.5 19l1 1 2-2"/></svg></span><span class="tab-label">Điều kiện học<small>Xem môn có thể học tiếp</small></span></button>
         <button id="tab-btn-recommend" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-recommend" tabindex="-1" data-tab="tab-recommend"><span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3ZM20 2v4M18 4h4"/></svg></span><span class="tab-label">Gợi ý kỳ tới<small>Chọn môn theo mục tiêu</small></span></button>
         <button id="tab-btn-lookup" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-lookup" tabindex="-1" data-tab="tab-lookup"><span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg></span><span class="tab-label">Tra cứu thông tin<small>Hỏi đáp chương trình &amp; môn học</small></span></button>
@@ -1499,13 +1500,6 @@
         <div class="workspace-page-intro"><h2>Dashboard học tập</h2><p>Kết quả đã ghi nhận, những lựa chọn phía trước.</p></div>
         <button type="button" class="portal-button primary-action" data-navigate="portal-dialog">Xem bảng điểm VNU</button>
       </div>
-      <section class="workspace-surface gpa-shortcut" aria-labelledby="gpa-shortcut-heading">
-        <div>
-          <h3 id="gpa-shortcut-heading" data-gpa-en="GPA target">GPA mục tiêu</h3>
-          <p data-gpa-en="See what grades you need on your remaining credits.">Xem cần đạt bao nhiêu điểm trên các tín chỉ còn lại.</p>
-        </div>
-        <a class="gpa-link" href="#gpa"><span data-gpa-en="Open GPA planner">Lập kế hoạch GPA</span><span aria-hidden="true">→</span></a>
-      </section>
       <section id="dashboard-analytics" aria-label="Thống kê bảng điểm VNU">
         <div class="analytics-topbar">
           <div class="analytics-topbar-meta">
@@ -1570,68 +1564,6 @@
       <input id="portal-reauth-password" type="password" autocomplete="current-password" maxlength="512" required>
       <div class="portal-actions"><button type="submit" id="portal-reauth-submit" class="portal-button primary-action" data-portal-copy="reauthSubmit"></button><button type="button" id="portal-reauth-dismiss" class="portal-button" data-portal-copy="reauthDismiss"></button></div>
     </form>
-    <section id="gpa-planner" class="workspace-surface gpa-planner" aria-labelledby="gpa-heading">
-      <header class="gpa-heading">
-        <div>
-          <h3 id="gpa-heading" tabindex="-1" data-gpa-en="GPA target">GPA mục tiêu</h3>
-          <p data-gpa-en="Estimate the grades you need on your remaining credits.">Dự tính điểm cần đạt trên phần tín chỉ còn lại.</p>
-        </div>
-        <button type="button" id="gpa-import" class="portal-button" disabled data-gpa-en="Use VNU transcript">Dùng bảng điểm VNU</button>
-      </header>
-      <p id="gpa-source" class="gpa-source" role="status"></p>
-      <div class="gpa-grid">
-        <form id="gpa-form" novalidate autocomplete="off" aria-labelledby="gpa-heading">
-          <div class="gpa-fields">
-            <label><span data-gpa-en="Current GPA / 4">GPA hiện tại / 4</span><input id="gpa-current" type="text" inputmode="decimal" maxlength="6" placeholder="3,42"></label>
-            <label><span data-gpa-en="Earned program credits">Tín chỉ đã tích lũy</span><input id="gpa-earned" type="text" inputmode="numeric" maxlength="4" placeholder="92"></label>
-            <label><span data-gpa-en="Target GPA / 4">GPA mục tiêu / 4</span><input id="gpa-target" type="text" inputmode="decimal" maxlength="4" placeholder="3,60" value="3,60"></label>
-            <label><span data-gpa-en="Total program credits">Tổng tín chỉ chương trình</span><input id="gpa-total" type="text" inputmode="numeric" maxlength="4" placeholder="132"></label>
-          </div>
-          <div class="gpa-presets" role="group" aria-label="Mốc GPA tham chiếu" data-gpa-aria-en="Reference GPA targets">
-            <button type="button" data-gpa-target="2.50" aria-pressed="false" data-gpa-en="Good · 2.50">Khá · 2,50</button>
-            <button type="button" data-gpa-target="3.20" aria-pressed="false" data-gpa-en="Very good · 3.20">Giỏi · 3,20</button>
-            <button type="button" data-gpa-target="3.60" aria-pressed="true" data-gpa-en="Excellent · 3.60">Xuất sắc · 3,60</button>
-          </div>
-          <div id="gpa-progress" class="gpa-progress" hidden>
-            <p id="gpa-progress-label"></p>
-            <progress id="gpa-progress-bar" aria-labelledby="gpa-progress-label"></progress>
-          </div>
-          <details>
-            <summary data-gpa-en="Adjust GPA credits">Điều chỉnh tín chỉ tính GPA</summary>
-            <p data-gpa-en="Enter these separately if some program credits do not count toward GPA.">Nhập riêng nếu có tín chỉ trong chương trình không tính GPA.</p>
-            <div class="gpa-fields">
-              <label><span data-gpa-en="Credits already counted in GPA">Tín chỉ đã tính GPA</span><input id="gpa-counted" type="text" inputmode="numeric" maxlength="4"></label>
-              <label><span data-gpa-en="Future credits counted in GPA">Tín chỉ còn lại tính GPA</span><input id="gpa-remaining" type="text" inputmode="numeric" maxlength="4"></label>
-              <label class="gpa-points"><span data-gpa-en="Total grade points × credits (if known)">Tổng điểm nhân tín chỉ (nếu biết)</span><input id="gpa-points" type="text" inputmode="decimal" maxlength="10" aria-describedby="gpa-points-hint"></label>
-            </div>
-            <p id="gpa-points-hint" data-gpa-en="Fill in credits already counted in GPA. The weighted total may be at most four times those credits.">Nhập cả tín chỉ đã tính GPA. Tổng điểm không vượt quá bốn lần số tín chỉ đó.</p>
-          </details>
-          <button type="reset" class="text-action gpa-reset" data-gpa-en="Reset entries">Xóa số đã nhập</button>
-        </form>
-        <section class="gpa-results" aria-labelledby="gpa-results-heading">
-          <div class="gpa-results-top"><h4 id="gpa-results-heading" data-gpa-en="Projection">Dự báo của bạn</h4><span id="gpa-estimate" class="gpa-estimate" hidden data-gpa-en="Estimate">Ước tính</span></div>
-          <div role="status" aria-atomic="true">
-            <p id="gpa-message"></p>
-            <div id="gpa-warning" class="gpa-warning" hidden>
-              <span class="gpa-warning-icon" aria-hidden="true">!</span>
-              <div>
-                <p id="gpa-warning-message"></p>
-                <p class="gpa-warning-maximum">
-                  <span data-gpa-en="Highest possible GPA">GPA cao nhất có thể đạt</span>
-                  <strong id="gpa-warning-maximum"></strong>
-                </p>
-              </div>
-            </div>
-          </div>
-          <dl id="gpa-metrics" hidden>
-            <div><dt data-gpa-en="Average needed on future GPA credits">GPA cần đạt trên phần còn lại</dt><dd id="gpa-needed">—</dd></div>
-            <div><dt data-gpa-en="Maximum final GPA">GPA tối đa</dt><dd id="gpa-maximum">—</dd></div>
-          </dl>
-          <p id="gpa-assumptions" class="gpa-assumptions"></p>
-          <p class="gpa-policy" data-gpa-en="A GPA projection. Graduation classification may depend on other academic requirements.">Đây là dự báo GPA. Hạng tốt nghiệp còn phụ thuộc các điều kiện học vụ khác.</p>
-        </section>
-      </div>
-    </section>
     <section id="portal-profile" hidden>
       <div class="profile-overview">
         <div class="profile-identity-strip"><div class="profile-account"><span data-portal-copy="account"></span><h3 id="portal-identity"></h3></div><p id="portal-updated"></p><span class="subtle-tag" data-portal-copy="source"></span></div>
@@ -1655,6 +1587,120 @@
       <button type="submit" class="portal-button portal-delete" data-portal-copy="delete"></button>
       <button type="button" id="portal-keep" class="portal-button" data-portal-copy="keep"></button>
     </form>
+  </section>
+  <section id="tab-gpa" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-gpa">
+    <section id="gpa-planner" class="workspace-surface gpa-planner" aria-labelledby="gpa-heading">
+      <header class="gpa-heading">
+        <div>
+          <h3 id="gpa-heading" tabindex="-1" data-gpa-en="GPA target">GPA mục tiêu</h3>
+          <p data-gpa-en="Estimate the grades you need on your remaining credits.">Dự tính điểm cần đạt trên phần tín chỉ còn lại.</p>
+        </div>
+        <button type="button" id="gpa-import" class="portal-button" disabled data-gpa-en="Use VNU transcript">Dùng bảng điểm VNU</button>
+      </header>
+      <p id="gpa-source" class="gpa-source" role="status"></p>
+      <section id="gpa-gates" class="gpa-gates" aria-labelledby="gpa-gates-label" hidden>
+        <div class="gpa-gates-head">
+          <span id="gpa-gates-label" class="gpa-gates-badge" data-gpa-en="GPA thresholds (Graduation 2.00 · Custom thesis)">Ngưỡng GPA (Tốt nghiệp 2,00 · Khóa luận tùy chỉnh)</span>
+          <p class="gpa-gates-note" data-gpa-en="Graduation ≥ 2.00 per Art. 46.1.d Decision 3626/QD-VNU (standard track). Thesis threshold is set annually by the Faculty (3585/HD-HUS) — defaults to 2.70 and can be customized below.">Tốt nghiệp ≥ 2,00 theo Điều 46.1.d QĐ 3626/QĐ-ĐHQGHN (hệ chuẩn). Ngưỡng khóa luận do Khoa công bố hằng năm (3585/HD-ĐHKHTN) — mặc định 2,70, bạn có thể nhập lại theo thông báo Khoa.</p>
+        </div>
+        <div class="gpa-gates-row">
+          <div class="gpa-gates-list">
+            <div id="gpa-gate-graduation" class="gpa-gate-chip" data-status="ok"></div>
+            <div id="gpa-gate-thesis" class="gpa-gate-chip" data-status="ok"></div>
+          </div>
+          <div class="gpa-thesis-control">
+            <label for="gpa-thesis-threshold" data-gpa-en="Thesis threshold">Ngưỡng khóa luận</label>
+            <input id="gpa-thesis-threshold" type="text" inputmode="decimal" value="2,70" aria-label="Ngưỡng khóa luận" data-gpa-aria-en="Thesis threshold">
+          </div>
+        </div>
+      </section>
+      <div class="gpa-grid">
+        <form id="gpa-form" novalidate autocomplete="off" aria-labelledby="gpa-heading">
+          <div class="gpa-fields">
+            <label><span data-gpa-en="Current GPA / 4">GPA hiện tại / 4</span><input id="gpa-current" type="text" inputmode="decimal" maxlength="6" placeholder="VD: 3,20" data-gpa-placeholder-en="e.g. 3.20"></label>
+            <label><span data-gpa-en="Earned program credits">Tín chỉ đã tích lũy</span><input id="gpa-earned" type="text" inputmode="numeric" maxlength="4" placeholder="VD: 90" data-gpa-placeholder-en="e.g. 90"></label>
+            <label><span data-gpa-en="Target GPA / 4">GPA mục tiêu / 4</span><input id="gpa-target" type="text" inputmode="decimal" maxlength="4" placeholder="VD: 3,60" data-gpa-placeholder-en="e.g. 3.60" value="3,60"></label>
+            <label><span data-gpa-en="Total program credits">Tổng tín chỉ chương trình</span><input id="gpa-total" type="text" inputmode="numeric" maxlength="4" placeholder="VD: 129" data-gpa-placeholder-en="e.g. 129"></label>
+          </div>
+          <div class="gpa-presets" role="group" aria-label="Mốc GPA tham chiếu" data-gpa-aria-en="Reference GPA targets">
+            <button type="button" data-gpa-target="2.50" aria-pressed="false" data-gpa-en="Good · 2.50">Khá · 2,50</button>
+            <button type="button" data-gpa-target="3.20" aria-pressed="false" data-gpa-en="Very good · 3.20">Giỏi · 3,20</button>
+            <button type="button" data-gpa-target="3.60" aria-pressed="true" data-gpa-en="Excellent · 3.60">Xuất sắc · 3,60</button>
+          </div>
+          <div id="gpa-progress" class="gpa-progress" hidden>
+            <p id="gpa-progress-label"></p>
+            <progress id="gpa-progress-bar" aria-labelledby="gpa-progress-label"></progress>
+          </div>
+          <button type="reset" class="text-action gpa-reset" data-gpa-en="Reset entries">Xóa số đã nhập</button>
+        </form>
+        <section class="gpa-results" aria-labelledby="gpa-results-heading">
+          <div class="gpa-results-top"><h4 id="gpa-results-heading" data-gpa-en="Projection">Dự báo của bạn</h4><span id="gpa-estimate" class="gpa-estimate" hidden data-gpa-en="Estimate">Ước tính</span></div>
+          <div role="status" aria-atomic="true">
+            <p id="gpa-message"></p>
+            <div id="gpa-warning" class="gpa-warning" hidden>
+              <span class="gpa-warning-icon" aria-hidden="true">!</span>
+              <div>
+                <p id="gpa-warning-message"></p>
+                <p class="gpa-warning-maximum">
+                  <span data-gpa-en="Highest possible GPA">GPA cao nhất có thể đạt</span>
+                  <strong id="gpa-warning-maximum"></strong>
+                </p>
+              </div>
+            </div>
+          </div>
+          <dl id="gpa-metrics" hidden>
+            <div><dt data-gpa-en="Average needed on future GPA credits">GPA cần đạt trên phần còn lại</dt><dd id="gpa-needed">—</dd></div>
+            <div><dt data-gpa-en="Maximum final GPA">GPA tối đa</dt><dd id="gpa-maximum">—</dd></div>
+          </dl>
+          <p id="gpa-assumptions" class="gpa-assumptions"></p>
+          <p id="gpa-transcript-note" class="gpa-transcript-note" hidden></p>
+          <p class="gpa-policy" data-gpa-en="A GPA projection. Graduation classification may depend on other academic requirements.">Đây là dự báo GPA. Hạng tốt nghiệp còn phụ thuộc các điều kiện học vụ khác.</p>
+        </section>
+      </div>
+      <section id="gpa-improvement" class="gpa-improvement" aria-labelledby="gpa-improvement-heading" hidden>
+        <div class="gpa-improvement-head">
+          <div>
+            <h4 id="gpa-improvement-heading" data-gpa-en="Grade improvement &amp; what-if analysis">Phân tích cải thiện điểm &amp; giả định</h4>
+            <p id="gpa-improvement-summary" class="gpa-improvement-summary"></p>
+          </div>
+          <div class="gpa-improvement-actions">
+            <span id="gpa-improvement-badge" class="gpa-improvement-badge"></span>
+            <button type="button" id="gpa-whatif-reset" class="portal-button gpa-whatif-reset" hidden data-gpa-en="Reset what-if">Đặt lại giả định</button>
+          </div>
+        </div>
+        <dl id="gpa-improvement-metrics" class="gpa-improvement-metrics">
+          <div>
+            <dt data-gpa-en="Transcript / what-if GPA">GPA theo bảng điểm / giả định</dt>
+            <dd id="gpa-imp-current">—</dd>
+          </div>
+          <div>
+            <dt data-gpa-en="Max GPA (no retakes)">GPA tối đa (không cải thiện)</dt>
+            <dd id="gpa-imp-max">—</dd>
+          </div>
+          <div>
+            <dt data-gpa-en="Max GPA (all D/D+ &amp; F to A+)">GPA tối đa (cải thiện lên A+)</dt>
+            <dd id="gpa-imp-max-all">—</dd>
+          </div>
+        </dl>
+        <p id="gpa-improvement-empty" class="gpa-improvement-empty" hidden></p>
+        <div id="gpa-improvement-table-wrap" class="gpa-improvement-table-wrap" hidden>
+          <table id="gpa-improvement-table" class="gpa-improvement-table">
+            <thead>
+              <tr>
+                <th scope="col" data-gpa-en="Course">Học phần</th>
+                <th scope="col" data-gpa-en="Credits">TC</th>
+                <th scope="col" data-gpa-en="Current">Điểm hiện tại</th>
+                <th scope="col" data-gpa-en="Min required">Mức tối thiểu</th>
+                <th scope="col" data-gpa-en="Max GPA impact">Ảnh hưởng GPA</th>
+                <th scope="col" data-gpa-en="What-if grade">Ghim giả định</th>
+              </tr>
+            </thead>
+            <tbody id="gpa-improvement-tbody"></tbody>
+          </table>
+        </div>
+        <p class="gpa-improvement-footnote" data-gpa-en="Per VNU Regulation 3626/2022 Art. 21(4-5), only D/D+ courses are eligible for grade improvement; F courses require retaking. Assumes remaining credits earn A+ and count toward GPA.">Theo Quy chế VNU 3626/2022 Điều 21(4-5), chỉ học phần điểm D/D+ được học cải thiện; điểm F là học lại. Giả định các tín chỉ còn lại đạt A+ và đều tính GPA.</p>
+      </section>
+    </section>
   </section>
     <section id="tab-rules" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-rules">
       <div id="course-status-board" class="course-status"></div>

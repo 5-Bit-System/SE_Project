@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from app.academic_policies import gpa_gates
 from app.config import get_settings
 from app.models import (
     Catalog,
@@ -25,6 +26,8 @@ from app.recommendation.llm import _llm_text, _parse_json_response
 from app.recommendation.scoring import (
     TranscriptContext,
     fit_reason,
+    gpa_thesis_advisory,
+    is_thesis_course,
     preference_blend_alpha,
 )
 from app.recommendation.vocabulary import (
@@ -346,13 +349,20 @@ def _build_caveats(catalog_status: str, warnings: list[str] | None = None) -> li
     if catalog_status != "verified":
         caveats.append(_UNVERIFIED_CATALOG_CAVEAT)
     caveats.append(_STANDARD_OFFERING_CAVEAT)
+    priority_warnings: list[str] = []
+    other_warnings: list[str] = []
     for warning in warnings or ():
         folded = fold(warning)
         if "chua duoc xac minh" in folded and (
             "catalog" in folded or "mo lop" in folded or "chuong trinh" in folded
         ):
             continue
-        caveats.append(warning)
+        if "gpa tich luy" in folded and "khoa luan" in folded:
+            priority_warnings.append(warning)
+        else:
+            other_warnings.append(warning)
+    caveats.extend(priority_warnings)
+    caveats.extend(other_warnings)
     return _dedupe_caveats(caveats, limit=5)
 
 
@@ -370,10 +380,24 @@ def build_deterministic_plan_explanation(
     ranking_weights: RankingWeights | None = None,
     warnings: list[str] | None = None,
     co_enrolled_prereqs: dict[str, list[str]] | None = None,
+    thesis_min_gpa4: float | None = None,
 ) -> PlanExplanation:
     """Sinh giải thích kế hoạch học kỳ hoàn toàn deterministic từ facts đã xác minh."""
     strategy = _strategy_label(ranking_weights)
-    caveats = _build_caveats(catalog.program.catalog_status, warnings)
+    effective_warnings = list(warnings or ())
+    if any(
+        item.code in course_by_code and is_thesis_course(course_by_code[item.code])
+        for item in selected
+    ):
+        if thesis_min_gpa4 is not None:
+            effective_thesis_min = float(thesis_min_gpa4)
+        else:
+            thesis_gate = gpa_gates(catalog.program.program_id).get("thesis")
+            effective_thesis_min = float(thesis_gate.min_gpa4) if thesis_gate is not None else 2.7
+        gpa_advisory = gpa_thesis_advisory(transcript_ctx, thesis_min_gpa4=effective_thesis_min)
+        if gpa_advisory:
+            effective_warnings.append(gpa_advisory)
+    caveats = _build_caveats(catalog.program.catalog_status, effective_warnings)
 
     if not selected:
         headline = _truncate_text(
@@ -747,6 +771,7 @@ class LLMPlanExplainer:
         warnings: list[str] | None = None,
         fallback: PlanExplanation | None = None,
         co_enrolled_prereqs: dict[str, list[str]] | None = None,
+        thesis_min_gpa4: float | None = None,
     ) -> PlanExplanation:
         fallback_plan = fallback or build_deterministic_plan_explanation(
             catalog,
@@ -761,6 +786,7 @@ class LLMPlanExplainer:
             ranking_weights=ranking_weights,
             warnings=warnings,
             co_enrolled_prereqs=co_enrolled_prereqs,
+            thesis_min_gpa4=thesis_min_gpa4,
         )
         if not selected:
             return fallback_plan
