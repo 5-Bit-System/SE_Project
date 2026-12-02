@@ -55,10 +55,9 @@ def test_provenance_modal_ui():
         page.locator("#admin-panel-curriculum").wait_for(state="visible")
         page.locator("#admin-curriculum-subtab-revisions").click()
         page.locator("#admin-curriculum-revisions-view").wait_for(state="visible")
-        page.wait_for_timeout(1000)
-
-        # 3. Check for 'Chứng thực' button on published/active revision
+        # 3. Wait for revisions table and 'Chứng thực' button on published/active revision
         prov_buttons = page.locator("#admin-revisions-tbody .btn-diff:has-text('Chứng thực')")
+        prov_buttons.first.wait_for(state="visible", timeout=15000)
         print(f"Found {prov_buttons.count()} provenance buttons")
         assert prov_buttons.count() > 0, (
             "Expected at least one published revision with 'Chứng thực' button"
@@ -101,9 +100,9 @@ def test_provenance_modal_ui():
         page_m.locator("#admin-tab-curriculum").click()
         page_m.locator("#admin-curriculum-subtab-revisions").click()
         page_m.locator("#admin-curriculum-revisions-view").wait_for(state="visible")
-        page_m.wait_for_timeout(1000)
 
         m_btn = page_m.locator("#admin-revisions-tbody .btn-diff:has-text('Chứng thực')").first
+        m_btn.wait_for(state="visible", timeout=15000)
         m_btn.click()
         page_m.locator("#admin-provenance-modal").wait_for(state="visible")
         page_m.locator("#admin-prov-content").wait_for(state="visible", timeout=5000)
