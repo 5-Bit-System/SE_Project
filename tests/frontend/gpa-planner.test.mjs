@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { projectGpa, summarizeTranscript } from '../../app/static/gpa-planner.mjs';
+import {
+  DEFAULT_THESIS_MIN_GPA4,
+  buildGpaLedger,
+  parseThesisThreshold,
+  projectGpa,
+  solveImprovement,
+  summarizeTranscript,
+  whatIf,
+} from '../../app/static/gpa-planner.mjs';
 
 const example = {current: '3,42', earned: '92', total: '132', target: '3,60'};
 
@@ -88,4 +97,111 @@ test('summarizeTranscript counts unpassed F courses and ignores cleared retakes'
     {code: 'PES1010', credits: '1', letter: 'Đạt', grade4: ''},
   ]);
   assert.deepEqual(summary, {failedCourses: 1, failedCredits: 3, nonGpaAttempts: 1});
+});
+
+const fixture = JSON.parse(
+  readFileSync(new URL('../fixtures/gpa_solver_cases.json', import.meta.url), 'utf8'),
+);
+
+test('gpa_solver_cases.json contains all 13 parity cases', () => {
+  assert.equal(fixture.cases.length, 13);
+});
+
+for (const tc of fixture.cases) {
+  test(`fixture parity: ${tc.id}`, () => {
+    if (tc.expect_error) {
+      assert.throws(
+        () => whatIf(tc.attempts, {
+          target: tc.target,
+          assumptions: tc.assumptions,
+          futureCredits: tc.future_credits,
+        }),
+        {message: tc.expect_error},
+      );
+      return;
+    }
+    const result = tc.assumptions
+      ? whatIf(tc.attempts, {
+        target: tc.target,
+        assumptions: tc.assumptions,
+        futureCredits: tc.future_credits,
+      })
+      : solveImprovement(
+        buildGpaLedger(tc.attempts, {futureCredits: tc.future_credits}),
+        tc.target,
+      );
+    assert.equal(result.state, tc.expect.state);
+    assert.equal(result.requiredLevel, tc.expect.required_level);
+    assert.equal(result.currentGpa4, tc.expect.current_gpa4);
+    assert.equal(result.maxGpa4, tc.expect.max_gpa4);
+    assert.equal(result.countedCredits, tc.expect.counted_credits);
+    assert.deepEqual(
+      result.items.map(item => ({
+        code: item.code,
+        min_letter: item.minLetter,
+        impact: item.impact,
+      })),
+      tc.expect.items,
+    );
+  });
+}
+
+test('integer GPA targets (2, 3, 4) are not confused with hundredths and invalid targets throw', () => {
+  const ledger = buildGpaLedger([
+    {code: 'MAT101', name: 'Giai tich', credits: 3, letter: 'D', grade4: 1.0},
+    {code: 'MAT102', name: 'Dai so', credits: 3, letter: 'C', grade4: 2.0},
+  ], {futureCredits: 3});
+  const at3 = solveImprovement(ledger, 3);
+  assert.equal(at3.target, 3.0);
+  assert.equal(at3.state, 'needs_improvement');
+  assert.equal(solveImprovement(ledger, '3.00').state, 'needs_improvement');
+  assert.equal(solveImprovement(ledger, 4).state, 'unreachable');
+  for (const bad of [0, -1, 4.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(() => solveImprovement(ledger, bad), {message: 'target_invalid'});
+  }
+});
+
+test('buildGpaLedger prefers repaired displayNames by row_key over mojibake raw names', () => {
+  const attempts = [
+    {row_key: 'rk-1', code: 'MAT1202', name: 'Láº­p trÃ¬nh hÆ°á»›ng Ä‘á»‘i tÆ°á»£ng', credits: 3, letter: 'D', grade4: '1.0'},
+  ];
+  const displayNames = {'rk-1': 'Lập trình hướng đối tượng'};
+  const ledger = buildGpaLedger(attempts, {futureCredits: 3, displayNames});
+  assert.equal(ledger.improvable[0].name, 'Lập trình hướng đối tượng');
+});
+
+test('parseThesisThreshold defaults to 2.70 and validates custom bounds', () => {
+  assert.equal(DEFAULT_THESIS_MIN_GPA4, 2.7);
+  assert.deepEqual(parseThesisThreshold(''), {
+    units: 27_000,
+    value: 2.7,
+    valid: true,
+    isDefault: true,
+  });
+  assert.deepEqual(parseThesisThreshold('2,70'), {
+    units: 27_000,
+    value: 2.7,
+    valid: true,
+    isDefault: true,
+  });
+  assert.deepEqual(parseThesisThreshold('3.00'), {
+    units: 30_000,
+    value: 3.0,
+    valid: true,
+    isDefault: false,
+  });
+  assert.deepEqual(parseThesisThreshold('4.00'), {
+    units: 40_000,
+    value: 4.0,
+    valid: true,
+    isDefault: false,
+  });
+  for (const invalid of ['0', '4.5', 'abc']) {
+    assert.deepEqual(parseThesisThreshold(invalid), {
+      units: 27_000,
+      value: 2.7,
+      valid: false,
+      isDefault: true,
+    });
+  }
 });

@@ -33,7 +33,8 @@ def main():
         "prerequisite_courses": {"TEST-AND": {"name": "Synthetic prerequisite outside columns",
                                              "name_en": "Prerequisite outside columns EN"}},
         "courses": {
-            "completed": [course("TEST-A", "Synthetic completed"),
+            "completed": [course("TEST-A", "Synthetic completed", is_improvable=False),
+                          course("TEST-A2", "Synthetic improvable completed", is_improvable=True),
                           course("HIDDEN-DONE", "Excluded completed", counted_in_total=False)],
             "eligible": [course("TEST-B", "Synthetic required", 4, suggested=True,
                                 name_en="Synthetic required EN",
@@ -137,7 +138,10 @@ def main():
 
         emit_source()
         page.wait_for_selector('[data-course-code="TEST-A"]')
-        assert root.locator('.course-state-completed .course-status-card').count() == 1
+        assert root.locator('.course-state-completed .course-status-card').count() == 2
+        assert root.locator('[data-course-code="TEST-A"] .course-status-improvable').count() == 0
+        assert root.locator('[data-course-code="TEST-A2"] .course-status-improvable').inner_text() == 'Có thể cải thiện (D/D+)'
+        assert 'Học phần đạt điểm D/D+; theo quy chế VNU, có thể đăng ký học cải thiện để nâng GPA.' in root.locator('[data-course-code="TEST-A2"]').inner_text()
         assert root.locator('.course-state-eligible .course-status-card').count() == 3
         assert root.locator('.course-state-blocked .course-status-card').count() == 2
         assert root.locator('.course-state-eligible h3').inner_text().startswith('Có thể học')
@@ -190,7 +194,7 @@ def main():
         root.locator('input[type=search]').fill('NO-MATCH')
         assert search_status.inner_text() == 'Không có môn phù hợp.'
         root.locator('input[type=search]').fill('')
-        assert search_status.inner_text() == 'Đã xóa tìm kiếm. Hiện 6 môn.'
+        assert search_status.inner_text() == 'Đã xóa tìm kiếm. Hiện 7 môn.'
         page.locator('#tab-btn-recommend').click()
         planner.locator('.course-status-toolbar select').nth(0).select_option('synthetic-track')
         page.wait_for_function("document.activeElement?.dataset.courseStatusFocus === 'track'")
@@ -198,7 +202,7 @@ def main():
         page.wait_for_function("document.activeElement?.dataset.courseStatusFocus === 'path'")
         page.locator('#tab-btn-rules').click()
         page.locator('[data-language-choice="en"]').click()
-        assert 'Your course map' in root.inner_text()
+        assert root.get_by_role('heading', name='Eligibility', exact=True).count() == 1
         assert root.locator('.course-status-columns input[type=checkbox]').count() == 0
         assert 'Available to study' in root.locator('.course-state-eligible h3').inner_text()
         assert 'Complete those prerequisites before taking this course.' in root.locator('[data-course-code="TEST-F"]').inner_text()
@@ -211,7 +215,10 @@ def main():
         root.locator('input[type=search]').fill('TEST-C')
         assert root.locator('.course-status-search-results').inner_text() == '1 matching courses.'
         root.locator('input[type=search]').fill('')
-        assert root.locator('.course-status-search-results').inner_text() == 'Search cleared. Showing 6 courses.'
+        assert root.locator('[data-course-code="TEST-A"] .course-status-improvable').count() == 0
+        assert root.locator('[data-course-code="TEST-A2"] .course-status-improvable').inner_text() == 'Improvable (D/D+)'
+        assert 'Completed with grade D/D+; under VNU policy, you may retake to improve your GPA.' in root.locator('[data-course-code="TEST-A2"]').inner_text()
+        assert root.locator('.course-status-search-results').inner_text() == 'Search cleared. Showing 7 courses.'
         page.locator('[data-language-choice="vi"]').click()
         mode = 'paused'
         root.get_by_role('button', name='Cập nhật', exact=True).click()
@@ -230,7 +237,7 @@ def main():
         mode = 'failed'
         root.get_by_role('button', name='Cập nhật', exact=True).click()
         page.wait_for_function("document.querySelector('#course-status-board').textContent.includes('Chưa tải được kết quả')")
-        assert root.locator('.course-status-card').count() == 6
+        assert root.locator('.course-status-card').count() == 7
         assert planner.locator('[data-plan-course="TEST-E1"]').count() == 1
         assert planner.locator('#semester-plan-form button[type=submit]').is_disabled()
         assert planner.get_by_role('button', name='Lấy lại gợi ý', exact=True, include_hidden=True).is_disabled()
@@ -249,12 +256,12 @@ def main():
         page.set_viewport_size({"width": 1440, "height": 1050})
         mode = 'unready'
         root.get_by_role('button', name='Cập nhật', exact=True).click()
-        page.wait_for_function("document.querySelector('#course-planning-panel').textContent.includes('Chưa xác minh chương trình')")
+        page.wait_for_function("document.querySelector('#course-status-board .course-status-recovery')?.textContent.includes('Chưa xác định được chương trình')")
         assert root.locator('.course-status-card').count() == 0
         assert root.locator('.course-status-column').count() == 3
         mode = 'catalog_unverified'
         root.get_by_role('button', name='Cập nhật', exact=True).click()
-        page.wait_for_function("document.querySelector('#course-planning-panel').textContent.includes('Khung chương trình chưa được xác minh')")
+        page.wait_for_function("document.querySelector('#course-status-board .course-status-recovery')?.textContent.includes('Khung chương trình chưa được xác minh')")
         assert root.locator('.course-status-card').count() == 0
         mode = 'ready'
         root.get_by_role('button', name='Cập nhật', exact=True).click()

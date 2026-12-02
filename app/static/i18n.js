@@ -259,11 +259,23 @@
     "Chưa hoàn thành môn này và đã thỏa các prerequisite trong catalog.": "Not completed yet; recorded curriculum prerequisites are satisfied.",
     "Môn có một phần từ khóa trùng với mục tiêu đã nhập.": "This course matches some keywords in your goal.",
     "Catalog hiện chưa có metadata đủ để xác định điểm phù hợp cụ thể cho preference này.": "The curriculum does not yet contain enough metadata to determine a specific fit for this preference.",
+    "Catalog hiện chưa có metadata đủ để xác định mức độ phù hợp cụ thể cho lựa chọn này.": "The curriculum does not yet contain enough metadata to determine a specific fit for these preferences.",
+    "Có nội dung liên quan một phần tới mục tiêu và cấu trúc chương trình.": "Partially aligns with your goals and curriculum structure.",
+    "Đã qua kiểm tra điều kiện tiên quyết và quy tắc chương trình.": "Satisfies recorded prerequisites and curriculum rules.",
+    "Ưu tiên học lại học phần chưa đạt ở lần học trước (điểm F).": "Retake priority: previous attempt did not pass (grade F).",
+    "Thuộc nhóm học phần tốt nghiệp của nhánh bạn đã chọn.": "Part of your selected graduation path.",
+    "Là môn tiên quyết giúp mở đường cho học phần tốt nghiệp bạn đã chọn.": "Prerequisite unlocking courses in your selected graduation path.",
+    "Học phần bắt buộc còn thiếu trong chương trình đào tạo.": "Remaining required course in your curriculum.",
     "Môn học có xung đột điều kiện tiên quyết trong tài liệu nguồn PDF.": "The source PDF contains conflicting prerequisites for this course.",
     "Điều kiện tiên quyết của môn học chưa được xác định từ tài liệu nguồn.": "This course's prerequisites have not been established from the source documents.",
     "Đã qua kiểm tra eligibility của backend.": "Passed the backend eligibility checks.",
     "Phóng to khung chat": "Maximize chat",
-    "Thu nhỏ về 1/4 màn hình": "Restore chat window"
+    "Thu nhỏ về 1/4 màn hình": "Restore chat window",
+    "Trạng thái mở lớp kỳ tới chưa được xác minh; hãy đối chiếu thời khóa biểu chính thức khi đăng ký.": "Next-term course offerings are not verified; check the official timetable when registering.",
+    "Dữ liệu chương trình đào tạo chưa được xác minh đầy đủ; kết quả chỉ mang tính tham khảo học vụ.": "Curriculum data is not fully verified; results are for academic reference only.",
+    "câu nhập bổ sung lựa chọn khác biểu mẫu; hãy xác nhận lại.": "your note adds an option different from the form selection; please confirm.",
+    "câu nhập và lựa chọn biểu mẫu khác nhau; hãy chọn lại.": "your note differs from the form selection; please choose again.",
+    "lựa chọn biểu mẫu mâu thuẫn câu nhập; hãy xác nhận lại.": "form selection conflicts with your note; please confirm."
   };
 
   const storageKey = "study-workspace-language";
@@ -271,7 +283,86 @@
   try { if (localStorage.getItem(storageKey) === "en") language = "en"; } catch { /* Optional preference. */ }
   const originals = new WeakMap();
   const attributes = new WeakMap();
-  const skip = 'script,style,textarea,[data-course-code],.course-code-name,.table-course-code,#portal-dialog,#tab-gpa,[data-gpa-en],#curriculum-reference,.portal-source,.portal-transcript-table td,.source-profile-value,#catalog-name-text,.chat-message:not([data-ui-copy])';
+  const skip = 'script,style,textarea,[data-course-code],.course-code-name,.table-course-code,#portal-dialog,#tab-gpa,[data-gpa-en],#curriculum-reference,.portal-source,.portal-transcript-table td,.source-profile-value,#catalog-name-text,.chat-message:not([data-ui-copy]),[data-llm-narrative]';
+
+  const topicEn = {
+    "Trí tuệ nhân tạo": "Artificial Intelligence",
+    "Học máy": "Machine Learning",
+    "Học sâu": "Deep Learning",
+    "Thị giác máy tính": "Computer Vision",
+    "Xử lý ảnh": "Image Processing",
+    "Xử lý ngôn ngữ tự nhiên": "Natural Language Processing",
+    "Khoa học dữ liệu": "Data Science",
+    "Dữ liệu lớn": "Big Data",
+    "Cơ sở dữ liệu": "Databases",
+    "Toán học": "Mathematics",
+    "Giải tích": "Calculus",
+    "Đại số": "Algebra",
+    "Toán rời rạc": "Discrete Mathematics",
+    "Xác suất": "Probability",
+    "Thống kê": "Statistics",
+    "Tối ưu hóa": "Optimization",
+    "Giải tích số": "Numerical Analysis",
+    "Phương trình vi phân": "Differential Equations",
+    "Hình học & Tôpô": "Geometry & Topology",
+    "Cơ học": "Mechanics",
+    "Mô hình toán học": "Mathematical Modeling",
+    "Lập trình": "Programming",
+    "Cấu trúc dữ liệu & Thuật toán": "Data Structures & Algorithms",
+    "Công nghệ phần mềm": "Software Engineering",
+    "Phát triển Web": "Web Development",
+    "Hệ điều hành": "Operating Systems",
+    "Mạng máy tính": "Computer Networks",
+    "An toàn thông tin": "Cybersecurity",
+    "Kiến trúc máy tính & Hệ thống nhúng": "Computer Architecture & Embedded",
+    "Phương pháp nghiên cứu": "Research Methodology",
+    "Giáo dục đại cương": "General Education",
+    "Ngoại ngữ": "Foreign Language",
+  };
+  const careerEn = {
+    "Kỹ sư Trí tuệ nhân tạo": "AI Engineer",
+    "Kỹ sư Thị giác máy tính": "Computer Vision Engineer",
+    "Nhà khoa học dữ liệu": "Data Scientist",
+    "Chuyên viên phân tích dữ liệu": "Data Analyst",
+    "Kỹ sư phần mềm": "Software Engineer",
+    "Nghiên cứu viên định lượng": "Quantitative Researcher",
+    "Chuyên gia Toán ứng dụng": "Applied Mathematician",
+    "Nghiên cứu học thuật": "Academic Researcher",
+    "Kỹ sư An toàn thông tin": "Security Engineer",
+    "Kỹ sư Hệ thống nhúng": "Embedded Systems Engineer",
+  };
+  const styleEn = {
+    "thiên về lý thuyết": "theory-oriented",
+    "thiên về thực hành": "practice-oriented",
+    "định hướng nghiên cứu": "research-oriented",
+    "nội dung cơ bản": "introductory content",
+    "mức độ trung bình": "moderate content",
+    "nội dung chuyên sâu": "advanced content",
+    "khối lượng học nhẹ nhàng": "light workload",
+    "khối lượng học vừa phải": "moderate workload",
+    "khối lượng học tập trung": "heavy workload",
+  };
+  const reqEn = {
+    "bắt buộc": "required",
+    "tự chọn": "elective",
+    "bắt buộc không tính tổng tín chỉ": "non-credit-total required",
+    "tốt nghiệp": "graduation",
+  };
+  const strategyEn = {
+    "Cân bằng": "Balanced",
+    "Sát định hướng": "Interest focus",
+    "Ưu tiên tốt nghiệp": "Graduation focus",
+  };
+  const translateTerms = (list, map) => list.split(',').map(s => {
+    const t = s.trim();
+    return Object.hasOwn(map, t) ? map[t] : t;
+  }).join(', ');
+  const translateStyleList = list => list.split(',').map(part => {
+    const t = part.trim();
+    const m = /^(.+?) \(gần với (.+?)\)$/.exec(t);
+    if (m) return `${styleEn[m[1]] || m[1]} (close to ${styleEn[m[2]] || m[2]})`;
+    return styleEn[t] || t;
+  }).join(', ');
 
   function translate(source) {
     if (language !== "en") return source;
@@ -291,7 +382,56 @@
       [/^Điểm phù hợp: (.+)$/, 'Fit score: $1'],
       [/^Tên hoặc metadata môn có chứa chủ đề người học nêu: (.+)$/, 'The course name or metadata contains your topic: $1'],
       [/^Môn có loại (.+) đúng với preference đã chuẩn hóa\.$/, 'The course type $1 matches your normalized preference.'],
+      [/^Phù hợp chủ đề bạn quan tâm: (.+)\.$/, (_, list) => `Matches your focus topics: ${translateTerms(list, topicEn)}.`],
+      [/^Gắn với định hướng nghề nghiệp: (.+)\.$/, (_, list) => `Supports career direction: ${translateTerms(list, careerEn)}.`],
+      [/^Phù hợp phong cách học tập bạn chọn: (.+)\.$/, (_, list) => `Matches your study style preferences: ${translateStyleList(list)}.`],
+      [/^Thuộc nhóm học phần (.+) đúng theo ưu tiên của bạn\.$/, (_, req) => `In your preferred course category (${reqEn[req] || req}).`],
+      [/^Giúp mở khóa (\d+) học phần tiếp theo trong chương trình\.$/, 'Unlocks $1 downstream courses in your curriculum.'],
+      [/^Bổ sung tín chỉ cho nhóm tự chọn (.+)\.$/, (_, list) => `Contributes credits to unmet elective group(s): ${list.replaceAll('còn thiếu', 'remaining').replaceAll(' TC)', ' cr)')}.`],
+      [/^Học phần khóa luận tốt nghiệp thường đăng ký ở kỳ cuối; đang bị giảm ưu tiên mạnh vì mục tiêu tốt nghiệp còn (\d+) học kỳ\.$/, 'Graduation thesis is typically taken in the final semester; heavily down-weighted because your graduation goal is still $1 semester(s) away.'],
+      [/^Học phần khóa luận tốt nghiệp thường đăng ký ở kỳ cuối khi đã tích lũy phần lớn học phần; bảng điểm hiện chưa ghi nhận tín chỉ tích lũy\.$/, 'Graduation thesis is typically taken in the final semester after completing most coursework; your transcript shows no earned credits yet.'],
+      [/^Học phần khóa luận tốt nghiệp thường đăng ký ở kỳ cuối khi gần hoàn tất chương trình; bảng điểm hiện còn (\d+) tín chỉ học phần khác chưa hoàn thành\.$/, 'Graduation thesis is typically taken in the final semester near degree completion; your transcript still has $1 non-thesis credits remaining.'],
+      [/^Học phần khóa luận tốt nghiệp thường đăng ký ở kỳ cuối; hiện còn (\d+) tín chỉ học phần bắt buộc chưa hoàn thành\.$/, 'Graduation thesis is typically taken in the final semester; $1 required course credits still remain uncompleted.'],
+      [/^Học phần khóa luận tốt nghiệp thường đăng ký ở kỳ cuối; hiện còn chuỗi học phần bắt buộc tiên quyết cần hoàn thành trước\.$/, 'Graduation thesis is typically taken in the final semester; required prerequisite chains still remain to be completed first.'],
+      [/^Đã tạm hoãn ([^()]+) \(Khóa luận tốt nghiệp\) khỏi gợi ý kỳ tới vì mục tiêu tốt nghiệp còn (\d+) học kỳ\.$/, 'Deferred $1 (Graduation Thesis) from next-term suggestions because your graduation goal is still $2 semester(s) away.'],
+      [/^Đã tạm hoãn ([^()]+) \(Khóa luận tốt nghiệp\) khỏi gợi ý kỳ tới do bảng điểm hiện chưa ở giai đoạn tốt nghiệp cuối khóa\.$/, 'Deferred $1 (Graduation Thesis) from next-term suggestions because your transcript profile is not yet at the final graduation stage.'],
+      [/^(⚠️\s*)?GPA tích lũy (\d+(?:[.,]\d+)?) thấp hơn ngưỡng tham khảo (\d+(?:[.,]\d+)?) cho học phần khóa luận tốt nghiệp;\s*hãy kiểm tra quy định chính thức của nhà trường\.$/, (_, icon, gpa, minGpa) => `${icon || ''}Cumulative GPA ${gpa.replace(',', '.')} is below the reference threshold ${minGpa.replace(',', '.')} for the graduation thesis course; please check the official university regulations.`],
+      [/^(⚠️\s*)?(?=.*khóa luận)GPA tích lũy (\d+(?:[.,]\d+)?) thấp hơn ngưỡng (?:tham khảo |mặc định |khóa luận )*(?:\([^)]*\)\s*)?(\d+(?:[.,]\d+)?).*$/i, (full, icon, gpa, minGpa) => {
+        const suffix = /3585|Khoa/i.test(full)
+          ? 'the thesis threshold is announced annually by the Faculty (3585/HD-HUS); please check the latest Faculty notice.'
+          : 'please check the official university regulations.';
+        return `${icon || ''}Cumulative GPA ${gpa.replace(',', '.')} is below the reference threshold ${minGpa.replace(',', '.')} for the graduation thesis course; ${suffix}`;
+      }],
+      [/^Đề xuất (\d+) môn \((\d+) TC\) — ([^·]+)$/, (_, count, cr, strategy) => `Suggested ${count} courses (${cr} cr) — ${strategyEn[strategy.trim()] || strategy.trim()}`],
+      [/^ưu tiên học lại (\d+) môn$/, 'prioritizing $1 retake(s)'],
+      [/^Chưa tìm thấy tổ hợp môn phù hợp \(([^,]+), mục tiêu (\d+) TC\)$/, (_, strategy, target) => `No matching bundle found (${strategyEn[strategy] || strategy}, target ${target} cr)`],
+      [/^Tổ hợp gồm (\d+) học phần với tổng (\d+) TC \(mục tiêu (\d+) TC, biên ±(\d+) TC\) theo chiến lược ([^.]+)\.$/, (_, count, cr, target, tol, strategy) => `Bundle of ${count} courses totaling ${cr} cr (target ${target} cr, ±${tol} cr band) under the ${strategyEn[strategy] || strategy} strategy.`],
+      [/^Ưu tiên học lại ([^.]+?) để khắc phục điểm F và giữ nhịp tiến độ\.$/, 'Prioritizes retaking $1 to recover from grade F and stay on track.'],
+      [/^Xếp học cùng kỳ (.+?) để giữ mạch tiến độ liên tục trong học kỳ này\.$/, (_, pairs) => `Schedules same-term co-enrollment for ${pairs.replaceAll('(cùng ', '(with ')} to keep progress moving without delay.`],
+      [/^Học phần ([^.]+?) giúp mở khóa (\d+) môn tiếp theo trong sơ đồ tiên quyết\.$/, 'Course $1 unlocks $2 downstream courses in the prerequisite graph.'],
+      [/^Bổ sung tín chỉ cho các nhóm tự chọn còn thiếu: ([^.]+)\.$/, 'Adds credits to unmet elective groups: $1.'],
+      [/^Nội dung gắn với chủ đề: ([^.]+)\.$/, (_, list) => `Aligned with topics: ${translateTerms(list, topicEn)}.`],
+      [/^Hỗ trợ định hướng nghề nghiệp: ([^.]+)\.$/, (_, list) => `Supports career paths: ${translateTerms(list, careerEn)}.`],
+      [/^Đã lọc bớt (\d+) môn đủ điều kiện khác để vừa khung tín chỉ học kỳ\.$/, 'Filtered out $1 other eligible courses to fit the semester credit band.'],
+      [/^Không thể ghép tổ hợp học phần đạt mục tiêu (\d+) TC \(±(\d+) TC\) theo chiến lược ([^.]+)\.$/, (_, target, tol, strategy) => `Could not assemble a bundle matching the ${target} cr target (±${tol} cr) under the ${strategyEn[strategy] || strategy} strategy.`],
+      [/^Chương trình hiện còn (\d+) tín chỉ chưa tích lũy\.$/, 'Your curriculum still has $1 remaining credits.'],
+      [/^Có (\d+) môn đủ điều kiện nhưng không khớp ngưỡng tín chỉ hoặc ràng buộc lọc hiện tại\.$/, '$1 eligible courses did not fit the current credit band or filter constraints.'],
+      [/^Hiện chưa có học phần đủ điều kiện đáp ứng bộ lọc hiện tại\.$/, 'No eligible courses match the current filter.'],
+      [/^Hãy thử nới giới hạn tín chỉ, bỏ bộ lọc loại môn hoặc kiểm tra lại nhánh tốt nghiệp\.$/, 'Try widening your credit target, clearing course-type filters, or checking your graduation path.'],
+      [/^Chiến lược đang áp dụng: ([^.]+?) với mục tiêu (\d+) TC \(±(\d+) TC\)\.$/, (_, strategy, target, tol) => `Active strategy: ${strategyEn[strategy] || strategy} with a ${target} cr target (±${tol} cr).`],
+      [/^Số tín chỉ còn thiếu theo khung chương trình: (\d+) TC\.$/, 'Remaining credits in curriculum: $1 cr.'],
+      [/^Các học phần chưa đạt cần lưu ý học lại: ([^.]+)\.$/, 'Unpassed courses to consider retaking: $1.'],
+      [/^Học lại điểm F: ([^.]+?) được ưu tiên đưa vào kế hoạch kỳ này\.$/, 'F-grade retake: $1 prioritized in this term plan.'],
+      [/^Học song hành tiên quyết trong kỳ: (.+)\.$/, (_, pairs) => `Same-term prerequisite co-enrollment: ${pairs.replaceAll(' cùng ', ' with ')}.`],
+      [/^Mở đường tiên quyết cho các kỳ sau: ([^.]+)\.$/, (_, list) => `Unlocks prerequisites for upcoming terms: ${list.replace(/\(mở khóa (\d+) môn\)/g, '(unlocks $1 courses)')}.`],
+      [/^Lấp khoảng trống nhóm tự chọn còn thiếu: ([^.]+)\.$/, 'Closes gaps in unmet elective groups: $1.'],
+      [/^Bám sát mục tiêu học tập về ([^.]+)\.$/, (_, bits) => `Aligns with your study focus on ${bits.replace(/chủ đề ([^.]+?)(?= và nghề nghiệp |$)/, (_, t) => `topics ${translateTerms(t, topicEn)}`).replace(/nghề nghiệp (.+)$/, (_, c) => `career focus ${translateTerms(c, careerEn)}`).replace(' và ', ' and ')}.`],
+      [/^Cân đối tải học kỳ ở mức (\d+)\/(\d+) TC \(còn thiếu (\d+) TC theo CTĐT\)\.$/, 'Balances semester load at $1/$2 cr ($3 cr remaining in curriculum).'],
+      [/^Cân đối tải học kỳ ở mức (\d+)\/(\d+) TC\.$/, 'Balances semester load at $1/$2 cr.'],
+      [/^Đủ điều kiện: (.+) Phù hợp: (.+?) Tiến độ bảng điểm: (.+)$/, (_, eligible, fit, signals) => `Eligibility: ${translate(eligible)} Fit: ${translate(fit)} Progress impact: ${signals.split('. ').filter(Boolean).map(s => translate(s.endsWith('.') ? s : s + '.')).join(' ')}`],
       [/^Đủ điều kiện: (.+) Phù hợp: (.+)$/, (_, eligible, fit) => `Eligibility: ${translate(eligible)} Fit: ${translate(fit)}`],
+      [/^Đủ điều kiện học cùng kỳ với học phần tiên quyết (.+)\.$/, 'Eligible to co-enroll in the same term with prerequisite(s) $1.'],
+      [/^Học song hành cùng học phần tiên quyết (.+) trong học kỳ này\.$/, 'Co-enrolled in the same term alongside prerequisite(s) $1.'],
       [/^(⚠️\s*)?Chưa hoàn thành môn tiên quyết: (.+)$/, (_, icon, codes) => `${icon || ''}Missing prerequisites: ${codes.replaceAll(' hoặc ', ' or ')}`],
       [/^(⚠️\s*)?Môn thuộc hướng khác với track đã chọn: (.+)$/, (_, icon, track) => `${icon || ''}Outside the selected specialization: ${track}`],
       [/^(⚠️\s*)?Môn thuộc nhánh tốt nghiệp khác với nhánh đã chọn: (.+)$/, (_, icon, path) => `${icon || ''}Outside the selected graduation path: ${path}`],
@@ -316,6 +456,15 @@
     if (value.startsWith('⚠️ ') && Object.hasOwn(en, value.slice(3))) return source.replace(value, '⚠️ ' + en[value.slice(3)]);
     for (const [pattern, replacement] of rules) {
       if (pattern.test(value)) return source.replace(value, value.replace(pattern, replacement));
+    }
+    if (value.includes('. ')) {
+      const parts = value.split(/(?<=\.)\s+/).filter(Boolean);
+      if (parts.length > 1) {
+        const translatedParts = parts.map(translate);
+        if (translatedParts.some((part, index) => part !== parts[index])) {
+          return source.replace(value, translatedParts.join(' '));
+        }
+      }
     }
     const summary = /^(.*): (\d+)$/.exec(value);
     if (summary && Object.hasOwn(en, summary[1])) return source.replace(value, `${en[summary[1]]}: ${summary[2]}`);

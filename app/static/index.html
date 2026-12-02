@@ -1496,17 +1496,10 @@
         <div class="transcript-refresh-actions"><button type="button" id="portal-sync" class="portal-button primary-action" data-portal-copy="sync"></button><button type="button" id="portal-cancel" class="portal-button" hidden data-portal-copy="cancel"></button></div>
       </section>
     <section id="tab-dashboard" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-dashboard">
-      <div id="dashboard-content" class="dashboard-heading">
-        <div><p class="page-context">Không gian học tập</p><h2>Dashboard học tập</h2><p>Kết quả đã ghi nhận, những lựa chọn phía trước.</p></div>
+      <div id="dashboard-content" class="dashboard-heading workspace-page-header">
+        <div class="workspace-page-intro"><h2>Dashboard học tập</h2><p>Kết quả đã ghi nhận, những lựa chọn phía trước.</p></div>
         <button type="button" class="portal-button primary-action" data-navigate="portal-dialog">Xem bảng điểm VNU</button>
       </div>
-      <section class="workspace-surface gpa-shortcut" aria-labelledby="gpa-shortcut-heading">
-        <div>
-          <h3 id="gpa-shortcut-heading" data-gpa-en="GPA target">GPA mục tiêu</h3>
-          <p data-gpa-en="See what grades you need on your remaining credits.">Xem cần đạt bao nhiêu điểm trên các tín chỉ còn lại.</p>
-        </div>
-        <a class="gpa-link" href="#gpa"><span data-gpa-en="Open GPA planner">Lập kế hoạch GPA</span><span aria-hidden="true">→</span></a>
-      </section>
       <section id="dashboard-analytics" aria-label="Thống kê bảng điểm VNU">
         <div class="analytics-topbar">
           <div class="analytics-topbar-meta">
@@ -1544,12 +1537,11 @@
       </section>
     </section>
   <section id="portal-dialog" class="tab-panel profile-page" role="tabpanel" aria-labelledby="tab-btn-profile">
-    <div class="portal-top">
-      <h2 id="portal-heading" tabindex="-1">Hồ sơ học tập</h2>
-      <button type="button" id="portal-close" class="text-action">Về Dashboard</button>
+    <div class="portal-top workspace-page-header">
+      <div class="workspace-page-intro"><h2 id="portal-heading" tabindex="-1">Hồ sơ học tập</h2><p id="portal-status" role="status" aria-live="polite"></p></div>
+      <button type="button" id="portal-close" class="portal-button">Về Dashboard</button>
     </div>
     <div id="portal-collection-review" class="source-notice" role="status" hidden></div>
-    <p id="portal-status" role="status" aria-live="polite"></p>
     <div class="profile-login-layout">
     <aside id="portal-welcome" class="profile-welcome"><span class="profile-emblem" aria-hidden="true">◎</span><h3 data-portal-copy="welcomeTitle"></h3><p data-portal-copy="welcomeDescription"></p><ul><li data-portal-copy="welcomeSource"></li><li data-portal-copy="welcomeSync"></li><li data-portal-copy="welcomeOwner"></li></ul></aside>
     <form id="portal-login" class="workspace-surface">
@@ -1573,15 +1565,17 @@
       <div class="portal-actions"><button type="submit" id="portal-reauth-submit" class="portal-button primary-action" data-portal-copy="reauthSubmit"></button><button type="button" id="portal-reauth-dismiss" class="portal-button" data-portal-copy="reauthDismiss"></button></div>
     </form>
     <section id="portal-profile" hidden>
-      <div class="profile-identity-strip"><div class="profile-emblem" aria-hidden="true">◎</div><div><p class="page-context" data-portal-copy="account"></p><h3 id="portal-identity"></h3><p id="portal-updated"></p></div><span class="subtle-tag" data-portal-copy="source"></span></div>
-      <div class="profile-facts"><div><span data-portal-copy="name"></span><strong id="portal-name"></strong></div><div><span data-portal-copy="program"></span><strong id="portal-program"></strong></div><div><span data-portal-copy="cohort"></span><strong id="portal-cohort"></strong></div><div><span data-portal-copy="earnedCredits"></span><strong id="portal-earned-credits"></strong></div><div><span data-portal-copy="gpa4"></span><strong id="portal-gpa4"></strong></div></div>
+      <div class="profile-overview">
+        <div class="profile-identity-strip"><div class="profile-account"><span data-portal-copy="account"></span><h3 id="portal-identity"></h3></div><p id="portal-updated"></p><span class="subtle-tag" data-portal-copy="source"></span></div>
+        <div class="profile-facts"><div class="profile-fact-name"><span data-portal-copy="name"></span><strong id="portal-name"></strong></div><div class="profile-fact-program"><span data-portal-copy="program"></span><strong id="portal-program"></strong></div><div class="profile-fact-cohort"><span data-portal-copy="cohort"></span><strong id="portal-cohort"></strong></div><div class="profile-fact-credits"><span data-portal-copy="earnedCredits"></span><strong id="portal-earned-credits"></strong></div><div class="profile-fact-gpa"><span data-portal-copy="gpa4"></span><strong id="portal-gpa4"></strong></div></div>
+      </div>
       <div class="profile-transcript-heading"><div><h3 data-portal-copy="transcript"></h3><p data-portal-copy="newest"></p></div><span id="portal-row-count" class="subtle-tag" role="status" aria-live="polite" aria-atomic="true"></span></div>
-      <div id="portal-summary" class="portal-source"></div>
       <div class="profile-table-tools"><label for="portal-search"><span data-portal-copy="search"></span><input id="portal-search" type="search" autocomplete="off"></label><label for="portal-term"><span data-portal-copy="term"></span><select id="portal-term"></select></label></div>
       <div id="portal-grade-filter" class="portal-grade-filter" hidden><span id="portal-grade-filter-label"></span><button type="button" id="portal-grade-filter-clear" class="portal-button" data-portal-copy="clearGradeFilter"></button></div>
       <div class="portal-table-scroll" tabindex="0" role="region" aria-label="Bảng điểm nguồn">
         <table class="portal-transcript-table" id="portal-table"></table>
       </div>
+      <details id="portal-source-details" class="profile-source-details" hidden><summary data-portal-copy="sourceSummary"></summary><div id="portal-summary" class="portal-source"></div></details>
       <details id="portal-unparsed" hidden><summary data-portal-copy="unparsed"></summary><pre class="portal-source"></pre></details>
       <div class="portal-actions">
         <button type="button" id="portal-logout" class="portal-button" data-portal-copy="logout"></button>
@@ -1604,6 +1598,22 @@
         <button type="button" id="gpa-import" class="portal-button" disabled data-gpa-en="Use VNU transcript">Dùng bảng điểm VNU</button>
       </header>
       <p id="gpa-source" class="gpa-source" role="status"></p>
+      <section id="gpa-gates" class="gpa-gates" aria-labelledby="gpa-gates-label" hidden>
+        <div class="gpa-gates-head">
+          <span id="gpa-gates-label" class="gpa-gates-badge" data-gpa-en="GPA thresholds (Graduation 2.00 · Custom thesis)">Ngưỡng GPA (Tốt nghiệp 2,00 · Khóa luận tùy chỉnh)</span>
+          <p class="gpa-gates-note" data-gpa-en="Graduation ≥ 2.00 per Art. 46.1.d Decision 3626/QD-VNU (standard track). Thesis threshold is set annually by the Faculty (3585/HD-HUS) — defaults to 2.70 and can be customized below.">Tốt nghiệp ≥ 2,00 theo Điều 46.1.d QĐ 3626/QĐ-ĐHQGHN (hệ chuẩn). Ngưỡng khóa luận do Khoa công bố hằng năm (3585/HD-ĐHKHTN) — mặc định 2,70, bạn có thể nhập lại theo thông báo Khoa.</p>
+        </div>
+        <div class="gpa-gates-row">
+          <div class="gpa-gates-list">
+            <div id="gpa-gate-graduation" class="gpa-gate-chip" data-status="ok"></div>
+            <div id="gpa-gate-thesis" class="gpa-gate-chip" data-status="ok"></div>
+          </div>
+          <div class="gpa-thesis-control">
+            <label for="gpa-thesis-threshold" data-gpa-en="Thesis threshold">Ngưỡng khóa luận</label>
+            <input id="gpa-thesis-threshold" type="text" inputmode="decimal" value="2,70" aria-label="Ngưỡng khóa luận" data-gpa-aria-en="Thesis threshold">
+          </div>
+        </div>
+      </section>
       <div class="gpa-grid">
         <form id="gpa-form" novalidate autocomplete="off" aria-labelledby="gpa-heading">
           <div class="gpa-fields">
@@ -1647,10 +1657,52 @@
           <p class="gpa-policy" data-gpa-en="A GPA projection. Graduation classification may depend on other academic requirements.">Đây là dự báo GPA. Hạng tốt nghiệp còn phụ thuộc các điều kiện học vụ khác.</p>
         </section>
       </div>
+      <section id="gpa-improvement" class="gpa-improvement" aria-labelledby="gpa-improvement-heading" hidden>
+        <div class="gpa-improvement-head">
+          <div>
+            <h4 id="gpa-improvement-heading" data-gpa-en="Grade improvement &amp; what-if analysis">Phân tích cải thiện điểm &amp; giả định</h4>
+            <p id="gpa-improvement-summary" class="gpa-improvement-summary"></p>
+          </div>
+          <div class="gpa-improvement-actions">
+            <span id="gpa-improvement-badge" class="gpa-improvement-badge"></span>
+            <button type="button" id="gpa-whatif-reset" class="portal-button gpa-whatif-reset" hidden data-gpa-en="Reset what-if">Đặt lại giả định</button>
+          </div>
+        </div>
+        <dl id="gpa-improvement-metrics" class="gpa-improvement-metrics">
+          <div>
+            <dt data-gpa-en="Transcript / what-if GPA">GPA theo bảng điểm / giả định</dt>
+            <dd id="gpa-imp-current">—</dd>
+          </div>
+          <div>
+            <dt data-gpa-en="Max GPA (no retakes)">GPA tối đa (không cải thiện)</dt>
+            <dd id="gpa-imp-max">—</dd>
+          </div>
+          <div>
+            <dt data-gpa-en="Max GPA (all D/D+ &amp; F to A+)">GPA tối đa (cải thiện lên A+)</dt>
+            <dd id="gpa-imp-max-all">—</dd>
+          </div>
+        </dl>
+        <p id="gpa-improvement-empty" class="gpa-improvement-empty" hidden></p>
+        <div id="gpa-improvement-table-wrap" class="gpa-improvement-table-wrap" hidden>
+          <table id="gpa-improvement-table" class="gpa-improvement-table">
+            <thead>
+              <tr>
+                <th scope="col" data-gpa-en="Course">Học phần</th>
+                <th scope="col" data-gpa-en="Credits">TC</th>
+                <th scope="col" data-gpa-en="Current">Điểm hiện tại</th>
+                <th scope="col" data-gpa-en="Min required">Mức tối thiểu</th>
+                <th scope="col" data-gpa-en="Max GPA impact">Ảnh hưởng GPA</th>
+                <th scope="col" data-gpa-en="What-if grade">Ghim giả định</th>
+              </tr>
+            </thead>
+            <tbody id="gpa-improvement-tbody"></tbody>
+          </table>
+        </div>
+        <p class="gpa-improvement-footnote" data-gpa-en="Per VNU Regulation 3626/2022 Art. 21(4-5), only D/D+ courses are eligible for grade improvement; F courses require retaking. Assumes remaining credits earn A+ and count toward GPA.">Theo Quy chế VNU 3626/2022 Điều 21(4-5), chỉ học phần điểm D/D+ được học cải thiện; điểm F là học lại. Giả định các tín chỉ còn lại đạt A+ và đều tính GPA.</p>
+      </section>
     </section>
   </section>
     <section id="tab-rules" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-rules">
-      <h2>Điều kiện học</h2>
       <div id="course-status-board" class="course-status"></div>
       <div class="source-notice"><span aria-hidden="true">ⓘ</span><p>Dữ liệu điều kiện học có thể thay đổi; kết quả là thông tin tham khảo. Hãy xác nhận lịch mở lớp với nhà trường.</p></div>
     </section>
@@ -1663,8 +1715,8 @@
       <div class="source-notice"><span aria-hidden="true">ⓘ</span><p>Dữ liệu điều kiện học có thể thay đổi; kết quả là thông tin tham khảo. Hãy xác nhận lịch mở lớp với nhà trường.</p></div>
     </section>
     <section id="tab-lookup" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-lookup">
-      <div class="lookup-topbar">
-        <div class="lookup-topbar-title">
+      <div class="lookup-topbar workspace-page-header">
+        <div class="lookup-topbar-title workspace-page-intro">
           <h2>Tra cứu thông tin</h2>
           <span class="lookup-scope-pill"><span class="pulse-dot" aria-hidden="true"></span>Trợ lý HUS</span>
         </div>

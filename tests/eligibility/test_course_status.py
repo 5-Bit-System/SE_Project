@@ -215,15 +215,21 @@ def test_map_follows_available_prerequisite_chains_without_completing_or_plannin
     assert {"B", "C", "CHAIN"} <= available.keys()
     assert available["C"]["eligibility_basis"] == "available_prerequisites"
     assert available["C"]["prerequisite_clauses"] == [["B"]]
+    assert available["C"]["planning_eligible"] is True
     assert available["CHAIN"]["prerequisite_clauses"] == [["C"]]
+    assert available["CHAIN"]["planning_eligible"] is True
     assert available["C"]["suggested"] is False
     assert [row["code"] for row in view["courses"]["completed"]] == ["A"]
     assert view["progress"]["total"]["earned_credits"] == 3
     assert view["plan"]["course_codes"] == ["B", "E1"]
     assert view["plan"]["suggested_credits"] == 6
     for candidate in (board, view):
-        with pytest.raises(AcademicContextError, match="course_unavailable"):
-            validate_plan_courses(candidate, ["B", "C"], 20)
+        for orphan in (["C"], ["CHAIN"], ["B", "CHAIN"]):
+            with pytest.raises(AcademicContextError, match="course_unavailable"):
+                validate_plan_courses(candidate, orphan, 20)
+        assert [row["code"] for row in validate_plan_courses(candidate, ["B", "C"], 20)] == ["B", "C"]
+        assert [row["code"] for row in validate_plan_courses(candidate, ["C", "B"], 20)] == ["C", "B"]
+        assert [row["code"] for row in validate_plan_courses(candidate, ["CHAIN", "C", "B"], 20)] == ["CHAIN", "C", "B"]
     assert board == before
     assert course_board_display(view) == view
 
@@ -334,10 +340,89 @@ def test_planning_review_never_shrinks_the_available_prerequisite_sequence(curri
     assert course_board_display(view) == view
     if gate == "pending":
         assert view["can_plan"] is True
-        for code in ("B", "C"):
+        for combo in (["B"], ["C"], ["B", "C"]):
             with pytest.raises(AcademicContextError, match="course_unavailable"):
-                validate_plan_courses(view, [code], 20)
+                validate_plan_courses(view, combo, 20)
+        with pytest.raises(AcademicContextError, match="course_unavailable"):
+            validate_plan_courses(board, ["B", "C"], 20)
     else:
         assert view["can_plan"] is False
         assert view["plan"]["course_codes"] == []
     assert pending == before
+
+
+def test_failed_f_course_is_marked_retake_in_eligible_board(curriculum):
+    ready_ctx = {
+        "status": "ready",
+        "revision": "synthetic-retake",
+        "completed_course_codes": ["A"],
+        "outcomes": [
+            {"code": "A", "state": "completed"},
+            {"code": "B", "state": "not_completed"},
+        ],
+    }
+    board = course_board_display(course_board(curriculum, ready_ctx))
+    eligible = {row["code"]: row for row in board["courses"]["eligible"]}
+    assert eligible["B"]["is_retake"] is True
+    assert eligible["E1"]["is_retake"] is False
+
+
+def test_improvable_d_and_d_plus_courses_from_real_academic_context(curriculum):
+    from app.academic_context import AcademicPolicy, build_context
+
+    policy = AcademicPolicy(
+        version="synthetic-vnu-v1",
+        source_ref="synthetic-only:vnu",
+        program_ids=("invented",),
+        letter_bands={
+            "B": (7.0, 7.9, 3.0),
+            "C": (5.5, 6.4, 2.0),
+            "D+": (5.0, 5.4, 1.5),
+            "D": (4.0, 4.9, 1.0),
+            "F": (0.0, 3.9, 0.0),
+        },
+    )
+    snapshot = {
+        "schema_version": 1,
+        "digest": "synthetic-improvable",
+        "completeness": "complete",
+        "unknown_rows": [],
+        "attempts": [
+            {"row_key": "0", "code": "A", "credits": "3", "grade10": "4.5", "letter": "D", "grade4": "1"},
+            {"row_key": "1", "code": "B", "credits": "3", "grade10": "5.2", "letter": "D+", "grade4": "1.5"},
+            {"row_key": "2", "code": "C", "credits": "3", "grade10": "6.0", "letter": "C", "grade4": "2"},
+            {"row_key": "3", "code": "E1", "credits": "3", "grade10": "7.5", "letter": "B", "grade4": "3"},
+            {"row_key": "4", "code": "E2", "credits": "3", "grade10": "2.0", "letter": "F", "grade4": "0"},
+        ],
+    }
+    binding = {
+        "program_id": "invented",
+        "catalog_revision": "cat-v1",
+        "policy_version": policy.version,
+        "verified": True,
+        "evidence_ref": "synthetic-only:binding",
+    }
+    built = build_context(
+        snapshot,
+        owner_id="synthetic-owner",
+        catalog=curriculum,
+        catalog_revision="cat-v1",
+        binding=binding,
+        policy=policy,
+    )
+    assert built["status"] == "ready"
+    outcomes_by_code = {item["code"]: item for item in built["outcomes"]}
+    assert outcomes_by_code["A"]["letter"] == "D"
+    assert outcomes_by_code["B"]["letter"] == "D+"
+    assert outcomes_by_code["C"]["letter"] == "C"
+    assert outcomes_by_code["E1"]["letter"] == "B"
+    assert outcomes_by_code["E2"]["letter"] == "F"
+
+    board = course_board(curriculum, built)
+    completed = {row["code"]: row for row in board["courses"]["completed"]}
+    assert completed["A"]["is_improvable"] is True
+    assert completed["B"]["is_improvable"] is True
+    assert completed["C"]["is_improvable"] is False
+    assert completed["E1"]["is_improvable"] is False
+    assert "E2" not in completed
+

@@ -46,46 +46,50 @@ def _number(value: Any) -> Decimal | None:
     return number if number.is_finite() else None
 
 
-def _outcome(rows: list[dict], credits: int, policy: AcademicPolicy) -> tuple[str, str]:
+def _outcome(rows: list[dict], credits: int, policy: AcademicPolicy) -> tuple[str, str, str | None]:
     if len(rows) != 1:
         if policy.retake_strategy != "later_final_after_f_d_or_d_plus":
-            return "unresolved", "retake_policy_unresolved"
+            return "unresolved", "retake_policy_unresolved", None
         ordered = []
         for row in rows:
             term = str(row.get("term") or "")
             match = re.fullmatch(r"HỌC K[ỲÌ]\s+([1-3])\s*-\s*(\d{4})\s*[-–]\s*(\d{4})(?:\..*)?",
                                  term.strip(), re.I)
             if not match or int(match[3]) != int(match[2]) + 1:
-                return "unresolved", "retake_term_unresolved"
+                return "unresolved", "retake_term_unresolved", None
             ordered.append(((int(match[2]), int(match[1])), row))
         if len({key for key, _ in ordered}) != len(ordered):
-            return "unresolved", "retake_term_unresolved"
+            return "unresolved", "retake_term_unresolved", None
         ordered.sort(key=lambda item: item[0])
         for _, row in ordered:
-            state, reason = _outcome([row], credits, policy)
+            state, reason, _ = _outcome([row], credits, policy)
             if state == "unresolved":
-                return state, reason
+                return state, reason, None
         if any(row.get("letter") not in {"F", "D", "D+"} for _, row in ordered[:-1]):
-            return "unresolved", "retake_policy_unresolved"
+            return "unresolved", "retake_policy_unresolved", None
         return _outcome([ordered[-1][1]], credits, policy)
     attempt = rows[0]
     if _number(attempt.get("credits")) != Decimal(str(credits)):
-        return "unresolved", "source_catalog_credit_conflict"
+        return "unresolved", "source_catalog_credit_conflict", None
     letter = str(attempt.get("letter") or "").strip()
     band = policy.letter_bands.get(letter)
     if not band:
-        return "unresolved", "unsupported_or_missing_grade"
+        return "unresolved", "unsupported_or_missing_grade", None
     grade = _number(attempt.get("grade10"))
     if grade is None or not Decimal(str(band[0])) <= grade <= Decimal(str(band[1])):
-        return "unresolved", "source_grade_conflict"
+        return "unresolved", "source_grade_conflict", None
     grade4 = _number(attempt.get("grade4"))
     if band[2] is None:
         raw_grade4 = attempt.get("grade4")
         if raw_grade4 is not None and str(raw_grade4).strip():
-            return "unresolved", "source_grade_conflict"
+            return "unresolved", "source_grade_conflict", None
     elif grade4 != Decimal(str(band[2])):
-        return "unresolved", "source_grade_conflict"
-    return ("not_completed" if letter in policy.failing_letters else "completed"), "policy_matched"
+        return "unresolved", "source_grade_conflict", None
+    return (
+        ("not_completed" if letter in policy.failing_letters else "completed"),
+        "policy_matched",
+        letter,
+    )
 
 
 def build_context(
@@ -164,6 +168,7 @@ def build_context(
         groups[str(attempt.get("code") or "").strip()].append(attempt)
     courses = {course.code: course for course in catalog.courses}
     for code, rows in sorted(groups.items()):
+        letter: str | None = None
         if code not in courses:
             state, reason = "out_of_catalog", "exact_mapping_unresolved"
         elif courses[code].source_status != "verified" and not preview_unverified_metadata:
@@ -172,9 +177,14 @@ def build_context(
             if courses[code].source_status != "verified" and "course_source_unverified" not in reasons:
                 reasons.append("course_source_unverified")
                 result["status"] = "needs_policy_review"
-            state, reason = _outcome(rows, courses[code].credits, policy)
-        result["outcomes"].append({"code": code, "state": state, "reason": reason,
-                                   "row_keys": [row.get("row_key") for row in rows]})
+            state, reason, letter = _outcome(rows, courses[code].credits, policy)
+        outcome_item: dict[str, Any] = {
+            "code": code, "state": state, "reason": reason,
+            "row_keys": [row.get("row_key") for row in rows],
+        }
+        if letter is not None:
+            outcome_item["letter"] = letter
+        result["outcomes"].append(outcome_item)
     if any(outcome["state"] in {"unresolved", "out_of_catalog"}
            for outcome in result["outcomes"]):
         reasons.append("course_outcomes_unresolved")

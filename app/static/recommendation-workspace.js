@@ -1,5 +1,6 @@
 import {VARIANTS, comparePlans, constrainRecommendations, creditLimits, creditsForWorkload,
-  defaultTerm, graduationWindow, recommendationPayload, validGraduationGoal} from './recommendation-model.mjs';
+  defaultGraduationGoal, defaultTerm, estimateRemainingTerms, graduationWindow, recommendationPayload,
+  validGraduationGoal} from './recommendation-model.mjs';
 
 const root = document.getElementById('recommendation-workspace');
 const tools = document.getElementById('academic-plan-tools');
@@ -40,17 +41,23 @@ function button(text, action, cls = 'rec-button') {
 const titleFor = id => ({balanced: copy('Cân bằng', 'Balanced'),
   graduation: copy('Ưu tiên tốt nghiệp', 'Graduation focus'),
   direction: copy('Sát định hướng', 'Interest focus')})[id];
-const hintFor = id => ({balanced: copy('Hài hòa mục tiêu và môn bắt buộc', 'Balance interests and required courses'),
-  graduation: copy('Tăng ưu tiên môn bắt buộc còn thiếu', 'Give remaining required courses more weight'),
-  direction: copy('Tăng ưu tiên chủ đề bạn quan tâm', 'Give your interests more weight')})[id];
+const hintFor = id => ({
+  balanced: copy('Dung hòa giữa định hướng bạn thích và các môn cần hoàn thành trên bảng điểm', 'Balances your personal interests with courses needed on your transcript'),
+  graduation: copy('Ưu tiên môn bắt buộc, môn học lại (F), nhóm thiếu tín chỉ và môn mở khóa lộ trình', 'Prioritizes required courses, F-grade retakes, unmet credit groups, and prerequisite unlocks'),
+  direction: copy('Tập trung tối đa vào chủ đề, định hướng và phong cách học bạn mong muốn', 'Focuses heavily on your chosen topics, career direction, and study preferences'),
+})[id];
+function translateText(text) {
+  if (!text) return '';
+  return window.workspaceI18n?.language === 'en' ? window.workspaceI18n.translate(text) : text;
+}
 let live = window.workspacePlanning?.snapshot() || {};
 let identity = live.identity || '';
 let answers, step = 0, results = {}, selected = 'balanced', busy = false, error = '';
-let requestEpoch = 0, requestController, generationRevision = '', catalog = new Map();
+let requestEpoch = 0, requestController, enhanceController, generationRevision = '', generationBoard = null, catalog = new Map();
 let catalogProgram = '', catalogSequence = 0, saved = new Set(), draftText = '';
 const uncertainSaves = new Set();
 let generationPassed = new Set();
-let pendingSave = false, introShown = false, reviewMode = false, customDirectionOpen = false;
+let pendingSave = false, introShown = false, reviewMode = false, customDirectionOpen = false, guideOpen = false, deadlineTouched = false;
 let planningStateKey = '';
 const animations = new Set();
 const dialog = node('dialog', undefined, 'rec-dialog');
@@ -61,12 +68,12 @@ dialog.addEventListener('close', () => { if (!dialog.open) dialog.replaceChildre
 
 function initialAnswers() {
   const term = defaultTerm();
-  const window = graduationWindow(live.profile?.cohort);
+  const goal = defaultGraduationGoal(live.profile?.cohort, live.board?.progress?.total?.remaining_credits, 20);
   return {direction: '', directionLabel: '', workload: 'moderate', credits: 20,
     track: live.track || '', path: live.path || '', goal: '',
     customDirection: '', cohort: live.profile?.cohort || '',
-    targetYear: window.years.includes(window.admissionYear + 3) ? window.admissionYear + 3 : window.years[0] ?? null, targetSemester: 2,
-    year: term.year, semester: term.semester, creditsExplicit: false, confirmedWorkload: false, confirmedDeadline: false};
+    targetYear: goal.targetYear, targetSemester: goal.targetSemester,
+    year: term.year, semester: term.semester, creditsExplicit: false, confirmedWorkload: false, confirmedDeadline: false, includeNarrative: false};
 }
 answers = initialAnswers();
 function animate(element, frames, options = {}) {
@@ -81,7 +88,8 @@ function cancelMotion() {
   document.querySelectorAll('.rec-flying-chip').forEach(element => element.remove());
 }
 function clearResults() {
-  requestEpoch++; requestController?.abort(); busy = false; generationRevision = '';
+  requestEpoch++; requestController?.abort(); enhanceController?.abort(); enhanceController = null;
+  busy = false; generationRevision = ''; generationBoard = null;
   results = {}; saved.clear(); uncertainSaves.clear(); error = '';
   generationPassed.clear();
 }
@@ -125,7 +133,13 @@ function choose(key, value, element) {
     customDirectionOpen = false;
     if (value.track) { answers.track = value.track; answers.path = ''; }
   }
-  if (key === 'workload') { answers.workload = value; answers.confirmedWorkload = true; }
+  if (key === 'workload') {
+    answers.workload = value; answers.confirmedWorkload = true;
+    if (!answers.confirmedDeadline && !deadlineTouched) {
+      const goal = defaultGraduationGoal(live.profile?.cohort, live.board?.progress?.total?.remaining_credits, answers.credits);
+      answers.targetYear = goal.targetYear; answers.targetSemester = goal.targetSemester;
+    }
+  }
   if (key === 'deadline') answers.confirmedDeadline = true;
   if (key === 'graduation') answers.path = value;
   step = Math.min(step + 1, steps().length - 1);
@@ -178,10 +192,9 @@ function readiness() {
 
 function render(transition = false) {
   cancelMotion(); root.replaceChildren();
-  const heading = node('header', undefined, 'rec-heading');
-  const intro = node('div');
-  intro.append(node('p', copy('Một học kỳ, nhiều khả năng.', 'One semester. More possibilities.'), 'rec-kicker'),
-    node('h2', copy('Kỳ tới, học theo cách của bạn.', 'Your next semester, your way.')),
+  const heading = node('header', undefined, 'rec-heading workspace-page-header');
+  const intro = node('div', undefined, 'workspace-page-intro');
+  intro.append(node('h2', copy('Gợi ý kỳ tới', 'Next-term suggestions')),
     node('p', copy('Nói về mục tiêu. Cùng tìm những môn đưa bạn đến gần hơn.', 'Share your goals. Find the courses that move you forward.')));
   const history = button(copy('Phương án đã lưu', 'Saved alternatives'), openTools, 'rec-button rec-secondary');
   history.prepend(icon('layers')); heading.append(intro, history); root.append(heading);
@@ -204,11 +217,12 @@ function render(transition = false) {
   if (readyToGenerate() && reviewMode) conversation.append(renderComposer());
   const footer = node('div', undefined, 'rec-conversation-foot');
   footer.append(node('span', copy('Bảng điểm của bạn là điểm bắt đầu.', 'Your transcript is the starting point.')),
-    button(copy('Làm lại', 'Start over'), () => { clearResults(); answers = initialAnswers(); step = 0; draftText = ''; reviewMode = false; customDirectionOpen = false; render(); }, 'rec-text-button'));
+    button(copy('Làm lại', 'Start over'), () => { clearResults(); deadlineTouched = false; answers = initialAnswers(); step = 0; draftText = ''; reviewMode = false; customDirectionOpen = false; render(); }, 'rec-text-button'));
   conversation.append(footer);
   shell.append(conversation, renderRoadmap()); root.append(shell);
   const resultsArea = node('section', undefined, 'rec-results'); resultsArea.id = 'rec-results'; root.append(resultsArea);
   renderResults();
+  root.append(renderAlgorithmGuide());
   const mobile = button(copy('Xem lộ trình của bạn', 'View your study path'), openMobileRoadmap, 'rec-mobile-roadmap');
   mobile.prepend(icon('branch')); root.append(mobile);
   const toolsLabel = document.querySelector('[data-rec-tools-label]');
@@ -323,13 +337,22 @@ function renderQuestion() {
       ? copy(`K${window.cohort} vào học năm ${window.admissionYear}. Giao diện cho chọn mục tiêu trong khoảng 6 năm, đến năm học ${window.lastYear}–${window.lastYear + 1}; thời hạn học thực tế cần xác nhận với nhà trường.`, `K${window.cohort} entered in ${window.admissionYear}. This goal selector covers six years, through academic year ${window.lastYear}–${window.lastYear + 1}; confirm your actual study deadline with the university.`)
       : copy(`Khóa K${window.cohort} đã ngoài khoảng mục tiêu 6 năm của giao diện tính từ ${window.admissionYear}. Kiểm tra hồ sơ và xác nhận thời hạn học thực tế với nhà trường.`, `K${window.cohort} is outside this selector's six-year goal window from ${window.admissionYear}. Review your profile and confirm your actual study deadline with the university.`), 'rec-question-hint'));
     const form = node('form', undefined, 'rec-deadline-form');
-    form.append(termSelect('rec-target-semester', copy('Học kỳ', 'Semester'), answers.targetSemester, value => { answers.targetSemester = value; }, 2),
-      yearSelect('rec-target-year', copy('Năm học dự kiến tốt nghiệp', 'Expected graduation academic year'), answers.targetYear, value => { answers.targetYear = value; }, window.years));
+    const termsHint = node('p', '', 'rec-question-hint'); termsHint.id = 'rec-deadline-terms-hint';
+    const syncTermsHint = () => {
+      const est = estimateRemainingTerms(answers.targetYear, answers.targetSemester);
+      termsHint.textContent = !est ? '' : est === 1
+        ? copy('Mốc này xem học kỳ sắp tới là học kỳ tốt nghiệp cuối cùng.', 'This treats the upcoming semester as your final graduation semester.')
+        : copy(`Mốc này còn khoảng ${est} học kỳ nữa (tính cả học kỳ sắp tới).`, `This milestone is about ${est} semesters away (including the upcoming semester).`);
+    };
+    form.append(
+      termSelect('rec-target-semester', copy('Học kỳ', 'Semester'), answers.targetSemester, value => { answers.targetSemester = value; deadlineTouched = true; syncTermsHint(); }, 2),
+      yearSelect('rec-target-year', copy('Năm học dự kiến tốt nghiệp', 'Expected graduation academic year'), answers.targetYear, value => { answers.targetYear = value; deadlineTouched = true; syncTermsHint(); }, window.years)
+    );
     const confirm = node('button', copy('Ghi nhận mục tiêu', 'Set my goal'), 'rec-button rec-primary'); confirm.type = 'submit';
     confirm.disabled = !window.years.length;
     form.append(confirm); form.onsubmit = event => {
       event.preventDefault(); if (validGraduationGoal(live.profile?.cohort, answers.targetYear, answers.targetSemester)) choose('deadline', null, confirm);
-    }; section.append(form);
+    }; syncTermsHint(); section.append(form, termsHint);
   } else {
     const paths = (live.board?.selections?.paths || []).filter(path => !answers.track || !path.allowed_track_ids?.length || path.allowed_track_ids.includes(answers.track));
     section.append(node('p', copy('Các lựa chọn dưới đây lấy từ đúng chương trình áp dụng cho bạn.', 'These options come from your applicable curriculum.'), 'rec-question-hint'));
@@ -342,10 +365,21 @@ function renderQuestion() {
     if (!paths.length) section.append(button(copy('Kiểm tra hướng chuyên ngành', 'Review study track'), openTools));
   }
   if (reviewing) {
+    const toggle = node('label', undefined, 'rec-narrative-toggle');
+    toggle.htmlFor = 'rec-include-narrative';
+    const checkbox = node('input'); checkbox.id = 'rec-include-narrative'; checkbox.type = 'checkbox';
+    checkbox.checked = Boolean(answers.includeNarrative); checkbox.disabled = busy;
+    checkbox.addEventListener('change', () => {
+      answers.includeNarrative = checkbox.checked; clearResults(); renderResults();
+    });
+    toggle.append(checkbox, node('span', copy(
+      'Tự động viết nhận xét tổng thể bằng AI cho phương án chính (giữ nguyên môn đã chọn)',
+      'Automatically write an AI overall summary for the primary option (selected courses unchanged)',
+    )));
     const action = button('', generate, 'rec-button rec-primary rec-generate'); action.id = 'rec-generate';
     action.disabled = busy || live.loading || !live.sourceAvailable;
     action.append(icon('spark'), node('span', busy ? copy('Đang đối chiếu…', 'Checking your options…') : copy('Tìm phương án cho mình', 'Find my study options')));
-    section.append(action);
+    section.append(toggle, action);
   }
   return section;
 }
@@ -449,7 +483,11 @@ function renderRoadmap(mobile = false) {
   } else {
     const sketch = node('div', undefined, 'rec-paper-sketch'); sketch.setAttribute('aria-hidden', 'true');
     for (let index = 0; index < 3; index++) sketch.append(node('i'));
-    upcoming.append(sketch, node('small', busy ? copy('Đang tìm các lựa chọn phù hợp…', 'Finding suitable choices…') : copy('Phương án của bạn sẽ hiện ở đây', 'Your course plan will appear here')));
+    upcoming.append(sketch, node('small', busy
+      ? copy('Đang tìm các lựa chọn phù hợp…', 'Finding suitable choices…')
+      : plan?.status === 'error'
+        ? copy('Cần xem thông báo bên dưới để hoàn tất lựa chọn.', 'Review the notice below to complete your choices.')
+        : copy('Phương án của bạn sẽ hiện ở đây', 'Your course plan will appear here')));
   }
   timeline.append(upcoming);
   const end = node('div', undefined, 'rec-milestone rec-milestone-goal');
@@ -460,6 +498,47 @@ function renderRoadmap(mobile = false) {
   timeline.append(end); aside.append(timeline);
   aside.append(node('p', copy('Mốc tương lai là mong muốn của bạn. Lịch mở lớp và tiến độ tốt nghiệp cần được đối chiếu với nhà trường.', 'Future milestones reflect your goals. Confirm course offerings and graduation progress with the university.'), 'rec-roadmap-note'));
   return aside;
+}
+function renderAlgorithmGuide() {
+  const details = node('details', undefined, 'rec-algorithm-guide');
+  details.open = guideOpen;
+  details.addEventListener('toggle', () => { guideOpen = details.open; });
+  const summary = node('summary');
+  summary.append(
+    node('strong', copy('Cách hệ thống gợi ý và xếp hạng môn học', 'How course recommendations work')),
+    node('span', copy('Lọc điều kiện → Chấm phù hợp & bảng điểm → Tối ưu tổ hợp T ± 2 TC', 'Eligibility gate → Fit & transcript need → Optimal T ± 2 cr bundle'), 'rec-algorithm-summary-meta')
+  );
+  const body = node('div', undefined, 'rec-algorithm-guide-body');
+  const stepsList = node('ol', undefined, 'rec-algorithm-steps');
+  const items = [
+    [
+      copy('1. Kiểm tra điều kiện cứng (Eligibility)', '1. Hard eligibility filtering'),
+      copy('Chỉ giữ các môn bạn chưa qua, thuộc đúng ngành/hướng đã chọn, còn chỗ trong nhóm tự chọn và đã đạt đủ môn tiên quyết — hoặc học cùng kỳ với học phần tiên quyết trong cùng tổ hợp (không học trước tiên quyết). Môn bị chặn hoặc chưa xác minh không bao giờ được đề xuất.', 'Keeps only unpassed courses in your program/track within elective-group quotas whose prerequisites (AND/OR) are met — or co-enrolled alongside their prerequisites in the same semester bundle. Blocked or unverified courses are never recommended.'),
+    ],
+    [
+      copy('2. Đo độ phù hợp với mục tiêu (PrefFit)', '2. Scoring alignment with your goals (PrefFit)'),
+      copy('Trích xuất chủ đề, nghề nghiệp, định hướng (lý thuyết, thực hành, nghiên cứu), độ sâu nội dung và khối lượng học từ lựa chọn cùng ghi chú của bạn. Khớp chính xác nhận điểm cao hơn và giảm dần mượt mà với mức gần kề.', 'Extracts topics, career tracks, orientation (theory, practice, research), content depth, and workload from your answers and note. Exact matches score highest with smooth falloff for nearby levels.'),
+    ],
+    [
+      copy('3. Đánh giá nhu cầu bảng điểm (TranscriptNeed)', '3. Practical transcript urgency (TranscriptNeed)'),
+      copy('Ưu tiên môn cần học lại (điểm F), môn bắt buộc hoặc nhánh tốt nghiệp còn thiếu, nhóm tự chọn chưa đủ tín chỉ, và môn nền tảng giúp mở khóa nhiều học phần tiếp theo (tăng ưu tiên khi mốc tốt nghiệp gần).', 'Prioritizes F-grade retakes, remaining required or graduation-path courses, unmet elective credit groups, and foundation courses that unlock downstream subjects (weighted higher when graduation is close).'),
+    ],
+    [
+      copy('4. Cân bằng 3 phương án & chọn tổ hợp (T ± 2 TC)', '4. Blending 3 options & bundle optimization (T ± 2 cr)'),
+      copy('Mỗi phương án pha trộn hai điểm trên theo trọng số riêng rồi quy đổi thành độ ưu tiên tương đối (~%), sau đó tìm tổ hợp môn có tổng điểm cao nhất quanh ngân sách mục tiêu (±2 TC, hoặc giữ đúng trần cứng khi ghi rõ "tối đa N tín chỉ").', 'Each option blends both scores with its own weights, converts them into relative priority (~%), and selects the highest-scoring course bundle within ±2 credits of your target (or a strict cap when "at most N credits" is specified).'),
+    ],
+  ];
+  items.forEach(([title, desc]) => {
+    const li = node('li');
+    li.append(node('strong', title), node('p', desc));
+    stepsList.append(li);
+  });
+  body.append(
+    stepsList,
+    node('p', copy('Lưu ý: Tỷ lệ ~% chỉ thể hiện mức ưu tiên tương đối giữa các môn đang đủ điều kiện trong lần chạy này — không phải xác suất qua môn hay cam kết mở lớp từ nhà trường.', 'Note: The ~% figure indicates relative priority among currently eligible courses — not a passing probability or an official schedule guarantee.'), 'rec-algorithm-disclaimer')
+  );
+  details.append(summary, body);
+  return details;
 }
 function updateRoadmap() {
   const previous = root.querySelector('#rec-roadmap');
@@ -482,10 +561,45 @@ function openMobileRoadmap() {
 }
 function openCourse(course) {
   const content = modal(`${course.code} · ${courseName(course)}`, 'rec-course-dialog');
-  content.append(node('p', `${course.credits} ${copy('tín chỉ', 'credits')} · ${copy('Thuộc phương án', 'In alternative')} ${titleFor(selected)}`, 'rec-dialog-meta'));
-  const why = node('section'); why.append(node('h3', copy('Vì sao gợi ý môn này?', 'Why this course?')),
-    node('p', course.reason || copy('Chưa có giải thích chi tiết từ hệ thống.', 'No detailed explanation was returned.')));
-  if (course.fit_reason) why.append(node('p', course.fit_reason)); content.append(why);
+  const prob = Number.isFinite(course.fit_probability) ? ` · ${copy('Độ ưu tiên tương đối', 'Relative priority')}: ~${Math.round(course.fit_probability * 100)}%` : '';
+  content.append(node('p', `${course.credits} ${copy('tín chỉ', 'credits')} · ${copy('Phương án', 'Alternative')} ${titleFor(selected)}${prob}`, 'rec-dialog-meta'));
+  const why = node('section'); why.append(node('h3', copy('Vì sao gợi ý môn này?', 'Why this course?')));
+  const hasStructured = Boolean(course.fit_reason) && (
+    (Array.isArray(course.transcript_signals) && course.transcript_signals.length > 0)
+    || (Array.isArray(course.eligibility_reason) && course.eligibility_reason.length > 0)
+  );
+  if (hasStructured) {
+    const fitLine = node('p');
+    fitLine.append(node('strong', copy('Phù hợp mục tiêu: ', 'Goal alignment: ')), document.createTextNode(translateText(course.fit_reason)));
+    why.append(fitLine);
+    if (Array.isArray(course.transcript_signals) && course.transcript_signals.length) {
+      const sigTitle = node('p');
+      sigTitle.append(node('strong', copy('Vai trò với bảng điểm của bạn:', 'Impact on your study progress:')));
+      const list = node('ul', undefined, 'rec-signal-list');
+      course.transcript_signals.forEach(sig => list.append(node('li', translateText(sig))));
+      why.append(sigTitle, list);
+    }
+    const eligText = Array.isArray(course.eligibility_reason) && course.eligibility_reason.length
+      ? course.eligibility_reason.map(translateText).join('; ')
+      : copy('Đã vượt qua kiểm tra điều kiện tiên quyết và quy tắc chương trình.', 'Satisfies recorded prerequisites and curriculum rules.');
+    const eligLine = node('p');
+    eligLine.append(node('strong', copy('Điều kiện học phần: ', 'Eligibility status: ')), document.createTextNode(eligText));
+    why.append(eligLine);
+  } else {
+    const mainReason = translateText(course.reason || copy('Chưa có giải thích chi tiết từ hệ thống.', 'No detailed explanation was returned.'));
+    why.append(node('p', mainReason));
+    if (course.fit_reason && !String(course.reason || '').includes(course.fit_reason)) {
+      why.append(node('p', translateText(course.fit_reason)));
+    }
+    if (Array.isArray(course.transcript_signals) && course.transcript_signals.length) {
+      const list = node('ul', undefined, 'rec-signal-list');
+      course.transcript_signals.forEach(sig => {
+        if (!String(course.reason || '').includes(sig)) list.append(node('li', translateText(sig)));
+      });
+      if (list.childElementCount) why.append(list);
+    }
+  }
+  content.append(why);
   const entry = catalog.get(course.code);
   const prerequisites = node('section'); prerequisites.append(node('h3', copy('Điều kiện tiên quyết', 'Prerequisites')));
   if (!entry) prerequisites.append(node('p', copy('Chưa đọc được chi tiết tiên quyết từ catalog. Kết quả gợi ý vẫn được xét điều kiện ở server.', 'Detailed catalog prerequisites are unavailable. Server eligibility checks still apply.')));
@@ -498,9 +612,16 @@ function openCourse(course) {
         if (index) row.append(node('span', copy('hoặc', 'or'), 'rec-prerequisite-or'));
         const prerequisite = catalog.get(code) || live.board?.prerequisite_courses?.[code];
         const label = node('span', undefined, 'rec-prerequisite-node');
-        const completed = generationPassed.has(code); label.classList.toggle('is-completed', completed);
-        label.append(icon(completed ? 'check' : 'clock'), node('span', `${code}${prerequisite ? ': ' + courseName(prerequisite) : ''}`));
-        label.setAttribute('title', completed ? copy('Đã hoàn thành', 'Completed') : copy('Không ghi nhận hoàn thành', 'Not recorded as completed')); row.append(label);
+        const completed = generationPassed.has(code);
+        const coEnrolled = !completed && Boolean(results[selected]?.rows?.some(item => item.code === code));
+        label.classList.toggle('is-completed', completed);
+        label.classList.toggle('is-co-enrolled', coEnrolled);
+        label.append(icon(completed ? 'check' : 'clock'), node('span', `${code}${prerequisite ? ': ' + courseName(prerequisite) : ''}${coEnrolled ? copy(' (học cùng kỳ)', ' (co-enrolled)') : ''}`));
+        label.setAttribute('title', completed
+          ? copy('Đã hoàn thành', 'Completed')
+          : coEnrolled
+            ? copy('Chưa hoàn thành — đang xếp học cùng kỳ trong phương án này', 'Not yet completed — co-enrolled in this term plan')
+            : copy('Không ghi nhận hoàn thành', 'Not recorded as completed')); row.append(label);
       }); graph.append(row);
     });
     const connector = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -514,8 +635,62 @@ function openCourse(course) {
       node('p', copy('Các dòng là điều kiện “và”; các mã trong cùng một dòng là lựa chọn “hoặc”.', 'Rows are AND conditions; alternatives in the same row are OR conditions.'), 'rec-question-hint'));
     animate(path, [{strokeDasharray: 1, strokeDashoffset: 1}, {strokeDasharray: 1, strokeDashoffset: 0}], {duration: 700});
   }
-  content.append(prerequisites, node('p', copy('Môn đủ điều kiện theo dữ liệu đang xét. Chưa xác nhận môn sẽ mở ở kỳ tới.', 'Eligible under the current academic data. Next-term availability is not confirmed.'), 'rec-dialog-meta'));
+  content.append(prerequisites, node('p', copy('Môn đủ điều kiện theo dữ liệu đang xét; tỷ lệ ~% chỉ thể hiện mức ưu tiên tương đối và chưa xác nhận lịch mở lớp kỳ tới.', 'Eligible under current academic data; the ~% figure reflects relative priority and does not confirm next-term course offerings.'), 'rec-dialog-meta'));
   dialog.showModal();
+}
+
+function renderPlanExplanation(plan) {
+  const explanation = plan?.planExplanation;
+  if (!explanation) return null;
+  const isLlm = explanation.explanation_source === 'llm_grounded';
+  const maybeTranslate = text => (isLlm ? text : translateText(text));
+  const card = node('section', undefined, `rec-plan-explanation${isLlm ? ' is-llm' : ''}${!plan.rows.length ? ' is-empty' : ''}`);
+  card.setAttribute('aria-labelledby', 'rec-plan-explanation-heading');
+  card.dataset.explanationSource = explanation.explanation_source;
+
+  const top = node('div', undefined, 'rec-plan-explanation-top');
+  const badge = node('span', undefined, `rec-plan-source-badge${isLlm ? ' is-llm' : ''}`);
+  badge.append(icon(isLlm ? 'spark' : 'layers'), node('span', isLlm
+    ? copy('Tổng hợp AI · bám sát dữ liệu', 'AI summary · data-grounded (VI)')
+    : copy('Tổng hợp từ dữ liệu chương trình', 'Curriculum & transcript summary')));
+  top.append(badge);
+
+  if (!isLlm && plan.rows.length) {
+    const enhanceBtn = button('', () => enhancePlanExplanation(selected), 'rec-button rec-secondary rec-plan-enhance');
+    enhanceBtn.id = 'rec-enhance-explanation';
+    enhanceBtn.disabled = Boolean(plan.enhancing || busy || live.loading || pendingSave);
+    enhanceBtn.append(icon('spark'), node('span', plan.enhancing
+      ? copy('Đang viết diễn giải AI…', 'Generating AI summary…')
+      : copy('Diễn giải tự nhiên bằng AI', 'Enhance with AI summary')));
+    top.append(enhanceBtn);
+  }
+
+  const heading = node('h4', maybeTranslate(explanation.headline), 'rec-plan-headline');
+  heading.id = 'rec-plan-explanation-heading';
+  const rationale = node('p', maybeTranslate(explanation.bundle_rationale), 'rec-plan-rationale');
+  if (isLlm) {
+    heading.dataset.llmNarrative = 'true';
+    rationale.dataset.llmNarrative = 'true';
+  }
+  card.append(top, heading, rationale);
+
+  if (explanation.highlights?.length) {
+    const list = node('ul', undefined, 'rec-plan-highlights');
+    if (isLlm) list.dataset.llmNarrative = 'true';
+    explanation.highlights.forEach(item => list.append(node('li', maybeTranslate(item))));
+    card.append(list);
+  }
+  if (plan.enhanceNotice) {
+    const notice = node('p', plan.enhanceNotice, 'rec-plan-enhance-notice');
+    notice.setAttribute('role', 'status');
+    card.append(notice);
+  }
+  if (explanation.caveats?.length) {
+    const caveats = node('ul', undefined, 'rec-plan-caveats');
+    explanation.caveats.forEach(item => caveats.append(node('li', translateText(item))));
+    card.append(caveats);
+  }
+  return card;
 }
 
 function renderResults() {
@@ -527,8 +702,8 @@ function renderResults() {
   }
   if (!Object.keys(results).length) return;
   const header = node('div', undefined, 'rec-results-heading');
-  const intro = node('div'); intro.append(node('h3', copy('Ba góc nhìn cho một học kỳ.', 'Three ways to shape your semester.')),
-    node('p', copy('Cùng điều kiện học vụ, khác cách ưu tiên. Bạn chọn phương án phù hợp với mình.', 'The same academic requirements, with different priorities. Choose what fits you.')));
+  const intro = node('div'); intro.append(node('h3', copy('Ba phương án gợi ý cho học kỳ tới', 'Three study plans for next semester')),
+    node('p', copy('Cùng lọc từ các môn bạn đủ điều kiện học, khác nhau ở mức ưu tiên giữa định hướng cá nhân và tiến độ tốt nghiệp.', 'All filtered by your prerequisite eligibility, differing in how they balance personal interests and graduation progress.')));
   const compare = button(copy('So sánh phương án', 'Compare alternatives'), () => openComparison(), 'rec-button rec-secondary');
   compare.id = 'rec-compare'; compare.disabled = Object.values(results).filter(plan => plan.status === 'done').length < 2;
   header.append(intro, compare); area.append(header);
@@ -558,21 +733,42 @@ function renderResults() {
     const loading = node('div', undefined, 'rec-loading'); loading.setAttribute('role', 'status');
     const papers = node('div', undefined, 'rec-loading-papers'); papers.setAttribute('aria-hidden', 'true');
     for (let index = 0; index < 3; index++) papers.append(node('i'));
-    loading.append(papers, node('strong', copy('Đang ghép một học kỳ phù hợp…', 'Putting your semester together…')),
-      node('p', copy('Đối chiếu điều kiện môn học, mục tiêu và ngân sách tín chỉ.', 'Checking eligibility, interests and your credit budget.')));
+    loading.append(papers, node('strong', copy('Đang tìm và tối ưu tổ hợp môn…', 'Evaluating and optimizing your course bundle…')),
+      node('p', copy('Kiểm tra tiên quyết, chấm điểm độ phù hợp, nhu cầu bảng điểm và chọn tổ hợp sát ngân sách tín chỉ.', 'Checking prerequisites, scoring goal fit and transcript needs, and selecting an optimal credit bundle.')));
     panel.append(loading);
   } else if (plan.status === 'error') panel.append(node('p', plan.error, 'rec-error'));
-  else if (!plan.rows.length) panel.append(node('div', copy('Chưa tìm được môn phù hợp với điều kiện hiện tại. Kiểm tra dữ liệu hoặc điều chỉnh lựa chọn rồi tạo lại.', 'No suitable courses were found under the current requirements. Review your data or preferences and try again.'), 'rec-empty'));
-  else {
+  else if (!plan.rows.length) {
+    const explanationCard = renderPlanExplanation(plan);
+    if (explanationCard) panel.append(explanationCard);
+    else panel.append(node('div', copy('Chưa tìm được môn phù hợp với điều kiện hiện tại. Kiểm tra dữ liệu hoặc điều chỉnh lựa chọn rồi tạo lại.', 'No suitable courses were found under the current requirements. Review your data or preferences and try again.'), 'rec-empty'));
+  } else {
     const caption = node('div', undefined, 'rec-plan-caption');
-    caption.append(node('p', hintFor(selected)), node('strong', `${plan.credits} / ${answers.credits} ${copy('tín chỉ', 'credits')}`)); panel.append(caption);
+    const delta = plan.credits - Number(answers.credits);
+    const deltaText = delta === 0 ? ''
+      : Math.abs(delta) <= 2 ? ` (${delta > 0 ? '+' : ''}${delta} ${copy('TC · biên ±2 TC', 'cr · ±2 cr band')})`
+      : ` (${delta > 0 ? '+' : ''}${delta} ${copy('TC so với mục tiêu', 'cr vs target')})`;
+    caption.append(node('p', hintFor(selected)), node('strong', `${plan.credits} / ${answers.credits} ${copy('tín chỉ', 'credits')}${deltaText}`)); panel.append(caption);
+    const explanationCard = renderPlanExplanation(plan);
+    if (explanationCard) panel.append(explanationCard);
     const grid = node('div', undefined, 'rec-course-grid');
     plan.rows.forEach(course => {
       const card = node('article', undefined, 'rec-course'); card.dataset.recCourse = course.code;
       const meta = node('div', undefined, 'rec-course-meta');
-      meta.append(node('span', course.code), node('span', `${course.credits} ${copy('TC', 'credits')}`));
+      const badges = node('div', undefined, 'rec-course-badges');
+      badges.append(node('span', course.code));
+      if (course.is_retake) badges.append(node('span', copy('Học lại (F)', 'Retake (F)'), 'rec-badge-retake'));
+      const pct = Number.isFinite(course.fit_probability) && course.fit_probability > 0 ? Math.round(course.fit_probability * 100) : null;
+      const rightTag = pct !== null
+        ? `${course.credits} ${copy('TC', 'cr')} · ${copy('Ưu tiên', 'Match')} ~${pct}%`
+        : `${course.credits} ${copy('TC', 'credits')}`;
+      const rightSpan = node('span', rightTag);
+      if (pct !== null) {
+        rightSpan.title = copy('Mức ưu tiên tương đối so với các môn đủ điều kiện khác trong lần chạy này', 'Relative priority among currently eligible courses');
+      }
+      meta.append(badges, rightSpan);
       const title = button(courseName(course), () => openCourse(course), 'rec-course-title');
-      const reason = node('p', course.fit_reason || course.reason || '', 'rec-course-reason');
+      const cardSummary = translateText(course.fit_reason || course.reason || '');
+      const reason = node('p', cardSummary, 'rec-course-reason');
       const footer = node('div', undefined, 'rec-course-footer');
       footer.append(node('span', course.requirement_type === 'elective' ? copy('Tự chọn', 'Elective') : copy('Bắt buộc', 'Required')),
         button(copy('Vì sao môn này?', 'Why this course?'), () => openCourse(course), 'rec-text-button'));
@@ -589,7 +785,7 @@ function renderResults() {
       if (adopted) openTools(); else { error = copy('Dữ liệu đã đổi. Hãy tạo lại gợi ý trước khi chỉnh sửa.', 'Academic data changed. Generate new suggestions before editing.'); renderResults(); }
     }, 'rec-button rec-secondary');
     actions.append(save, edit); panel.append(actions);
-    if (plan.omitted.length) panel.append(node('p', copy('Đã giữ lại các môn phù hợp với ngân sách, nhóm tín chỉ và điều kiện lập kế hoạch hiện tại.', 'Only courses within the current credit budget, group quotas and planning requirements are retained.'), 'rec-question-hint'));
+    if (plan.omitted.length) panel.append(node('p', copy('Các môn đủ điều kiện còn lại được lược bỏ khỏi tổ hợp này để giữ tổng tín chỉ quanh mục tiêu và tuân thủ hạn mức nhóm tự chọn.', 'Other eligible courses were left out of this bundle to stay near your credit target and respect elective group quotas.'), 'rec-question-hint'));
     if (plan.warnings.length) {
       const warnings = node('details', undefined, 'rec-result-warnings');
       warnings.append(node('summary', copy('Thông tin cần đối chiếu', 'Information to confirm')));
@@ -650,6 +846,33 @@ function openComparison() {
   draw(); dialog.showModal();
 }
 
+function formatClarification(questions) {
+  const fieldLabels = {
+    interest_topics: copy('Chủ đề quan tâm', 'Focus topics'),
+    career_paths: copy('Định hướng nghề nghiệp', 'Career paths'),
+    workload: copy('Tải học', 'Study load'),
+    orientation: copy('Phong cách học', 'Study orientation'),
+    difficulty: copy('Độ khó', 'Content depth'),
+    target_credits: copy('Số tín chỉ mục tiêu', 'Target credits'),
+    course_type: copy('Loại môn', 'Course type'),
+  };
+  const lines = (questions || []).filter(Boolean).map(raw => {
+    const text = String(raw).trim();
+    const match = /^([a-z_]+):\s*(.+)$/.exec(text);
+    if (!match) return translateText(text);
+    const label = fieldLabels[match[1]];
+    return label ? `${label}: ${translateText(match[2])}` : translateText(text);
+  });
+  const joined = lines.join(' ');
+  if (!joined) return '';
+  const needsTopicTip = (questions || []).some(q => String(q).includes('bổ sung lựa chọn khác biểu mẫu')
+    || String(q).includes('lựa chọn biểu mẫu khác nhau'));
+  if (needsTopicTip) {
+    return `${joined} ${copy('Gợi ý: Nếu muốn giữ cả hai, hãy dùng từ “thêm” hoặc “và” trong câu nhắn (ví dụ: “học thêm trí tuệ nhân tạo”); hoặc bấm Sửa ở Bước 1 và chọn “Tự chọn” để mô tả tự do bằng câu chat.', 'Tip: To combine both, add “and” or “also” to your note, or edit Step 1 to “Your own direction” to describe your goals freely.')}`;
+  }
+  return joined;
+}
+
 function errorMessage(failure) {
   if (failure?.clarification) return failure.clarification;
   const planErrors = {
@@ -702,19 +925,22 @@ async function generate() {
     if (context.status !== 'ready') throw new Error('academic_context_not_ready');
     if (context.revision !== board.context_revision) throw Object.assign(new Error('context_changed'), {status: 409});
     generationRevision = context.revision;
+    generationBoard = board;
     generationPassed = new Set(context.completed_course_codes || []);
     results = Object.fromEntries(VARIANTS.map(id => [id, {status: 'loading'}])); renderResults();
     await Promise.allSettled(VARIANTS.map(async id => {
       try {
         const response = await request('/me/recommendations', {method: 'POST', signal,
-          body: recommendationPayload(board, answers, id, context.revision)});
+          body: recommendationPayload(board, answers, id, context.revision, {
+            includeNarrative: Boolean(answers.includeNarrative) && id === selected,
+          })});
         if (current !== requestEpoch || owner !== live.identity) return;
         if (response.context_revision !== context.revision) throw Object.assign(new Error('context_changed'), {status: 409});
         if (response.intent?.status === 'needs_clarification') {
           throw Object.assign(new Error('study_intent_needs_clarification'), {
-            clarification: (response.intent.questions || []).join(' ')});
+            clarification: formatClarification(response.intent.questions)});
         }
-        results[id] = {...constrainRecommendations(response, board, Number(answers.credits)), status: 'done'};
+        results[id] = {...constrainRecommendations(response, board, Number(answers.credits)), status: 'done', enhancing: false, enhanceNotice: ''};
       } catch (failure) {
         if (current !== requestEpoch || owner !== live.identity) return;
         results[id] = {status: 'error', error: errorMessage(failure)};
@@ -727,9 +953,72 @@ async function generate() {
     clearTimeout(timeout);
     if (current === requestEpoch) {
       busy = false; render();
+      const resultsArea = root.querySelector('#rec-results');
+      if (resultsArea?.childElementCount && document.documentElement.dataset.view === 'tab-recommend') {
+        resultsArea.scrollIntoView({behavior: reduced.matches ? 'instant' : 'smooth', block: 'start'});
+      }
       root.querySelectorAll('[data-rec-course]').forEach((element, index) =>
         animate(element, [{opacity: 0, transform: 'translateY(14px) rotateX(-4deg)'}, {opacity: 1, transform: 'translateY(0) rotateX(0)'}],
           {duration: 500, delay: Math.min(index * 70, 280)}));
+    }
+  }
+}
+
+async function enhancePlanExplanation(variant) {
+  const plan = results[variant];
+  if (!plan || plan.status !== 'done' || !plan.rows.length || plan.enhancing || busy || !live.sourceAvailable || !generationBoard || !generationRevision) return;
+  if (live.board?.context_revision !== generationRevision) {
+    error = errorMessage({status: 409}); renderResults(); return;
+  }
+  const epoch = requestEpoch, owner = live.identity, revision = generationRevision, board = generationBoard;
+  enhanceController?.abort();
+  const controller = new AbortController();
+  enhanceController = controller;
+  const timeout = setTimeout(() => { if (epoch === requestEpoch && enhanceController === controller) controller.abort(); }, 60000);
+  plan.enhancing = true; plan.enhanceNotice = ''; renderResults();
+  try {
+    const response = await request('/me/recommendations', {
+      method: 'POST',
+      signal: controller.signal,
+      body: recommendationPayload(board, answers, variant, revision, {includeNarrative: true}),
+    });
+    if (epoch !== requestEpoch || owner !== live.identity) return;
+    if (response.context_revision !== revision) {
+      error = errorMessage({status: 409});
+      return;
+    }
+    if (response.intent?.status === 'needs_clarification') {
+      plan.enhanceNotice = (response.intent.questions || []).join(' ') || copy('Chưa thể diễn giải AI lúc này.', 'AI summary could not be generated right now.');
+      return;
+    }
+    const constrained = constrainRecommendations(response, board, Number(answers.credits));
+    const nextExplanation = constrained.planExplanation;
+    if (nextExplanation?.explanation_source === 'llm_grounded') {
+      plan.planExplanation = nextExplanation;
+      plan.enhanceNotice = '';
+    } else {
+      if (nextExplanation) plan.planExplanation = nextExplanation;
+      plan.enhanceNotice = copy(
+        'Chưa bật hoặc chưa kết nối được AI lúc này; đang giữ tóm tắt từ dữ liệu đã kiểm tra.',
+        'AI summary is unavailable right now; keeping the data-grounded summary.',
+      );
+    }
+  } catch (failure) {
+    if (epoch !== requestEpoch || owner !== live.identity) return;
+    if (failure?.status === 401 || failure?.status === 409) {
+      error = errorMessage(failure);
+    } else {
+      plan.enhanceNotice = copy(
+        'Không kết nối được dịch vụ AI lúc này; vẫn giữ tóm tắt từ dữ liệu đã kiểm tra.',
+        'Could not reach the AI summary service; keeping the data-grounded summary.',
+      );
+    }
+  } finally {
+    clearTimeout(timeout);
+    if (enhanceController === controller) enhanceController = null;
+    if (epoch === requestEpoch && owner === live.identity) {
+      plan.enhancing = false;
+      renderResults();
     }
   }
 }
@@ -759,7 +1048,7 @@ function openSave() {
     try {
       await request('/me/semester-plans', {method: 'POST', signal: AbortSignal.timeout(60000), body: {
         title: title.value.trim(), academic_year_start: Number(answers.year), semester: Number(answers.semester),
-        max_credits: Number(answers.credits), selected_track_id: answers.track || null,
+        max_credits: Math.min(30, Math.max(Number(answers.credits), plan.credits)), selected_track_id: answers.track || null,
         selected_graduation_path_id: answers.path || null, course_codes: plan.rows.map(row => row.code),
         expected_basis: live.board.plan_basis,
       }});
@@ -799,7 +1088,7 @@ async function loadCatalog(program) {
 function resetSession() {
   clearResults(); cancelMotion(); catalogSequence++; catalogProgram = ''; catalog.clear();
   if (dialog.open) dialog.close(); pendingSave = false;
-  step = 0; draftText = ''; reviewMode = false; customDirectionOpen = false; answers = initialAnswers();
+  step = 0; draftText = ''; reviewMode = false; customDirectionOpen = false; deadlineTouched = false; answers = initialAnswers();
 }
 document.addEventListener('workspace:planning-state', event => {
   const next = event.detail;
@@ -828,10 +1117,14 @@ document.addEventListener('workspace:planning-state', event => {
     }
   }
   if (!changedOwner && changedCohort) {
+    deadlineTouched = false;
     const defaults = initialAnswers(); answers.cohort = defaults.cohort;
     answers.targetYear = defaults.targetYear; answers.targetSemester = defaults.targetSemester;
     answers.confirmedDeadline = false; reviewMode = false; clearResults();
     if (step >= steps().indexOf('deadline')) step = steps().indexOf('deadline');
+  } else if (!changedOwner && !answers.confirmedDeadline && !deadlineTouched && next.board?.progress?.total) {
+    const goal = defaultGraduationGoal(live.profile?.cohort, next.board.progress.total.remaining_credits, answers.credits);
+    answers.targetYear = goal.targetYear; answers.targetSemester = goal.targetSemester;
   }
   if (next.board?.program_id) loadCatalog(next.board.program_id);
   render();
@@ -852,5 +1145,5 @@ document.addEventListener('visibilitychange', () => {
   syncMotionVisibility();
 });
 reduced.addEventListener('change', () => { if (reduced.matches) cancelMotion(); });
-window.addEventListener('pagehide', () => { requestController?.abort(); cancelMotion(); });
+window.addEventListener('pagehide', () => { requestController?.abort(); enhanceController?.abort(); cancelMotion(); });
 render(); syncMotionVisibility(); if (live.board?.program_id) loadCatalog(live.board.program_id);
