@@ -37,3 +37,9 @@ data/hus_chat_history/
 .pytest_temp/
 .cache/hus/
 .venv-hybrid/
+
+# OFM Gateway local data
+gateway-data/
+
+# Node.js dependencies
+node_modules/
