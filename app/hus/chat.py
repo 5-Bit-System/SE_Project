@@ -65,6 +65,23 @@ def chat(request: HUSQuestion, answerer: HUSAnswerer, *,
         if reply is not None:
             reply, generation = generate_reply(request, None, reply, rewriter=rewriter)
             return HUSChatReply(mode="basic_chat", reply=reply, generation=generation)
+    if (request.allow_llm_rewrite and rewriter is None
+            and getattr(answerer, "answer_policy", "legacy") == "grounded_rag"):
+        from app.hus.llm.capacity import llm_call_slot
+        from app.hus.llm.client import HUSLLMClient, HUSLLMError
+        from app.hus.llm.config import HUSLLMSettings, llm_rewrite_available
+        from app.hus.llm.grounded_rag import grounded_rag_reply
+
+        if llm_rewrite_available():
+            try:
+                with llm_call_slot(blocking=False):
+                    return grounded_rag_reply(request, answerer, HUSLLMClient(HUSLLMSettings.from_env()))
+            except HUSLLMError as error:
+                fallback = answerer.answer(request)
+                gen = HUSGeneration(used=False, fallback_reason=error.code,
+                                    http_status=error.status_code)
+                return HUSChatReply(mode="hus_rag", reply=fallback.reply, hus_answer=fallback,
+                                    generation=gen if fallback.status == "answered" else None)
     route_question = getattr(answerer, "route_question", question_intent)
     dataset, _ = route_question(request.question)
     decision_versions = {version for major, version in answerer.programs.values() if major == request.major}

@@ -64,7 +64,7 @@
     return {label, message};
   }
 
-  function displayF1PdfText(text) {
+  function displayF1PdfText(text, citations) {
     const citationSuffix = /[ \t]+(\[\d+\])$/;
     // The extractor inserts comments before each physical page. A printed
     // number can precede one, but a quantity in the prose can too.
@@ -76,7 +76,11 @@
         const previousBody = previousLine.replace(citationSuffix, '');
         const pageCitation = citationPrefix?.trim() || citationSuffixId;
         const sameSource = !numberCitation || !pageCitation || numberCitation === pageCitation;
-        const isPageNumber = sameSource && Number(printed) === Number(physical) + 1
+        const marker = numberCitation || pageCitation || citationSuffix.exec(previousLine)?.[1];
+        const source = marker
+          ? citations.find(citation => '[' + citation.citation_id + ']' === marker)
+          : citations.length === 1 ? citations[0] : null;
+        const isPageNumber = sameSource && source?.metadata?.pdf_footer_numbers?.[physical] === Number(printed)
           && !numericIntroducer.test(previousBody);
         return (isPageNumber ? '' : numericLine || '') + (citationPrefix || '');
       });
@@ -117,7 +121,7 @@
     let text = !keepMarkdown && answer.dataset === 'f2' && typeof answer.reply === 'string'
       ? answer.reply : reply;
     if (answer.dataset === 'f1' && citations.length && citations.every(c => c.evidence_kind === 'pdf')) {
-      text = displayF1PdfText(text);
+      text = displayF1PdfText(text, citations);
     }
     const compact = text.split(/\r?\n/).filter(line => {
       const trimmed = line.trim();
@@ -143,6 +147,9 @@
       return {kind: 'used', label: aiOnly ? 'AI diễn đạt' : 'AI diễn đạt từ nguồn'};
     }
     if (!requested || !answered || (metadata == null && result.generation_mode === 'grounded_llm')) return null;
+    if (metadata == null && result.hus_answer.dataset === 'f2' && result.interpretation?.used === true) {
+      return {kind: 'used', label: 'AI hiểu câu hỏi'};
+    }
     const reasons = {
       busy: 'Dịch vụ AI đang bận; hiển thị bản trích nguồn.',
       timeout: 'Dịch vụ AI vượt thời gian chờ; hiển thị bản trích nguồn.',
@@ -350,9 +357,10 @@
     const auto = config?.llm_auto === true;
     rewrite.parentElement.hidden = auto;
     autoNote.hidden = !auto;
+    const policyTag = config?.answer_policy === 'grounded_rag' ? ' (grounded_rag)' : '';
     autoNote.textContent = config?.llm_quota_exhausted
       ? 'Gemini đã báo chạm hạn mức (429); đang trả lời offline từ RAG. Khởi động lại server để thử Gemini khi hạn mức được khôi phục.'
-      : 'Tự động dùng Gemini. Chỉ chuyển sang RAG offline khi dịch vụ báo chạm hạn mức (429); lỗi khác sẽ được thông báo.';
+      : 'Tự động dùng Gemini' + policyTag + '. Chỉ chuyển sang RAG offline khi dịch vụ báo chạm hạn mức (429); lỗi khác sẽ được thông báo.';
     disclosure.textContent = auto
       ? 'Khi hỏi, câu hỏi và bằng chứng phù hợp sẽ được gửi tới Google Gemini. Khi cần hiểu ý hỏi, AI cũng nhận ngành/phiên bản và danh mục mã/tên môn. Không gửi lịch sử hội thoại, tài khoản hay bảng điểm. Đổi ngành tắt quyền F3; chế độ Gemini tự động vẫn giữ.'
       : manualDisclosure;
@@ -628,6 +636,15 @@
     loadCatalog();
   }
 
+  function answerCourseCodes(answer) {
+    if (answer?.status !== 'answered') return new Set();
+    const codes = answer.dataset === 'f2'
+      ? (Array.isArray(answer.facts?.used_course_codes)
+        ? answer.facts.used_course_codes : Object.keys(answer.facts?.course_values || {}))
+      : answer.dataset === 'f3' ? (answer.citations || []).map(citation => citation.metadata?.course_code) : [];
+    return new Set(codes.filter(code => typeof code === 'string' && /^[A-Z]{3}\d{4}[A-Z]?$/.test(code)));
+  }
+
   function confirmedCourse(answer, payload) {
     if (!answer || answer.major !== payload.major || answer.version !== payload.version) return null;
     let code;
@@ -637,7 +654,7 @@
       if (answer.dataset === 'f2') {
         code = answer.facts?.course_code;
       } else if (answer.dataset === 'f3') {
-        const codes = new Set(answer.citations.map(citation => citation.metadata?.course_code));
+        const codes = answerCourseCodes(answer);
         if (codes.size === 1) [code] = codes;
       }
     }
@@ -676,8 +693,8 @@
       const response = await fetch('/hus/chat', {method: 'POST',
         headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload),
         signal: controller.signal, cache: 'no-store'});
-      if (epoch === scopeGeneration && requestController === controller
-          && response.headers.get('X-HUS-Reset-Course-Context') === '1') courseContext = null;
+      const resetCourse = response.headers.get('X-HUS-Reset-Course-Context') === '1';
+      if (epoch === scopeGeneration && requestController === controller && resetCourse) courseContext = null;
       if (!response.ok) {
         const error = new Error('http_' + response.status);
         if (response.status === 502) {
@@ -696,8 +713,9 @@
       if (result.mode === 'hus_rag' && !['answered', 'needs_clarification', 'no_information']
         .includes(answer?.status)) throw new Error('invalid_response');
       const info = generationInfo(result, wantsRewrite);
-      courseContext = confirmedCourse(result.hus_answer, payload) || courseContext;
-      if (config.llm_auto && result.generation?.used === true) config.llm_quota_exhausted = false;
+      if (resetCourse || answerCourseCodes(result.hus_answer).size > 1) courseContext = null;
+      else courseContext = confirmedCourse(result.hus_answer, payload) || courseContext;
+      if (config.llm_auto && info?.kind === 'used') config.llm_quota_exhausted = false;
       if (config.llm_auto && [result.generation, result.interpretation].some(
         item => item?.fallback_reason === 'http_error' && item.http_status === 429)) {
         config.llm_quota_exhausted = true;

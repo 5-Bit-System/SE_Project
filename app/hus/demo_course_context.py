@@ -34,6 +34,8 @@ _FIELD_PATTERNS = {
                      rf'|(?:mon|dieu kien) tien quyet (?:cua )?{_REFERENCE}'
                      rf'|hoc truoc {_REFERENCE} (?:can |phai hoc )?(?:mon|hoc phan) nao',
     'name': rf'ten(?: day du)? (?:cua (?:cai )?)?{_REFERENCE}(?: viet day du)?',
+    'name_en': rf'ten(?: day du)? (?:bang )?tieng anh(?: day du)? (?:cua )?{_REFERENCE}'
+               rf'|{_REFERENCE} co ten(?: day du)? (?:bang )?tieng anh',
     'content': rf'{_REFERENCE} (?:hoc|gom|co) (?:nhung |cac )?(?:(?:chu de|kien thuc|noi dung) )?(?:nao|gi)'
                rf'|noi dung (?:cua )?{_REFERENCE}',
     'objectives': rf'muc tieu(?: hoc tap)? (?:cua )?{_REFERENCE}',
@@ -57,6 +59,7 @@ _EXPLICIT_QUESTIONS = {
     'hours': 'Số giờ của {}?',
     'prerequisites': '{} có môn tiên quyết nào?',
     'name': 'Tên học phần {}?',
+    'name_en': 'Tên tiếng Anh của học phần {} là gì?',
     'content': 'Nội dung học phần {}?',
     'objectives': 'Mục tiêu học phần {}?',
     'credits_and_prerequisites': '{} có bao nhiêu tín chỉ và có môn tiên quyết nào?',
@@ -98,7 +101,7 @@ def explicit_course_question(request: HUSQuestion, context: DemoCourseContext, f
     return request.model_copy(update={
         'question': _EXPLICIT_QUESTIONS[field].format(context.course_code),
         'course_code': context.course_code,
-        'field': None if field in {'credits_and_prerequisites', 'difficulty'} else field,
+        'field': {'credits_and_prerequisites': None, 'difficulty': None, 'name_en': 'name'}.get(field, field),
         'dataset': dataset,
     })
 

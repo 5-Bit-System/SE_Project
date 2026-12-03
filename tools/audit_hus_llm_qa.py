@@ -379,12 +379,12 @@ def run_live_checks(api: AuditClient, cases: list[Case], env_file: Path, limit: 
     calls = 0
     complete_result = HUSLLMClient.complete_result
 
-    def counted(client, messages):
+    def counted(client, messages, **options):
         nonlocal calls
         if calls >= limit:
             raise AssertionError("Live provider call cap exceeded")
         calls += 1
-        return complete_result(client, messages)
+        return complete_result(client, messages, **options)
 
     with patch.object(HUSLLMClient, "complete_result", counted):
         for identifier in selected:

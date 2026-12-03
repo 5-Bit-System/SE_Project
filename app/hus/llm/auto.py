@@ -4,13 +4,13 @@ import os
 from threading import Event
 
 from app.hus.chat import HUSChatReply, basic_reply, chat
-from app.hus.diagnostics import generation_diagnostic
+from app.hus.diagnostics import LOGGER, generation_diagnostic
 from app.hus.llm.capacity import llm_call_slot
 from app.hus.llm.client import HUSLLMError
 from app.hus.llm.config import HUSLLMSettings
 from app.hus.llm.contracts import HUSGeneration
 from app.hus.question_routing import question_intent
-from app.schemas.hus import HUSDiagnostic
+from app.schemas.hus import HUSAnswer, HUSDiagnostic
 
 
 def auto_enabled() -> bool:
@@ -23,9 +23,10 @@ def auto_enabled() -> bool:
 class AutoLLMUnavailable(Exception):
     """No offline substitution is permitted for a non-quota model error."""
 
-    def __init__(self, generation=None):
+    def __init__(self, generation=None, *, answer: HUSAnswer | None = None):
         super().__init__('Automatic LLM unavailable')
         self.diagnostic = generation_diagnostic(generation) or HUSDiagnostic(code='provider_error')
+        self.answer = answer
 
 
 class AutoLLMPolicy:
@@ -84,7 +85,67 @@ class AutoLLMPolicy:
                 hus_answer=answer, interpretation=result.metadata)
         return result.request, result.metadata, None
 
-    def reply(self, request, answerer, *, rewriter=None, interpreter=None):
+    def _reply_grounded(self, request, answerer, *, active_course_code=None, client=None):
+        if (request.dataset == 'auto' and request.course_code is None and request.field is None
+                and (greeting := basic_reply(request.question)) is not None):
+            return HUSChatReply(mode='basic_chat', reply=greeting)
+
+        def offline_quota_reply():
+            fallback_req = request
+            if active_course_code:
+                from app.hus.demo_course_context import (
+                    DemoCourseContext,
+                    explicit_course_question,
+                    follow_up_field,
+                )
+
+                f_field = follow_up_field(request, has_course_context=True)
+                if f_field and request.version:
+                    ctx = DemoCourseContext(major=request.major, version=request.version,
+                                            course_code=active_course_code)
+                    fallback_req = explicit_course_question(request, ctx, f_field)
+            offline = chat(fallback_req.model_copy(update={'allow_llm_rewrite': False}), answerer)
+            quota_meta = HUSGeneration(used=False, fallback_reason='http_error', http_status=429)
+            if offline.hus_answer and offline.hus_answer.status == 'answered':
+                return offline.model_copy(update={'generation': quota_meta})
+            return offline.model_copy(update={'interpretation': quota_meta})
+
+        if self.quota_exhausted:
+            return offline_quota_reply()
+        try:
+            with llm_call_slot():
+                if self.quota_exhausted:
+                    raise HUSLLMError('http_error', status_code=429)
+                try:
+                    from .client import HUSLLMClient
+                    from .grounded_rag import grounded_rag_reply
+
+                    llm_client = client or HUSLLMClient(HUSLLMSettings.from_env())
+                    return grounded_rag_reply(request, answerer, llm_client,
+                                              active_course_code=active_course_code)
+                except HUSLLMError as error:
+                    if error.code == 'http_error' and error.status_code == 429:
+                        self._quota.set()
+                    raise
+        except HUSLLMError as error:
+            if error.code == 'http_error' and error.status_code == 429:
+                return offline_quota_reply()
+            if error.diagnostic is not None:
+                LOGGER.info(
+                    'hus_grounded_rejected stage=%s issue=%s',
+                    error.diagnostic.stage, error.diagnostic.grounded_issue or 'unspecified',
+                )
+            generation = HUSGeneration(used=False, fallback_reason=error.code,
+                                       http_status=error.status_code)
+            raise AutoLLMUnavailable(generation, answer=answerer.answer(request)) from None
+        except (ValueError, TypeError):
+            raise AutoLLMUnavailable(HUSGeneration(used=False, fallback_reason='configuration')) from None
+
+    def reply(self, request, answerer, *, rewriter=None, interpreter=None,
+              active_course_code=None, grounded_client=None):
+        if getattr(answerer, 'answer_policy', 'legacy') == 'grounded_rag' and rewriter is None and interpreter is None:
+            return self._reply_grounded(request, answerer, active_course_code=active_course_code,
+                                        client=grounded_client)
         request, interpretation, clarification = self._interpret(request, answerer, interpreter)
         if clarification is not None:
             return clarification
@@ -127,4 +188,4 @@ class AutoLLMPolicy:
         if generation and generation.fallback_reason == 'http_error' and generation.http_status == 429:
             self._quota.set()
             return result
-        raise AutoLLMUnavailable(generation)
+        raise AutoLLMUnavailable(generation, answer=answer)

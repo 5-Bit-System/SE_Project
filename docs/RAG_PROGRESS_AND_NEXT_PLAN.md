@@ -990,3 +990,119 @@ CREATE INDEX ix_hus_rag_mode_recent
    công khai. Đề xuất feedback có mã lựa chọn và điểm, chưa có nhận xét tự do.
 4. **Quota.** Chốt cách đặt bucket theo hạn mức thực tế, số lượt/cửa sổ cục
    bộ nếu áp dụng và cách operator mở lại khi thiếu thời điểm reset.
+
+## 7. Grounded RAG (G001-G100)
+
+### Vấn đề phát hiện trên `G001`–`G100` và hướng giải quyết
+
+**Đã sửa offline nhóm trường F2.** `grounded_rag` hỗ trợ tra mã, nhóm và loại
+học phần từ bản ghi đã ghim. Backend chuẩn hóa hai bí danh cố định
+`course_name` → `name` và `prerequisite_source_rows` → `prerequisites` trước
+khi kiểm dữ kiện. Prompt phân biệt trường cấp môn và cấp chương trình. Câu
+hỏi cần cả hai cấp được phép có cả hai phần khi trường nằm đúng chỗ. Hồi quy
+giả lập đạt G019, G031–G035, G084 và G088. Log lịch sử chỉ giữ nhãn
+`schema_course_fields`.
+
+**G051 đã qua kiểm giả lập.** Backend khớp tên theo đúng chương trình KHMTTT
+QĐ3568-2023, dùng tiêu đề cụ thể hơn khi các tên chồng lấn. Trên Hybrid v4,
+câu hỏi về “Các học phần thay thế khóa luận” trả nhóm **V.3.2**, tối thiểu
+**7 tín chỉ nếu chọn**, kèm MAT1203, MAT3377 và hai dẫn chứng. Mã nhóm và tên
+nhóm mâu thuẫn vẫn bị chặn. **524 test Python** và Ruff đạt. Lượt này dùng
+0 lời gọi Gemini thật.
+
+**G001–G005 đã qua kiểm giả lập.** Guard F2 chuẩn hóa Unicode NFC và giữ dấu
+ở `nêu` và `khí` khi dò điều kiện. Cụm mở đầu “Khi tra cứu” hoặc “Khi đối
+chiếu” được nhận là dẫn nhập. Các điều kiện thật về học lại, miễn thực hành
+và chuyển ngành vẫn bị phát hiện, kể cả khi người dùng gõ không dấu. Cả năm
+câu trả đúng dữ kiện F2 và gắn nguồn theo ngành và phiên bản. **433 test
+Python** và Ruff đạt, với 0 lời gọi Gemini thật.
+
+**Đã sửa khớp tên học phần F2 trong `grounded_rag`.** Tên rút gọn cần
+khớp duy nhất trong ngành và phiên bản đã chọn. Backend ưu tiên tên cụ thể
+hơn khi các cụm chồng lấn, nhận “Máy học” và các lỗi gõ có đủ căn cứ như
+“phần mền” hay “Databsez”. Cụm “học mấy giờ” và từ “dữ liệu” đứng riêng
+không xác định học phần. “Môn đó” có thể lấy môn đã xác nhận trong tab khi
+so sánh với một mã môn khác. Câu “Xác suất” trong ngành Toán học vẫn cần
+làm rõ học phần. Trên Hybrid v4, **11/11 lượt** từ audit có tập mã xác nhận
+đúng kỳ vọng, gồm bốn lượt thiếu căn cứ để xác nhận mã. **531 test Python**
+và Ruff đạt. Lượt kiểm này dùng **0 lời gọi Gemini thật**.
+
+**Đã xử lý dữ kiện khuyết và câu hỏi nhiều nhóm trong F2.** G021 trả
+**4 tín chỉ** của PES1000 kèm nguồn và ghi rõ thiếu số giờ học. G022 trả
+`no_information` vì nguồn đã lưu thiếu số giờ của CME1000. G052 kiểm lại
+cách khớp “Định hướng Cơ học” với **V.2.3** theo tên nguồn. G060 hiển thị
+cả **V.2.1** và **V.2.2** dưới dạng `program_groups`, mỗi nhóm có nguồn
+riêng. Mã nhóm không có trong chương trình hoặc mâu thuẫn với nhóm đã ghim
+vẫn bị từ chối. Cả **4/4 ca** trả HTTP 200 trên Hybrid v4 với nhà cung cấp
+giả lập. **625 test Python** và Ruff đạt. Lượt kiểm dùng **0 lời gọi Gemini
+thật**.
+
+**Đã sửa ngữ cảnh học phần sau so sánh và ở câu nối tiếp F3.** G041 xóa
+ngữ cảnh sau khi trả cả MAT3507 và MAT3550E, nên lượt sau cần xác nhận lại
+môn. Ở G044, snapshot v4 có sáu đoạn F3 cho MAT2304. Lượt cũ chỉ đưa đoạn
+của PEC1008 và MAT2310 vào prompt. Câu hỏi nối tiếp nay truy xuất theo mã
+môn đã xác nhận. Backend kiểm cờ `active_course_has_f3_profile` theo đúng
+ngành và phiên bản. Nếu môn đã xác nhận thật sự thiếu hồ sơ, câu hỏi F3
+với quyền tham khảo đã bật nhận `no_information` kèm mã môn.
+Hồi quy đạt **246 test backend**, **46 test Chromium**, **15 test
+JavaScript** và Ruff. Cả **7 lượt G041/G044** qua Chromium và API trên
+Hybrid v4 với Gemini giả lập. Lượt kiểm dùng **0 lời gọi Gemini thật**.
+
+**Đã bổ sung hậu kiểm phạm vi danh mục F2.** G058 báo dữ liệu đã lưu chưa
+xác định số môn mỗi sinh viên phải học để tốt nghiệp. G059 báo chưa hỗ trợ
+lọc danh mục theo số tín chỉ hoặc loại học phần. Hai câu trả
+`no_information` khi Gemini chọn nhầm thao tác toàn danh mục. Câu hỏi
+đếm hoặc liệt kê toàn bộ vẫn lấy dữ kiện và nguồn của ngành, phiên bản
+đã chọn. Trên Hybrid v4, cả bốn ca G055/G056/G058/G059 trả HTTP 200 với
+Gemini giả lập. G055 và G056 trả lần lượt **65** và **67** học phần kèm
+nguồn. **333 test Python** và Ruff đạt. Lượt kiểm dùng **0 lời gọi Gemini
+thật**.
+
+**Đã hoàn tất xử lý định dạng F1/F3, tối ưu độ trễ Hybrid trên câu F2 và diễn
+tập hồi quy trên `.venv-hybrid`.**
+- **Định dạng F1/F3 & chuẩn hóa đầu ra (`G024`, `G061`, `G065`, `G067`, `G068`,
+  `G072`, `G075`, `G094`, `G100`):** `HUSLLMClient` gửi kèm
+  `response_format={"type": "json_object"}` cho `grounded_rag` (giữ nguyên mặc
+  định cho các giao thức cũ) và hậu kiểm tự bóc khung ```` ```json ```` nếu có
+  (`G061`), chuẩn hóa chuỗi `"null"` thành `None` trên các trường tùy chọn mà
+  vẫn chặn giá trị sai kiểu (`G024`). Đoạn `quote` F1 đưa vào prompt được làm
+  sạch qua `display_text` (loại `<!-- Page ... -->` và số chân trang rời nhưng
+  vẫn giữ nguyên `quote` và `locator` gốc khi dựng citation cho `G067`–`G068`).
+  Truy xuất F1 tự suy gợi ý năm/hệ/định dạng đơn trị để lấy đúng tài liệu
+  `2008` hệ tiên tiến (`G068`) hoặc `2015` PDF (`G067`). Truy xuất chủ đề F3 mở
+  rộng đồng nghĩa kết hợp hai bảng qua cột/khóa chung và giới hạn ứng viên cân
+  bằng giữa top-3 môn (`G072`, `G075`). System prompt quy định rõ hằng số
+  `"grounded_rag_v1"`, tách câu hỏi gộp nhiều tầng (`G100`), cấm trộn hai
+  `source_id` F1 (`G065`) và cấm sinh HTML/URL kể cả khi câu hỏi yêu cầu (`G094`).
+- **Tối ưu độ trễ Hybrid trên câu F2 (và câu F3 cấp môn):** `build_grounded_context`
+  bỏ qua truy xuất vector F1/F3 khi câu hỏi đã xác định rõ mục tiêu và thuộc
+  tính thuần F2 (và bỏ qua tìm kiếm F1 khi câu hỏi thuần nội dung F3 của môn đã
+  xác định, chỉ tìm F3 trên đúng mã đã xác nhận thay vì quét 3 môn). Trên
+  `.venv-hybrid` (chỉ mục v4 `11889010…`), cả **8/8 ca F2 đại diện** (`G001`,
+  `G011`, `G021`, `G031`, `G051`, `G055`, `G081`, `G085`) gọi **0 lượt tìm kiếm
+  Hybrid**, kéo trung vị dựng ngữ cảnh từ **10.047 ms xuống 117,5 ms** (kể cả
+  khi bật `AuditTrace`), trong khi toàn bộ kiểm tra bất biến canonical của
+  Hybrid v4 trên câu F1/F3 vẫn giữ nguyên (0 fallback).
+- **Hồi quy offline `G001`–`G100` & diễn tập trình duyệt Chromium:** Bổ sung bộ
+  test mới [test_grounded_rag_g100_regressions.py](../tests/hus/llm/test_grounded_rag_g100_regressions.py).
+  Đạt **884/884 test** trong `tests/hus/llm`, **58/58 test** Chromium UI &
+  launcher (`test_llm_launcher`, `test_auto_llm`, `test_llm_rewrite_ui`,
+  `test_program_questions_ui`), **15/15 test JavaScript** và Ruff sạch. Kịch
+  bản diễn tập `.venv-hybrid` (`.cache/hus/grounded_rehearsal_20261202_r1/report.json`)
+  xác nhận trực tiếp trên Chromium: `/hus/config` trả `retrieval_mode="hybrid"`,
+  `answer_policy="grounded_rag"`; mở thành công nguồn **PDF** F1/F2 (`HTTP 200`,
+  `%PDF-`) và nguồn **DOCX** F1 (`HTTP 200`, `wordprocessingml.document`); hiển
+  thị đúng nhãn **kiến thức AI · tham khảo** và huy hiệu **AI hiểu câu hỏi**;
+  tự lùi mượt về `legacy` + `hybrid` ngay khi giả lập `HTTP 429` mà không phát
+  sinh thêm lời gọi ngoài. Lượt kiểm này dùng **0 lời gọi Gemini thật**.
+
+| Nhóm lỗi / Ca điển hình | Quan sát tại thời điểm đo | Hướng giải quyết |
+| --- | --- | --- |
+| **1. `schema_course_fields` khi hỏi mã môn hoặc gõ tên môn trần** (9/24 ca 502: `G019`, `G031`–`G035`, `G051`, `G084`, `G088`) | Gemini chọn đúng mã môn theo ngành (`MAT2314` vs `MAT2403`, `MAT1201` vs `MAT2315`, `MAT3509`, `FLF1607`/`FLF1707`) nhưng điền tên khóa của payload ứng viên (`"course_code"`, `"course_name"`, `"course_group"`, `"course_type"`, `"prerequisite_source_rows"`) vào `f2_course_fields`, hoặc điền đồng thời `used_f2_fields` và `f2_course_fields` (`G051`), bị `_F2CourseField` bác bỏ với HTTP 502. | Hỗ trợ trường `"course_code"` trong `_F2CourseField` và ánh xạ chuẩn hóa an toàn các khóa đồng nghĩa của bản ghi (`"course_name"` → `"name"`, `"prerequisite_source_rows"` → `"prerequisites"`) trong `grounded_rag.py`; cho phép kết hợp hợp lệ `used_f2_fields` với `f2_course_fields` hoặc tách rõ quy tắc trong prompt. |
+| **2. Va chạm bỏ dấu `"nêu"` → `"neu"`, `"khí"` → `"khi"` và khung dẫn nhập `"Khi tra cứu..."`** (5/24 ca 502: `G001`–`G005`) | `_validate_f2_plan` gọi `scoped_f2_has_unsupported_qualifier` trên văn bản đã bỏ dấu tiếng Việt, khiến động từ `"nêu"` trùng `"nếu"`, từ ghép `"cơ khí"` trùng `"khi"`, và `"Khi tra cứu bảng kế hoạch học tập..."` chưa nằm trong `_CATALOG_LOOKUP_FRAMING`, gây HTTP 502 (`condition_unverified`) dù Gemini đã xét `condition_flag=false`. | Kiểm tra từ khóa điều kiện `"nếu"`/`"khi"` trên chuỗi Unicode NFC **trước khi bỏ dấu** trong `question_routing.py` (tách hẳn `"nêu"` khỏi `"nếu"` và loại các từ ghép `"cơ khí"`, `"khí quyển"`, `"vũ khí"`), đồng thời mở rộng khung dẫn nhập tra cứu `"Khi tra cứu / đối chiếu..."`. |
+| **3. Khớp tên môn F2 vừa chặn nhầm tên rút gọn vừa nhận nhầm từ trùng âm không dấu** (`G011`–`G016`, `G047` T2, `G049` T2, `G075`, `G083`, `G087`) | (a) `_matches_course_title` đòi đủ mọi từ của tên gốc và fuzzy `len >= 4`, nên chặn kết quả đúng của Gemini ở tên rút gọn phổ biến (`G011` *Hệ điều hành*, `G013` *Cấu trúc dữ liệu*, `G014` *Trí tuệ nhân tạo*), lỗi gõ 3 ký tự (`G016` *phần mền*) và đảo từ (`G012` *Máy học*). Ở `G049` T2, điều kiện `not explicit_codes` ngăn không thêm `verified_active` (`MAT3552E`) khi câu so sánh `"Môn đó với MAT3514"`. Ở `G083`, chữ `"tiếng"` khớp `FLF1107`–`FLF1607` làm `selected_codes` khác rỗng nên tắt `typo_match` cho `"Databsez"`. (b) Chiều ngược lại: bỏ dấu biến `"học mấy [giờ]"` thành `"hoc may"` trùng `"Học máy"` (`MAT3533`) ở `G047` T2; đưa `"cơ"`, `"sở"` vào `_GENERIC_COURSE_WORDS` làm `"Cơ sở dữ liệu"` chỉ còn `{"du", "lieu"}`, nhận nhầm `MAT3507` ở `G013`, `G075`, `G087`. | So khớp có dấu hoặc kiểm tra ngữ cảnh số lượng (`"học mấy giờ/tín"`) để không nhầm với `"Học máy"`; bỏ `"cơ"`, `"sở"` khỏi `_GENERIC_COURSE_WORDS`; bổ sung bí danh `"máy học"` và cho phép khớp cụm cốt lõi khi xác định duy nhất 1 môn trong ngành; luôn chạy `_single_word_title_matches` độc lập với `selected_codes`; thêm `verified_active` vào `identified_course_codes` khi câu có đại từ chỉ môn (*"môn đó"*, *"môn này"*, *"nó"*) kể cả khi kèm mã môn khác. |
+| **4. Khuyết dữ kiện lẻ `missing_course_fact` và hỏi nhóm bằng tên / nhiều nhóm `group_scope`** (4/24 ca 502: `G021`, `G022`, `G052`, `G060`) | `PES1000` và `CME1000` có `credits` nhưng `hours = null` làm `_validate_f2_plan` ném HTTP 502. Hỏi nhóm bằng tên định hướng không kèm số La Mã (`G052`: *Định hướng Cơ học* → `V.2.3`) hoặc hỏi gộp 2 nhóm (`G060`: `V.2.1` và `V.2.2`) bị chặn 502 do `group_rules` bắt buộc `len(question_group_keys) == 1`. | Khi học phần có trường `null`, trả phần dữ kiện hiện có kèm thông báo trường còn thiếu chưa ghi trong nguồn (hoặc chuyển sang `no_information` nếu mọi trường được hỏi đều `null`, không ném 502). Đối chiếu thêm `group_title` để suy ra `group_key` khi thiếu mã La Mã (`G052`) và cho phép hiển thị nhiều nhóm như `program_groups` (`G060`). |
+| **5. Kẹt ngữ cảnh sau so sánh (`G041` T3) và thiếu đoạn đúng môn ở câu nối tiếp F3 (`G044` T2)** | G041 giữ nhầm MAT1207 từ lượt đầu sau khi đã so sánh MAT3507 và MAT3550E. Ở G044, hồ sơ F3 của MAT2304 có trong v4 nhưng các đoạn đưa vào prompt thuộc PEC1008 và MAT2310. | Xóa ngữ cảnh khi trả lời từ hai học phần trở lên. Truy xuất F3 theo học phần đã xác nhận khi câu hỏi dùng từ chỉ môn. Ghi rõ `no_information` nếu thiếu hồ sơ trong đúng ngành và phiên bản. |
+| **6. Lọt câu hỏi đếm môn bắt buộc của sinh viên và lọc điều kiện danh mục (`G058`, `G059`)** | Model chọn `program_course_count` cho câu hỏi số môn sinh viên phải học để tốt nghiệp (`G058`, trả 90 môn danh mục thay vì báo `student_required_course_count` chưa xác định) và chọn `program_course_list` cho câu lọc môn bắt buộc `>= 4` tín chỉ (`G059`, in cả 68 môn). | Bổ sung hậu kiểm trong `_validate_f2_plan` chặn `program_course_count` khi câu hỏi nhắm tới số môn bắt buộc tích lũy của từng sinh viên và chặn `program_course_list` khi câu hỏi chứa điều kiện lọc theo số tín chỉ / loại học phần ngoài khả năng hiển thị. |
+| **7. Lỗi định dạng/chú thích F1–F3 lẻ (`G024`, `G061`, `G065`, `G067`, `G094`, `G100`) và sót ứng viên (`G068`, `G072`)** | Model trả chuỗi `"null"` cho `dataset` (`G024`), gõ nhầm `"grounded_rq_v1"` (`G100`), lỗi cú pháp JSON dài (`G061`), trộn 2 nguồn F1 khác `source_id` (`G065`), chép lại chú thích `<!-- Page ... -->` từ PDF 2015 hoặc làm theo lệnh tiêm HTML làm chạm `_LINK_OR_HTML` (`G067`, `G094`). `build_grounded_context` chưa lọc trước `2008`/`advanced` cho F1 (`G068`) và chỉ lấy `scored[:2]` cho F3 nên hụt `MAT3507` ở vị trí 3 (`G072`). | Bật chế độ ép JSON hợp lệ ở client (`response_format`), chuẩn hóa chuỗi `"null"` → `None` khi `decision != "answered"`, lọc sạch `<!-- Page ... -->` trước khi đưa `quote` F1 vào prompt và nhắc cấm xuất HTML/URL trong system prompt. Trích xuất gợi ý năm/hệ đào tạo khi tìm F1 (`G068`) và mở rộng `target_f3_codes` lên `scored[:3]` kèm đồng nghĩa kết hợp bảng (`G072`). |
+| **8. Độ trễ dựng ngữ cảnh Hybrid cao trên câu F2 đơn giản** (trung vị `10,047` giây/lượt so với `1,110` giây gọi Gemini) | Mọi lượt `dataset="auto"` đều chạy tìm kiếm Hybrid trên `f1` (~5 giây do kiểm tra lại toàn bộ inventory ChromaDB) và thường chạy thêm lần hai trên `f3` (~5 giây), kể cả khi câu hỏi đã nêu rõ mã học phần và trường thuần F2. | Bỏ qua tìm kiếm vector F1/F3 khi câu hỏi đã xác định rõ mã/tên học phần kèm trường thuần F2 (không có tín hiệu hỏi F1/F3), và dùng cache kiểm tra bất biến snapshot/index theo tiến trình đã ghim thay vì đọc lại toàn bộ inventory ChromaDB ở mỗi lệnh `search()` trong cùng một lượt. |

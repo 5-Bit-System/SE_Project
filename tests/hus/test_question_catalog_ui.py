@@ -308,3 +308,46 @@ def test_mobile_catalog_keyboard_selection_and_no_horizontal_overflow(page):
     assert event.value.json()['mode'] == 'basic_chat'
     expect(page.locator('#rag-form')).to_have_attribute('aria-busy', 'false')
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+
+
+@pytest.mark.parametrize("dataset", ["f2", "f3"])
+def test_demo_drops_context_after_two_courses_even_without_reset_header(page, dataset):
+    page.locator('#rag-major').select_option('computer_science')
+
+    def ask(text):
+        page.locator('#rag-question').fill(text)
+        return click_and_answer(page, page.locator('#rag-send'))
+
+    _, first = ask('MAT1207 mấy tín chỉ?')
+    assert first['hus_answer']['facts']['course_code'] == 'MAT1207'
+    codes = ['MAT3507', 'MAT3550E']
+    citations = [dict(first['hus_answer']['citations'][0]) for _ in codes]
+    for n, (code, citation) in enumerate(zip(codes, citations, strict=True), 1):
+        citation['citation_id'] = str(n)
+        citation['dataset'] = dataset
+        citation['metadata'] = {**citation['metadata'], 'course_code': code}
+        if dataset == 'f3':
+            citation.update(evidence_kind='ai', content_origin='generated', open_url=None)
+    text = 'Hai học phần MAT3507 và MAT3550E.'
+    answer = {
+        **first['hus_answer'], 'dataset': dataset, 'reply': text, 'citations': citations,
+        'facts': {'used_course_codes': codes} if dataset == 'f2' else {},
+    }
+    pattern = '**/hus/chat'
+    page.route(pattern, lambda route: route.fulfill(json={
+        'mode': 'hus_rag', 'reply': text, 'hus_answer': answer,
+    }))
+    if dataset == 'f3':
+        page.locator('#rag-generated').check()
+    page.locator('#rag-question').fill('So sánh MAT3507 với MAT3550E.')
+    with page.expect_response(lambda response: response.url.endswith('/hus/chat')) as pending:
+        page.locator('#rag-send').click()
+    expect(page.locator('.rag-message-assistant .rag-message-text').last).to_have_text(text)
+    payload = pending.value.request.post_data_json
+    assert payload['course_context']['course_code'] == 'MAT1207'
+    page.unroute(pattern)
+
+    payload, follow_up = ask('Môn đó có mấy giờ?')
+    assert 'course_context' not in payload
+    assert follow_up['hus_answer']['status'] == 'needs_clarification'
+    assert not follow_up['hus_answer']['citations']

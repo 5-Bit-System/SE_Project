@@ -27,7 +27,10 @@ def catalog_request_is_unfiltered(question, aliases):
                'ca', 'cac', 'nhung', 'nao', 'gom', 'trong', 'cua', 'la', 'cho', 'biet', 'toi',
                'minh', 'em', 'ban', 'hay', 'xin', 'vui', 'long', 'duoc', 'luu', 'nay',
                'dang', 'chon', 'theo', 'phien', 'ban', 'neu', 'tra', 'du', 'lieu', 'sach',
-               'giup', 'xem'}
+               'giup', 'xem', 'ma', 'hoi', 'nhi',
+               'how', 'many', 'courses', 'course', 'codes', 'count', 'list', 'all',
+               'the', 'are', 'there', 'is', 'in', 'this', 'of', 'program', 'curriculum',
+               'catalog', 'catalogue', 'please', 'show', 'me', 'total'}
     return not (set(text.split()) - allowed)
 
 

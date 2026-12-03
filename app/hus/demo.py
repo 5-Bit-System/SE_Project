@@ -27,7 +27,7 @@ from app.hus.retrieval import _tokens
 from app.hus.retrieval_config import HUSRetrievalSettings
 from app.hus.router import LABELS, support_router
 from app.hus.source_response import source_response
-from app.schemas.hus import HUSMajor, HUSQuestion
+from app.schemas.hus import HUSAnswer, HUSMajor, HUSQuestion
 from app.services.hus_service import get_hus_answerer
 
 app = FastAPI(title="HUS RAG — demo local", docs_url=None, redoc_url=None)
@@ -66,6 +66,7 @@ def config():
     return {"majors": [{"id": major, "label": LABELS[major], "version": version} for major, version in scopes],
             **answerer.data.release_identity, 'llm_rewrite_available': llm_rewrite_available(),
             'retrieval_mode': HUSRetrievalSettings.from_env().mode,
+            'answer_policy': getattr(answerer, 'answer_policy', 'legacy'),
             'llm_auto': auto_enabled(),
             'llm_quota_exhausted': auto_enabled() and auto_policy.quota_exhausted}
 
@@ -76,6 +77,24 @@ def _program_question(request: HUSQuestion) -> bool:
                  or bool(requested_program_fields(request.question))))
 
 
+def _resets_course_context(request: HUSQuestion, answer: HUSAnswer | None) -> bool:
+    if answer is not None and answer.status == 'answered':
+        if answer.dataset == 'f2':
+            codes = answer.facts.get('used_course_codes') or answer.facts.get('course_values') or ()
+            if len(set(codes)) > 1:
+                return True
+        elif answer.dataset == 'f3':
+            codes = {c.metadata.get('course_code') for c in answer.citations}
+            if len(codes - {None}) > 1:
+                return True
+    return answer is not None and (
+        answer.dataset == 'f1' or (
+            answer.dataset == 'f2' and not answer.facts.get('course_code')
+            and bool(answer.facts.get('program_id') or _program_question(request))
+        )
+    )
+
+
 @app.post("/hus/chat", response_model=HUSChatReply)
 def reply(payload: DemoQuestion, response: Response):
     try:
@@ -83,31 +102,35 @@ def reply(payload: DemoQuestion, response: Response):
         context = payload.course_context
         request = HUSQuestion.model_validate(payload.model_dump(exclude={'course_context'}))
         automatic = auto_enabled()
-        field = follow_up_field(request, has_course_context=context is not None)
-        if major_question := explicit_major_question(request, field):
-            request, field = major_question, None
-        if field and (context is None or (context.major, context.version) != (request.major, request.version)
-                      or answerer.data.get_f2_course(context.course_code, major=context.major,
-                                                     version=context.version) is None):
-            answer = answerer._missing(request, None, 'Bạn đang hỏi môn nào? Hãy ghi mã hoặc tên học phần.',
-                                       clarify=True)
-            if automatic:
-                request = request.model_copy(update={'allow_llm_rewrite': not auto_policy.quota_exhausted})
-            reply_text, generation = generate_reply(request, answer, answer.reply)
-            result = HUSChatReply(mode='hus_rag', reply=reply_text, hus_answer=answer, generation=generation)
+        valid_context = (
+            context is not None
+            and (context.major, context.version) == (request.major, request.version)
+            and answerer.data.get_f2_course(context.course_code, major=context.major,
+                                            version=context.version) is not None
+        )
+        if (automatic and not auto_policy.quota_exhausted
+                and getattr(answerer, 'answer_policy', 'legacy') == 'grounded_rag'):
+            active_code = context.course_code if valid_context else None
+            result = auto_policy.reply(request, answerer, active_course_code=active_code)
         else:
-            if field and context:
-                request = explicit_course_question(request, context, field)
-            result = auto_policy.reply(request, answerer) if automatic else chat(request, answerer)
+            field = follow_up_field(request, has_course_context=context is not None)
+            if major_question := explicit_major_question(request, field):
+                request, field = major_question, None
+            if field and not valid_context:
+                answer = answerer._missing(request, None, 'Bạn đang hỏi môn nào? Hãy ghi mã hoặc tên học phần.',
+                                           clarify=True)
+                if automatic:
+                    request = request.model_copy(update={'allow_llm_rewrite': not auto_policy.quota_exhausted})
+                reply_text, generation = generate_reply(request, answer, answer.reply)
+                result = HUSChatReply(mode='hus_rag', reply=reply_text, hus_answer=answer, generation=generation)
+            else:
+                if field and context:
+                    request = explicit_course_question(request, context, field)
+                result = auto_policy.reply(request, answerer) if automatic else chat(request, answerer)
         log_block((result.hus_answer.diagnostic if result.hus_answer else None)
                   or generation_diagnostic(result.generation))
-        answer = result.hus_answer
-        if answer:
-            program_answer = answer.dataset == 'f2' and not answer.facts.get('course_code') and (
-                answer.facts.get('program_id') or _program_question(request)
-            )
-            if answer.dataset == 'f1' or program_answer:
-                response.headers[RESET_COURSE_CONTEXT] = '1'
+        if _resets_course_context(request, result.hus_answer):
+            response.headers[RESET_COURSE_CONTEXT] = '1'
         return result
     except AutoLLMUnavailable as error:
         log_block(error.diagnostic)
@@ -116,7 +139,8 @@ def reply(payload: DemoQuestion, response: Response):
             request.dataset == 'auto' and request.course_code is None and 'nganh' in _tokens(request.question)
             and question_intent(request.question)[0] == 'f1'
         )
-        headers = {RESET_COURSE_CONTEXT: '1'} if major_question or _program_question(request) else None
+        headers = {RESET_COURSE_CONTEXT: '1'} if (major_question or _program_question(request)
+                   or _resets_course_context(request, error.answer)) else None
         raise HTTPException(502, {'diagnostic': error.diagnostic.model_dump(mode='json'),
                                  'message': model_error_message(error.diagnostic)}, headers=headers) from None
     except RAGDataError:

@@ -4,6 +4,7 @@ import re
 import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 
 from app.hus.question_routing import (
     ASSESSMENT_COMPOUNDS,
@@ -140,7 +141,7 @@ def _learning_basis_ids(group):
     """Explicit positive basis language, from the same further-study source."""
     if group[0].chunk.dataset != 'f1' or group[0].chunk.metadata.get('field') != 'further_study':
         return set()
-    return {hit.chunk.chunk_id for hit in group for part in re.split(r'[.!?;]+', _body(hit.chunk))
+    return {id(hit) for hit in group for part in re.split(r'[.!?;]+', hit.quote)
             if (has(' '.join(_tokens(part)), 'la tien de', 'la nen tang', 'la co so',
                     'tao tien de', 'lam nen tang', 'lam co so', 'dua tren')
                 and not has(' '.join(_tokens(part)), 'khong', 'chua'))}
@@ -215,7 +216,7 @@ def _chunk_scope(chunk: RAGChunk, *, coverage_identity: bool = False) -> tuple:
 
 
 def _qualifier_supported(phrase: str, hit: RetrievalHit) -> bool:
-    body = " " + " ".join(_tokens(_body(hit.chunk))) + " "
+    body = " " + " ".join(_tokens(hit.quote)) + " "
     if f" {phrase} " in body:
         return True
     variants = {"he chuan": "standard", "tai nang": "talent", "he chat luong cao": "high_quality",
@@ -253,7 +254,7 @@ def _f3_named_topic_hits(hits, query, needed, required_context_ids, bodies, word
         title = ' '.join(_tokens(_body(hit.chunk).split('\n', 1)[0]))
         if (title and has(query, title)) or has(title, *topic_phrases):
             topics.append(hit)
-    ids = {hit.chunk.chunk_id for hit in topics}
+    ids = {id(hit) for hit in topics}
     if (not topics or not required_context_ids <= ids
             or not needed <= set().union(*(words[key] for key in ids))
             or any(not any(has(bodies[key], phrase) for key in ids) for phrase in topic_phrases)):
@@ -273,6 +274,40 @@ def _study_request_condition(condition, aliases, codes, hits):
     return bool(re.fullmatch(
         r'(?:(?:em|toi|minh|ban) )?muon '
         r'(?:hoc(?: tiep|len)?(?: sau(?: khi)?(?: tot nghiep)?)?|tim hieu|hoi)', grammar))
+
+
+_CAREER_ITEM = re.compile(
+    r'(?m)(?P<bullet>^[-*+•][ \t]+)|\n[ \t]*\n(?=(?:Làm|Đảm nhiệm|Công tác|Trở thành|Có thể làm)\b)',
+    re.IGNORECASE,
+)
+
+
+def _career_excerpts(hit: RetrievalHit, excluded: tuple[str | None, ...]) -> tuple[RetrievalHit, ...]:
+    def omitted(value: str) -> bool:
+        body = ' '.join(_tokens(value))
+        return has(body, *TEACHING_TERMS) and any(place is None or has(body, place) for place in excluded)
+
+    quote = hit.quote
+    if not omitted(quote):
+        return (hit,)
+    # Keep whole independent entries and their wraps/conditions. Treat a mixed
+    # entry as one unit, and preserve the shared introduction when clean.
+    starts = [match.start() if match['bullet'] else match.end()
+              for match in _CAREER_ITEM.finditer(quote)]
+    if not starts or omitted(quote[:starts[0]]):
+        return ()
+    spans = []
+    for start, end in zip([0, *starts], [*starts, len(quote)], strict=True):
+        if end == start or omitted(quote[start:end]):
+            continue
+        if spans and spans[-1][1] == start:
+            spans[-1] = (spans[-1][0], end)
+        else:
+            spans.append((start, end))
+    if not any(end > starts[0] for _, end in spans):
+        return ()
+    return tuple(replace(hit, quote_span=(start, start + len(quote[start:end].rstrip())))
+                 for start, end in spans if quote[start:end].strip())
 
 
 def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
@@ -407,16 +442,11 @@ def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
     for workplace_object in WORKPLACE_OBJECT.finditer(WORKPLACE_REFUSAL.sub(' ', workplace_query)):
         workplaces.update(re.findall(r'\b' + WORKPLACE_PATTERN + r'\b', workplace_object[0]))
     groups = defaultdict(list)
-    excluded = career_exclusions(question)
+    excluded = career_exclusions(question) if career_scope else ()
     for hit in hits:
-        # Keep canonical excerpts intact. A mixed/excluded quote cannot supply
-        # positive evidence; if clean remaining passages are insufficient, refuse.
-        if hit.chunk.dataset == 'f1' and hit.chunk.metadata.get('field') == 'careers' and excluded:
-            body = ' '.join(_tokens(_body(hit.chunk)))
-            if has(body, *TEACHING_TERMS) and any(place is None or has(body, place) for place in excluded):
-                continue
-        if all(_qualifier_supported(phrase, hit) for phrase in qualifiers):
-            groups[_source_scope(hit)].append(hit)
+        for excerpt in _career_excerpts(hit, excluded) if excluded else (hit,):
+            if all(_qualifier_supported(phrase, excerpt) for phrase in qualifiers):
+                groups[_source_scope(excerpt)].append(excerpt)
     grouped = list(groups.values())
     purpose = (PURPOSE_REQUEST.search(query) if training_purpose_requested(question)
                and grouped and grouped[0][0].chunk.dataset == 'f1'
@@ -428,8 +458,8 @@ def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
         grouped.sort(key=lambda group: _purpose_material(group)[1], reverse=True)
     inventory = None
     for group in grouped:
-        former_name_ids = {h.chunk.chunk_id for h in group
-                           if former_name and FORMER_NAME_SOURCE.search(' '.join(_tokens(_body(h.chunk))))}
+        former_name_ids = {id(h) for h in group
+                           if former_name and FORMER_NAME_SOURCE.search(' '.join(_tokens(h.quote)))}
         if former_name and not former_name_ids:
             continue
         if purpose:
@@ -439,14 +469,14 @@ def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
         basis_ids = _learning_basis_ids(group) if learning_basis else set()
         if learning_basis and not basis_ids:
             continue
-        condition_ids = {h.chunk.chunk_id for h in group
-                         if condition_requested and CONDITION_SOURCE.search(' '.join(_tokens(_body(h.chunk))))}
+        condition_ids = {id(h) for h in group
+                         if condition_requested and CONDITION_SOURCE.search(' '.join(_tokens(h.quote)))}
         if condition_requested and not condition_ids:
             continue
         # Accent folding and generic request words must not turn "dinh luong"
         # plus "thu tu" into evidence for "luong tu". Keep each compound in
         # one body and render that supporting body within this same scope.
-        bodies = {h.chunk.chunk_id: ' '.join(_tokens(_body(h.chunk))) for h in group}
+        bodies = {id(h): ' '.join(_tokens(h.quote)) for h in group}
         if any(not any(has(body, 'neu ' + condition, 'khi ' + condition, 'voi dieu kien ' + condition)
                        for body in bodies.values()) for condition in conditional_objects):
             continue
@@ -479,11 +509,11 @@ def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
             context_ids |= {key for key, body in bodies.items()
                             if any(has(body, *VARIANT_BODY_PHRASES[v]) for v in variants)}
         if group[0].chunk.dataset == 'f1' and group[0].chunk.metadata.get('field') == 'careers':
-            bodies = {hit.chunk.chunk_id: " " + _workplace_body(_body(hit.chunk)) + " " for hit in group}
+            bodies = {id(hit): " " + _workplace_body(hit.quote) + " " for hit in group}
             if any(not any(f" {place} " in body for body in bodies.values()) for place in workplaces):
                 continue
             context_ids |= {key for key, body in bodies.items() if any(f" {place} " in body for place in workplaces)}
-        words = {hit.chunk.chunk_id: set(_tokens(_body(hit.chunk))) for hit in group}
+        words = {id(hit): set(_tokens(hit.quote)) for hit in group}
         if not needed <= set().union(*words.values()):
             continue
         if whole_fields:
@@ -498,12 +528,19 @@ def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
                         if _chunk_scope(chunk, coverage_identity=True) == identity}
             if not required or required != {hit.chunk.chunk_id for hit in group}:
                 continue
-        selected = [hit for hit in group if whole_fields or not needed or needed & words[hit.chunk.chunk_id]
-                    or hit.chunk.chunk_id in context_ids]
+        selected = [hit for hit in group if whole_fields or not needed or needed & words[id(hit)]
+                    or id(hit) in context_ids]
+        if excluded:
+            # A selected role must retain any shared introduction or condition
+            # from its own passage, even when earlier excluded items split it.
+            parents = {hit.chunk.chunk_id for hit in selected if hit.quote_span is not None}
+            selected_ids = {id(hit) for hit in selected}
+            selected = [hit for hit in group if id(hit) in selected_ids or hit.chunk.chunk_id in parents]
         if (f3_positive_content and needed and not whole_fields
                 and not has(requested, 'toan bo', 'day du', 'tat ca', 'tong quan', 'gioi thieu',
                             'cac chu de', 'nhung chu de', 'chu de nao', 'chu de gi', 'gom nhung', 'gom cac')):
             selected = _f3_named_topic_hits(selected, equivalent_query, needed, required_context_ids, bodies, words)
         # Render continuations in physical source order, rather than BM25 order.
-        return tuple(sorted(selected, key=lambda h: h.chunk.metadata.get('locator', {}).get('start_char', 0)))
+        return tuple(sorted(selected, key=lambda h: (
+            h.chunk.metadata.get('locator', {}).get('start_char', 0), (h.quote_span or (0, 0))[0])))
     return ()

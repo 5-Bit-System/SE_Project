@@ -70,6 +70,15 @@ class RetrievalHit:
     chunk: RAGChunk
     score: float
     matched_terms: tuple[str, ...]
+    quote_span: tuple[int, int] | None = None
+
+    @property
+    def quote(self) -> str:
+        text = _body(self.chunk)
+        if self.quote_span is None:
+            return text
+        start, end = self.quote_span
+        return text[start:end]
 
 
 def restrict_parents(candidates, parent_ids):

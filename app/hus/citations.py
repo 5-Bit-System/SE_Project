@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from pydantic import ValidationError
 
 from app.hus.citation_assets import CitationAssetError, CitationAssets, DEFAULT_ASSET_ROOT
-from app.hus.rag_loader import MAJOR_CODES, F2Course, HUSRAGData, RAGChunk
+from app.hus.rag_loader import MAJOR_CODES, F2Course, HUSRAGData, RAGChunk, RAGDataError
 from app.hus.release_text import display_text
 from app.schemas.hus import HUSCitation
 from app.schemas.metadata import FieldEvidenceItem, Hours
@@ -21,6 +21,10 @@ from app.schemas.metadata import FieldEvidenceItem, Hours
 _COURSE_FIELD_LOCATOR = re.compile(
     r"PDF page=(?P<page>[1-9]\d*); printed page=(?P<printed>[1-9]\d*); "
     r"row=(?P<row>[1-9]\d*|None); code=(?P<code>[A-Z]{3}\d{4}[A-Z]?); column=(?P<field>name_en|hours)"
+)
+_PDF_FOOTER = re.compile(
+    r'(?m)^[ \t]*(?P<number>[0-9]{1,3})[ \t]*\r?\n(?:[ \t]*\r?\n)*'
+    r'[ \t]*<!-- Page (?P<next_page>[1-9][0-9]*) -->[ \t]*$'
 )
 
 
@@ -94,13 +98,44 @@ class CitationResolver:
             start = joined.find(needle, start + 1)
         return matches[0] if matches and all(m == matches[0] for m in matches) else []
 
-    def chunk(self, chunk: RAGChunk, quote: str, number: int) -> HUSCitation:
+    def _pdf_footer_numbers(self, source_id, sha, quote, physical_pages):
+        """Identify export-only numbers at PDF page boundaries with matching recovered prose."""
+        if len(physical_pages) < 2:
+            return {}
+        recovered = {p['page']: p['text'] for p in self.pages.get(source_id, ())
+                     if p['raw_sha256'] == sha and p['page'] in physical_pages}
+        footers = {}
+        for boundary in _PDF_FOOTER.finditer(quote):
+            next_page = int(boundary['next_page'])
+            if next_page - 1 not in recovered or next_page not in recovered:
+                continue
+            left = quote[:boundary.start()].rstrip().rsplit('\n', 1)[-1]
+            right = quote[boundary.end():].lstrip().split('\n', 1)[0]
+            before, after = _compact(left), _compact(right)
+            last = recovered[next_page - 1].rstrip().rsplit('\n', 1)[-1]
+            if (len(before) >= 12 and len(after) >= 12
+                    and _compact(last).endswith(before) and _compact(recovered[next_page]).startswith(after)):
+                footers[str(next_page)] = int(boundary['number'])
+        return footers
+
+    def chunk(self, chunk: RAGChunk, quote: str, number: int, *,
+              quote_span: tuple[int, int] | None = None) -> HUSCitation:
         meta = chunk.metadata
+        locator = meta["locator"]
+        if quote_span is not None:
+            start, end = quote_span
+            body = meta.get("source_quote", chunk.text)
+            if (chunk.dataset != "f1" or not 0 <= start < end <= len(body)
+                    or quote != body[start:end] or type(locator.get("start_char")) is not int):
+                raise RAGDataError("Invalid F1 excerpt span")
+            offset = locator["start_char"]
+            locator = {**locator, "start_char": offset + start, "end_char": offset + end}
         label = meta.get("citation_title", meta.get("citation_label", meta.get("title", chunk.chunk_id)))
         base = dict(citation_id=str(number), dataset=chunk.dataset, label=label,
-                    source_url=_web_url(meta.get("source_url")), quote=quote, locator=meta["locator"],
+                    source_url=_web_url(meta.get("source_url")), quote=quote, locator=locator,
                     review_status=meta["review_status"], content_origin=meta["content_origin"],
-                    metadata={**meta, "package_path": chunk.package_path, "package_sha256": chunk.package_sha256})
+                    metadata={**meta, "locator": locator, "package_path": chunk.package_path,
+                              "package_sha256": chunk.package_sha256})
         if meta["content_origin"] == "generated":
             base.update(label=f"kiến thức AI — {meta.get('course_code', '')} — {meta.get('course_name', '')}",
                         display_label="kiến thức AI", evidence_kind="ai", source_url=None,
@@ -115,7 +150,11 @@ class CitationResolver:
         if kind == "pdf" or suffix.endswith(".pdf"):
             note = "Bản PDF khôi phục; chưa xác minh tương đương bản gốc lịch sử." if capture else None
             base["metadata"]["page_locator_basis"] = "normalized_quote_match_in_hash_bound_capture_not_visual_review"
-            return self._file(base, capture.get("sha256"), "pdf", self._quote_pages(sid, quote), note)
+            pages = self._quote_pages(sid, quote)
+            sha = capture.get("sha256")
+            if footers := self._pdf_footer_numbers(sid, sha, quote, pages):
+                base["metadata"]["pdf_footer_numbers"] = footers
+            return self._file(base, sha, "pdf", pages, note)
         if kind == "docx" or suffix.endswith((".docx", ".doc")):
             return self._file(base, capture.get("sha256"), "file", note="Tệp DOCX nguồn; không phải PDF.")
         return HUSCitation(**base, evidence_kind="web" if base["source_url"] else "unavailable",

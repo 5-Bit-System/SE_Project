@@ -180,7 +180,7 @@ def select_focus_hits(hits, focus):
 def build_plan(request, hits, focus, release):
     units, aspects = [], []
     for i, hit in enumerate(hits, 1):
-        chunk, quote = hit.chunk, _body(hit.chunk)
+        chunk, quote = hit.chunk, hit.quote
         span = description_span(chunk) if focus.topics and not focus.examples and not focus.whole else None
         start, end = span or (0, len(quote))
         # Keep literal lines/layout backend-owned; an aspect requires ALL its lines.

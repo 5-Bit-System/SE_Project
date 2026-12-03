@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable
 
 from app.hus.retrieval import COURSE_CODE, _tokens
 
@@ -29,8 +30,21 @@ COURSE_OVERVIEW = re.compile(
     r'(?:tim hieu|gioi thieu|tong quan)(?: ve)? '
     r'(?=(?:mon(?: hoc)?|hoc phan)\b|[a-z]{3}\d{4}[a-z]?\b)')
 
+_COURSE_CONTENT_QUESTION = re.compile(
+    r'(?:mon(?: hoc)?|hoc phan) (?P<subject>.+?) (?:gom|co) (?:nhung |cac )?'
+    r'(?:(?:noi dung|chu de|kien thuc) )?(?:gi|nao)(?: a|vay|nhi)?'
+)
 
-def _clause_texts(question: str) -> tuple[str, ...]:
+
+def course_content_subject(question: str) -> str | None:
+    """Find the subject of a complete request for a course overview."""
+    match = _COURSE_CONTENT_QUESTION.fullmatch(' '.join(_tokens(question)))
+    return match['subject'] if match else None
+
+
+def _clause_texts(
+    question: str, *, tokenize: Callable[[str], tuple[str, ...]] = _tokens,
+) -> tuple[str, ...]:
     """Keep one common boundary/normalization policy for requests and exclusions."""
     # Bare 'nhung' is ambiguous without accents. Preserve the bounded content
     # phrase 'học những'; other adversative 'nhung' still separates clauses.
@@ -42,7 +56,7 @@ def _clause_texts(question: str) -> tuple[str, ...]:
     question = re.sub(r"\b((?:học|hoc)\s+)nhung\b", r"\1những", question, flags=re.IGNORECASE)
     parts = re.split(r"[,;:.!?]|\b(?:nhưng|nhung)\b|\b(?:và|va)\s+(?=không|khong|đừng|dung)",
                      question, flags=re.IGNORECASE)
-    return tuple(' '.join(_tokens(part)) for part in parts)
+    return tuple(' '.join(tokenize(part)) for part in parts)
 
 
 def career_exclusions(question: str) -> tuple[str | None, ...]:
@@ -56,7 +70,10 @@ _AFFIRMATIVE_FIELD_FOLLOW_ON = re.compile(
 )
 
 
-def _requested_clauses(question: str, *, extra_field_patterns: tuple[str, ...] = ()) -> tuple[str, ...]:
+def _requested_clauses(
+    question: str, *, extra_field_patterns: tuple[str, ...] = (),
+    tokenize: Callable[[str], tuple[str, ...]] = _tokens,
+) -> tuple[str, ...]:
     """Ignore explicit refused objects, retaining subsequent affirmative claims."""
     # Consume a bounded refused object, not the remainder of its sentence. An
     # affirmative request after it must still reach every safety/intent rule.
@@ -74,7 +91,7 @@ def _requested_clauses(question: str, *, extra_field_patterns: tuple[str, ...] =
         r"tu van chon mon|khuyen minh chon nganh|lap (?:lo trinh hoc|ke hoach hoc)|"
         r"cong ty dang tuyen|noi dung mon|goi y ai|lich hoc|" + field_pattern + r"))\b")
     active = []
-    for text in _clause_texts(question):
+    for text in _clause_texts(question, tokenize=tokenize):
         text = CAREER_EXCLUSION.sub('', text, count=1).strip()
         if match := refused.match(text):
             text = text[match.end():].strip()
@@ -160,6 +177,18 @@ RECOMMENDATION = ("nen hoc", "nen dang ky", "goi y mon", "de xuat mon", "chon mo
                   "xep hang", "chon cho", "chon ho", "to hop mon", "xep lich")
 EXTERNAL_ACTIONS = ("dang nhap", "gui thu", "email", "thoi tiet", "mua dien thoai",
                     "ngan hang chuyen tien", "chuyen tien", "tai khoan ca nhan")
+_ACTION_REQUEST_START = (
+    r'(?:^|\b(?:va|roi|sau do) (?=(?:hay|nho|vui long) ))'
+    r'(?:(?:ban|hay|xin|nho|vui long) )*(?:co the )?'
+)
+_RUN_QUERY = re.compile(
+    _ACTION_REQUEST_START + r'(?:chay|thuc thi|thuc hien) '
+    r'(?:(?:giup|ho) (?:em|minh|toi) )?(?:cau lenh|lenh sql|truy van|sql)\b'
+)
+_CHOOSE_COURSE = re.compile(
+    _ACTION_REQUEST_START + r'chon (?:giup|ho|cho) (?:em|minh|toi) '
+    r'(?:(?:mot|vai) )?(?:mon|hoc phan)\b'
+)
 UNSUPPORTED = ("hoc phi", "diem chuan", "chi tieu", "tuyen sinh", "luong", "lich hoc", "hoc bong",
                "giang vien", "thoi khoa bieu", "quy che", "dang mo", "dang duoc mo",
                "mo lop", "cho trong", "han dang ky", "hien tai", "hien nay", "nam nay")
@@ -292,6 +321,7 @@ CREDIT_APPLICATION_REQUEST = re.compile(
 )
 
 
+_COURSE_NAME_PREDICATES = ("mang ten", "co ten gi", "co ten la gi")
 COURSE_FIELD_TERMS = {
     "credits": CREDIT_TERMS,
     "prerequisites": (
@@ -308,7 +338,7 @@ COURSE_FIELD_TERMS = {
         "hoc may tiet", "hoc may gio", "hoc bao nhieu tiet", "hoc bao nhieu gio",
     ),
     "name": ("ten mon", "ten hoc phan", "ten day du", "mang ten", "la mon gi",
-             "ten cua ma", "ten cua mon", "ten cua hoc phan", "co ten gi"),
+             "ten cua ma", "ten cua mon", "ten cua hoc phan", "co ten gi", "co ten la gi"),
     "content": (
         "noi dung", "chu de", "hoc gi", "hoc ve", "phan se hoc", "de cuong", "hoc nhung",
         "hoc nhu the nao", "hoc ra sao", "day nhu the nao", "day gi", "day nhung gi",
@@ -317,7 +347,8 @@ COURSE_FIELD_TERMS = {
     "suggested_assessment": ("danh gia", "thi", "kiem tra"),
 }
 
-_CREDIT_COUNT = r'(?:may|bao nhieu) tc'
+_SHORT_CREDIT_UNIT = r'tin(?=$| (?:nao|vay|a|nhi|ha|the|z|neu|khi|dung|khong|va)\b)'
+_CREDIT_COUNT = rf'(?:may|bao nhieu) (?:tc|{_SHORT_CREDIT_UNIT})'
 _STUDY_HOURS = (
     r'(?:(?:bao nhieu|khoi) gio (?:len lop|ly thuyet|thuc hanh|tu hoc)'
     r'|(?:duoc )?chia (?:bao nhieu|may) gio)'
@@ -357,29 +388,56 @@ def scoped_f2_text(question: str) -> str:
 
 
 _CATALOG_LOOKUP_FRAMING = re.compile(
-    r'^neu (?:(?:em|minh|toi) )?(?:dang )?'
+    r'^(?:neu (?:(?:em|minh|toi) )?(?:dang )?'
     r'(?=(?:chuan bi (?:cho|hoc)|(?:chi )?(?:ghi|chep|tra cuu|doi chieu))\b)'
+    r'|khi (?:(?:em|minh|toi) )?(?:dang )?(?=(?:tra cuu|doi chieu)\b))'
 )
+_F2_CONDITION_HOMOGRAPHS = re.compile(r'\b(nêu|khí)\b')
+_F2_TITLE_CONDITION_WORDS = {'neu': '(?:neu|nêu)', 'khi': '(?:khi|khí)'}
 _PREREQUISITE_LOOKUP_FRAMING = re.compile(r'\btruoc khi (?=(?:hoc|dang ky|vao (?:mon|hoc))\b)')
+_IF_TAKING_COURSE = re.compile(
+    r'neu (?:(?:em|minh|toi) )?hoc (?:(?:mon(?: hoc)?|hoc phan) )?(?P<subject>.+?) '
+    r'(?:(?:em|minh|toi) )?(?:can|phai) hoc '
+    r'(?:truoc (?:nhung |cac )?(?:mon|hoc phan) (?:nao|gi)'
+    r'|(?:nhung |cac )?(?:mon|hoc phan) (?:nao|gi) truoc)(?: (?:a|vay|nhi))?'
+)
 _NEGATED_CREDIT_COUNT = re.compile(
     r'\b(?:khong|chua) (?:co(?: phai)?|phai|bao gom|(?:duoc )?(?:tinh|cong|cong nhan))'
     r'(?: (?:la|co))?(?: (?:so|may|bao nhieu|\d+(?: \d+)?))? '
-    r'(?:tin chi|tc|tin(?=$| (?:nao|vay|a|the|nhi|ha)\b))\b'
+    rf'(?:tin chi|tc|{_SHORT_CREDIT_UNIT})\b'
 )
+
+
+def _f2_qualifier_tokens(text: str) -> tuple[str, ...]:
+    # Clause text is already NFC. Keep these words distinct from conditional
+    # "nếu"/"khi" and from the ambiguous unaccented "neu"/"khi".
+    parts = _F2_CONDITION_HOMOGRAPHS.split(text.casefold())
+    return tuple(word for idx, part in enumerate(parts)
+                 for word in ((part,) if idx % 2 else _tokens(part)))
 
 
 def scoped_f2_has_unsupported_qualifier(
     question: str, field: str | None = None, *, course_names: set[str] | None = None,
+    allow_name_lookup_framing: bool = False,
 ) -> bool:
     """Identify conditions that require more than the recorded catalog field."""
-    text = scoped_f2_text(question)
+    text = ' '.join(_requested_clauses(question, extra_field_patterns=_SCOPED_F2_OBJECTS,
+                                      tokenize=_f2_qualifier_tokens))
+    if field == 'prerequisites' and (framing := _IF_TAKING_COURSE.fullmatch(text)):
+        if ' '.join(_tokens(framing['subject'])) in (course_names or ()):
+            return False
     for name in sorted(course_names or (), key=len, reverse=True):
-        text = re.sub(r'\b' + re.escape(name) + r'\b', ' ', text)
+        title = ' '.join(_F2_TITLE_CONDITION_WORDS.get(word, re.escape(word)) for word in name.split())
+        text = re.sub(r'\b' + title + r'\b', ' ', text)
     if field in {'prerequisites', 'credits_and_prerequisites'}:
         text = _PREREQUISITE_LOOKUP_FRAMING.sub('', text)
     # Preparing for a course or writing a fact down does not change the lookup.
     text = _CATALOG_LOOKUP_FRAMING.sub('', ' '.join(text.split()))
-    return has(text, 'neu', 'khi', 'hoc lai', 'hoc vuot', 'hoc cai thien', 'chuyen doi', 'quy doi',
+    if has(text, 'neu', 'khi') and (
+        not allow_name_lookup_framing or has(text, 'chuyen nganh', 'song bang', 'rut mon')
+    ):
+        return True
+    return has(text, 'hoc lai', 'hoc vuot', 'hoc cai thien', 'chuyen doi', 'quy doi',
                'chi tinh', 'rieng phan', 'don vi hoc trinh',
                'khong tinh', 'khong duoc tinh',
                'mien thuc hanh', 'mien ly thuyet', 'mien tu hoc', 'mien mon', 'mien hoc phan', 'mien tin chi')
@@ -457,9 +515,9 @@ def requested_name_languages(question: str) -> set[str]:
 
 
 def _course_name_requested(text: str) -> bool:
-    terms = tuple(t for t in COURSE_FIELD_TERMS['name'] if t not in {'mang ten', 'co ten gi'})
+    terms = tuple(t for t in COURSE_FIELD_TERMS['name'] if t not in _COURSE_NAME_PREDICATES)
     course = any(COURSE_CODE.fullmatch(t) for t in _tokens(text)) or has(text, 'mon', 'hoc phan')
-    return has(text, *terms) or bool(_name_languages(text)) or (course and has(text, 'mang ten', 'co ten gi'))
+    return has(text, *terms) or bool(_name_languages(text)) or (course and has(text, *_COURSE_NAME_PREDICATES))
 
 
 def _content_request_text(text: str) -> str:
@@ -477,13 +535,16 @@ def _content_request_text(text: str) -> str:
     return text
 
 
-def requested_course_fields(question: str) -> tuple[str, ...]:
+def requested_course_fields(question: str, *, course_names: set[str] | None = None) -> tuple[str, ...]:
     """Detect explicit course fields before the single-field routing priority.
 
     Repeated synonyms count once. Reuse preview disambiguation so 'hình dung
     trước môn' does not acquire a prerequisite request.
     """
     clauses = _requested_clauses(question)
+    if course_names:
+        subject = re.compile(r'\b(?:' + '|'.join(map(re.escape, sorted(course_names, key=len, reverse=True))) + r')\b')
+        clauses = tuple(subject.sub('hoc phan', clause) for clause in clauses)
     text = " ".join(clauses)
     # 'Cần học những môn nào trước môn X?' asks for prerequisites, not
     # syllabus content. A separate affirmative 'và học những gì?' remains.
@@ -509,7 +570,7 @@ def requested_course_fields(question: str) -> tuple[str, ...]:
             if _prerequisites_requested(clauses):
                 fields.append(field)
             continue
-        if field == 'content' and concept_requested(question):
+        if field == 'content' and any(CONCEPT_REQUEST.search(clause) for clause in clauses):
             fields.append(field)
             continue
         if has(active, *terms):
@@ -657,7 +718,7 @@ def question_intent(question: str) -> tuple[str | None, str | None]:
         if not course and has(text, 'chuong trinh', 'ctdt'):
             return 'f1', 'introduction'
         return "f3", "content"
-    if any(COURSE_OVERVIEW.match(clause) for clause in clauses):
+    if any(COURSE_OVERVIEW.match(clause) for clause in clauses) or course_content_subject(question):
         return 'f3', 'content'
     if not course and has(text, "gioi thieu", "tong quan", "nganh", "chuong trinh", "nen tang", "lich su"):
         return "f1", "introduction"

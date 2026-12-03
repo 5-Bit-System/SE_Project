@@ -246,7 +246,7 @@ test('F1 shows content and reference markers without repeated source information
 test('F1 PDF prose hides export pagination and joins a sentence across pages', () => {
   const quote = '2. Mục tiêu đào tạo\nChương trình trang bị cho\nsinh viên kỹ năng tính toán hình\n'
     + '6\n\n<!-- Page 5 -->\nthức và bảo mật thông tin.\n\n- Mục tiêu 1\n- Mục tiêu 2';
-  const citation = {...pdf(4), citation_id: '1', quote};
+  const citation = {...pdf(4), citation_id: '1', quote, metadata: {pdf_footer_numbers: {5: 6}}};
   const answer = {status: 'answered', dataset: 'f1', citations: [citation]};
   const raw = '[1] ' + quote + '\nNguồn [1]: CTDT-TTUD-130815.pdf';
   const echo = quote.split('\n').map(line => line ? line + ' [1]' : '').join('\n');

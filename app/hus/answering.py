@@ -151,7 +151,7 @@ class HUSAnswerer:
     select_evidence = staticmethod(supported_hits)
 
     def __init__(self, data: HUSRAGData, *, asset_root=None, retriever=None, answer_policy='legacy'):
-        if answer_policy not in {'legacy', 'focused'}:
+        if answer_policy not in {'legacy', 'focused', 'grounded_rag'}:
             raise ValueError('Unknown answer policy')
         self.answer_policy = answer_policy
         self.data = data
@@ -228,7 +228,7 @@ class HUSAnswerer:
         return fields, self._f2_course_matches(request, scoped_f2_text(request.question), courses, include_codes=True)
 
     def _answer(self, request: HUSQuestion) -> HUSAnswer | HUSPreparedAnswer:
-        if request.source_id and self.answer_policy != 'focused':
+        if request.source_id and self.answer_policy not in {'focused', 'grounded_rag'}:
             return self._missing(request, None, 'Chọn nguồn cụ thể cần chế độ trả lời focused.', clarify=True)
         dataset, field = self.route_question(request.question)
         if self.answer_policy == 'focused' and dataset is None:
@@ -309,7 +309,7 @@ class HUSAnswerer:
         if guidance := study_guidance_request(request.question):
             if request.dataset == 'auto' and not (request.field or program_request or request.source_id):
                 return self._study_guidance(request, code, *guidance)
-        if dataset is None and request.dataset == 'auto' and request.field is None and request.version and not (
+        if dataset in {None, 'f3'} and request.dataset == 'auto' and request.field is None and request.version and not (
                 request.course_code or request.group_key or request.program_variant or request.source_id):
             short = self._short_course_answer(request)
             if short is not None:
@@ -424,7 +424,7 @@ class HUSAnswerer:
                 variant = next(iter(variants), variant)
         query = request.question
         focus, selected_source = None, None
-        if self.answer_policy == 'focused':
+        if self.answer_policy == 'focused' or (self.answer_policy == 'grounded_rag' and request.source_id):
             from app.hus.focused import focus_request, resolve_sources
 
             inventory = self.data.chunks(dataset, major=request.major, version=request.version,
