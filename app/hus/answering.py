@@ -10,7 +10,13 @@ from typing import Any
 
 from app.hus.rag_loader import F2Course, HUSRAGData, RAGDataError
 from app.hus.citations import CitationResolver, citation_line
-from app.hus.course_aliases import COURSE_ALIAS_MAP, match_scoped_courses, resolve_course_details
+from app.hus.course_aliases import (
+    COURSE_ALIAS_MAP,
+    match_fuzzy_courses,
+    match_scoped_courses,
+    match_scoped_courses_detailed,
+    resolve_course_details,
+)
 from app.hus.retrieval import COURSE_CODE, HUSRAGRetriever, _body, _tokens
 from app.hus.question_routing import (
     has as _has, assessment_fact_request as assessment_fact_request,
@@ -118,10 +124,14 @@ class HUSAnswerer:
     course_fields = staticmethod(requested_course_fields)
     select_evidence = staticmethod(supported_hits)
 
-    def __init__(self, data: HUSRAGData, *, asset_root=None, retriever=None, answer_policy='legacy'):
+    def __init__(self, data: HUSRAGData, *, asset_root=None, retriever=None, answer_policy='legacy',
+                 evidence_min_coverage: float = 1.0):
         if answer_policy not in {'legacy', 'focused'}:
             raise ValueError('Unknown answer policy')
+        if not 0.0 < evidence_min_coverage <= 1.0:
+            raise ValueError('evidence_min_coverage must be in (0, 1]')
         self.answer_policy = answer_policy
+        self.evidence_min_coverage = evidence_min_coverage
         self.data = data
         self.citation_resolver = CitationResolver(data, **({"asset_root": asset_root} if asset_root is not None else {}))
         self.retriever = HUSRAGRetriever(data) if retriever is None else retriever
@@ -198,7 +208,21 @@ class HUSAnswerer:
             return self._missing(request, 'f1',
                 'Bạn muốn hỏi giới thiệu/mục tiêu ngành, định hướng nghề nghiệp hay danh mục môn trong chương trình? '
                 'Nếu hỏi một môn, hãy ghi tên đầy đủ hoặc mã môn.', clarify=True)
-        alias_matches, alias_tokens = self._matched_courses_with_aliases(request) if request.version else (set(), set())
+        scoped_courses = (
+            self.data.f2_courses(major=request.major, version=request.version)
+            if request.version
+            else ()
+        )
+        alias_matches, alias_tokens, fuzzy_matches = (
+            match_scoped_courses_detailed(
+                request.question,
+                scoped_courses,
+                major_aliases=MAJOR_NAMES,
+                field_terms=COURSE_FIELD_TERMS,
+            )
+            if scoped_courses
+            else (set(), set(), set())
+        )
         if request.dataset == "auto" and request.field is None and (code or alias_matches):
             if dataset == "f1" and field == "objectives" and not _has(
                 requested_text(request.question), "muc tieu nganh", "muc tieu chuong trinh",
@@ -220,12 +244,24 @@ class HUSAnswerer:
         if dataset == "f2" and (field in PROGRAM_FIELDS or request.group_key is not None):
             return self._program(request, code, field)
         if dataset in {"f2", "f3"} and request.version:
-            # Full names and scoped aliases are matched only within this exact
-            # major/version. Never guess a code from a fuzzy/global title match.
+            # Full names, scoped aliases, and title-prefix fuzzy matches are
+            # scoped to this exact major/version; ambiguous matches require clarification.
             matches = alias_matches
             if code and matches and code not in matches:
                 return self._missing(request, dataset, "Tên và mã học phần không khớp; cần làm rõ môn được hỏi.", clarify=True)
             if len(matches) > 1:
+                explicit_matches = matches - fuzzy_matches
+                if not code and len(fuzzy_matches) > 1 and not explicit_matches:
+                    names = ", ".join(
+                        course.course["course_name"] for course in scoped_courses
+                        if course.course_code in fuzzy_matches
+                    )
+                    return self._missing(
+                        request,
+                        dataset,
+                        f"Có nhiều học phần khớp với tên bạn nêu ({names}); cần mã môn để trả lời đúng.",
+                        clarify=True,
+                    )
                 return self._missing(request, dataset, "Tên học phần chưa xác định duy nhất; cần mã môn.", clarify=True)
             code = code or next(iter(matches), None)
         routing_question = self._content_topic_question(request, code)
@@ -340,9 +376,13 @@ class HUSAnswerer:
 
             hits = select_focus_hits(hits, focus)
         else:
+            # Only F1 program-level prose may use a relaxed coverage threshold;
+            # F2 structured facts and F3 AI-generated content stay fully strict.
+            coverage = self.evidence_min_coverage if dataset == 'f1' else 1.0
             hits = self.select_evidence(focus.guard_question if focus else request.question,
                 hits, aliases=MAJOR_NAMES, codes=codes | ({code} if code else set()),
-                format_supported=self._source_format_supported, source_catalog=source_catalog, extra_neutral=alias_tokens)
+                format_supported=self._source_format_supported, source_catalog=source_catalog,
+                extra_neutral=alias_tokens, min_specific_coverage=coverage)
         if not hits:
             if field == 'suggested_assessment' and not retrieved_any:
                 return self._missing(request, dataset, ASSESSMENT_NOT_FOUND, diagnostic_code='retrieval_empty')
@@ -389,6 +429,17 @@ class HUSAnswerer:
         if not request.version:
             return set(), set()
         return match_scoped_courses(
+            request.question,
+            self.data.f2_courses(major=request.major, version=request.version),
+            major_aliases=MAJOR_NAMES,
+            field_terms=COURSE_FIELD_TERMS,
+        )
+
+    def _matched_fuzzy_courses(self, request: HUSQuestion) -> set[str]:
+        """Return only title-prefix (fuzzy) matches so ambiguity can be surfaced."""
+        if not request.version:
+            return set()
+        return match_fuzzy_courses(
             request.question,
             self.data.f2_courses(major=request.major, version=request.version),
             major_aliases=MAJOR_NAMES,

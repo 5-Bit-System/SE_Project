@@ -197,6 +197,12 @@ def assessment_fact_request(question: str) -> bool:
         "hinh thuc thi", "trac nghiem", "tu luan"))
 
 
+PREREQUISITE_PATTERNS = (
+    re.compile(r'(?<!khong )(?<!chua )\b(?:can|phai) (?:hoan thanh|hoc|qua)\b.{0,240}\btruoc\b'),
+    re.compile(r'\btruoc khi (?:hoc|dang ky)\b.{0,240}(?<!khong )(?<!chua )\b(?:can|phai) (?:hoc|hoan thanh|qua)\b'),
+)
+
+
 def _prerequisite_text(clauses: tuple[str, ...]) -> str:
     text = " ".join(clauses)
     # Suppress a preview phrase only for an explicit content/objective request.
@@ -210,14 +216,13 @@ def _prerequisite_text(clauses: tuple[str, ...]) -> str:
             re.sub(r"\b(?:hinh dung|tim hieu|xem) truoc mon\b", "mon", clause)
             for clause in clauses
         )
+    if any(pattern.search(prerequisite_text) for pattern in PREREQUISITE_PATTERNS):
+        prerequisite_text = f"{prerequisite_text} hoc truoc"
     return prerequisite_text
 
 
 def _prerequisites_requested(clauses: tuple[str, ...]) -> bool:
-    text = _prerequisite_text(clauses)
-    return (has(text, *COURSE_FIELD_TERMS['prerequisites'])
-            or bool(re.search(r'\b(?:can|phai) (?:hoan thanh|hoc)\b.{0,240}\btruoc\b', text))
-            or bool(re.search(r'\btruoc khi hoc\b.{0,240}\b(?:can|phai) hoc\b', text)))
+    return has(_prerequisite_text(clauses), *COURSE_FIELD_TERMS['prerequisites'])
 
 
 CONCEPT_REQUEST = re.compile(
@@ -283,6 +288,8 @@ COURSE_FIELD_TERMS = {
     "content": (
         "noi dung", "chu de", "hoc gi", "hoc ve", "phan se hoc", "de cuong", "hoc nhung",
         "hoc nhu the nao", "hoc ra sao", "day nhu the nao", "day gi", "day nhung gi",
+        "gioi thieu kien thuc", "gioi thieu nhung kien thuc", "gioi thieu cac kien thuc",
+        "gioi thieu ve kien thuc", "gioi thieu ve nhung kien thuc", "gioi thieu ve cac kien thuc",
     ),
     "objectives": ("muc tieu", "muc dich", "chuan dau ra", "nang luc", "huong toi", "dao tao de", "dao tao nham", "muc dich dao tao"),
     "suggested_assessment": ("danh gia", "thi", "kiem tra"),

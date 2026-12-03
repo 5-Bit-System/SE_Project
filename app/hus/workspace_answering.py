@@ -6,12 +6,14 @@ from collections.abc import Iterable
 
 from app.hus.answer_support import (
     COMMAND_SYNTAX,
+    RELAXED_F1_COVERAGE,
     REQUEST_SYNTAX,
     REQUEST_WORDS,
     WORKPLACE_REFUSAL,
     _qualifier_supported,
     _scope_query,
     _source_scope,
+    _specific_covered,
     supported_hits,
 )
 from app.hus.answering import HUSAnswerer, question_intent
@@ -22,6 +24,7 @@ from app.hus.question_routing import (
     _assessment_text,
     _prerequisite_text,
     _requested_clauses,
+    _without_compounds,
     assessment_fact_request,
     career_exclusions,
     course_overview_requested,
@@ -50,7 +53,10 @@ WORKSPACE_FIELDS = {
 def _workspace_rule(question: str) -> tuple[str | None, str | None]:
     clauses = _requested_clauses(question)
     text = " ".join(clauses)
-    course = any(COURSE_CODE.fullmatch(t) for t in _tokens(text)) or has(text, "hoc phan", "mon hoc")
+    course = (
+        any(COURSE_CODE.fullmatch(t) for t in _tokens(text))
+        or has(_without_compounds(text, ("chuyen mon", "bo mon", "lien mon")), "hoc phan", "mon")
+    )
     if assessment_fact_request(question):
         return "f3", "official_assessment"
     if out_of_scope(question):
@@ -123,7 +129,8 @@ def _workspace_course_fields(question: str) -> tuple[str, ...]:
 def _workspace_evidence(question: str, hits: tuple[RetrievalHit, ...], *,
                    aliases: dict[str, tuple[str, ...]], codes: set[str],
                    extra_neutral: Iterable[str] = (),
-                   format_supported=None, source_catalog=None) -> tuple[RetrievalHit, ...]:
+                   format_supported=None, source_catalog=None,
+                   min_specific_coverage: float = 1.0) -> tuple[RetrievalHit, ...]:
     """Cover factual requirements with exact excerpts from one scoped source.
 
     Metadata can satisfy explicit edition identity, never a numerical/domain
@@ -134,6 +141,7 @@ def _workspace_evidence(question: str, hits: tuple[RetrievalHit, ...], *,
         return supported_hits(
             question, hits, aliases=aliases, codes=codes, extra_neutral=extra_neutral,
             format_supported=format_supported, source_catalog=source_catalog,
+            min_specific_coverage=min_specific_coverage,
         )
     clauses, versions = [], set()
     for clause in _requested_clauses(question):
@@ -185,7 +193,7 @@ def _workspace_evidence(question: str, hits: tuple[RetrievalHit, ...], *,
                 continue
             context_ids = {key for key, body in bodies.items() if any(f" {place} " in body for place in workplaces)}
         words = {hit.chunk.chunk_id: set(_tokens(_body(hit.chunk))) for hit in group}
-        if not specific <= set().union(*words.values()):
+        if not _specific_covered(specific, set().union(*words.values()), min_specific_coverage):
             continue
         selected = [hit for hit in group if not specific or specific & words[hit.chunk.chunk_id]
                     or hit.chunk.chunk_id in context_ids]
@@ -201,6 +209,15 @@ def _workspace_intent(question: str) -> tuple[str | None, str | None]:
 
 class WorkspaceAnswerer(HUSAnswerer):
     """Use the Workspace routes and guard with the shared canonical answer builder."""
+
+    # The Workspace is the student-facing free-form surface, so F1 program prose
+    # may tolerate wording surplus; F2/F3 stay strict inside HUSAnswerer.
+    default_evidence_min_coverage = RELAXED_F1_COVERAGE
+
+    def __init__(self, *args, evidence_min_coverage=None, **kwargs):
+        super().__init__(*args, evidence_min_coverage=(
+            self.default_evidence_min_coverage if evidence_min_coverage is None
+            else evidence_min_coverage), **kwargs)
 
     route_question = staticmethod(_workspace_intent)
     course_fields = staticmethod(_workspace_course_fields)

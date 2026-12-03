@@ -51,12 +51,59 @@ REQUEST_PHRASES = (
     'giup toi hieu', 'toi muon hieu', 'rieng doan',
     'moc bat dau', 'duoc dien giai the nao',
 )
-REQUEST_SYNTAX = re.compile(r'\b(?:' + '|'.join(map(re.escape, REQUEST_PHRASES)) + r')\b')
-# These verbs are also factual skills ("năng lực trình bày"). Only an imperative
-# at the start of an active clause is presentation syntax, not a domain claim.
+# Bounded F1 career-framing synonyms: map natural career-prospect phrasing to
+# grounded career evidence without neutralizing bare tokens ("định", "triển",
+# "vọng") that can carry substantive academic meaning elsewhere.
+F1_CAREER_SYNONYM_PHRASES = (
+    'trien vong nghe nghiep',
+    'trien vong viec lam',
+    'trien vong cong viec',
+    'trien vong sau tot nghiep',
+    'trien vong sau khi tot nghiep',
+    'dinh huong nghe nghiep',
+    'dinh huong viec lam',
+    'dinh huong cong viec',
+)
+F1_CAREER_EVIDENCE_TERMS = (
+    'co hoi viec lam',
+    'co hoi nghe nghiep',
+    'vi tri viec lam',
+    'vi tri cong tac',
+    'nghe nghiep',
+    'viec lam',
+    'lam viec',
+    'dam nhiem',
+    'dam nhan',
+    'giang day',
+    'giang vien',
+    'giao vien',
+    'nghien cuu vien',
+    'chuyen gia',
+    'chuyen vien',
+    'lap trinh vien',
+    'vai tro',
+)
+F1_CAREER_SYNONYM_PATTERN = re.compile(
+    r'\b(?:' + '|'.join(map(re.escape, F1_CAREER_SYNONYM_PHRASES)) + r')\b'
+)
+# Bounded course-syllabus framing ("đề cương môn/học phần/<code>") only; never
+# consume official/verified syllabus qualifiers ("đề cương chính thức/gốc") or
+# bare "cương" tokens in academic topics.
+COURSE_SYLLABUS_FRAMING = (
+    r'\bde cuong'
+    r'(?! (?:(?:mon(?: hoc)?|hoc phan) )?(?:chinh thuc|goc|hien hanh|da xac minh)\b)'
+    r'(?= (?:mon(?: hoc)?|hoc phan|[a-z]{3}\d{4}[a-z]?)\b)'
+)
+COURSE_SYLLABUS_FRAMING_PATTERN = re.compile(COURSE_SYLLABUS_FRAMING)
+REQUEST_SYNTAX = re.compile(
+    r'\b(?:' + '|'.join(map(re.escape, REQUEST_PHRASES + F1_CAREER_SYNONYM_PHRASES)) + r')\b'
+    + '|' + COURSE_SYLLABUS_FRAMING
+)
+# These verbs are also factual skills ("năng lực trình bày", "năng lực tóm tắt").
+# Only an imperative at the start of an active clause is presentation syntax.
 COMMAND_SYNTAX = re.compile(r'^\s*(?:(?:toi|minh) (?:muon|can|nho) )?'
                             r'(?:(?:ban|hay|xin|nho|vui long) )*'
-                            r'(?:trinh bay|trich doan|chep|gioi thieu|dien giai|mo ta|giai thich|tim hieu)\b')
+                            r'(?:trinh bay|trich doan|chep|gioi thieu|dien giai|mo ta|giai thich|tim hieu|tom tat)\b')
 REQUEST_OPENING = re.compile(r'^(?:cho (?:em|minh|toi) (?:hoi|biet)|'
                              r'(?:em|minh|toi) muon hoi|ban cho (?:em|minh|toi) biet)\b')
 CAREER_QUESTION_SUBJECT = re.compile(
@@ -248,11 +295,39 @@ def _study_request_condition(condition, aliases, codes, hits):
         r'(?:hoc(?: tiep|len)?(?: sau(?: khi)?(?: tot nghiep)?)?|tim hieu|hoi)', grammar))
 
 
+RELAXED_F1_COVERAGE = 0.75
+# A relaxed threshold only applies to questions carrying enough distinctive
+# wording that one unmatched token plausibly reflects phrasing, not a new claim.
+MIN_RELAXED_SPECIFIC_TOKENS = 4
+# Tokens that must match exactly even when coverage relaxation is allowed:
+# numerals, edition years, training variants and negation/condition markers.
+STRICT_SPECIFIC_TOKENS = frozenset("""
+khong chua dung khong-phai neu khi tuy thuoc dieu kien bat buoc
+chuan tai nang tien tien chat luong clc mot hai ba bon nam
+""".split())
+
+
+def _strict_specific(specific: set[str]) -> set[str]:
+    """Tokens whose absence would change a factual claim, not just wording."""
+    return {token for token in specific
+            if any(char.isdigit() for char in token) or token in STRICT_SPECIFIC_TOKENS}
+
+
+def _specific_covered(specific: set[str], words: set[str], min_coverage: float) -> bool:
+    """Require full coverage by default; relax only the wording surplus."""
+    if min_coverage >= 1.0 or len(specific) < MIN_RELAXED_SPECIFIC_TOKENS:
+        return specific <= words
+    if not _strict_specific(specific) <= words:
+        return False
+    return len(specific & words) / len(specific) >= min_coverage
+
+
 def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
                    aliases: dict[str, tuple[str, ...]], codes: set[str],
                    format_supported: Callable[[RetrievalHit, str], bool] | None = None,
                    source_catalog: Callable[[], tuple[RAGChunk, ...]] | None = None,
-                   extra_neutral: Iterable[str] = ()) -> tuple[RetrievalHit, ...]:
+                   extra_neutral: Iterable[str] = (),
+                   min_specific_coverage: float = 1.0) -> tuple[RetrievalHit, ...]:
     """Cover factual requirements with exact excerpts from one scoped source.
 
     Metadata can satisfy explicit edition identity, never a numerical/domain
@@ -280,6 +355,8 @@ def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
                       and not has(requested, 'khong dua tren', 'chua dua tren'))
     condition_requested = bool(ACCOMPANYING_CONDITION_REQUEST.search(requested))
     ai_profile_requested = bool(AI_PROFILE_LOCATOR.search(requested) or COURSE_PROFILE_LOCATOR.search(requested))
+    career_synonym_used = bool(F1_CAREER_SYNONYM_PATTERN.search(requested))
+    syllabus_framing_used = bool(COURSE_SYLLABUS_FRAMING_PATTERN.search(requested))
     further_study_scope = f1_scope and all(h.chunk.metadata.get('field') == 'further_study' for h in hits)
     career_scope = f1_scope and all(h.chunk.metadata.get('field') == 'careers' for h in hits)
     source_subject_words = set(_tokens('theo trong ban tai lieu nguon trang chuong trinh dao tao nganh cua'))
@@ -420,6 +497,15 @@ def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
         # plus "thu tu" into evidence for "luong tu". Keep each compound in
         # one body and render that supporting body within this same scope.
         bodies = {h.chunk.chunk_id: ' '.join(_tokens(_body(h.chunk))) for h in group}
+        if career_synonym_used and (
+                group[0].chunk.dataset != 'f1'
+                or group[0].chunk.metadata.get('field') != 'careers'
+                or not any(has(body, *F1_CAREER_EVIDENCE_TERMS) for body in bodies.values())):
+            continue
+        if syllabus_framing_used and (
+                group[0].chunk.dataset != 'f3'
+                or group[0].chunk.metadata.get('field') != 'content'):
+            continue
         if any(not any(has(body, 'neu ' + condition, 'khi ' + condition, 'voi dieu kien ' + condition)
                        for body in bodies.values()) for condition in conditional_objects):
             continue
@@ -438,7 +524,7 @@ def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
                 continue
             context_ids |= {key for key, body in bodies.items() if any(f" {place} " in body for place in workplaces)}
         words = {hit.chunk.chunk_id: set(_tokens(_body(hit.chunk))) for hit in group}
-        if not specific <= set().union(*words.values()):
+        if not _specific_covered(specific, set().union(*words.values()), min_specific_coverage):
             continue
         if whole_fields:
             if group[0].chunk.metadata.get('field') not in whole_fields or source_catalog is None:

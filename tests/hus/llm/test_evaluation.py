@@ -137,7 +137,7 @@ def test_quota_stops_further_http_without_becoming_llm_success(prepared, tmp_pat
     assert result['metrics']['provider_requests'] == 1
     assert result['metrics']['eligible_not_attempted'] == 2
     assert result['collection_complete'] is False
-    assert 'private-quota' not in (tmp_path / 'run/observations.json').read_text()
+    assert 'private-quota' not in (tmp_path / 'run/observations.json').read_text(encoding='utf-8')
 
 
 def test_quota_headers_close_circuit_even_when_body_read_times_out(prepared, tmp_path):
