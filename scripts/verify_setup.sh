@@ -50,8 +50,8 @@ FAILED=0
 # 1. Check submodule
 check "Gateway submodule initialized" "[ -f gateway/package.json ]" || FAILED=1
 
-# 2. Check gateway dependencies
-check "Gateway node_modules" "[ -d gateway/node_modules ]" || FAILED=1
+# 2. Check gateway dependencies (npm workspaces puts them in root node_modules)
+check "Gateway dependencies installed" "[ -d node_modules ]" || FAILED=1
 
 # 3. Check .env exists
 check ".env file exists" "[ -f .env ]" || FAILED=1
