@@ -497,7 +497,7 @@ class HUSAnswerer:
         citations, warnings = [], []
         for i, hit in enumerate(hits, 1):
             chunk, meta = hit.chunk, hit.chunk.metadata
-            citations.append(self.citation_resolver.chunk(chunk, _body(chunk), i))
+            citations.append(self.citation_resolver.chunk(chunk, hit.quote, i, quote_span=hit.quote_span))
             if dataset == "f3":
                 warnings.append(meta["warning"])
             elif meta["review_status"] == "include_markdown":
