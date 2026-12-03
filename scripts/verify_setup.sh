@@ -87,8 +87,9 @@ if curl -s http://127.0.0.1:18900/v1/models -H "Authorization: Bearer $(grep 'GE
       -H "Content-Type: application/json" \
       -d '{"question":"MAT3507 là môn gì?","major":"computer_science","version":"QD3568-2023","allow_llm_rewrite":true}' 2>/dev/null)
     
-    if echo "$RESULT" | grep -q "generation_used.*true"; then
-        MODEL=$(echo "$RESULT" | jq -r '.generation.model // "unknown"' 2>/dev/null)
+    # Use python to check nested JSON field
+    if echo "$RESULT" | python3 -c "import sys, json; d=json.load(sys.stdin); sys.exit(0 if d.get('generation', {}).get('used') else 1)" 2>/dev/null; then
+        MODEL=$(echo "$RESULT" | python3 -c "import sys, json; d=json.load(sys.stdin); print(d.get('generation', {}).get('model', 'unknown'))" 2>/dev/null)
         echo -e "LLM Integration... ${GREEN}✓${NC} (model: $MODEL)"
     else
         echo -e "LLM Integration... ${RED}✗${NC}"
