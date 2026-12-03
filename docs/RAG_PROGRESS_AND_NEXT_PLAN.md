@@ -520,6 +520,12 @@ tự biết chính xác chỉ từ kiến thức huấn luyện.
 
 ## 5. Các bước tiếp theo
 
+**G044 đã có kết quả Gemini thật cho cả bốn lượt qua ba lần chạy.** Lượt
+3 trả **135 tín chỉ** kèm nguồn F2 cho chương trình Toán học `QD3565-2023`
+và xóa ngữ cảnh MAT2304. Lượt 4 nhận câu hỏi “Còn tiên quyết của nó?” và
+hỏi lại mã hoặc tên học phần. Hai lượt xác nhận đều trả HTTP 200 trên
+Hybrid v4. [Chi tiết lượt xác nhận](RAG_G100_GEMINI_CONFIRMATION_2026_12_03.md#xác-nhận-g044-lượt-4-bằng-gemini).
+
 Lượt kiểm **Hybrid v4 + Gemini thật ngày 30/11** đạt **6/6** ca dương tính.
 Sau lượt đó, demo đã dọn chú thích và số trang trích xuất ở phần hiển thị F1.
 Câu F3 về phép nối SQL của MAT3507 còn **1 đoạn đúng chủ đề**, từ 4 đoạn trước

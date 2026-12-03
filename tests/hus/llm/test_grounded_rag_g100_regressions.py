@@ -7,7 +7,7 @@ import re
 
 import httpx
 import pytest
-from fastapi import Response
+from fastapi import HTTPException, Response
 
 from app.hus import demo
 from app.hus.answering import HUSAnswerer
@@ -397,6 +397,41 @@ def test_g044_four_turn_f2_f3_program_reset_sequence(grounded_answerer, monkeypa
     t4 = demo.reply(DemoQuestion(question="Còn tiên quyết của nó?", **scope), Response())
     assert payloads[-1]["active_course_context"] is None
     assert t4.hus_answer.status == "needs_clarification"
+
+
+@pytest.mark.parametrize(("selection", "stage", "issue"), [
+    ({"used_course_codes": ["MAT2304"]}, "output_ids", "selection_shape"),
+    ({"used_f2_fields": ["credits_total"]}, "output_schema", "schema_f2_fields"),
+    ({"used_f2_fields": [], "f2_course_fields": {"MAT2304": ["program_credits"]}},
+     "output_schema", "schema_course_fields"),
+])
+def test_g044_program_rejection_keeps_safe_diagnostic_and_resets_context(
+    grounded_answerer, monkeypatch, caplog, selection, stage, issue,
+):
+    marker = "synthetic-rejected-reply"
+    output = _wire(used_f2_fields=["program_credits"], reply_vi=marker)
+    output.update(selection)
+    client, inputs, _ = _make_client(lambda _: output)
+    policy = AutoLLMPolicy()
+    reply = policy.reply
+    monkeypatch.setattr(policy, "reply", lambda *args, **kwargs: reply(*args, grounded_client=client, **kwargs))
+    monkeypatch.setattr(demo, "auto_policy", policy)
+    monkeypatch.setattr(demo, "auto_enabled", lambda: True)
+    monkeypatch.setattr(demo, "current_answerer", lambda: grounded_answerer)
+
+    ctx = DemoCourseContext(major="mathematics", version="QD3565-2023", course_code="MAT2304")
+    question = DemoQuestion(
+        question="Còn tổng số tín chỉ của cả chương trình đào tạo là bao nhiêu?",
+        major=ctx.major, version=ctx.version, course_context=ctx, allow_generated_reference=True,
+    )
+    with caplog.at_level("INFO", logger="hus.diagnostics"), pytest.raises(HTTPException) as error:
+        demo.reply(question, Response())
+    assert inputs[0]["active_course_context"] == "MAT2304"
+    assert error.value.status_code == 502
+    assert error.value.headers[demo.RESET_COURSE_CONTEXT] == "1"
+    assert error.value.detail["diagnostic"] == {"code": "output_rejected"}
+    assert f"hus_grounded_rejected stage={stage} issue={issue}" in caplog.text
+    assert marker not in caplog.text and marker not in repr(error.value.detail)
 
 
 def test_g065_f1_multi_source_careers_rejects_blending_and_offers_source_choices(grounded_answerer):
