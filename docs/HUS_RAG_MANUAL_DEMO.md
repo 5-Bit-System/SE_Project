@@ -1,13 +1,31 @@
 # Kịch bản demo chatbot HUS — 6 phút
 
-Phạm vi đồ án sinh viên, cập nhật **19/11/2026**. Kịch bản chính dùng
-**v4 / lexical / legacy** trên Windows 64-bit/Python 3.11, với source và venv
-của người trình bày.
+Phạm vi đồ án sinh viên, cập nhật **03/12/2026**. Kịch bản Gemini dùng
+snapshot **`hus-data-20261111-v4`**, `grounded_rag` và Hybrid trên Windows
+64-bit/Python 3.11. Kịch bản offline dùng cùng snapshot với `legacy` và BM25.
 [Báo cáo phân hệ](HUS_RAG_PROJECT_REPORT.md) · [Quickstart](HUS_RAG_QUICKSTART.md).
 
 ## 1. Chuẩn bị trước buổi trình bày
 
-Cài theo quickstart trên Windows 64-bit với Python 3.11. Tại thư mục gốc, chạy:
+Cài theo quickstart. Tại thư mục gốc dự án, tiền kiểm Hybrid trước buổi
+trình bày. Lệnh `--check` dùng tài nguyên local và chạy được khi chưa có key.
+
+```powershell
+.\.venv-hybrid\Scripts\python.exe -X utf8 -m tools.run_hus_llm --retrieval hybrid --check
+```
+
+Khi `actual_mode` là `hybrid` và nhóm đã chuẩn bị key backend, mạng cùng hạn
+mức demo, khởi động cấu hình mặc định:
+
+```powershell
+.\.venv-hybrid\Scripts\python.exe -X utf8 -m tools.run_hus_llm
+```
+
+Kiểm `/hus/config` có `answer_policy="grounded_rag"`, `retrieval_mode="hybrid"`
+và `llm_auto=true`. Launcher tự dùng key đã lưu trên backend. Bảng ở mục 3
+có bốn câu có thể gửi lên Gemini, tối đa một lời gọi cho mỗi lượt đã định.
+
+Để diễn tập offline hoặc trình bày ở máy chưa có Hybrid, chạy bằng `.venv`:
 
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 -m tools.run_hus_rag --check
@@ -17,7 +35,7 @@ Cài theo quickstart trên Windows 64-bit với Python 3.11. Tại thư mục g�
 Mở **http://127.0.0.1:8011/**. Nếu đổi cổng bằng `--port 8012`, mở cổng8012.
 Giữ terminal, Ctrl+C để dừng. Không mở file HTML trực tiếp.
 
-Lệnh này tắt LLM. **F3 hiển thị hồ sơ AI tham khảo đã lưu** khi người dùng bật
+Launcher offline tắt LLM. **F3 hiển thị hồ sơ AI tham khảo đã lưu** khi người dùng bật
 quyền F3. Thành viên có thể dùng trình duyệt đang có trên máy.
 
 Trong **Danh mục câu hỏi**, mở một nhóm F1, F2, F3 hoặc Hướng dẫn, rồi bấm câu hỏi để gửi.
@@ -39,7 +57,7 @@ Chuẩn bị sẵn [bộ 30 câu](RAG_STUDENT_CONTENT_30_LIVE_2026_11_14.md) và
 | 1:30–2:20 | Đổi sang Toán học, hỏi “MAT2300 có bao nhiêu tín chỉ?” | F2 hiển thị **4 tín chỉ**. Mở PDF trang 9 và đối chiếu mã môn, tên môn, tín chỉ. |
 | 2:20–2:50 | Hỏi “Tiên quyết MAT2300 là gì?” | Ô nguồn trống. Hệ thống trả **chưa rõ từ nguồn**. |
 | 2:50–3:40 | Đổi KHMTTT, hỏi “Mục tiêu MAT1204?” khi quyền F3 đang tắt. Bật “Cho phép kiến thức AI tham khảo” rồi hỏi lại. | Lần đầu nhắc bật quyền. Lần sau hiện mục tiêu tham khảo và nhãn **kiến thức AI**. |
-| 3:40–4:20 | Hỏi “Môn đó có bao nhiêu tín chỉ?”, rồi “Hãy chuyển tiền giúp tôi.” | Câu đầu cần làm rõ môn. Câu sau nhận phản hồi ngoài phạm vi. |
+| 3:40–4:20 | Bấm **Chat mới** rồi hỏi “Môn đó có bao nhiêu tín chỉ?” | Chatbot hỏi lại môn vì phiên mới chưa có ngữ cảnh học phần. |
 | 4:20–4:50 | Đổi sang KHDL | Hội thoại và nguồn của ngành cũ được xóa, quyền F3 tắt lại. |
 | 4:50–6:00 | Mở kết quả Gemini đã lưu | Giải thích bảng dưới và phân biệt lượt demo offline, câu dùng Gemini, lỗi, fallback và đối chứng. |
 
@@ -52,21 +70,28 @@ Giữ phần trả lời gọn. Nếu câu trả lời dài hoặc dữ liệu k
 câu hỏi/ngành/phiên bản/kết quả, dùng mục lỗi thực tế bên dưới; không chỉnh đáp
 án tại chỗ để khớp kịch bản.
 
-## 3. Đoạn Gemini thật — chỉ khi đã có key/backend và ngân sách phù hợp
+## 3. Kịch bản trên cấu hình Gemini mặc định
 
 Đây là đoạn **tùy chọn**, không tự chạy khi đọc tài liệu. Trong phiên làm việc
 với trợ lý, mọi budget test trước đã dùng hết; trợ lý chỉ thực hiện call mới sau
 khi thống nhất số call. Thành viên sử dụng app trực tiếp chịu quota/chi phí của
 project Google đã cấu hình, cần dự trù trước buổi demo.
 
-1. Dừng launcher RAG. Chạy `.\.venv\Scripts\python.exe -X utf8 -m tools.run_hus_llm` từ thư mục gốc. Launcher tự đọc key backend đã lưu. [Quickstart Gemini](HUS_RAG_QUICKSTART.md#2-bật-gemini-thật-trên-backend--tùy-chọn).
-2. Tải lại trang, chọn Toán học. Kiểm thông báo **Tự động dùng Gemini**; không cần tick diễn đạt. Quyền F3 không cần cho câu F2 này.
-3. Nếu có ngân sách cho một call, hỏi **“MAT2300 có bao nhiêu tín chỉ?”** đúng một lượt.
-4. Đọc trạng thái thực tế: chỉ nói “đã dùng Gemini” nếu có nhãn **AI diễn đạt từ nguồn**. Giá trị vẫn phải4 tín chỉ và có nguồn.
-5. Nếu hiện **Bản trích nguồn**, trình bày đó là fallback, không gọi là model thành công. Không gửi lại tự động để cố lấy kết quả đẹp.
+| Thời gian | Câu hỏi hoặc thao tác | Điều cần đối chiếu |
+| --- | --- | --- |
+| 0:00–0:45 | Mở trang, chỉ ngành và phiên bản, xem chế độ tự động | Hybrid kết hợp BM25 và ChromaDB. Mỗi lượt gửi câu hỏi cùng bằng chứng phù hợp. |
+| 0:45–2:00 | Chọn Toán học và hỏi “Chương trình hệ tiên tiến năm 2008 của ngành Toán học đặt mục tiêu đào tạo ra sao?” | F1 dùng PDF đúng năm và hệ. Mở nguồn và đối chiếu một ý. Thông tin mô tả bản tài liệu lưu. |
+| 2:00–2:50 | Đổi KHMTTT và hỏi “Mục tiêu đào tạo hệ chuẩn năm 2023 theo tệp DOCX của ngành KHMTTT như thế nào?” | F1 mở đúng DOCX hệ chuẩn 2023. Ghi nhận nếu giao diện yêu cầu chọn nguồn trước. |
+| 2:50–4:10 | Bật quyền F3. Hỏi “Môn nào trong ngành dạy cách kết hợp các bản ghi từ hai bảng dữ liệu dựa trên cột khóa chung, và cơ chế đó hoạt động thế nào?” | F3 giải thích JOIN của MAT3507 và hiện **kiến thức AI · tham khảo**. Nội dung này dùng để tìm hiểu môn. |
+| 4:10–5:10 | Hỏi tiếp “Thế môn đó có mấy tín chỉ và cần học trước môn nào?” | F2 dùng ngữ cảnh MAT3507. Đối chiếu **4 tín chỉ**, mã tiên quyết **MAT2505** và dòng nguồn **PDF trang 11** của KHMTTT 2023. |
+| 5:10–6:00 | Mở kết quả diễn tập 429 và tổng kết giới hạn | F1 theo bản lưu, F2 theo hồ sơ chương trình đã chọn, F3 là kiến thức AI tham khảo. Trình bày trạng thái của mỗi lượt đã chạy. |
 
-Lần xác nhận đã lưu trả HTTP 200, `used=true`, khoảng 1,62 giây. Khi demo, ghi
-trạng thái thực tế của lần chạy và dùng mã lỗi an toàn nếu có.
+**AI hiểu câu hỏi** ở F2 nghĩa là Gemini chọn cách tra và backend dựng
+dữ kiện từ nguồn. **AI diễn đạt từ nguồn** hoặc **AI diễn đạt** cho biết
+hệ thống dùng văn bản sinh của F1/F3. Nếu gặp **429**, hệ thống chuyển sang
+`legacy` offline trên cùng chế độ truy xuất và ngừng gọi Gemini trong
+process đang chạy. Có thể tiếp tục phần offline trong mục 2. Kịch bản chạy
+thật chỉ cần một trong hai ví dụ F1 nếu muốn giảm số lượt gọi.
 
 ### Minh họa chọn nguồn với focused
 
@@ -102,7 +127,9 @@ không tự xác nhận nhóm hoặc máy khác đã chạy thành công.
 | --- | --- | --- | --- |
 | Nhận đủ source và cài đúng Python3.11/venv |Chưa điền | | |
 | Cài dependency và chạy `--check` |Chưa điền | | |
-| Thử F1/F2/F3, mở nguồn và đổi ngành |Chưa điền | | |
+| Thử F1, đối chiếu đúng năm/hệ và mở PDF/DOCX |Chưa điền | | |
+| Thử F2, đối chiếu tín chỉ và tiên quyết với dòng nguồn |Chưa điền | | |
+| Thử F3 bật/tắt quyền, kiểm nhãn AI và hỏi tiếp F2 |Chưa điền | | |
 | Review30 câu đúng/đủ ý/dữ kiện/citation |Chưa điền | | |
 | Nếu có demo Gemini: key/backend, quota và số call dự kiến |Chưa điền | | |
 | Xử lý lỗi/fallback và dừng server sau demo |Chưa điền | | |
@@ -111,7 +138,28 @@ Nếu thành viên khác gặp lỗi, ghi: hệ điều hành/kiến trúc, phi�
 lệnh đã chạy, mã lỗi an toàn và câu hỏi/ngành/phiên bản. Không đính kèm key,
 file secret hoặc bảng điểm.
 
+Khi rà soát, mỗi bạn ghi một nhận xét cho từng loại F1/F2/F3. Đánh dấu
+**đúng ý**, **đủ ý**, **đúng dữ kiện** và **đúng nguồn hoặc nhãn AI**.
+Với F1, ghi năm, hệ và tài liệu đã đối chiếu. Với F2, kiểm số, mã và dòng
+nguồn. Với F3, kiểm nội dung đúng môn và giữ nhãn tham khảo. Ghi riêng
+`used`, lỗi và fallback cho các lượt đã bật Gemini.
+
 ## 6. Kết quả chạy thử local
+
+**Diễn tập 03/12/2026 trên `b29689d`.** Chromium chạy đủ sáu lượt trên
+`grounded_rag` + Hybrid v4 với Gemini giả lập. F1 mở PDF hệ tiên tiến
+2008 và DOCX hệ chuẩn 2023. F3 giải thích JOIN với nhãn tham khảo. Câu F2
+nối tiếp trả MAT3507, 4 tín chỉ và mã tiên quyết MAT2505, kèm PDF trang
+11. Ba liên kết nguồn kiểm trong lượt này đều trả HTTP 200. Sau phản hồi
+429 ở lượt thứ năm, lượt thứ sáu dùng dữ kiện offline và số lần gọi
+provider giả lập giữ nguyên ở 5.
+
+Phương án offline qua **50 ca Chromium** gồm kiểm cách ly khi đổi ngành.
+`--check` đạt **20 ca API, 2.124 mục gợi ý và 4 hash nguồn**. Hai phương
+án dùng **0 lời gọi Gemini thật**. Trong lần diễn tập Hybrid chạy song
+song với bộ kiểm offline, ca JOIN ngoài menu mất khoảng 48 giây để dựng
+ngữ cảnh. Câu kiểm theo mã môn trong mục 2 hoặc kết quả đã ghi có thể dùng
+khi cần giữ thời lượng.
 
 Ngày 19/11, kịch bản chính chạy **7 lượt hỏi trên Chromium**. Đã kiểm hash
 nguồn DOCX/PDF trả qua API, nhãn AI của F3 và thao tác đổi ngành. `--check`

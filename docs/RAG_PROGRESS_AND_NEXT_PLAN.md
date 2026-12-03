@@ -530,7 +530,7 @@ sửa. Kiểm lại trên BM25 và Hybrid v4 với LLM tắt và transport giả
 | --- | --- | --- |
 | **1 — Duyệt thiết kế PostgreSQL cho hội thoại và LLM** | Đọc [bản thiết kế A+B](#6-thiết-kế-postgresql-cho-luồng-hus-ragllm), chốt lưu lịch sử ẩn danh, dữ liệu hội thoại cũ, quota và thời hạn giữ dữ liệu. | Chốt ERD, DDL, hợp đồng API và bộ test trước khi viết migration. |
 | **2 — Thành viên cài thử và đọc đáp án** | Dùng Windows 64-bit/Python 3.11, chạy `--check` rồi thử F1/F2/F3, câu hỏi nối tiếp và câu hỏi cách bắt đầu học. Nhóm đọc thêm kết quả các câu ngoài menu. [Quickstart](HUS_RAG_QUICKSTART.md) · [CSV 30 câu](../data/hus/review/student_content_ai_draft_20261114_r1/review_group_return.csv) · [CSV 100 câu](../.cache/hus/ambiguity_100_20261127_r1/results.csv). | Thành viên khác chạy được từ source đã nhận, ghi nhận đúng ý, đủ ý, dữ kiện, nguồn và nhãn AI. Với câu còn vướng, ghi ngành, phiên bản và nguyên văn câu hỏi. |
-| **3 — Diễn tập và ghi kết quả demo** | Chạy kịch bản F1/F2/F3 trên cấu hình trình bày. Chuẩn bị index và cache trước nếu chạy Gemini với Hybrid. [Kịch bản 6 phút](HUS_RAG_MANUAL_DEMO.md) · [Báo cáo đồ án](HUS_RAG_PROJECT_REPORT.md). | Nhóm kiểm được nguồn và nhãn AI. Nếu chạy Gemini, ghi riêng câu dùng model, lỗi, fallback và đối chứng. |
+| **3 — Diễn tập và ghi kết quả demo** | Đã diễn tập trên `b29689d` với sáu lượt Hybrid dùng Gemini giả lập, 50 ca Chromium offline và `--check` đạt. Dùng [kịch bản 6 phút](HUS_RAG_MANUAL_DEMO.md) để đối chiếu F1/F2/F3 và thử trên máy thành viên. | Nhóm ghi nhận xét có tên/ngày về dữ kiện, nguồn và nhãn AI. Nếu chạy Gemini, ghi riêng lượt dùng model, lỗi, fallback và đối chứng. |
 
 **Cách làm từ đây:** ưu tiên hoàn thiện luồng hỏi đáp trước. Các quy trình A7/L5/L6
 chi tiết, A/B nhiều lượt, review chuyên môn toàn bộ dữ liệu và đóng gói nhiều
@@ -992,6 +992,10 @@ CREATE INDEX ix_hus_rag_mode_recent
    bộ nếu áp dụng và cách operator mở lại khi thiếu thời điểm reset.
 
 ## 7. Grounded RAG (G001-G100)
+
+**Trạng thái 03/12/2026.** Đã tiền kiểm 14 ca, 17 lượt trên `b29689d` và Hybrid
+v4. Cả 17 prompt đã ghim hash. Lượt đo Gemini thật chờ hạn mức mới.
+[Kịch bản và kết quả diễn tập](HUS_RAG_MANUAL_DEMO.md#6-kết-quả-chạy-thử-local).
 
 ### Vấn đề phát hiện trên `G001`–`G100` và hướng giải quyết
 

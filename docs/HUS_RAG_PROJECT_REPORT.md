@@ -143,7 +143,7 @@ mục Toán học. Độ trễ riêng Gemini khoảng **1,26–2,29 giây/câu**
 
 Lượt đối chiếu retrieval trên 20 câu dev cho kết quả 13 câu trả lời ở cả hai
 chế độ. Median RAG có search trong lượt này là **0,0035 giây lexical** và
-**1,522 giây hybrid**. Chọn lexical cho kịch bản chính.
+**1,522 giây hybrid**. Ở lượt ngày 19/11, kịch bản chính chọn lexical.
 [Đối chiếu lexical và hybrid](RAG_HYBRID_DEMO_CHECK_2026_11_19.md).
 
 Kịch bản 6 phút đã chạy offline trên Chromium với **7 lượt hỏi**, mở được
@@ -188,6 +188,11 @@ hai ví dụ005/017 cần làm rõ giả định hoặc wording; một số quot
 và có lỗi chữ từ nguồn. Đây là nhận xét sơ bộ, chưa phải nghiệm thu học thuật.
 [Bản nhận xét30 câu](RAG_STUDENT30_AI_REVIEW_2026_11_14.md).
 
+Ngày 03/12, diễn tập kỹ thuật trên `b29689d` xác nhận mở PDF/DOCX, nhãn
+tham khảo F3, câu nối tiếp F3 sang F2 và chuyển offline sau HTTP 429.
+Kết quả dùng Gemini giả lập. Nhóm còn phần đối chiếu nội dung với nguồn
+và ghi nhận kết quả trên máy thành viên. [Kịch bản và checklist](HUS_RAG_MANUAL_DEMO.md#5-checklist-nhóm-điền-sau-khi-thực-hiện).
+
 ## 7. Cài đặt, demo và giới hạn còn lại
 
 Người nhận đủ source dùng **Windows64-bit/Python3.11**, tạo venv và cài
@@ -198,21 +203,30 @@ Người nhận đủ source dùng **Windows64-bit/Python3.11**, tạo venv và 
 .\.venv\Scripts\python.exe -X utf8 -m tools.run_hus_rag
 ```
 
-Mở `http://127.0.0.1:8011/`. Để thử Gemini trực tiếp, dừng server offline
-và chạy `.\.venv\Scripts\python.exe -X utf8 -m tools.run_hus_llm`. Launcher
-tự đọc key backend đã lưu và bật Gemini cho process đang chạy.
+Mở `http://127.0.0.1:8011/`. Trên máy đã có venv, index Hybrid v4, cache và
+hạn mức demo, dừng server offline rồi khởi động cấu hình Gemini:
+
+```powershell
+.\.venv-hybrid\Scripts\python.exe -X utf8 -m tools.run_hus_llm --retrieval hybrid --check
+.\.venv-hybrid\Scripts\python.exe -X utf8 -m tools.run_hus_llm
+```
+
+`--check` kiểm Hybrid offline. Khi khởi động, launcher tự đọc key backend
+đã lưu và chọn `grounded_rag` cùng Hybrid nếu tài nguyên local đầy đủ.
 [Hướng dẫn key và cấu hình](HUS_RAG_QUICKSTART.md).
 
 Theo chính sách mới, profile tự động chuyển RAG offline sau HTTP429, ngừng gọi
-đến khi restart. Lỗi quyền/mạng/timeout/503 hoặc đầu ra không đạt kiểm được báo
-lỗi, không trả offline thay thế. Không có bằng chứng thì hỏi lại hoặc báo thiếu
-thông tin. Các số liệu live trước đây phản ánh chính sách fallback cũ, giữ nguyên.
+đến khi restart. Với `grounded_rag`, fallback dùng luật `legacy` trên cùng
+chế độ truy xuất. Lỗi quyền, mạng, timeout, 503 và lỗi kiểm đầu ra được báo
+trên giao diện. Nếu thiếu bằng chứng, hệ thống hỏi lại hoặc báo thiếu thông
+tin. Các số liệu live lịch sử thuộc cấu hình của từng lượt đo.
 
 Giới hạn chính: review nhóm còn thiếu; F3 chưa nghiệm thu đầy đủ và đôi khi dư
-chủ đề; một số nguồn chưa rõ hệ/edition/hiệu lực; validator bảo toàn từ nguồn
-còn hạn chế diễn đạt; Gemini phụ thuộc key/quota/mạng. Chưa triển khai public
-hoặc kiểm tải, chưa kiểm mọi cách hỏi. Source còn local chưa tự xuất hiện trên
-GitHub khi chưa đưa qua quy trình nhóm.
+chủ đề; một số nguồn chưa rõ hệ, phiên bản hoặc hiệu lực hiện tại. F2 tra từ
+bản ghi, còn F3 cần đối chiếu nội dung và nhãn tham khảo. Lượt Gemini phụ
+thuộc key, quota và mạng. Kiểm thử hiện bao phủ các ca trong báo cáo và
+kịch bản demo. Nghiệm thu của nhóm và kiểm từ source trên máy thành viên
+vẫn cần được ghi riêng.
 
 Kịch bản local đã xác nhận luồng và nguồn của các câu được chọn. Phần nộp cuối
 cần nhận xét của nhóm và kết quả chạy từ source trên máy một thành viên khác.
