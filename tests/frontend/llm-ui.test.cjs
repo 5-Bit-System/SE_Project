@@ -25,12 +25,19 @@ test('AI badge requires actual use, answered RAG and explicit request consent', 
   assert.throws(() => generationInfo(answer({used: 'true'}), true));
 });
 
+test('backend-rendered F2 identifies AI interpretation without reporting a fallback', () => {
+  const result = {...answer(undefined), hus_answer: {status: 'answered', dataset: 'f2'},
+    interpretation: {used: true, model: 'actual-model'}};
+  assert.deepEqual(generationInfo(result, true), {kind: 'used', label: 'AI hiểu câu hỏi'});
+});
+
 test('requested canonical fallbacks use stable, safe human messages', () => {
   const cases = [
     [{used: false, fallback_reason: 'busy'}, /bận/],
     [{used: false, fallback_reason: 'timeout'}, /thời gian/],
     [{used: false, fallback_reason: 'http_error', http_status: 429}, /hạn mức/],
-    [{used: false, fallback_reason: 'http_error', http_status: 503}, /kết nối/],
+    [{used: false, fallback_reason: 'http_error', http_status: 503}, /tạm thời chưa sẵn sàng/],
+    [{used: false, fallback_reason: 'transport_error'}, /kết nối/],
     [{used: false, fallback_reason: 'prompt_budget'}, /giới hạn/],
     [{used: false, fallback_reason: 'output_budget'}, /giới hạn/],
     [{used: false, fallback_reason: 'invalid_output'}, /kiểm tra/],

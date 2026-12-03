@@ -107,6 +107,27 @@ def test_excluded_quote_cannot_supply_a_required_topic_to_clean_continuations():
     assert keep('Không hỏi giảng dạy; công việc alpha và beta trong doanh nghiệp?', excluded, clean) == ()
 
 
+def test_separate_career_items_keep_conditions_and_source_spans():
+    body = ('- Làm công việc alpha trong doanh nghiệp nếu có chứng chỉ.\n'
+            '- Giảng dạy tại trường.\n'
+            '- Làm công việc beta trong doanh nghiệp.')
+    mixed = hit(body)
+    question = 'Không hỏi giảng dạy; công việc alpha và beta trong doanh nghiệp?'
+    result = keep(question, mixed)
+    assert [hit.quote for hit in result] == [body.splitlines()[0], body.splitlines()[2]]
+    assert all(hit.chunk is mixed.chunk for hit in result)
+    assert all(body[start:end] == item.quote for item in result for start, end in [item.quote_span])
+    assert keep('Không hỏi giảng dạy; công việc tại trường?', mixed) == ()
+
+
+def test_retained_career_item_keeps_its_shared_source_condition():
+    body = ('Chỉ những người có chứng nhận phù hợp mới có thể:\n'
+            '- Giảng dạy tại trường.\n'
+            '- Làm công việc alpha trong doanh nghiệp.')
+    selected = keep('Không hỏi giảng dạy; công việc alpha trong doanh nghiệp?', hit(body))
+    assert [item.quote for item in selected] == [body.splitlines()[0], body.splitlines()[2]]
+
+
 def test_metadata_teaching_word_does_not_delete_clean_source_body():
     h = hit('Công việc alpha trong doanh nghiệp.', title='Giảng dạy')
     assert keep('Không hỏi giảng dạy; công việc alpha trong doanh nghiệp?', h) == (h,)

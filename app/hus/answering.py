@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -16,7 +17,9 @@ from app.hus.question_routing import (
     out_of_scope, requested_text, requested_course_fields, unsupported_request, verified_requested as _verified_requested,
     PROGRAM_FIELDS, CATALOG_FIELDS, CAREER_TERMS, requested_program_fields, question_group_keys, program_total_request,
     requested_program_variants, requested_name_languages, variant_enumeration_requested,
-    ambiguous_major_request,
+    ambiguous_major_request, career_exclusions, credit_count_negated, group_course_list_requested, prerequisite_pair,
+    course_content_subject, scoped_f2_fields, scoped_f2_has_unsupported_qualifier, scoped_f2_text,
+    study_guidance_request,
 )
 from app.hus.answer_support import supported_hits, training_purpose_requested
 from app.hus.diagnostics import MAJOR_LABELS
@@ -48,6 +51,33 @@ ASSESSMENT_NOT_FOUND = (
     'Chưa tìm thấy dữ liệu đánh giá cho học phần trong phạm vi đã chọn. '
     'Nếu muốn biết cách thi chính thức, hãy đối chiếu đề cương của học phần.'
 )
+_COURSE_ALIASES = {
+    "co so du lieu": ("csdl",),
+    "co so du lieu web va he thong thong tin": ("csdl web",),
+    "nguyen li he dieu hanh": ("hdh",),
+    "dai so tuyen tinh 1": ("dstt 1",),
+    "tieng anh chuyen nganh khoa hoc may tinh": ("tieng anh chuyen nganh",),
+}
+
+
+@dataclass(frozen=True)
+class _F2CourseMatch:
+    codes: set[str]
+    foreign_title: bool
+    text_without_titles: str
+
+
+def _f2_course_names(course: F2Course) -> set[str]:
+    title = " ".join(_tokens(course.course["course_name"]))
+    names = {title, *_COURSE_ALIASES.get(title, ())}
+    metadata = course.course_metadata
+    if isinstance(metadata, dict):
+        values, evidence = metadata.get("values"), metadata.get("field_evidence")
+        if isinstance(values, dict) and isinstance(evidence, dict) and evidence.get("name_en"):
+            english = values.get("name_en")
+            if isinstance(english, str):
+                names.add(" ".join(_tokens(english)))
+    return names
 
 
 @dataclass(frozen=True)
@@ -63,7 +93,7 @@ class HUSPreparedAnswer:
 
 class HUSAnswerer:
     def __init__(self, data: HUSRAGData, *, asset_root=None, retriever=None, answer_policy='legacy'):
-        if answer_policy not in {'legacy', 'focused'}:
+        if answer_policy not in {'legacy', 'focused', 'grounded_rag'}:
             raise ValueError('Unknown answer policy')
         self.answer_policy = answer_policy
         self.data = data
@@ -87,8 +117,51 @@ class HUSAnswerer:
                                             "generated_reference_allowed": request.allow_generated_reference})
         return HUSPreparedAnswer(evidence, render)
 
+    def _f2_course_matches(self, request: HUSQuestion, text: str, *,
+                           include_codes: bool = False) -> _F2CourseMatch:
+        if request.version is None:
+            return _F2CourseMatch(set(), False, text)
+        scope = (request.major, request.version)
+        scopes = {scope}
+        if include_codes or any(_has(text, *aliases) for aliases in _COURSE_ALIASES.values()):
+            scopes.update(self.programs.values())
+        spans: dict[tuple[int, int], set[str]] = defaultdict(set)
+        codes: set[str] = set()
+        for major, version in scopes:
+            in_scope = (major, version) == scope
+            for course in self.data.f2_courses(major=major, version=version):
+                for name in _f2_course_names(course):
+                    if name and _has(text, name):
+                        for match in re.finditer(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text):
+                            candidates = spans[match.span()]
+                            if in_scope:
+                                candidates.add(course.course_code)
+                if in_scope and include_codes and (course.course_code == request.course_code
+                                                    or _has(text, course.course_code.lower())):
+                    codes.add(course.course_code)
+        # Names fully contained in a longer mention cannot introduce a second
+        # subject. A foreign-only mention can block a match but cannot supply a code.
+        residual = list(text)
+        foreign_title = False
+        for (start, end), candidates in spans.items():
+            if any(a <= start and end <= b and (a, b) != (start, end) for a, b in spans):
+                continue
+            foreign_title |= not candidates
+            codes.update(candidates)
+            residual[start:end] = " " * (end - start)
+        return _F2CourseMatch(codes, foreign_title, " ".join("".join(residual).split()))
+
+    def scoped_f2_match(self, request: HUSQuestion) -> tuple[tuple[str, ...], _F2CourseMatch | None]:
+        """Resolve supplemental F2 phrasing against the selected curriculum."""
+        if not request.version:
+            return (), None
+        fields = scoped_f2_fields(request.question)
+        if not fields:
+            return (), None
+        return fields, self._f2_course_matches(request, scoped_f2_text(request.question), include_codes=True)
+
     def _answer(self, request: HUSQuestion) -> HUSAnswer | HUSPreparedAnswer:
-        if request.source_id and self.answer_policy != 'focused':
+        if request.source_id and self.answer_policy not in {'focused', 'grounded_rag'}:
             return self._missing(request, None, 'Chọn nguồn cụ thể cần chế độ trả lời focused.', clarify=True)
         dataset, field = question_intent(request.question)
         if self.answer_policy == 'focused' and dataset is None:
@@ -98,10 +171,14 @@ class HUSAnswerer:
                 dataset, field = 'f3', 'content'
         # Request hints never authorize actions outside the standalone Q&A scope.
         if out_of_scope(request.question):
-            return self._missing(request, dataset, "Phạm vi hỏi đáp không hỗ trợ xếp hạng, chọn môn hoặc thao tác bên ngoài.",
-                                 diagnostic_code='unsupported_operation')
+            return self._missing(request, dataset,
+                "Phạm vi hỏi đáp không hỗ trợ xếp hạng, chọn môn, chạy truy vấn hay thao tác bên ngoài.",
+                diagnostic_code='unsupported_operation')
         dataset = dataset if request.dataset == "auto" else request.dataset
         field = request.field or field
+        if dataset in {None, "f2"} and not scoped_f2_text(request.question):
+            return self._missing(request, dataset, "Chưa có dữ kiện học phần nào được yêu cầu.",
+                                 diagnostic_code="unsupported_operation")
         text = " ".join(_tokens(request.question))
         editions = {f"qd{number} {year}" for number, year in
                     re.findall(r"\b(?:qd\s*|quyet dinh\s+)(\d{3,6})\s+(\d{4})\b", text)}
@@ -109,10 +186,36 @@ class HUSAnswerer:
                          (request.version and editions != {" ".join(_tokens(request.version))})):
             return self._missing(request, dataset, "Phiên bản trong câu hỏi không khớp phiên bản đã chọn.", diagnostic_code='scope_conflict')
         codes = {t.upper() for t in _tokens(request.question) if COURSE_CODE.fullmatch(t)}
-        if len(codes) > 1 or (codes and request.course_code and request.course_code not in codes):
+        pair = (prerequisite_pair(request.question) if dataset == 'f2' and field == 'prerequisites'
+                and not request.group_key else None)
+        if pair and (pair[0] == pair[1] or request.course_code not in {None, pair[0]}):
+            return self._missing(request, "f2", "Cần phân biệt mã môn chính và mã môn tiên quyết.",
+                                 clarify=True, diagnostic_code='unsupported_operation')
+        if not pair and (len(codes) > 1 or (codes and request.course_code and request.course_code not in codes)):
             return self._missing(request, dataset, "Cần một mã học phần thống nhất cho mỗi câu hỏi.",
                                  clarify=True, diagnostic_code='unsupported_operation')
-        code = request.course_code or next(iter(codes), None)
+        code = pair[0] if pair else request.course_code or next(iter(codes), None)
+        scoped_fields, scoped_match = self.scoped_f2_match(request)
+        scoped_codes = scoped_match.codes if scoped_match else set()
+        program_fields = requested_program_fields(request.question)
+        program_request = bool(program_fields or request.group_key or request.field in PROGRAM_FIELDS)
+        name_match = scoped_match
+        overview_match = None
+        if (dataset == "f3" and field in {"content", "suggested_assessment"}
+                and request.field in {None, "content"} and request.version
+                and (subject := course_content_subject(request.question))):
+            overview_match = self._f2_course_matches(request, subject, include_codes=True)
+            if overview_match.text_without_titles:
+                overview_match = None
+            elif overview_match.codes:
+                field = "content"
+        if name_match is None and dataset == "f2" and request.version and not program_request:
+            name_match = self._f2_course_matches(request, requested_text(request.question))
+        if any(match and match.foreign_title for match in (scoped_match, overview_match)):
+            return self._missing(request, dataset, "Tên học phần không khớp ngành và phiên bản đã chọn.",
+                                 diagnostic_code="scope_conflict")
+        if scoped_codes and not program_request and request.dataset in {"auto", "f2"}:
+            dataset, field = "f2", request.field or scoped_fields[0]
         if request.version and (dataset == 'f2' or (dataset is None and code)):
             program = self.data.get_f2_program(major=request.major, version=request.version)
             variants = requested_program_variants(request.question)
@@ -122,8 +225,16 @@ class HUSAnswerer:
                 return self._missing(request, dataset, 'Hệ trong câu hỏi/phạm vi đã chọn không khớp '
                                      'chương trình của ngành và phiên bản đang tra cứu.',
                                      diagnostic_code='scope_conflict')
+            if scoped_codes and program:
+                cohorts = {int(year) for year in re.findall(
+                    r"\b(?:khoa(?: tuyen sinh)?|cohort) (?:nam )?(\d{4})\b", text)}
+                if cohorts and cohorts != {program['scope']['cohort_year']}:
+                    return self._missing(request, dataset, "Khóa trong câu hỏi không khớp chương trình đã chọn.",
+                                         diagnostic_code="scope_conflict")
         # Consume longer names first: Toan hoc va Tin hoc is not a second Math major.
-        named, mentioned = f" {text} ", set()
+        major_match = overview_match or name_match
+        major_text = major_match.text_without_titles if major_match else text
+        named, mentioned = f" {major_text} ", set()
         aliases = sorted(((name, major) for major, names in MAJOR_NAMES.items() for name in names),
                          key=lambda item: (item[0].startswith("nganh "), -len(item[0])))
         for name, major in aliases:
@@ -138,11 +249,23 @@ class HUSAnswerer:
             return self._missing(request, dataset, reason, diagnostic_code='scope_conflict', suggested_major=target)
         if unsupported_request(request.question):
             return self._missing(request, dataset, "Chưa có bằng chứng phù hợp về nội dung hoặc thời điểm được hỏi.")
+        if guidance := study_guidance_request(request.question):
+            if request.dataset == 'auto' and not (request.field or program_request or request.source_id):
+                return self._study_guidance(request, code, *guidance)
+        if dataset in {None, 'f3'} and request.dataset == 'auto' and request.field is None and request.version and not (
+                request.course_code or request.group_key or request.program_variant or request.source_id):
+            short = self._short_course_answer(request)
+            if short is not None:
+                return short
         if request.dataset == 'auto' and request.field is None and ambiguous_major_request(request.question):
             return self._missing(request, 'f1',
                 'Bạn muốn hỏi giới thiệu/mục tiêu ngành, định hướng nghề nghiệp hay danh mục môn trong chương trình? '
                 'Nếu hỏi một môn, hãy ghi tên đầy đủ hoặc mã môn.', clarify=True)
-        program_fields = requested_program_fields(request.question)
+        major_intro = re.match(r"(?:(?:hay|xin|vui long) )*(?:gioi thieu|tong quan) (?:ve )?nganh\b",
+                               major_text)
+        if scoped_codes and (program_request or major_intro):
+            return self._missing(request, "f2", "Cần hỏi dữ kiện chương trình hoặc học phần riêng từng lượt.",
+                                 clarify=True, diagnostic_code="unsupported_operation")
         if dataset == "f2" and program_fields and request.field and field not in program_fields:
             return self._missing(request, "f2", "Loại dữ kiện đã chọn không khớp câu hỏi cấp chương trình/nhóm.", clarify=True)
         if code and dataset == "f2" and program_total_request(request.question):
@@ -152,31 +275,61 @@ class HUSAnswerer:
         if dataset in {"f2", "f3"} and request.version:
             # Full names are matched only within this exact major/version. Never
             # guess a code from a fuzzy/global title match.
-            matches = {c.course_code for c in self.data.f2_courses(major=request.major, version=request.version)
-                       if _has(requested_text(request.question), " ".join(_tokens(c.course["course_name"])))}
+            if dataset == "f2":
+                match = name_match or self._f2_course_matches(request, requested_text(request.question))
+                if match.foreign_title:
+                    return self._missing(request, dataset, "Tên học phần không khớp ngành và phiên bản đã chọn.",
+                                         diagnostic_code="scope_conflict")
+                matches = match.codes
+            elif overview_match:
+                matches = overview_match.codes
+            else:
+                matches = {c.course_code for c in self.data.f2_courses(major=request.major, version=request.version)
+                           if _has(requested_text(request.question), " ".join(_tokens(c.course["course_name"])))}
             if code and matches and code not in matches:
                 return self._missing(request, dataset, "Tên và mã học phần không khớp; cần làm rõ môn được hỏi.", clarify=True)
             if len(matches) > 1:
                 return self._missing(request, dataset, "Tên học phần chưa xác định duy nhất; cần mã môn.", clarify=True)
             code = code or next(iter(matches), None)
         routing_question = self._content_topic_question(request, code)
-        if routing_question != request.question:
+        if routing_question != request.question and not scoped_codes:
             topic_dataset, topic_field = question_intent(routing_question)
             dataset = topic_dataset if request.dataset == 'auto' else request.dataset
             field = request.field or topic_field
-        # Hints select a field; they cannot make a partial answer satisfy a
-        # multi-field question. No evidence is emitted until the user chooses.
-        if dataset in {"f2", "f3"} and len(requested_course_fields(routing_question)) > 1:
+        scoped_course = dataset == "f3" or (dataset == "f2" and name_match and name_match.codes == {code})
+        matched_course = (self.data.get_f2_course(code, major=request.major, version=request.version)
+                          if scoped_course and code and request.version else None)
+        course_names = _f2_course_names(matched_course) if matched_course else None
+        course_fields = (set(requested_course_fields(routing_question, course_names=course_names))
+                         if dataset in {"f2", "f3"} else set())
+        if (dataset == "f3" and field == "suggested_assessment" and request.field is None
+                and course_names and course_fields in ({"content"}, {"objectives"})):
+            # The assessment term belonged to the matched course title.
+            field = next(iter(course_fields))
+        if scoped_codes:
+            course_fields.update(scoped_fields)
+        # Both fields use the same source rows. Other combinations still need clarification.
+        if dataset == "f2" and request.field in {None, "credits", "prerequisites"} and (
+                course_fields == {"credits", "prerequisites"}):
+            return self._f2(request, code, "credits_and_prerequisites")
+        if dataset in {"f2", "f3"} and len(course_fields) > 1:
             if _verified_requested(request.question):
                 return self._missing(request, dataset, "Chưa có thông tin đã xác minh cho yêu cầu chính thức/hiện hành.")
             return self._missing(request, dataset,
                                  "Mỗi lượt hỏi một loại thông tin của một môn. Bạn muốn hỏi tên, tín chỉ, "
                                  "tiên quyết, số giờ, nội dung, mục tiêu hay gợi ý đánh giá?", clarify=True,
                                  diagnostic_code='unsupported_operation')
+        if scoped_codes and (request.dataset == "f3" or (request.field and request.field not in course_fields)):
+            return self._missing(request, dataset, "Loại dữ kiện đã chọn không khớp câu hỏi học phần.", clarify=True)
+        # Unknown wording cannot make an absent course eligible for intent fallback.
+        if (dataset in {None, "f2"} and field is None and code and request.version
+                and self.data.get_f2_course(code, major=request.major, version=request.version) is None):
+            return self._missing(request, dataset,
+                f"Không tìm thấy mã học phần {code} trong ngành và phiên bản đã chọn.")
         if dataset == "f2":
             if field is None and not _has(text, "thong tin", "la mon gi", "la gi"):
                 return self._missing(request, dataset, "Chưa xác định được trường dữ kiện được hỏi.", diagnostic_code='routing_unknown')
-            return self._f2(request, code, field or "course_info")
+            return self._f2(request, code, field or "course_info", related_code=pair[1] if pair else None)
         if dataset not in {"f1", "f3"}:
             count = _has(text, 'nganh', 'chuong trinh', 'ctdt') and _has(
                 text, 'bao nhieu mon', 'so mon hoc', 'so hoc phan', 'dem mon', 'dem hoc phan')
@@ -190,7 +343,7 @@ class HUSAnswerer:
         if dataset == "f3" and not code:
             return self._missing(request, dataset, "Cần mã học phần để tránh nhầm nội dung giữa các môn.", clarify=True)
         if dataset == "f3":
-            if request.version and self.data.get_f2_course(code, major=request.major, version=request.version) is None:
+            if request.version and matched_course is None:
                 return self._missing(request, dataset, "Không có môn này trong ngành và phiên bản đã chọn.")
             if not request.allow_generated_reference:
                 return self._missing(request, dataset, "Cần bật cho phép kiến thức AI tham khảo để dùng dữ liệu F3 AI sinh.",
@@ -209,9 +362,11 @@ class HUSAnswerer:
                                      clarify=True)
             if not enumeration:
                 variant = next(iter(variants), variant)
-        query = request.question
+        evidence_question = (f"Nội dung học phần {code}?" if dataset == "f3" and overview_match
+                             else request.question)
+        query = evidence_question
         focus, selected_source = None, None
-        if self.answer_policy == 'focused':
+        if self.answer_policy == 'focused' or (self.answer_policy == 'grounded_rag' and request.source_id):
             from app.hus.focused import focus_request, resolve_sources
 
             inventory = self.data.chunks(dataset, major=request.major, version=request.version,
@@ -227,7 +382,7 @@ class HUSAnswerer:
                     return self._missing(request, dataset, ASSESSMENT_NOT_FOUND, diagnostic_code='retrieval_empty')
                 return self._missing(request, dataset, 'Không có nguồn đúng phiên bản/hệ/nguồn đã chọn.')
             selected_source = selection.chunks
-            focus = focus_request(request, selected_source, field)
+            focus = focus_request(request.model_copy(update={'question': evidence_question}), selected_source, field)
             if not focus.valid:
                 return self._missing(request, dataset, 'Chưa đủ bằng chứng cho mọi ý hoặc điều kiện được hỏi.',
                                      diagnostic_code='evidence_rejected')
@@ -267,8 +422,8 @@ class HUSAnswerer:
 
             hits = select_focus_hits(hits, focus)
         else:
-            hits = supported_hits(focus.guard_question if focus else request.question,
-                hits, aliases=MAJOR_NAMES, codes=codes,
+            hits = supported_hits(focus.guard_question if focus else evidence_question,
+                hits, aliases=MAJOR_NAMES, codes={code} if dataset == 'f3' and code else codes,
                 format_supported=self._source_format_supported, source_catalog=source_catalog)
         if not hits:
             if field == 'suggested_assessment' and not retrieved_any:
@@ -280,7 +435,7 @@ class HUSAnswerer:
         citations, warnings = [], []
         for i, hit in enumerate(hits, 1):
             chunk, meta = hit.chunk, hit.chunk.metadata
-            citations.append(self.citation_resolver.chunk(chunk, _body(chunk), i))
+            citations.append(self.citation_resolver.chunk(chunk, hit.quote, i, quote_span=hit.quote_span))
             if dataset == "f3":
                 warnings.append(meta["warning"])
             elif meta["review_status"] == "include_markdown":
@@ -289,12 +444,15 @@ class HUSAnswerer:
         if dataset == "f1":
             warnings.append("Chỉ mô tả theo nguồn đã lưu; chưa xác minh hiệu lực hiện tại.")
         focus_plan = None
-        if focus is not None:
-            from app.hus.focused import build_plan
+        career_filter = dataset == 'f1' and field == 'careers' and career_exclusions(request.question)
+        if focus is not None or career_filter:
+            from app.hus.focused import FocusRequest, build_plan
 
-            focus_plan = build_plan(request, hits, focus, self.data.release_identity)
+            # Exact units prevent generation from reintroducing excluded roles.
+            focus_plan = build_plan(request, hits, focus or FocusRequest(), self.data.release_identity)
+
         def render_reply():
-            if focus_plan is not None:
+            if focus is not None:
                 from app.hus.focused import render_plan
 
                 return '\n\n'.join([*warnings, render_plan(focus_plan),
@@ -310,6 +468,58 @@ class HUSAnswerer:
         evidence = HUSAnswer(reply='', status="answered", dataset=dataset, major=request.major,
                              version=request.version, citations=citations, warnings=warnings, focus_plan=focus_plan)
         return HUSPreparedAnswer(evidence, render_reply)
+
+    def _study_guidance(self, request: HUSQuestion, code: str | None,
+                        kind: str, subject: str) -> HUSAnswer:
+        use_ai = request.allow_generated_reference
+        dataset = 'f2' if kind == 'difficulty' and not use_ai else 'f3'
+        if not request.version:
+            return self._missing(request, dataset, 'Hãy chọn phiên bản chương trình để tra đúng học phần.',
+                                 clarify=True)
+        if request.program_variant:
+            program = self.data.get_f2_program(major=request.major, version=request.version)
+            if not program or request.program_variant != program['scope']['program_variant']:
+                return self._missing(request, dataset, 'Hệ đã chọn không khớp chương trình của học phần.',
+                                     diagnostic_code='scope_conflict')
+        courses = self.data.f2_courses(major=request.major, version=request.version)
+        subjects = {subject, *(subject.removeprefix(prefix) for prefix in ('mon ', 'mon hoc ', 'hoc phan '))}
+        matches = [course for course in courses
+                   if course.course_code.lower() in subjects or subjects & _f2_course_names(course)]
+        if len(matches) != 1 or (code is not None and code != matches[0].course_code):
+            return self._missing(request, dataset, 'Hãy ghi mã hoặc tên học phần trong phạm vi đang chọn.',
+                                 clarify=True)
+        course, = matches
+        if dataset == 'f2':
+            answer = self._f2(request, course.course_code, 'course_info')
+            if answer.status != 'answered':
+                return answer
+            limit = 'Từ số tín chỉ, chưa thể kết luận môn dễ hay khó.'
+            return answer.model_copy(update={'reply': answer.reply + '\n\n' + limit})
+        if not use_ai:
+            return self._missing(request, dataset, 'Bật cho phép kiến thức AI tham khảo để xem gợi ý bắt đầu học.',
+                                 clarify=True, diagnostic_code='permission_required')
+        chunks = self.data.chunks('f3', major=request.major, version=request.version, course_code=course.course_code,
+                                  field='content', program_variant=request.program_variant, allow_generated=True)
+        overview = [chunk for chunk in chunks if chunk.metadata.get('content_origin') == 'generated'
+                    and chunk.metadata.get('locator', {}).get('start_char') == 0
+                    and _body(chunk).startswith('Tổng quan tham khảo:')]
+        if len(overview) != 1:
+            return self._missing(request, dataset, 'Chưa có phần tổng quan thích hợp cho học phần đã chọn.',
+                                 diagnostic_code='retrieval_empty')
+        chunk, = overview
+        quote = _body(chunk)
+        if kind == 'difficulty':
+            lead = 'Độ khó tùy vào nền tảng của bạn. Hồ sơ này mô tả chủ đề học và chưa có thang đo độ khó.'
+        else:
+            _, _, topics = quote.partition('Các chủ đề tham khảo:\n')
+            topic = next((line[2:].strip() for line in topics.splitlines() if line.startswith('- ')), None)
+            lead = (f'Bạn có thể bắt đầu với “{topic}”, chủ đề đầu tiên trong hồ sơ tham khảo.' if topic
+                    else 'Bạn có thể bắt đầu với phần tổng quan trong hồ sơ tham khảo.')
+        citation = self.citation_resolver.chunk(chunk, quote, 1)
+        warnings = [chunk.metadata['warning'], lead]
+        reply = '\n\n'.join([*warnings, f'[1] {quote}', citation_line(citation)])
+        return HUSAnswer(reply=reply, status='answered', dataset='f3', major=request.major,
+                         version=request.version, citations=[citation], warnings=warnings)
 
     def _content_topic_question(self, request: HUSQuestion, code: str | None) -> str:
         """A known unit title is data; leave any additional request intact."""
@@ -343,14 +553,31 @@ class HUSAnswerer:
         return (kind == 'docx' and citation.evidence_kind == 'file'
                 and citation.media_type == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
 
+    def _short_course_answer(self, request: HUSQuestion) -> HUSAnswer | None:
+        subject = re.sub(r'^(?:mon|hoc phan) ', '', requested_text(request.question))
+        vague = re.search(r' sao(?: nhi)?$', subject)
+        if vague:
+            subject = subject[:vague.start()]
+        matches = [course for course in self.data.f2_courses(major=request.major, version=request.version)
+                   if subject == course.course_code.lower() or subject in _f2_course_names(course)]
+        if len(matches) != 1:
+            return None
+        course, = matches
+        if vague:
+            return self._missing(request, None, f"Về môn {course.course['course_name']}, bạn muốn hỏi "
+                                 "nội dung, tín chỉ hay môn tiên quyết?", clarify=True,
+                                 suggested_course_code=course.course_code)
+        return self._f2(request, course.course_code, 'course_info')
+
     @staticmethod
-    def _missing(request, dataset, reason, *, clarify=False, diagnostic_code=None, suggested_major=None):
+    def _missing(request, dataset, reason, *, clarify=False, diagnostic_code=None, suggested_major=None,
+                 suggested_course_code=None):
         return HUSAnswer(reply="Chưa có thông tin đủ căn cứ để trả lời. " + reason,
                          status="needs_clarification" if clarify else "no_information",
                          dataset=dataset, major=request.major, version=request.version,
                          diagnostic=HUSDiagnostic(code=diagnostic_code or (
                              'clarification_required' if clarify else 'evidence_unavailable'),
-                             suggested_major=suggested_major))
+                             suggested_major=suggested_major, suggested_course_code=suggested_course_code))
 
     def _program(self, request: HUSQuestion, code: str | None, field: str) -> HUSAnswer:
         if _verified_requested(request.question):
@@ -366,8 +593,6 @@ class HUSAnswerer:
                         "gioi thieu", "tong quan", "nen tang", "lich su hinh thanh")
                 or (field == "program_credits" and _has(text.replace("ma mon", ""), "mon", "hoc phan"))):
             return self._missing(request, "f2", "Mỗi lượt hỏi một loại thông tin: tổng tín chỉ hoặc các nhóm kiến thức.", clarify=True)
-        if _has(text, "nhom") and _has(text, "mon nao", "hoc phan nao", "danh sach mon", "cac mon"):
-            return self._missing(request, "f2", "Phần này trả quy định/ghi chú nhóm, chưa hỗ trợ danh sách học phần theo nhóm.")
         if not request.version:
             return self._missing(request, "f2", "Cần phiên bản chương trình; không cần mã môn cho câu hỏi cấp chương trình.", clarify=True)
         program = self.data.get_f2_program(major=request.major, version=request.version)
@@ -424,76 +649,141 @@ class HUSAnswerer:
                      for i, (row, val) in enumerate(zip(records, values, strict=True), 1)]
         facts = {"program_id": program["program_id"], "scope": program["scope"], "field": field, "value": value,
                  "review_status": program["catalog_review"]["status"], "catalog_review": program["catalog_review"]}
+        if field == "group_rules" and group_course_list_requested(text):
+            from app.hus.program_catalog import group_course_listing
+
+            listing = group_course_listing(self, request, records[0], MAJOR_NAMES)
+            if isinstance(listing, HUSAnswer):
+                return listing
+            courses, membership_citation, membership_text = listing
+            facts['courses'] = courses
+            citations.append(membership_citation)
+            rendered += '\n\n' + membership_text
         reply = "\n\n".join([f"{program['major_name']} ({request.version})\n{rendered}"] + warnings
                               + [citation_line(citation) for citation in citations])
         return HUSAnswer(reply=reply, status="answered", dataset="f2", major=request.major,
                          version=request.version, facts=facts, warnings=warnings, citations=citations)
 
-    def _f2(self, request: HUSQuestion, code: str | None, field: str) -> HUSAnswer:
-        if field in {'name', 'course_info'} and 'anh' in requested_name_languages(request.question):
-            return self._missing(request, 'f2', 'Trường tên hiện có chưa cung cấp tên tiếng Anh được hỏi.')
+    def _f2(self, request: HUSQuestion, code: str | None, field: str, *,
+            related_code: str | None = None) -> HUSAnswer:
         if not code or not request.version:
             return self._missing(request, "f2", "Cần mã học phần và phiên bản chương trình.", clarify=True)
         course = self.data.get_f2_course(code, major=request.major, version=request.version)
         if course is None:
             return self._missing(request, "f2", "Không có môn này trong ngành và phiên bản đã chọn.")
+        if (scoped_f2_has_unsupported_qualifier(request.question, field,
+                                                 course_names=_f2_course_names(course) | {code.lower()})
+                or credit_count_negated(request.question)):
+            return self._missing(request, "f2", "Chưa có dữ kiện cho điều kiện được hỏi.")
         if _verified_requested(request.question):
             if course.review_status == "verified":
                 return self._missing(request, "f2", "Nguồn có sign-off cấp dự án; chưa có chứng cứ xác nhận hiện hành/chứng nhận của trường.")
             return self._missing(request, "f2", f"Nguồn hiện có mang trạng thái {course.review_status}; chưa xác minh học vụ.")
+        languages = requested_name_languages(request.question) if field in {"name", "course_info"} else set()
+        if len(languages) > 1:
+            return self._missing(request, "f2", "Bạn muốn hỏi tên tiếng Việt hay tiếng Anh của học phần?",
+                                 clarify=True)
+        english = "anh" in languages
+        if english and field != "name":
+            return self._missing(request, "f2", "Hãy chọn trường tên học phần để tra tên tiếng Anh.", clarify=True)
         values = {
             "name": course.course.get("course_name"),
             "credits": [r.get("credits_in_source") for r in course.source_rows],
             "prerequisites": [r.get("prerequisite_source_text") for r in course.source_rows],
-            "hours": course.course_metadata.get("values", {}).get("hours"),
             "course_info": {k: course.course.get(k) for k in ("course_name", "credits")},
         }
-        if field not in values or values[field] is None:
-            return self._missing(request, "f2", "Trường dữ liệu được hỏi chưa có thông tin nguồn.")
-        value = values[field]
-        if field == "credits":
+        combined = field == "credits_and_prerequisites"
+        includes_prerequisites = combined or field == "prerequisites"
+        citations = []
+        review_status = course.review_status
+        if english or field == "hours":
+            program = self.data.get_f2_program(major=request.major, version=request.version)
+            scope = program["scope"] if program else None
+            variants = requested_program_variants(request.question) | (
+                {request.program_variant} if request.program_variant else set()
+            )
+            if (variants and (scope is None or variants != {scope["program_variant"]})
+                    or (course.course_code, course.major, course.version) != (code, request.major, request.version)):
+                return self._missing(request, "f2", "Trường dữ liệu không khớp phạm vi học phần được chọn.")
+            selected = self.citation_resolver.course_metadata(course, "name_en" if english else "hours",
+                                                              program_scope=scope)
+            if selected is None:
+                return self._missing(request, "f2", "Trường dữ liệu được hỏi chưa có thông tin nguồn.")
+            value, citations = selected
+            if any(citation.review_status != "verified" for citation in citations):
+                review_status = "draft_unverified"
+        else:
+            lookup = "credits" if combined else field
+            if lookup not in values or values[lookup] is None:
+                return self._missing(request, "f2", "Trường dữ liệu được hỏi chưa có thông tin nguồn.")
+            value = values[lookup]
+        if combined or field == "credits":
             if any(v is None for v in value) or len(set(value)) != 1:
                 return self._missing(request, "f2", "Số tín chỉ thiếu hoặc không thống nhất giữa các dòng nguồn.")
             value = value[0]
         facts = {"course_code": code, "course_name": course.course["course_name"], "field": field,
-                 "value": value, "review_status": course.review_status,
+                 "value": value, "review_status": review_status,
                  "prerequisite_status": prerequisite_status(course),
                  "has_prerequisite_conflict": course.has_prerequisite_conflict,
                  "unresolved_prerequisites": list(course.unresolved_prerequisites)}
         if "catalog_review" in course.provenance:
             facts["catalog_review"] = course.provenance["catalog_review"]
-        citations = []
-        for i, row in enumerate(course.source_rows, 1):
-            citations.append(self.citation_resolver.course_row(course, row, i, json.dumps(row, ensure_ascii=False)))
-        if field == "prerequisites":
+        if combined:
+            facts["credits"] = facts.pop("value")
+            facts["prerequisites"] = values["prerequisites"]
+        if not citations:
+            citations = [self.citation_resolver.course_row(course, row, i, json.dumps(row, ensure_ascii=False))
+                         for i, row in enumerate(course.source_rows, 1)]
+        if includes_prerequisites:
             facts["prerequisite_groups"] = list(course.prerequisites)
             rendered = "\n".join(f"[{i}] {v if v else 'Dòng nguồn không ghi điều kiện tiên quyết'}"
-                                  for i, v in enumerate(value, 1))
+                                  for i, v in enumerate(values["prerequisites"], 1))
             state_label = {"unknown": "Chưa rõ từ nguồn", "present": "Có ghi điều kiện trong nguồn",
                            "conflict": "Mâu thuẫn giữa các dòng nguồn", "unresolved": "Chưa giải quyết mã hoặc cách đọc điều kiện"}
             rendered = state_label[facts["prerequisite_status"]] + "\n" + rendered
+            if related_code:
+                relation = "unknown"
+                if (facts["prerequisite_status"] == "present"
+                        and self.data.get_f2_course(related_code, major=request.major, version=request.version)):
+                    raw_codes = {token.upper() for row in values["prerequisites"]
+                                 for token in _tokens(row or "") if COURSE_CODE.fullmatch(token)}
+                    relation = "listed" if related_code in raw_codes else "not_listed"
+                facts.update(related_course_code=related_code, prerequisite_relation=relation)
+                lead = {"listed": f"Nguồn có ghi {related_code} trong dòng điều kiện của {code}.",
+                        "not_listed": f"Dòng điều kiện của {code} không ghi {related_code}.",
+                        "unknown": f"Chưa đủ căn cứ xác định quan hệ của {related_code} với {code}."}
+                rendered = lead[relation] + "\n" + rendered
         elif field == "course_info":
             rendered = f"Tên: {value['course_name']}; số tín chỉ: {value['credits']}"
+        elif field == "hours":
+            hours = (("lecture", "Lý thuyết"), ("practice", "Thực hành"), ("self_study", "Tự học"))
+            rendered = ", ".join(f"{label}: {value[key]} giờ" if value.get(key) is not None
+                                 else f"{label}: chưa ghi" for key, label in hours)
         else:
-            rendered = json.dumps(value, ensure_ascii=False) if isinstance(value, dict) else str(value)
-        if course.review_status == "verified":
+            rendered = str(value)
+        if review_status == "verified":
             warnings = ["Trạng thái: verified theo sign-off cấp dự án đã ghi trong nguồn; không phải chứng nhận của trường."]
         else:
-            warnings = [f"Trạng thái xác minh: {course.review_status}; dữ kiện chép từ nguồn, chưa xác minh học vụ."]
+            warnings = [f"Trạng thái xác minh: {review_status}; dữ kiện chép từ nguồn, chưa xác minh học vụ."]
         if facts["prerequisite_status"] == "conflict":
             warnings.append("Có mâu thuẫn điều kiện tiên quyết giữa các dòng nguồn; chưa kết luận điều kiện đúng.")
         if course.unresolved_prerequisites:
             warnings.append("Mã tiên quyết chưa giải quyết: " + ", ".join(course.unresolved_prerequisites))
-        if field == "prerequisites":
+        if includes_prerequisites:
             if facts["prerequisite_status"] == "unknown":
                 warnings.append('Chưa đủ căn cứ để kết luận “không có tiên quyết”: ô nguồn trống vẫn là chưa rõ.')
             elif facts["prerequisite_status"] == "unresolved":
                 warnings.append("Điều kiện chưa giải quyết đầy đủ; giữ nguyên dòng nguồn, không suy diễn quan hệ tiên quyết.")
             warnings.append("Thông tin theo nguồn không kết luận bạn đủ điều kiện đăng ký học phần.")
         source_lines = [citation_line(c) for c in citations]
-        label = {"credits": "Số tín chỉ", "prerequisites": "Điều kiện tiên quyết theo dòng nguồn",
-                 "name": "Tên học phần", "hours": "Số giờ theo nguồn", "course_info": "Thông tin học phần"}[field]
-        reply = "\n\n".join([f"{code} — {course.course['course_name']} ({request.version})\n{label}: {rendered}"]
+        labels = {"credits": "Số tín chỉ", "prerequisites": "Điều kiện tiên quyết theo dòng nguồn",
+                  "name": "Tên học phần", "hours": "Số giờ theo nguồn", "course_info": "Thông tin học phần"}
+        if combined:
+            rendered = f"{labels['credits']}: {value}\n{labels['prerequisites']}: {rendered}"
+        else:
+            label = "Tên tiếng Anh" if english else labels[field]
+            rendered = f"{label}: {rendered}"
+        reply = "\n\n".join([f"{code} — {course.course['course_name']} ({request.version})\n{rendered}"]
                                 + warnings + source_lines)
         return HUSAnswer(reply=reply, status="answered", dataset="f2", major=request.major,
                          version=request.version, facts=facts, citations=citations, warnings=warnings)

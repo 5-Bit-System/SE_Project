@@ -31,7 +31,7 @@ def configure():
 
 
 def check(*, answer_policy='legacy') -> dict:
-    if answer_policy not in {'legacy', 'focused'}:
+    if answer_policy not in {'legacy', 'focused', 'grounded_rag'}:
         raise ValueError('Invalid answer policy')
     configure()
     os.environ['HUS_ANSWER_POLICY'] = answer_policy

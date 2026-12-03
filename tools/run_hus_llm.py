@@ -11,9 +11,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def configure(env_file: Path, *, root: Path | None = None, retrieval='lexical', model_cache=None,
-              answer_policy='legacy') -> None:
-    if answer_policy not in {'legacy', 'focused'}:
+def configure(env_file: Path, *, root: Path | None = None, retrieval='auto', model_cache=None,
+              answer_policy='grounded_rag') -> str:
+    if answer_policy not in {'legacy', 'focused', 'grounded_rag'}:
         raise ValueError('Invalid answer policy')
     os.environ['HUS_ANSWER_POLICY'] = answer_policy
     from dotenv import dotenv_values
@@ -32,41 +32,47 @@ def configure(env_file: Path, *, root: Path | None = None, retrieval='lexical', 
     os.environ['HUS_LLM_INTENT_ENABLED'] = 'true'
     from app.hus.retrieval_profile import configure_retrieval
 
-    configure_retrieval(retrieval, model_cache=model_cache, root=ROOT if root is None else root)
+    resolved = configure_retrieval(retrieval, model_cache=model_cache, root=ROOT if root is None else root)
     HUSLLMSettings.from_env()  # Local validation only: no provider/key check.
     if not llm_rewrite_available():
         raise ValueError('HUS_LLM_BASE_URL must use direct Google HTTPS')
+    return resolved
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--env-file', type=Path, help='Backend env file (default: project-root .env)')
     parser.add_argument('--port', type=int, default=8011)
-    parser.add_argument('--retrieval', choices=['lexical', 'hybrid'], default='lexical')
+    parser.add_argument('--retrieval', choices=['auto', 'lexical', 'hybrid'], default='auto')
     parser.add_argument('--model-cache', type=Path)
-    parser.add_argument('--answer-policy', choices=['legacy', 'focused'], default='legacy')
+    parser.add_argument('--answer-policy', choices=['legacy', 'focused', 'grounded_rag'], default='grounded_rag')
     parser.add_argument('--check', action='store_true', help='No-key offline retrieval preflight, then exit')
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
         parser.error('--port must be between 1 and 65535')
     if args.check:
-        from app.hus.retrieval_profile import check_hybrid
+        from app.hus.retrieval_profile import check_hybrid, hybrid_available
 
-        if args.retrieval == 'hybrid':
+        effective = (
+            ('hybrid' if hybrid_available(model_cache=args.model_cache, root=ROOT) else 'lexical')
+            if args.retrieval == 'auto' else args.retrieval
+        )
+        if effective == 'hybrid':
             print(json.dumps(check_hybrid(model_cache=args.model_cache, root=ROOT), ensure_ascii=False, indent=2))
         else:
             from tools.run_hus_rag import check
 
-            report = check(answer_policy='focused') if args.answer_policy == 'focused' else check()
+            report = check(answer_policy=args.answer_policy) if args.answer_policy != 'legacy' else check()
             print(json.dumps(report, ensure_ascii=False, indent=2))
         return
     try:
-        configure(args.env_file if args.env_file is not None else ROOT / '.env',
-                  retrieval=args.retrieval, model_cache=args.model_cache, answer_policy=args.answer_policy)
+        effective = configure(args.env_file if args.env_file is not None else ROOT / '.env',
+                              retrieval=args.retrieval, model_cache=args.model_cache,
+                              answer_policy=args.answer_policy)
     except (ValueError, OSError):
         parser.error('Cannot load backend configuration. Check saved HUS_LLM_* settings '
                      'and, for hybrid, the retrieval profile.')
-    if args.retrieval == 'hybrid':
+    if effective == 'hybrid':
         from app.hus.retrieval_profile import require_hybrid
 
         print('Checking hybrid v4 index and loading the local embedding model...', flush=True)

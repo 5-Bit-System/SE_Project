@@ -44,10 +44,12 @@ class HUSLLMClient:
         self.settings = settings
         self._transport = transport
 
-    def complete(self, messages: Sequence[Mapping[str, str]]) -> str:
-        return self.complete_result(messages).content.strip()
+    def complete(self, messages: Sequence[Mapping[str, str]], *,
+                 response_format: Mapping[str, str] | None = None) -> str:
+        return self.complete_result(messages, response_format=response_format).content.strip()
 
-    def complete_result(self, messages: Sequence[Mapping[str, str]]) -> HUSCompletion:
+    def complete_result(self, messages: Sequence[Mapping[str, str]], *,
+                        response_format: Mapping[str, str] | None = None) -> HUSCompletion:
         """Keep raw whitespace; only the backwards-compatible text API trims it."""
         if not self.settings.enabled:
             raise HUSLLMError('disabled')
@@ -61,14 +63,24 @@ class HUSLLMClient:
                     or not isinstance(message['content'], str) or not message['content'].strip()):
                 raise ValueError('messages must contain role and nonempty text content')
             payload.append(dict(message))
+        request_json: dict[str, object] = {
+            'model': self.settings.model,
+            'messages': payload,
+            'stream': False,
+            'max_tokens': 1024,
+        }
+        if response_format is not None:
+            if (not isinstance(response_format, Mapping) or not response_format
+                    or not all(isinstance(k, str) and isinstance(v, str) for k, v in response_format.items())):
+                raise ValueError('response_format must be a nonempty string mapping')
+            request_json['response_format'] = dict(response_format)
         try:
             with httpx.Client(transport=self._transport, timeout=20.0,
                               follow_redirects=False, trust_env=False) as client:
                 response = client.post(
                     self.settings.base_url.rstrip('/') + '/chat/completions',
                     headers={'Authorization': f'Bearer {self.settings.api_key}'},
-                    json={'model': self.settings.model, 'messages': payload,
-                          'stream': False, 'max_tokens': 1024},
+                    json=request_json,
                 )
         except httpx.TimeoutException:
             raise HUSLLMError('timeout') from None

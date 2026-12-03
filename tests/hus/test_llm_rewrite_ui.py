@@ -122,6 +122,8 @@ def test_auto_ui_quota_stops_further_calls(llm_ui, monkeypatch):
     _, first = ask(page)
     _, second = ask(page)
     assert len(calls) == 1
+    payload = json.loads(json.loads(calls[0].content)['messages'][1]['content'])
+    assert payload['scope']['dataset'] == 'f2' and 'operations' not in payload
     assert first['generation']['http_status'] == second['generation']['http_status'] == 429
     expect(page.locator('#rag-auto-note')).to_contain_text('offline')
 
@@ -135,12 +137,14 @@ def test_auto_ui_intent_quota_shows_offline_and_stops_calls(llm_ui, monkeypatch)
     monkeypatch.setattr(demo, 'auto_policy', AutoLLMPolicy())
     mode['failure'] = 'quota'
     page.reload(wait_until='networkidle')
-    _, first = ask(page, 'MAT3533 được tính mấy TC?')
+    _, first = ask(page, 'How many credits does MAT3533 have?')
     assert first['interpretation']['http_status'] == 429
     expect(page.locator('#rag-auto-note')).to_contain_text('Gemini đã báo chạm hạn mức (429)')
     _, second = ask(page)
     assert second['generation']['http_status'] == 429
     assert len(calls) == 1
+    payload = json.loads(json.loads(calls[0].content)['messages'][1]['content'])
+    assert 'operations' in payload and 'facts' not in payload
 
 
 def test_auto_ui_other_error_reports_without_offline_answer(llm_ui, monkeypatch):
@@ -159,6 +163,31 @@ def test_auto_ui_other_error_reports_without_offline_answer(llm_ui, monkeypatch)
     expect(answer).to_contain_text('Dịch vụ AI chưa kết nối được hoặc tạm thời chưa sẵn sàng')
     expect(answer.locator('.rag-citations')).to_have_count(0)
     expect(answer).not_to_contain_text('3 tín chỉ')
+
+
+@pytest.mark.parametrize('question', ['Giới thiệu ngành', 'Ra trường làm nghề gì?',
+                                     'Tổng tín chỉ của chương trình đào tạo?'])
+def test_auto_ui_drops_old_course_when_major_answer_has_provider_error(llm_ui, monkeypatch, question):
+    from app.hus import demo
+    from app.hus.llm.auto import AutoLLMPolicy
+
+    page, calls, mode = llm_ui
+    monkeypatch.setenv('HUS_LLM_AUTO', 'true')
+    monkeypatch.setattr(demo, 'auto_policy', AutoLLMPolicy())
+    page.reload(wait_until='networkidle')
+    ask(page)
+
+    mode['http_status'] = 503
+    page.locator('#rag-question').fill(question)
+    with page.expect_response(lambda r: r.url.endswith('/hus/chat')) as pending:
+        page.locator('#rag-send').click()
+    assert pending.value.status == 502 and len(calls) == 2
+    expect(page.locator('#rag-form')).to_have_attribute('aria-busy', 'false')
+
+    del mode['http_status']
+    payload, follow_up = ask(page, 'Còn mục tiêu thì sao?')
+    assert 'course_context' not in payload
+    assert follow_up['hus_answer']['dataset'] == 'f1'
 
 
 def ask(page, question='MAT3533 có bao nhiêu tín chỉ?'):

@@ -139,6 +139,7 @@ def test_api_enforces_auto_even_when_client_flag_is_false(configured, answerer, 
         assert config['llm_auto'] is True
         assert config['llm_quota_exhausted'] is (status == 429)
         if status == 503:
+            assert demo.RESET_COURSE_CONTEXT not in result.headers
             assert 'hus_answer' not in result.json()
             assert 'synthetic-auto-key' not in result.text
         else:

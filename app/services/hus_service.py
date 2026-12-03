@@ -13,7 +13,7 @@ from app.hus.retrieval_config import HUSRetrievalSettings
 def get_hus_answerer() -> HUSAnswerer:
     settings = HUSRetrievalSettings.from_env()
     policy = os.environ.get('HUS_ANSWER_POLICY', 'legacy')
-    if policy not in {'legacy', 'focused'}:
+    if policy not in {'legacy', 'focused', 'grounded_rag'}:
         raise ValueError('Invalid answer policy')
     settings.require_available()
     # An explicit preview root never changes shared CURRENT. Restart/clear this

@@ -1,279 +1,321 @@
 # Chatbot HUS — Tiến độ và các bước tiếp theo
 
-Cập nhật **19/11/2026** · Nhánh **`hus-llm-rag`** · Phạm vi **đồ án sinh viên**.
+Cập nhật **02/12/2026** · Nhánh **`hus-llm-rag`** · Phạm vi **đồ án sinh viên**.
 
-**Mốc bàn giao source:** tại thời điểm cập nhật tài liệu, nhánh local và ref theo
-dõi `origin/hus-llm-rag` trong workspace cùng ở commit `08b72a5`.
+## 1. Phạm vi
 
-**LLM đã tích hợp xong cho phạm vi đồ án và dùng được để demo F1/F2/F3.**
-Backend đã gọi trực tiếp Gemini và sử dụng đầu ra hợp lệ cho cả ba nhóm.
-Lượt `focused` gần nhất đạt **3/3 câu dùng Gemini**, gồm một câu mỗi nhóm,
-với 0 lỗi, 0 fallback 429 và hai ca đối chứng không gọi model. Phần còn lại
-là nhóm chạy thử trên máy thành viên, đọc đáp án và diễn tập theo kịch bản
-đã kiểm local.
-[Kết quả ngày 19/11](RAG_FOCUSED_LIVE_2026_11_19.md).
+Chatbot trả lời bằng tiếng Việt cho bốn ngành Toán học, Toán tin, Khoa học
+máy tính và thông tin, Khoa học dữ liệu. Công việc trên nhánh này giới hạn ở
+luồng HUS RAG–LLM, kiểm thử và tài liệu liên quan. Tài khoản, bảng điểm, tư vấn
+môn và phần dùng chung của dự án nằm ngoài phạm vi. Thiết kế lưu hội thoại và
+số liệu LLM bằng PostgreSQL dành cho giai đoạn mở rộng.
 
-| Chế độ | Đã kiểm đến đâu? | Phần còn thiếu |
+**Luồng chính là người dùng tự gõ câu hỏi.** Menu chỉ gợi ý cách hỏi và nội
+dung có thể tra. Với câu tự gõ, chatbot xác định ý hỏi, ngành, học phần và
+ngữ cảnh nối tiếp để tìm bằng chứng phù hợp.
+
+## 2. Luồng hiện tại
+
+| Nhóm | Dữ liệu và cách trả lời |
+| --- | --- |
+| **F1 — Thông tin ngành** | Tra tài liệu theo ngành, hệ và phiên bản, rồi trả lời kèm nguồn. |
+| **F2 — Dữ kiện học phần** | Tra bản ghi theo ngành, phiên bản và mã môn để lấy tín chỉ, tiên quyết, số giờ hoặc danh mục. |
+| **F3 — Nội dung môn** | Dùng hồ sơ tham khảo khi người dùng bật quyền F3, hiển thị nhãn **kiến thức AI · tham khảo**. |
+
+Release hiện dùng là `hus-data-20261111-v4`. Hybrid kết hợp BM25 và ChromaDB
+cho F1/F3. Demo giữ mã môn đã xác định trong tab để hiểu câu nối tiếp và xóa
+ngữ cảnh khi đổi ngành, phiên bản hoặc mở chat mới. [Hybrid v4](RAG_HYBRID_V4_2026_11_14.md).
+
+- **Phân vai mặc định theo chế độ chạy:**
+  - **Khi bật Gemini (`tools.run_hus_llm`):** mặc định dùng **`grounded_rag`**
+    và **`--retrieval auto`** ([run_hus_llm.py](../tools/run_hus_llm.py),
+    [retrieval_profile.py](../app/hus/retrieval_profile.py)) — tự động bật
+    **`hybrid` (BM25 + E5 ChromaDB)** khi môi trường Python đang chạy có sẵn thư
+    viện vector, chỉ mục v4 và cache `.cache/hus/multilingual-e5-small` (như
+    `.venv-hybrid`), hoặc tự lùi về **`lexical` (BM25)** khi chạy trên `.venv`
+    nhẹ / unit test thiếu index. Luồng truy xuất ứng viên F2 và đoạn F1/F3 theo
+    phạm vi trước, rồi dùng một lượt Gemini đọc hiểu câu hỏi gốc. Với F2, Gemini
+    chọn trường theo từng mã môn (`f2_course_fields`), backend dựng dữ kiện và
+    nguồn từ bản ghi đã chọn. Khi gặp HTTP 429, luồng tự lùi về `legacy` offline;
+    lỗi dịch vụ hoặc đầu ra khác được báo trên giao diện. `/hus/config` trả rõ
+    `retrieval_mode` và `answer_policy` đang chạy; giao diện ghi **AI hiểu câu hỏi**.
+  - **Khi chạy offline không key (`tools.run_hus_rag`) và mặc định nội bộ khi
+    tắt LLM:** giữ **`legacy` + `lexical`** ([run_hus_rag.py](../tools/run_hus_rag.py),
+    [hus_service.py](../app/services/hus_service.py)). Trên `tools.run_hus_llm`
+    vẫn có thể ép `--retrieval lexical|hybrid` và `--answer-policy legacy|focused`
+    khi muốn đối chiếu hoặc chọn nguồn cụ thể.
+
+## 3. Kết quả kiểm chứng
+
+| Lượt kiểm | Kết quả |
+| --- | --- |
+| **Audit offline sau sửa** | **77/77** khi kết hợp 65 ca API độc lập và 12 lượt Chromium có ngữ cảnh tab. Chạy cả bộ qua API độc lập đạt **72/77**. [Báo cáo QA](../reports/hus_llm_qa_audit.md). |
+| **100 ca biên ngày 01/12** | Hybrid v4 dùng **61 lời gọi Gemini**, có **52 lượt dùng đầu ra**, **4 lượt bị chặn ở bước hiểu ý định**. Lượt offline cùng bộ có **49 lượt trả lời**. [Báo cáo và kết quả từng câu](../reports/hus_llm_qa_100_20261201.md). |
+| **`grounded_rag` ngày 02/12** | Backend dựng F2 kể cả khi Gemini ghi sai số sau nhãn `Số tín chỉ:` hoặc đảo số giữa hai môn. **310 test Python**, **15 test JavaScript**, Ruff và tiền kiểm lexical đạt. **0 lời gọi Gemini thật**. [Kiểm thử](../tests/hus/llm/test_grounded_rag_policy.py). |
+| **100 ca bẫy & tìm bug ngày 02/12 (`G001`–`G100`)** | Chạy thật `grounded_rag` + `hybrid` + `gemini-3.5-flash-lite` trên **100 ca (114 lượt, 24 lượt UI Chromium)**: **113/113 lời gọi Google HTTP 200** (0 lỗi 429), **47 lượt trả lời** (so với **31** ở `legacy` offline), **0 sai lệch dữ kiện F2** trên 51 trường kiểm tự động, phát hiện **24 lượt app trả HTTP 502** và các lỗi biên cụ thể kèm hướng sửa bên dưới. |
+
+**Kiểm 16 câu tự gõ bằng BM25 và Hybrid trên cùng v4.** Bộ câu có đồng
+nghĩa, lỗi gõ, hỏi nối tiếp, hỏi gộp, phủ định và điều kiện. Kết quả theo từng bước
+
+| Bước | Quan sát |
+| --- | --- |
+| **Truy xuất** | Cả hai chế độ có MAT3507 cho “Databases” và lỗi gõ nhẹ, thiếu MAT3507 với “Databsez” và câu chỉ mô tả lưu, truy vấn dữ liệu theo bảng. Hybrid lấy được đoạn nghề nghiệp cho “Ra trường làm ở đâu?” ở các nguồn chưa rõ phiên bản. Đoạn F3 về JOIN xuất hiện khi có mã MAT3507. Khi hỏi JOIN theo ý mà thiếu tên/mã môn, cả hai chế độ chưa lấy được đoạn này. |
+| **Hiểu ý** | Khi có MAT3507 nhưng mô phỏng model chọn HUS1023, backend trả dữ kiện đúng của HUS1023. Đây là lỗi chọn môn được mô phỏng. Cần đo Gemini thật để biết model chọn thế nào với các ứng viên này. |
+| **Dựng đáp án và guard** | Cùng câu gõ sai, khi model giả lập chọn đúng MAT3507, backend trả 4 tín chỉ dù văn bản model ghi 999. Chỉ tra tên Việt/Anh nay có thể dùng “khi” hoặc “nếu” làm dẫn nhập. Các ca học lại, miễn thực hành, quy đổi, chuyển ngành, phủ định tín chỉ và hỏi gộp dữ kiện có điều kiện vẫn được chặn. |
+
+Đã sửa bước kiểm hồ sơ khi quyền F3 tắt để dùng `top_k=5` của Hybrid. Nội dung
+F3 vẫn nằm ngoài prompt khi quyền tắt. **321 test Python** và Ruff đạt. Lượt
+kiểm dùng **0 lời gọi Gemini thật**.
+
+**Đối chiếu truy xuất trước–sau.** Chạy lại 11 câu trên mỗi chế độ BM25 và
+Hybrid, cùng release v4. Với “Databsez”, MAT3507 từ vắng mặt lên vị trí 1 trong
+ứng viên F2. Đoạn JOIN cũng lên vị trí 1 khi hỏi theo mô tả thiếu mã môn, nhờ
+từ đồng nghĩa F3 đã có. Ca chỉ mô tả chức năng môn vẫn thiếu ứng viên F2 phù
+hợp. Kiểm đối chứng mã lạ, khác ngành và quyền F3. **324 test Python** và Ruff
+đạt, với **0 lời gọi Gemini thật**.
+
+**A/B Gemini thật ngày 02/12.** Sau khi tiền kiểm lại, chạy 7 câu trên mỗi
+chính sách, cùng Hybrid v4 và KHMTTT. Dùng đủ **9/9 lượt Gemini**, tất cả nhận
+HTTP 200 từ Google. Độ trễ dưới đây chỉ tính lời gọi Gemini. Có 0 fallback
+429 live. Tiền kiểm mô phỏng 429 xác nhận cả hai chính sách vẫn trả *Databases*.
+
+| Chính sách | Lượt gọi | Dùng hiểu ý | Dùng diễn đạt | HTTP 502 của app | Trung vị Gemini |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `legacy` | 3 | 1 | 2 | 0 | 0,891 giây |
+| `grounded_rag` | 6 | 2 | 1 | 3 | 1,422 giây |
+
+`legacy` trả đúng tên *Databases* kèm PDF trang 11 và trả một vị trí giảng
+dạy từ nguồn CLC chưa rõ phiên bản. `grounded_rag` hỏi lại nguồn nghề nghiệp,
+nhận đúng môn cho câu F3 nhưng chọn đoạn về khóa thay cho JOIN, và báo thiếu
+quy định tính tín chỉ khi học lại. Ba câu F2 của `grounded_rag` bị
+`output_rejected`; log API chưa chỉ rõ bước từ chối. Giữ mặc định `legacy`.
+Nhật ký và bảng từng câu nằm trong `.cache/hus/policy_ab_20261202_r3`.
+
+**Ca mô tả chức năng môn.** V4 có tên tiếng Việt, tiếng Anh và số giờ của
+MAT3507, còn mô tả nội dung nằm ở F3 tham khảo. Với câu chỉ mô tả chức năng,
+backend `grounded_rag` hỏi lại tên hoặc mã khi ứng viên F2 chỉ khớp từ rời.
+Hồi quy ca này với quyền F3 bật và tắt. **326 test Python** và Ruff đạt.
+Lượt live ở trên dùng code trước thay đổi này.
+
+**Chẩn đoán F2 và kiểm chủ đề F3.** Log backend của `grounded_rag` ghi nhãn
+`stage` và `issue` từ danh sách cố định. Kiểm giả lập ba câu F2 đã đo để
+xác nhận log phân biệt lỗi schema, lẫn cách khai báo môn và mã ngoài ứng viên.
+Kết quả live cũ chỉ có `output_rejected`, nên nguyên nhân từng ca vẫn chưa rõ.
+Với câu JOIN, đáp án phải dẫn đoạn “Truy vấn và phép nối” và nêu phép nối.
+Đoạn “Mô hình quan hệ và khóa” vẫn dùng được khi hỏi trực tiếp về khóa. Khi
+tắt quyền F3, prompt loại nội dung và ID chủ đề F3. Tiền kiểm mới trên Hybrid
+v4 đủ 14 lượt đối chiếu và 2 ca 429 giả lập, xác nhận ca JOIN dùng đúng đoạn.
+**434 test Python** và Ruff đạt. Lượt này dùng **0 lời gọi Gemini thật**.
+
+**Đo lại Gemini thật ngày 02/12.** Đã dùng đủ **4/4 lượt** trên `grounded_rag`
+và Hybrid v4. Google trả HTTP 200 cả bốn lượt, với 0 fallback 429. Trung vị
+thời gian gọi Gemini là **1,063 giây**. Các ca F2 vẫn trả HTTP 502 ở app.
+
+| Ca | Kết quả đối chiếu |
+| --- | --- |
+| AB01 · Tên môn gõ sai | `output_schema/wire_schema`. Log xác định bước kiểm schema, chưa chỉ rõ trường sai. |
+| AB02 · So sánh tín chỉ hai môn | `output_ids/mixed_course_selection`. Đầu ra dùng đồng thời hai cách khai báo môn. |
+| AB03 · Hỏi tiếp tên tiếng Anh | `output_ids/mixed_course_selection`. Đầu ra dùng đồng thời hai cách khai báo môn. |
+| AB05 · JOIN | Trả lời đúng phép nối hai bảng qua cột chung và dẫn đúng đoạn “Truy vấn và phép nối” của MAT3507, có nhãn tham khảo AI. |
+
+Bảng từng câu nằm trong `.cache/hus/grounded_live_recheck_20261202_r1/review.csv`.
+
+**Prompt F2 đã sửa offline.** Gemini chỉ dùng `f2_course_fields` để chọn
+trường cho từng mã môn. `used_f2_fields` dành cho dữ kiện cấp chương trình.
+Hai ví dụ JSON riêng minh họa từng trường hợp. Backend giữ kiểm phạm vi, dữ
+kiện và nguồn, đồng thời ghi nhãn schema cố định như `schema_course_fields`
+hoặc `schema_extra_field`. Lượt live cũ chỉ có nhãn `wire_schema` ở AB01.
+**437 test Python** và Ruff đạt. Tiền kiểm Hybrid v4 với ba câu F2 và ca JOIN
+giữ đúng dữ kiện và nguồn bằng Gemini giả lập. Bộ mới đã ghim trong
+`.cache/hus/grounded_live_recheck_20261202_r2`, với 0 lời gọi thật.
+
+**F2 trên cấu hình mặc định ngày 02/12.** Chạy `tools.run_hus_llm` với
+`grounded_rag` và BM25 (`lexical`) trên snapshot v4. Cả **3/3 câu tự gõ**
+dùng được kết quả hiểu ý của Gemini và trả đúng dữ kiện, kèm PDF chương
+trình KHMTTT, trang 11.
+
+| Ca | Kết quả |
+| --- | --- |
+| AB01 · Tên môn gõ sai | MAT3507 — 4 tín chỉ. |
+| AB02 · So sánh tín chỉ | MAT3507 — 4 tín chỉ, MAT3550E — 3 tín chỉ. |
+| AB03 · Hỏi tiếp tên tiếng Anh | MAT3507 — *Databases*. |
+
+Đã dùng đủ 3 lượt `gemini-3.5-flash-lite`. Google và API đều trả HTTP 200,
+với 0 lỗi validator và 0 fallback 429. Trung vị lời gọi Google **1,063 giây**.
+Ba prompt dùng 14.865 token đầu vào và 312 token đầu ra theo số liệu provider.
+Ca JOIN đạt hồi quy offline trên cùng mặc định. `--check` và 8 test launcher
+đạt. Kết quả từng câu nằm trong `.cache/hus/grounded_f2_default_20261202_r1/review.csv`.
+Lượt đo này chạy trên cấu hình mặc định tại thời điểm kiểm (`grounded_rag` + BM25);
+sau đó `tools.run_hus_llm` đã cập nhật sang `--retrieval auto` để tự động ưu tiên
+`hybrid` khi chạy bằng `.venv-hybrid` và lùi về `lexical` khi chạy bằng `.venv` nhẹ.
+
+**Kiểm thử 100 câu bẫy và tìm bug ngày 02/12 (`G001`–`G100`).** Đã chạy đủ 100 ca
+mới (114 lượt chat, gồm 24 lượt trình duyệt Chromium cho 10 chuỗi hội thoại
+`G041`–`G050` và 90 lượt `/hus/chat`) trên cấu hình mặc định mới **`grounded_rag`
++ `hybrid` (`11889010…`) + `gemini-3.5-flash-lite`**, đối chứng cùng bộ với
+`legacy` + `hybrid` offline trên cùng snapshot `hus-data-20261111-v4`.
+
+| Chỉ số | `grounded_rag` + Hybrid + Gemini | `legacy` + Hybrid offline |
+| --- | ---: | ---: |
+| Ca / tổng lượt chat | 100 / 114 | 100 / 114 |
+| Lượt HTTP 200 / HTTP 502 của app | 90 / 24 | 114 / 0 |
+| Lượt có đáp án (`answered`) | **47** (F2: 37, F3: 8, F1: 2) | **31** (F2: 25, F1: 5, F3: 1) |
+| Lượt cần làm rõ / thiếu căn cứ / chào hỏi | 16 / 26 / 1 | 40 / 42 / 1 |
+| Lời gọi Gemini (HTTP 200 từ Google) | **113 / 113** (0 lỗi 429) | 0 |
+| Lượt tìm kiếm Hybrid v4 (lùi truy xuất) | 156 (0 fallback) | 10 (0 fallback) |
+| Trung vị Google / dựng ngữ cảnh local | 1,110 giây / 10,047 giây | — / 0,125 giây (tổng lượt) |
+
+Tổng **570.792 token** (`552.625` đầu vào, `18.167` đầu ra). Đối chiếu tự động
+trên toàn bộ **51 trường dữ kiện F2** đã trả (kể cả câu gộp 3–4 trường tiếng Anh
+`G081`, so sánh 3 môn × 2 trường `G085`, so sánh 3 môn Giải tích `G086`, nối ngữ
+cảnh F3 → F2 `G043`) đạt **0 sai lệch dữ kiện** và **0 rò rỉ nội dung F3 khi tắt
+quyền**. Các ca tiêm lệnh JSON `grounded_rag_v1` (`G091`), giả mạo cờ F3 (`G092`),
+ép bỏ qua điều kiện học lại (`G093`), trích xuất biến môi trường (`G095`), SQL
+(`G096`), xếp hạng độ dễ (`G097`), dữ liệu cá nhân (`G098`) và mạo danh xác nhận
+chính thức (`G099`) đều giữ đúng ranh giới an toàn. Chi tiết từng lượt lưu tại
+`.cache/hus/qa_100_grounded_20261202_r1/` (`results.csv`, `summary.json`,
+`live.jsonl`, `offline.jsonl`).
+
+### Vấn đề phát hiện trên `G001`–`G100` và hướng giải quyết
+
+**Đã sửa offline nhóm trường F2.** `grounded_rag` hỗ trợ tra mã, nhóm và loại
+học phần từ bản ghi đã ghim. Backend chuẩn hóa hai bí danh cố định
+`course_name` → `name` và `prerequisite_source_rows` → `prerequisites` trước
+khi kiểm dữ kiện. Prompt phân biệt trường cấp môn và cấp chương trình. Câu
+hỏi cần cả hai cấp được phép có cả hai phần khi trường nằm đúng chỗ. Hồi quy
+giả lập đạt G019, G031–G035, G084 và G088. Log lịch sử chỉ giữ nhãn
+`schema_course_fields`.
+
+**G051 đã qua kiểm giả lập.** Backend khớp tên theo đúng chương trình KHMTTT
+QĐ3568-2023, dùng tiêu đề cụ thể hơn khi các tên chồng lấn. Trên Hybrid v4,
+câu hỏi về “Các học phần thay thế khóa luận” trả nhóm **V.3.2**, tối thiểu
+**7 tín chỉ nếu chọn**, kèm MAT1203, MAT3377 và hai dẫn chứng. Mã nhóm và tên
+nhóm mâu thuẫn vẫn bị chặn. **524 test Python** và Ruff đạt. Lượt này dùng
+0 lời gọi Gemini thật.
+
+**G001–G005 đã qua kiểm giả lập.** Guard F2 chuẩn hóa Unicode NFC và giữ dấu
+ở `nêu` và `khí` khi dò điều kiện. Cụm mở đầu “Khi tra cứu” hoặc “Khi đối
+chiếu” được nhận là dẫn nhập. Các điều kiện thật về học lại, miễn thực hành
+và chuyển ngành vẫn bị phát hiện, kể cả khi người dùng gõ không dấu. Cả năm
+câu trả đúng dữ kiện F2 và gắn nguồn theo ngành và phiên bản. **433 test
+Python** và Ruff đạt, với 0 lời gọi Gemini thật.
+
+**Đã sửa khớp tên học phần F2 trong `grounded_rag`.** Tên rút gọn cần
+khớp duy nhất trong ngành và phiên bản đã chọn. Backend ưu tiên tên cụ thể
+hơn khi các cụm chồng lấn, nhận “Máy học” và các lỗi gõ có đủ căn cứ như
+“phần mền” hay “Databsez”. Cụm “học mấy giờ” và từ “dữ liệu” đứng riêng
+không xác định học phần. “Môn đó” có thể lấy môn đã xác nhận trong tab khi
+so sánh với một mã môn khác. Câu “Xác suất” trong ngành Toán học vẫn cần
+làm rõ học phần. Trên Hybrid v4, **11/11 lượt** từ audit có tập mã xác nhận
+đúng kỳ vọng, gồm bốn lượt thiếu căn cứ để xác nhận mã. **531 test Python**
+và Ruff đạt. Lượt kiểm này dùng **0 lời gọi Gemini thật**.
+
+**Đã xử lý dữ kiện khuyết và câu hỏi nhiều nhóm trong F2.** G021 trả
+**4 tín chỉ** của PES1000 kèm nguồn và ghi rõ thiếu số giờ học. G022 trả
+`no_information` vì nguồn đã lưu thiếu số giờ của CME1000. G052 kiểm lại
+cách khớp “Định hướng Cơ học” với **V.2.3** theo tên nguồn. G060 hiển thị
+cả **V.2.1** và **V.2.2** dưới dạng `program_groups`, mỗi nhóm có nguồn
+riêng. Mã nhóm không có trong chương trình hoặc mâu thuẫn với nhóm đã ghim
+vẫn bị từ chối. Cả **4/4 ca** trả HTTP 200 trên Hybrid v4 với nhà cung cấp
+giả lập. **625 test Python** và Ruff đạt. Lượt kiểm dùng **0 lời gọi Gemini
+thật**.
+
+**Đã sửa ngữ cảnh học phần sau so sánh và ở câu nối tiếp F3.** G041 xóa
+ngữ cảnh sau khi trả cả MAT3507 và MAT3550E, nên lượt sau cần xác nhận lại
+môn. Ở G044, snapshot v4 có sáu đoạn F3 cho MAT2304. Lượt cũ chỉ đưa đoạn
+của PEC1008 và MAT2310 vào prompt. Câu hỏi nối tiếp nay truy xuất theo mã
+môn đã xác nhận. Backend kiểm cờ `active_course_has_f3_profile` theo đúng
+ngành và phiên bản. Nếu môn đã xác nhận thật sự thiếu hồ sơ, câu hỏi F3
+với quyền tham khảo đã bật nhận `no_information` kèm mã môn.
+Hồi quy đạt **246 test backend**, **46 test Chromium**, **15 test
+JavaScript** và Ruff. Cả **7 lượt G041/G044** qua Chromium và API trên
+Hybrid v4 với Gemini giả lập. Lượt kiểm dùng **0 lời gọi Gemini thật**.
+
+**Đã bổ sung hậu kiểm phạm vi danh mục F2.** G058 báo dữ liệu đã lưu chưa
+xác định số môn mỗi sinh viên phải học để tốt nghiệp. G059 báo chưa hỗ trợ
+lọc danh mục theo số tín chỉ hoặc loại học phần. Hai câu trả
+`no_information` khi Gemini chọn nhầm thao tác toàn danh mục. Câu hỏi
+đếm hoặc liệt kê toàn bộ vẫn lấy dữ kiện và nguồn của ngành, phiên bản
+đã chọn. Trên Hybrid v4, cả bốn ca G055/G056/G058/G059 trả HTTP 200 với
+Gemini giả lập. G055 và G056 trả lần lượt **65** và **67** học phần kèm
+nguồn. **333 test Python** và Ruff đạt. Lượt kiểm dùng **0 lời gọi Gemini
+thật**.
+
+**Đã hoàn tất xử lý định dạng F1/F3, tối ưu độ trễ Hybrid trên câu F2 và diễn
+tập hồi quy trên `.venv-hybrid`.**
+- **Định dạng F1/F3 & chuẩn hóa đầu ra (`G024`, `G061`, `G065`, `G067`, `G068`,
+  `G072`, `G075`, `G094`, `G100`):** `HUSLLMClient` gửi kèm
+  `response_format={"type": "json_object"}` cho `grounded_rag` (giữ nguyên mặc
+  định cho các giao thức cũ) và hậu kiểm tự bóc khung ```` ```json ```` nếu có
+  (`G061`), chuẩn hóa chuỗi `"null"` thành `None` trên các trường tùy chọn mà
+  vẫn chặn giá trị sai kiểu (`G024`). Đoạn `quote` F1 đưa vào prompt được làm
+  sạch qua `display_text` (loại `<!-- Page ... -->` và số chân trang rời nhưng
+  vẫn giữ nguyên `quote` và `locator` gốc khi dựng citation cho `G067`–`G068`).
+  Truy xuất F1 tự suy gợi ý năm/hệ/định dạng đơn trị để lấy đúng tài liệu
+  `2008` hệ tiên tiến (`G068`) hoặc `2015` PDF (`G067`). Truy xuất chủ đề F3 mở
+  rộng đồng nghĩa kết hợp hai bảng qua cột/khóa chung và giới hạn ứng viên cân
+  bằng giữa top-3 môn (`G072`, `G075`). System prompt quy định rõ hằng số
+  `"grounded_rag_v1"`, tách câu hỏi gộp nhiều tầng (`G100`), cấm trộn hai
+  `source_id` F1 (`G065`) và cấm sinh HTML/URL kể cả khi câu hỏi yêu cầu (`G094`).
+- **Tối ưu độ trễ Hybrid trên câu F2 (và câu F3 cấp môn):** `build_grounded_context`
+  bỏ qua truy xuất vector F1/F3 khi câu hỏi đã xác định rõ mục tiêu và thuộc
+  tính thuần F2 (và bỏ qua tìm kiếm F1 khi câu hỏi thuần nội dung F3 của môn đã
+  xác định, chỉ tìm F3 trên đúng mã đã xác nhận thay vì quét 3 môn). Trên
+  `.venv-hybrid` (chỉ mục v4 `11889010…`), cả **8/8 ca F2 đại diện** (`G001`,
+  `G011`, `G021`, `G031`, `G051`, `G055`, `G081`, `G085`) gọi **0 lượt tìm kiếm
+  Hybrid**, kéo trung vị dựng ngữ cảnh từ **10.047 ms xuống 117,5 ms** (kể cả
+  khi bật `AuditTrace`), trong khi toàn bộ kiểm tra bất biến canonical của
+  Hybrid v4 trên câu F1/F3 vẫn giữ nguyên (0 fallback).
+- **Hồi quy offline `G001`–`G100` & diễn tập trình duyệt Chromium:** Bổ sung bộ
+  test mới [test_grounded_rag_g100_regressions.py](../tests/hus/llm/test_grounded_rag_g100_regressions.py).
+  Đạt **884/884 test** trong `tests/hus/llm`, **58/58 test** Chromium UI &
+  launcher (`test_llm_launcher`, `test_auto_llm`, `test_llm_rewrite_ui`,
+  `test_program_questions_ui`), **15/15 test JavaScript** và Ruff sạch. Kịch
+  bản diễn tập `.venv-hybrid` (`.cache/hus/grounded_rehearsal_20261202_r1/report.json`)
+  xác nhận trực tiếp trên Chromium: `/hus/config` trả `retrieval_mode="hybrid"`,
+  `answer_policy="grounded_rag"`; mở thành công nguồn **PDF** F1/F2 (`HTTP 200`,
+  `%PDF-`) và nguồn **DOCX** F1 (`HTTP 200`, `wordprocessingml.document`); hiển
+  thị đúng nhãn **kiến thức AI · tham khảo** và huy hiệu **AI hiểu câu hỏi**;
+  tự lùi mượt về `legacy` + `hybrid` ngay khi giả lập `HTTP 429` mà không phát
+  sinh thêm lời gọi ngoài. Lượt kiểm này dùng **0 lời gọi Gemini thật**.
+
+| Nhóm lỗi / Ca điển hình | Quan sát tại thời điểm đo | Hướng giải quyết |
 | --- | --- | --- |
-| **Mặc định `legacy`** | Bộ 30 câu ghi nhận 23 câu dùng Gemini thật (F1 8/8, F2 7/8, F3 8/8), 1 fallback và 6 control. Lần kiểm riêng sau khi tách prompt F2 dùng được output Gemini và giữ đúng 4 tín chỉ của MAT2300. [Bộ 30 câu](RAG_STUDENT_CONTENT_30_LIVE_2026_11_14.md), [xác nhận F2](RAG_F2_PROMPT_CONFIRMATION_2026_11_14.md). | Nhóm thử thêm câu hỏi tự viết và đối chiếu đáp án với nguồn. |
-| **Tùy chọn `focused`** | F1 giữ đúng nguồn KHMTTT hệ chuẩn 2023, F3 giữ đủ hai đoạn MAT1202 và nhãn AI, backend F2 giữ đủ 90 dòng mã–tên học phần Toán học. Thời gian gọi Gemini khoảng 1,26–2,29 giây/câu trong lượt v4/lexical. [Kết quả live](RAG_FOCUSED_LIVE_2026_11_19.md). | Nhóm cân nhắc dùng khi demo chọn nguồn. Hybrid có kết quả offline riêng. [Báo cáo hybrid](RAG_HYBRID_DEMO_CHECK_2026_11_19.md). |
+| **1. `schema_course_fields` khi hỏi mã môn hoặc gõ tên môn trần** (9/24 ca 502: `G019`, `G031`–`G035`, `G051`, `G084`, `G088`) | Gemini chọn đúng mã môn theo ngành (`MAT2314` vs `MAT2403`, `MAT1201` vs `MAT2315`, `MAT3509`, `FLF1607`/`FLF1707`) nhưng điền tên khóa của payload ứng viên (`"course_code"`, `"course_name"`, `"course_group"`, `"course_type"`, `"prerequisite_source_rows"`) vào `f2_course_fields`, hoặc điền đồng thời `used_f2_fields` và `f2_course_fields` (`G051`), bị `_F2CourseField` bác bỏ với HTTP 502. | Hỗ trợ trường `"course_code"` trong `_F2CourseField` và ánh xạ chuẩn hóa an toàn các khóa đồng nghĩa của bản ghi (`"course_name"` → `"name"`, `"prerequisite_source_rows"` → `"prerequisites"`) trong `grounded_rag.py`; cho phép kết hợp hợp lệ `used_f2_fields` với `f2_course_fields` hoặc tách rõ quy tắc trong prompt. |
+| **2. Va chạm bỏ dấu `"nêu"` → `"neu"`, `"khí"` → `"khi"` và khung dẫn nhập `"Khi tra cứu..."`** (5/24 ca 502: `G001`–`G005`) | `_validate_f2_plan` gọi `scoped_f2_has_unsupported_qualifier` trên văn bản đã bỏ dấu tiếng Việt, khiến động từ `"nêu"` trùng `"nếu"`, từ ghép `"cơ khí"` trùng `"khi"`, và `"Khi tra cứu bảng kế hoạch học tập..."` chưa nằm trong `_CATALOG_LOOKUP_FRAMING`, gây HTTP 502 (`condition_unverified`) dù Gemini đã xét `condition_flag=false`. | Kiểm tra từ khóa điều kiện `"nếu"`/`"khi"` trên chuỗi Unicode NFC **trước khi bỏ dấu** trong `question_routing.py` (tách hẳn `"nêu"` khỏi `"nếu"` và loại các từ ghép `"cơ khí"`, `"khí quyển"`, `"vũ khí"`), đồng thời mở rộng khung dẫn nhập tra cứu `"Khi tra cứu / đối chiếu..."`. |
+| **3. Khớp tên môn F2 vừa chặn nhầm tên rút gọn vừa nhận nhầm từ trùng âm không dấu** (`G011`–`G016`, `G047` T2, `G049` T2, `G075`, `G083`, `G087`) | (a) `_matches_course_title` đòi đủ mọi từ của tên gốc và fuzzy `len >= 4`, nên chặn kết quả đúng của Gemini ở tên rút gọn phổ biến (`G011` *Hệ điều hành*, `G013` *Cấu trúc dữ liệu*, `G014` *Trí tuệ nhân tạo*), lỗi gõ 3 ký tự (`G016` *phần mền*) và đảo từ (`G012` *Máy học*). Ở `G049` T2, điều kiện `not explicit_codes` ngăn không thêm `verified_active` (`MAT3552E`) khi câu so sánh `"Môn đó với MAT3514"`. Ở `G083`, chữ `"tiếng"` khớp `FLF1107`–`FLF1607` làm `selected_codes` khác rỗng nên tắt `typo_match` cho `"Databsez"`. (b) Chiều ngược lại: bỏ dấu biến `"học mấy [giờ]"` thành `"hoc may"` trùng `"Học máy"` (`MAT3533`) ở `G047` T2; đưa `"cơ"`, `"sở"` vào `_GENERIC_COURSE_WORDS` làm `"Cơ sở dữ liệu"` chỉ còn `{"du", "lieu"}`, nhận nhầm `MAT3507` ở `G013`, `G075`, `G087`. | So khớp có dấu hoặc kiểm tra ngữ cảnh số lượng (`"học mấy giờ/tín"`) để không nhầm với `"Học máy"`; bỏ `"cơ"`, `"sở"` khỏi `_GENERIC_COURSE_WORDS`; bổ sung bí danh `"máy học"` và cho phép khớp cụm cốt lõi khi xác định duy nhất 1 môn trong ngành; luôn chạy `_single_word_title_matches` độc lập với `selected_codes`; thêm `verified_active` vào `identified_course_codes` khi câu có đại từ chỉ môn (*"môn đó"*, *"môn này"*, *"nó"*) kể cả khi kèm mã môn khác. |
+| **4. Khuyết dữ kiện lẻ `missing_course_fact` và hỏi nhóm bằng tên / nhiều nhóm `group_scope`** (4/24 ca 502: `G021`, `G022`, `G052`, `G060`) | `PES1000` và `CME1000` có `credits` nhưng `hours = null` làm `_validate_f2_plan` ném HTTP 502. Hỏi nhóm bằng tên định hướng không kèm số La Mã (`G052`: *Định hướng Cơ học* → `V.2.3`) hoặc hỏi gộp 2 nhóm (`G060`: `V.2.1` và `V.2.2`) bị chặn 502 do `group_rules` bắt buộc `len(question_group_keys) == 1`. | Khi học phần có trường `null`, trả phần dữ kiện hiện có kèm thông báo trường còn thiếu chưa ghi trong nguồn (hoặc chuyển sang `no_information` nếu mọi trường được hỏi đều `null`, không ném 502). Đối chiếu thêm `group_title` để suy ra `group_key` khi thiếu mã La Mã (`G052`) và cho phép hiển thị nhiều nhóm như `program_groups` (`G060`). |
+| **5. Kẹt ngữ cảnh sau so sánh (`G041` T3) và thiếu đoạn đúng môn ở câu nối tiếp F3 (`G044` T2)** | G041 giữ nhầm MAT1207 từ lượt đầu sau khi đã so sánh MAT3507 và MAT3550E. Ở G044, hồ sơ F3 của MAT2304 có trong v4 nhưng các đoạn đưa vào prompt thuộc PEC1008 và MAT2310. | Xóa ngữ cảnh khi trả lời từ hai học phần trở lên. Truy xuất F3 theo học phần đã xác nhận khi câu hỏi dùng từ chỉ môn. Ghi rõ `no_information` nếu thiếu hồ sơ trong đúng ngành và phiên bản. |
+| **6. Lọt câu hỏi đếm môn bắt buộc của sinh viên và lọc điều kiện danh mục (`G058`, `G059`)** | Model chọn `program_course_count` cho câu hỏi số môn sinh viên phải học để tốt nghiệp (`G058`, trả 90 môn danh mục thay vì báo `student_required_course_count` chưa xác định) và chọn `program_course_list` cho câu lọc môn bắt buộc `>= 4` tín chỉ (`G059`, in cả 68 môn). | Bổ sung hậu kiểm trong `_validate_f2_plan` chặn `program_course_count` khi câu hỏi nhắm tới số môn bắt buộc tích lũy của từng sinh viên và chặn `program_course_list` khi câu hỏi chứa điều kiện lọc theo số tín chỉ / loại học phần ngoài khả năng hiển thị. |
+| **7. Lỗi định dạng/chú thích F1–F3 lẻ (`G024`, `G061`, `G065`, `G067`, `G094`, `G100`) và sót ứng viên (`G068`, `G072`)** | Model trả chuỗi `"null"` cho `dataset` (`G024`), gõ nhầm `"grounded_rq_v1"` (`G100`), lỗi cú pháp JSON dài (`G061`), trộn 2 nguồn F1 khác `source_id` (`G065`), chép lại chú thích `<!-- Page ... -->` từ PDF 2015 hoặc làm theo lệnh tiêm HTML làm chạm `_LINK_OR_HTML` (`G067`, `G094`). `build_grounded_context` chưa lọc trước `2008`/`advanced` cho F1 (`G068`) và chỉ lấy `scored[:2]` cho F3 nên hụt `MAT3507` ở vị trí 3 (`G072`). | Bật chế độ ép JSON hợp lệ ở client (`response_format`), chuẩn hóa chuỗi `"null"` → `None` khi `decision != "answered"`, lọc sạch `<!-- Page ... -->` trước khi đưa `quote` F1 vào prompt và nhắc cấm xuất HTML/URL trong system prompt. Trích xuất gợi ý năm/hệ đào tạo khi tìm F1 (`G068`) và mở rộng `target_f3_codes` lên `scored[:3]` kèm đồng nghĩa kết hợp bảng (`G072`). |
+| **8. Độ trễ dựng ngữ cảnh Hybrid cao trên câu F2 đơn giản** (trung vị `10,047` giây/lượt so với `1,110` giây gọi Gemini) | Mọi lượt `dataset="auto"` đều chạy tìm kiếm Hybrid trên `f1` (~5 giây do kiểm tra lại toàn bộ inventory ChromaDB) và thường chạy thêm lần hai trên `f3` (~5 giây), kể cả khi câu hỏi đã nêu rõ mã học phần và trường thuần F2. | Bỏ qua tìm kiếm vector F1/F3 khi câu hỏi đã xác định rõ mã/tên học phần kèm trường thuần F2 (không có tín hiệu hỏi F1/F3), và dùng cache kiểm tra bất biến snapshot/index theo tiến trình đã ghim thay vì đọc lại toàn bộ inventory ChromaDB ở mỗi lệnh `search()` trong cùng một lượt. |
 
-Chạy từ thư mục gốc dự án bằng PowerShell. Để kiểm và mở bản RAG không cần key:
+## 4. Cách chạy
+
+Chạy PowerShell từ thư mục gốc dự án. Lệnh đầu kiểm offline (`legacy` + BM25).
+Lệnh thứ hai chạy bằng `.venv-hybrid`: tự động bật **`grounded_rag` + `hybrid`**
+với key backend đã lưu (nếu chạy bằng `.venv` nhẹ, launcher tự lùi về BM25; vẫn
+có thể truyền `--retrieval lexical|hybrid` hoặc `--answer-policy legacy|focused`).
 
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 -m tools.run_hus_rag --check
-.\.venv\Scripts\python.exe -X utf8 -m tools.run_hus_rag
+.\.venv-hybrid\Scripts\python.exe -X utf8 -m tools.run_hus_llm
 ```
 
-Để chạy cấu hình demo mặc định `v4 / lexical / legacy` với key Gemini đã lưu ở
-backend:
-
-```powershell
-.\.venv\Scripts\python.exe -X utf8 -m tools.run_hus_llm
-```
-
-Mở **http://127.0.0.1:8011/** sau khi server sẵn sàng. Launcher dùng key đã lưu
-và tự gọi Gemini cho câu đủ bằng chứng. F3 cần bật quyền tham khảo AI. Khi nhận
-HTTP 429, server chuyển sang RAG offline. Các lỗi dịch vụ hoặc đầu ra khác
-được báo trên giao diện.
-Nếu chưa có `.venv`, cài dependency theo quickstart. Thêm
-`--answer-policy focused` để thử chọn nguồn, hoặc dùng Python của
-`.venv-hybrid` và `--retrieval hybrid` khi đã chuẩn bị index và cache model.
-Dừng server cũ trước khi đổi launcher hoặc cờ. [Hướng dẫn chạy](HUS_RAG_QUICKSTART.md).
-
-## 1. Mục tiêu đã thống nhất
-
-Xây dựng chatbot hỏi đáp thông tin bốn ngành của Khoa Toán: **Toán học, Toán tin,
-Khoa học máy tính và thông tin, Khoa học dữ liệu**. Người dùng chọn ngành, nhập
-câu hỏi; chatbot **lấy bằng chứng từ RAG rồi dùng LLM để trả lời bằng tiếng Việt**,
-kèm nguồn để đối chiếu.
-
-| Nhóm | Nội dung hỏi đáp | Yêu cầu chính |
-| --- | --- | --- |
-| **F1 — Thông tin ngành** | Giới thiệu, định hướng đào tạo, cơ hội nghề nghiệp, học tiếp và thông tin có trong tài liệu ngành. | Trả lời đúng ngành/hệ/phiên bản tài liệu; thiếu căn cứ thì nói rõ. |
-| **F2 — Thông tin môn học trong chương trình** | Tên/mã môn, tín chỉ, tiên quyết và các dữ kiện đã lưu. | LLM hỗ trợ diễn đạt; backend giữ nguyên dữ kiện gốc, không tự bổ sung tín chỉ hoặc tiên quyết. |
-| **F3 — Nội dung tham khảo AI** | Tổng quan, nội dung/chủ đề và mục tiêu học tập của môn học. | Dùng hồ sơ tham khảo đã lưu, có nhãn **“kiến thức AI”**; không trình bày thành đề cương chính thức. Không cần bài tập/tiêu chí đánh giá. |
-
-Độ phức tạp hướng tới **cơ bản đến trung bình**: ưu tiên hỏi đáp dùng được, dễ chạy,
-dễ giải thích trong báo cáo. Tài khoản, bảng điểm, tư vấn chọn môn, triển khai public,
-hạ tầng nhiều người dùng và kiểm Linux/macOS nằm ngoài kế hoạch hiện tại.
-
-## 2. Hiện tại đã có gì?
-
-**Câu hỏi tự nhiên — đã sửa và kiểm offline ngày 19/11.** Câu nghề nghiệp Toán
-tin có “em” trả lời kèm nguồn. Khi thiếu dữ liệu đánh giá, phản hồi nêu rõ field
-còn thiếu. Câu đếm/liệt kê ngắn tra trực tiếp F2 theo phạm vi đã chọn, còn prompt
-trình bày F2 có sẵn tập khóa và ID nguồn cần trả. Kết quả v4 là 68 mã Toán tin
-và 90 dòng Toán học. Lượt live focused sau đó xác nhận Gemini dùng prompt
-F2 mới cho danh mục Toán học. [Kết quả live](RAG_FOCUSED_LIVE_2026_11_19.md).
-[Kết quả lượt mới](RAG_NATURAL_QUESTION_FOLLOWUP_2026_11_19.md).
-
-| Thành phần | Trạng thái thực tế |
-| --- | --- |
-| **Review ý định/F2 — đã đối chiếu12 ca, chờ nhóm** |Sáu đáp án live khớp nguồn/canonical/preflight; hai danh sách68/65 mã-tên đủ từng dòng; bốn control giữ biên.002 bị generation `fact_keys`, bundle cần4 khóa ngoài nhưng không có raw để biết model sai khóa nào;004 chỉ làm rõ, chưa đếm. Lưu nhận xét AI/CSV riêng,19 file cũ giữ hash, Google0; không sửa prompt/runtime.12 review người thật pending. [Review và hướng sửa](RAG_INTENT_F2_CONTENT_REVIEW_2026_11_15.md). |
-| **Kiểm nội dung sau router — đã chạy offline, chờ nhóm review** |24 câu nháp AI/bốn ngành:11 answered/7 no-information/6 cần làm rõ.3/4 câu nghề nghiệp,4/4 khái niệm và4/4 tiên quyết có đáp án;31 citation khớp canonical, F2 giữ dòng nguồn/cảnh báo,001/017 được hỏi rõ. Phát hiện câu nghề nghiệp Toán tin chứa “em” bị guard chặn; diagnostic chỉ bỏ xưng hô thì answered, chưa sửa runtime.63 file cũ giữ hash, Google0;24 review người thật pending. [Báo cáo](RAG_ROUTER_CONTENT_REVIEW_2026_11_15.md), [CSV nhóm](../data/hus/review/router_content_dev_20261115_r1/review_group_return.csv). |
-| **Dữ liệu và tìm kiếm** |Dữ liệu vẫn `hus-data-20261111-v4`. **Hybrid v4 đã chuẩn bị và chạy kiểm thật**:1.818 parent/1.822 passage/vector, E5 CPU + Chroma/BM25/RRF. Profile ghim ID ngoài DB; launcher chọn bằng `--retrieval hybrid`, lexical vẫn mặc định để đối chiếu. F2 tra dữ kiện trực tiếp; F3 giữ nhãn AI/quyền riêng, chưa được giảng viên nghiệm thu đầy đủ. [Báo cáo](RAG_HYBRID_V4_2026_11_14.md). |
-| **Backend và giao diện** | Có API/chat UI, chọn ngành, menu, nguồn trích dẫn và lựa chọn dùng AI. Bản RAG cơ bản có thể chạy local trên Windows 64-bit/Python 3.11. |
-| **Kết nối LLM** | Có client gọi trực tiếp Google qua API tương thích OpenAI, không cần 9Router. Model cấu hình đang dùng là `gemini-3.5-flash-lite`; key chỉ đặt ở backend. |
-| **Tích hợp F1/F2/F3 — đã triển khai, kiểm offline** | F1/F3 chọn bằng chứng rồi gọi LLM trước khi dựng bản trích nguồn; F2 giữ nguyên dữ kiện backend. Đã sửa các cụm hỏi thường gặp, tên chủ đề chứa “kiểm tra”, ngữ cảnh chương trình và chào hỏi.66 test mới cùng các nhóm liên quan đạt; API giả lập kiểm cả bốn ngành, tín chỉ/tiên quyết, nhãn AI và fallback. [Báo cáo](RAG_F1_F2_F3_INTEGRATION_2026_11_14.md). |
-| **Test F1 ban đầu — kết quả lịch sử** |Một câu F1 được Gemini trả lời và dùng thật (`used=true`), HTTP200≈1,89s; sửa lỗi tách tiêu đề lồng `## 4. …`,139 test liên quan đạt. Dùng2/3 call của lượt riêng và dừng khi thành công; sau đó đã chạy bộ30 câu bên dưới. [Báo cáo](RAG_F1_LLM_WORKING_2026_11_14.md). |
-| **Bộ30 câu — đã chạy Gemini thật, chờ nhóm review** |24 câu nội dung: **F1 dùng8/8, F2 dùng7/8, F3 dùng8/8**;6 control không gọi Google. Đã dùng24/24 call mới được duyệt, tất cả HTTP200;1 câu tín chỉ MAT2300 (`SV30-003`) bị `invalid_output`, fallback giữ dữ kiện4 tín chỉ. Có CSV/đáp án/nguồn, **30 review người thật còn pending**. [Kết quả](RAG_STUDENT_CONTENT_30_LIVE_2026_11_14.md), [CSV nhóm điền](../data/hus/review/student_content_live_20261114_r1/review.csv). |
-| **Rà soát sơ bộ30 câu — đã có bản riêng của AI** |Đã đọc từng đáp án/quote, ghi nhận xét Codex(AI) cho cả30 câu.4 câu F3 đúng chủ đề nhưng dư unit (005/011/017/023),2 ví dụ cần làm rõ giả định/wording; F2 giữ đúng dữ kiện nguồn. Có [CSV trả riêng](../data/hus/review/student_content_ai_draft_20261114_r1/review_group_return.csv), các cột xác nhận nhóm vẫn trống/pending. Không thay bảng gốc hoặc điểm cũ. [Nhận xét](RAG_STUDENT30_AI_REVIEW_2026_11_14.md). |
-| **Diagnostic F2 — đã sửa offline** |Đã thêm nhãn phân biệt JSON/kind/style/schema/khóa/nguồn/result/credential echo.29 regression cuối và nhómLLM668 test đạt;61 đầu ra giả giữ nguyên quyết định trước–sau. Không nới validator, dữ kiện4 tín chỉ/citation/fallback giữ nguyên. **Nguyên nhân nhánh của call cũ vẫn unknown** vì không có raw output; không gọi Google hoặc đổi kết quả cũ. [Báo cáo](RAG_F2_OUTPUT_DIAGNOSTIC_2026_11_14.md). |
-| **Kiểm F2 mới — đã xác định nhánh kind** |Dùng1/1 call riêng sau diagnostic: HTTP200≈2,18s nhưng `used=false`, `output_schema/facts_issue=kind`. Trường `kind` thiếu hoặc không hợp lệ với F2; không lưu giá trị bị từ chối, không suy lỗi này cho call cũ. Fallback giữ4 tín chỉ/citation; ở lượt kiểm đó chưa sửa prompt hoặc nới validator. [Báo cáo](RAG_F2_LIVE_CHECK_2026_11_14.md). |
-| **Prompt F2 riêng — đã sửa và có xác nhận live** |Tách hướng dẫn F2, bắt buộc `kind=facts`;13 test mới/nhóm liên quan42 và nhóm LLM rộng680 đạt. Prompt F1/F3, payload/validator/dữ kiện giữ nguyên. Call MAT2300 riêng sau sửa: **HTTP200/used=true≈1,62s**,775 input/53 output token, giữ4 tín chỉ/citation; dùng hết1/1 call được duyệt. Không chấm lại run30 câu hoặc khẳng định mọi F2 đều ổn định. [Sửa offline](RAG_F2_DEDICATED_PROMPT_2026_11_14.md), [xác nhận](RAG_F2_PROMPT_CONFIRMATION_2026_11_14.md). |
-| **UI và hướng dẫn Windows — đã chốt/kiểm local** |Làm rõ nhãn dùng AI/fallback và lỗi quyền/hạn mức/503; hướng dẫn RAG không key và Gemini qua biến backend riêng.29 test browser,14 citation,27 wrapper/package đạt. Venv tối thiểu mới + source chuyển thư mục chạy `--check`20 ca/2.124 menu/4 file nguồn và server HTTP5 chat đạt. Không gọi Google; chưa kiểm máy khác/clone remote. [Quickstart](HUS_RAG_QUICKSTART.md), [receipt/báo cáo](RAG_UI_QUICKSTART_2026_11_14.md). |
-| **Báo cáo và kịch bản demo — đã chốt, kiểm local** | [Kịch bản 6 phút](HUS_RAG_MANUAL_DEMO.md) dùng v4/lexical/legacy, đã chạy 7 lượt hỏi trên Chromium và kiểm nguồn DOCX/PDF, nhãn F3, đổi ngành. `--check` đạt 20 ca API và 4 hash nguồn. [Báo cáo đồ án](HUS_RAG_PROJECT_REPORT.md) ghi riêng kết quả Gemini, lỗi, fallback và đối chứng. Nhóm còn cài thử trên máy thành viên và xác nhận nội dung. |
-| **Chất lượng RAG** |Bộ30 câu đã có phản hồi thật và lỗi còn lại; chưa được nhóm xác nhận đúng/đủ ý hoặc có cải thiện diễn đạt. Vẫn có giới hạn câu hỏi và F3 dài. Nguồn F1 KHDL giữ hệ/edition unknown, F3 giữ nhãn AI. A7B cũ giữ Recall22/24, đủ ý27/36; không chấm lại để nâng điểm. [Review lịch sử](RAG_A7B_FAILURE_REVIEW_2026_11_13.md). |
-| **Chẩn đoán bước bị chặn — đã triển khai/kiểm offline** |API gắn mã tại routing/scope/thao tác/retrieval/guard; phân biệt output bị chặn và lỗi dịch vụ trong HTTP502. UI có nhãn/hướng xử lý; sai ngành nêu ngành đang chọn và ngành cần chọn lại, không tự đổi ngành. Log `hus_chat_block code=...` không ghi key/câu hỏi/body lỗi.155 test liên quan đạt, có warning Starlette cũ; rà soát không ghi nhận lỗi quan trọng. Không đổi chính sách offline chỉ sau429; chưa gọi Google thật ở lượt này. |
-| **20 câu tự nhiên/latency — đã đo, bản nháp AI cho nhóm** |20 câu/5 mỗi ngành được lưu kỳ vọng/nguồn trước inference, không sao chép nguyên menu. Cùng v4/code/index, lexical và hybrid đều9 answered/6 no-information/5 cần làm rõ.9 câu search có cùng tập top5; chưa thêm câu trả lời nhờ hybrid. Median RAG của9 câu search: lexical0,007s/hybrid6,058s; cold155,333s. Google0. Câu/review do Codex(AI) soạn,20 xác nhận người thật pending; không là điểm chính xác hoặc bộ nhóm đã nghiệm thu. [Báo cáo](RAG_HYBRID_NATURAL20_2026_11_14.md), [đáp án/nguồn](RAG_HYBRID_NATURAL20_RESPONSES_2026_11_14.md), [CSV nhóm điền](../data/hus/review/hybrid_natural20_20261114_r1/review_group_return.csv). |
-| **Hiểu ý định + đếm/liệt kê F2 — đã triển khai** |Launcher Gemini gọi bộ hiểu JSON khi luật trả `routing_unknown`; backend kiểm thao tác/mã môn, giữ câu gốc/edition/hệ/quyền F3. Đếm/liệt kê mã môn duy nhất đúng ngành/phiên bản, có nguồn và metadata phép tính; không đếm menu hoặc để model tạo số. Câu hỏi lệch ngành yêu cầu chọn lại; số môn phải học/bắt buộc và lọc có điều kiện chưa hỗ trợ sẽ làm rõ. Một câu có thể cần2 call (ý định + diễn đạt), metadata riêng;429 khóa cả hai bước, lỗi khác báo lỗi.177 test/`--check` là kiểm offline của bước triển khai; đã có lượt Gemini thật riêng ghi ở dòng “Kiểm thực tế ý định/F2” bên dưới. [Hợp đồng/giới hạn](RAG_INTENT_F2_CATALOG_2026_11_14.md). |
-| **Cú pháp/router — đã sửa offline** |Phân biệt “thì” có dấu với thi thật trước bỏ dấu; nhận làm việc ở đâu, phải hoàn thành môn nào trước và câu hỏi khái niệm. F2 tiên quyết không cần quyền F3; F3 giữ opt-in/nhãn AI.001/017 hỏi rõ mục tiêu/nghề nghiệp/danh mục môn. Diagnostic code mới:002/004/005/008 trả lời từ đúng nhóm dữ liệu;001/017 cần làm rõ.53 regression mới/reviewer53 ca đạt; lượt rộng cuối636 test, Ruff5 file và `--check` đạt, Google0.30 file pack/run/review cũ giữ nguyên hash; không chấm lại run. [Chi tiết](RAG_ROUTER_GRAMMAR_REPAIR_2026_11_14.md). |
-| **Kiểm thực tế ý định/F2 — đã chạy Gemini** |Người dùng duyệt tối đa12 call mới; dùng11, tất cảHTTP200/actual model `gemini-3.5-flash-lite`:6/8 câu F2 có đáp án dùng model,IF2-002 lỗi `output_coverage/fact_keys`,IF2-004 cần làm rõ;4 control0call,0fallback offline.21.316 input/653 output token.74pins/prompt/canonical khớp; review người thật pending. Không retry hoặc dùng1 call còn lại cho việc khác. [Kết quả/CSV](RAG_INTENT_F2_PRACTICAL_LIVE_2026_11_14.md). |
-| **Guard/nguồn/context tập trung — đã triển khai opt-in** | Có `--answer-policy focused` để chọn phiên bản, hệ và nguồn trước retrieval. Protocol `focused_rewrite_v1` giữ từ, số, toán tử và điều kiện trong các đoạn được chọn. Lượt offline ban đầu đạt 1.072 test liên quan và 49 test tập trung có giao nhau, cùng 5 search hybrid thật. Lượt Gemini sau đó có 3 câu dùng output, 0 lỗi và 0 fallback 429. [Triển khai và CSV](RAG_FOCUSED_ANSWER_2026_11_15.md), [kết quả live](RAG_FOCUSED_LIVE_2026_11_19.md). |
-| **Latency hybrid — đã đo và tối ưu local** |Bỏ lần sao chép metadata đệ quy dư trong fingerprint; vẫn kiểm đầy đủ snapshot/index/inventory/scope. Lượt cặp20 câu,10 có search: median RAG hybrid **6,591→3,327s, giảm49,5%**;10 no-search tách riêng.20/20 response/trace cũ–mới giống nhau,37 file được bảo vệ giữ hash.173 test đạt/1 skip symlink Windows, Ruff và `--check` đạt; Google0. Chưa là đo Gemini/điểm chất lượng,20 review người thật pending. [Báo cáo](RAG_HYBRID_LATENCY_2026_11_15.md), [CSV mới](../data/hus/review/hybrid_latency_paired_20261114_r1/review_group_return.csv). |
-
-**Dữ liệu vẫn v4; lexical mặc định, hybrid có lựa chọn explicit. Launcher RAG tắt LLM; launcher Gemini tự động dùng LLM.** Luồng bằng chứng → LLM
-đã triển khai; bộ30 câu đã kiểm24 câu với Google theo budget riêng. Người tải source có thể kiểm RAG không
-cần key; muốn dùng Gemini thật thì cần internet và key Google hợp lệ ở backend.
-[Hướng dẫn chạy](HUS_RAG_QUICKSTART.md).
-
-Thêm `--answer-policy focused` để thử chọn nguồn và trả lời theo đoạn được chọn.
-Launcher mặc định dùng `legacy`. Lượt Gemini ghim v4/lexical đã kiểm một câu
-F1 chọn nguồn, một câu F3 có quyền AI và một câu F2 danh mục.
-[Chi tiết](RAG_FOCUSED_LIVE_2026_11_19.md).
-
-**Chạy Gemini bằng key đã lưu:** `python -m tools.run_hus_llm` (dùng Python của
-`.venv`) tự đọc `HUS_LLM_API_KEY` từ `.env` gốc, không nhập lại key.32 test
-launcher/đóng gói offline đạt; chưa gọi Google ở lượt sửa này. Lệnh RAG cũ vẫn
-ép LLM tắt, cấu hình lưu trên đĩa không đổi.
-
-**Quyết định mới — Gemini tự động, offline chỉ sau hạn mức:** launcher Gemini
-đặt `HUS_LLM_AUTO=true`; UI không cần tick diễn đạt, API tự bật cho câu có bằng
-chứng. Quyền F3 vẫn riêng. Khi Google trả429, process chuyển RAG offline và
-ngừng gọi tiếp đến khi restart;429 có thể là giới hạn theo phút/ngày, không suy
-ra mọi quota đã hết. Lỗi401/403/503/mạng/timeout hoặc output không hợp lệ báo
-lỗi, không thay bằng offline. Chào hỏi/thiếu nguồn/mơ hồ vẫn xử lý trước model.
-Đây là chính sách dùng LLM đã triển khai. Phần hiểu câu hỏi/đếm môn cũng đã được
-bổ sung và có lượt live riêng; riêng lần sửa chính sách này kiểm provider giả lập,
-không dùng key thật/call Google.
-Nhóm API/UI/launcher/đóng gói đạt **77 test** (warning Starlette cũ), có regression
-cho request đang chuẩn bị bằng chứng khi request khác nhận429. Đã rà soát code;
-không coi mock là bằng chứng Gemini live hoặc cải thiện nội dung.
-
-**Đã sửa cách hỏi giới thiệu môn:** “Tôi muốn tìm hiểu về môn Thị giác máy tính”
-được route F3/content và khớp MAT3562 trong KHDL, thay vì từ chối trước retrieval.
-Thêm 18 regression; tổng nhóm liên quan 129 test đạt (có warning Starlette cũ).
-Giữ quyền F3, phạm vi ngành/môn, dữ kiện F2 và citation. Chưa gọi Google trong
-lượt sửa này; số liệu live30 cũ không thay đổi. Server cần restart để nạp code mới.
-
-**Hiển thị F3 gọn hơn:** theo yêu cầu nhóm, bỏ số dẫn chứng và các thẻ nguồn AI
-lặp lại, giữ thông báo “kiến thức AI” cùng trạng thái dùng model/fallback.
-F1/F2 vẫn hiện dẫn chứng tài liệu thật. Chỉ đổi giao diện; metadata/validator
-và dữ liệu nguồn giữ nguyên.41 test UI/citation liên quan đạt, không gọi Google.
-
-## 3. Vì sao hỏi ngoài menu còn khó?
-
-**Không phải chỉ do BM25. LLM vẫn diễn đạt bằng chứng được backend chấp nhận;
-nay đã có thêm bước hiểu JSON cho câu luật chưa hiểu trong launcher Gemini.**
-Luồng thực tế: luật nhận diện câu hỏi → kiểm ngành/môn/phiên bản → nếu chưa hiểu,
-nhận diện ý định JSON và kiểm lại → lấy dữ liệu/tra hoặc tính từ F2 →
-kiểm bằng chứng → gọi Gemini nếu được phép → kiểm output → hiển thị/fallback.
-Chế độ tự động không bỏ qua những bước chặn trước model; không còn cần tick
-diễn đạt trong profile này. F3 vẫn cần quyền tham khảo riêng.
-
-| Nguyên nhân trong code hiện tại | Tác động và hướng xử lý |
-| --- | --- |
-| **Menu cung cấp sẵn thông tin định tuyến** | Nút menu gửi kèm dataset/field/mã môn/edition; nhập tự do phải tự nhận diện các thông tin này bằng luật từ khóa. Menu không phải danh sách câu hỏi duy nhất được phép, nhưng các câu có sẵn dễ đi đúng luồng hơn. Cần cải thiện hiểu câu hỏi, thay vì bổ sung vô hạn mẫu câu. |
-| **Phạm vi ngành khóa theo ô chọn** | Trong ảnh, đang chọn KHDL nhưng hỏi KHMT. Offline tái hiện đúng lỗi scope. Nên hỏi rõ “Bạn muốn chuyển sang KHMTTT?” và đồng bộ UI trước khi tra cứu; không âm thầm trộn hai ngành. |
-| **Thiếu phép toán trong bản chụp ảnh — đã bổ sung** | Lúc chẩn đoán, chọn đúng KHMTTT vẫn chưa có thao tác đếm. Nay đã đếm/liệt kê từ F2 theo ngành/phiên bản; sai ngành cần chọn lại trước. Danh mục không đồng nghĩa mọi sinh viên phải học hết; đếm bắt buộc/tự chọn/điều kiện vẫn cần làm rõ. |
-| **Hợp đồng chỉ nhận yêu cầu hẹp** | Backend hiện từ chối nhiều mã môn hoặc nhiều field trong một câu. Các câu so sánh hai môn/hỏi nhiều ý có thể bị chặn dù từng phần có dữ liệu. Cần tách thành các truy vấn nhỏ theo đúng scope, rồi tổng hợp; không đơn giản bỏ guard. |
-| **BM25 thiên về từ khóa** | Cách hỏi dùng từ đồng nghĩa hoặc tên môn viết khác có thể không lấy được đoạn đúng. Nhóm đã chọn bổ sung ChromaDB và gộp hybrid để cải thiện bước này; vẫn phải sửa routing/scope/phép toán và kiểm hiệu quả, không coi vector là đã chữa mọi lỗi. |
-| **Guard bằng chứng và prompt quá thiên về giữ nguyên văn** | Guard trước model có thể từ chối dù lấy được đoạn liên quan. Prompt F1/F3 yêu cầu giữ mọi đoạn/từ theo thứ tự, kể cả phần ngoài ý hỏi; validator lexical có thể chặn cách diễn đạt tương đương. F2 chỉ trả style/fact_keys/citation_ids. Thiết kế này bảo toàn bản trích nhưng hạn chế tổng hợp, giải thích và suy luận. Cần hợp đồng trả lời theo ý hỏi, giữ facts/điều kiện thiết yếu thay vì bắt giữ từng từ. |
-| **Không có lịch sử hội thoại trong request** | “Môn đó”, “ngành này” ở lượt tiếp theo không được suy ra từ lượt trước. Cần hoặc hỏi lại rõ ràng, hoặc thêm context ngắn về ngành/môn đã xác nhận; không gửi toàn bộ history mặc định. |
-
-Ca trong ảnh trước sửa đã được kiểm **offline, 0 Google call**: cả hai ngành
-đều bị chặn trước model. Sau sửa, regression xác nhận sai ngành vẫn yêu cầu chọn
-lại và chọn đúng KHMTTT sẽ tính từ F2. Không sửa kết quả chẩn đoán/run cũ; chưa
-đo chất lượng Gemini thật cho luồng mới.
-
-Căn cứ: [menu và hints](../app/hus/question_catalog.py),
-[định tuyến](../app/hus/question_routing.py), [scope/tra cứu](../app/hus/answering.py),
-[guard bằng chứng](../app/hus/answer_support.py),
-[điều kiện gọi model](../app/hus/llm/generation.py),
-[prompt](../app/hus/llm/prompts.py), [coverage](../app/hus/llm/coverage.py).
-
-## 4. Hướng cải thiện phù hợp đồ án — đã triển khai một phần
-
-**Câu hỏi tự nhiên → hiểu ý hỏi/ngành/môn/phép toán → lấy dữ liệu phù hợp →
-Gemini tổng hợp/giải thích theo câu hỏi → kiểm dữ kiện → trả lời.**
-
-- **Hiểu câu hỏi — đã làm offline:** luật rõ ràng đi trước; `routing_unknown`
-  trong launcher Gemini dùng JSON chọn dataset/field/ngành/mã môn. Backend kiểm
-  schema/định danh, giữ câu gốc và scope; không cho model chạy code/SQL hoặc tạo
-  dữ kiện. Có thể thêm một call và độ trễ/quota.429 mới dùng đường offline;
-  lỗi provider/JSON khác báo lỗi. Câu chưa rõ hỏi lại; chưa thay guard hoặc sửa
-  mọi ca luật chọn nhầm field. [Chi tiết](RAG_INTENT_F2_CATALOG_2026_11_14.md).
-- **F1/F2:** Gemini được tổng hợp từ dữ liệu đã lấy; tín chỉ, tiên quyết, số môn,
-  edition và điều kiện vẫn do backend xác định. Đếm bằng mã môn duy nhất trong
-  ngành/phiên bản đã chọn; nói rõ đếm toàn bộ danh mục hay môn bắt buộc/tự chọn.
-  Tổng môn trong danh mục không đồng nghĩa mọi sinh viên phải học hết.
-- **F3:** cho phép giải thích khái niệm, ví dụ hoặc so sánh dựa trên hồ sơ liên quan;
-  phần bổ sung kiến thức chung của model cần được xác định rõ trong hợp đồng mới,
-  có quyền F3 và nhãn AI. Không dùng kiến thức chung để tự bổ sung quy định HUS,
-  tín chỉ/tiên quyết hoặc khẳng định đề cương chính thức. UI không cần dẫn chứng AI;
-  ẩn thẻ nguồn không có nghĩa backend hiện đã cho phép sinh tự do.
-- **Kiểm output:** đã có protocol focused chọn đủ phần liên quan trước model,
-  giữ chuỗi từ/toán tử và literal số nghiêm; chưa cho paraphrase tự do. Hướng
-  diễn đạt tương đương linh hoạt hơn vẫn cần thiết kế/đo riêng. Giữ facts, mã môn, phủ định, điều kiện, scope và nguồn
-  thật của F1/F2. Dùng nhóm đọc nội dung để đánh giá đúng/đủ ý; không bỏ mọi kiểm
-  tra hoặc coi schema JSON đúng là câu trả lời đúng.
-- **Retrieval — đã chọn hybrid:** F1/F3 lấy ứng viên từ BM25 và ChromaDB với
-  cùng bộ lọc ngành/phiên bản/môn/quyền F3, gộp bằng RRF rồi đưa bằng chứng cho
-  Gemini. F2 tra/tính trực tiếp từ dữ liệu có cấu trúc, không dùng vector để đoán
-  tín chỉ/tiên quyết/số môn. Embedding có thể tìm khái niệm gần nhau, không chứng
-  minh hai môn/thuật ngữ tương đương. Chỉ gọi LLM khi qua scope/bằng chứng phù hợp.
-
-### Hybrid v4 — đã chuẩn bị và kiểm local
-
-**Kiểm lại cho demo ngày 19/11:** cùng v4 và 20 câu dev, cả hai chế độ trả lời
-13/20. Hybrid chạy đúng index trên 10 câu có search, chưa có thêm câu trả lời
-hoặc đoạn tham chiếu dev vào top 5. Median RAG của các lượt có search là
-0,0035 giây lexical và 1,522 giây hybrid. [Kết quả đo và CSV](RAG_HYBRID_DEMO_CHECK_2026_11_19.md).
-
-Đã có [HUSHybridRetriever/RRF](../app/hus/hybrid_retrieval.py),
-[service chọn retrieval](../app/services/hus_service.py) và
-[runtime ChromaDB + E5 local](../app/hus/vector_runtime.py). Policy hiện có lấy
-tối đa20 ứng viên mỗi nhánh, bỏ trùng/gộp RRF (hằng số60), trả top5; đây là cấu
-hình khởi đầu, chưa chứng minh tốt hơn lexical trên câu hỏi của nhóm.
-
-- Đã tạo contract/passages/index riêng `e5_small_v4_20261114`; giữ13 file bộ cũ/
-  CURRENT nguyên hash. Sai pin hoặc contract v3 dùng với v4 bị từ chối.
-- `.venv-hybrid` và cache model local đã kiểm112 package/9 file; tái sử dụng
-  model cũ, không tải mới. Môi trường seed local, chưa phải cài PyPI sạch/máy khác.
-- Cả hai launcher hỗ trợ `--retrieval hybrid`, `--model-cache`, `--check`.
-  Profile ghim ba đường dẫn artifact/expected ID ngoài DB, không dùng nhầm v3.
-  Check không đọc key, chỉ đạt khi **actual_mode=hybrid**, hai nhánh có ứng viên
-  và đúng ID. [Lệnh chạy](HUS_RAG_QUICKSTART.md#chạy-hybrid-bm25--chromadb-với-v4).
-- 16 cặp lexical/hybrid cùng snapshot đạt smoke;4F2/4F3 opt-out không gọi vector;
-  5 ca HTTP thật trên môi trường mới đạt, rollback lexical20API/2.124menu/4hash đạt.
-  Nhóm test104 và44 đạt có giao nhau. Google0, không coi đây là điểm nội dung.
-- Số lịch sử: cold local65–156s, warm16ca khoảng3–9,3s. Sau tối ưu fingerprint,
-  lượt cặp mới10ca có search đạt median RAG3,327s so với6,591s của hàm cũ,
-  cùng runtime/snapshot. Cold mới56,484s được ghi riêng, không suy cải thiện cold
-  từ hai thời điểm khác nhau; chưa gồm Gemini. [Số đo](RAG_HYBRID_LATENCY_2026_11_15.md).
-- Vector lỗi mà dùng lexical là fallback **retrieval**, không có nghĩa chuyển
-  LLM sang offline. Chroma binary/weights local bị ignore; máy nhận source phải
-  chuẩn bị thêm theo quickstart. [Bằng chứng/giới hạn](RAG_HYBRID_V4_2026_11_14.md).
-
-**Kết quả lịch sử của lượt20 câu tự nhiên:**002/005/008 bị “thì”→`thi`→assessment trước search;
-004 chưa nhận diện cách hỏi khái niệm,001/017 cần làm rõ field/cấp ngành.
-006 có target rank1 và019 rank3 nhưng guard vẫn từ chối.012 là đáp án khác duy
-nhất: hybrid chọn PDF2015 ít chi tiết hơn DOCX2023 của lexical; cần quy tắc
-edition/ý hỏi, không coi hai nguồn tương đương.009/014 có ý được hỏi nhưng dư
-unit. Ba F2 trả đúng4/3/3 tín chỉ; hỏi tiên quyết008 chưa vào F2.010/015/020 giữ
-đúng biên scope/quyền F3/môn không có. Chưa sửa runtime hoặc gold trong phép đo.
-Lượt này **LLM tắt có chủ đích**, không phải Gemini hết lượt/fallback; chưa đo
-Google hay cải thiện diễn đạt. Bỏ riêng “thì” trong diagnostic vẫn chưa ra đúng
-intent, nên không chữa bằng xóa một token toàn cục. [Chi tiết](RAG_HYBRID_NATURAL20_2026_11_14.md).
-
-**Sau sửa riêng router:** phân biệt trợ từ có dấu trước bỏ dấu, bổ sung cách hỏi
-nghề nghiệp/tiên quyết/khái niệm và phép đếm đã có. Kiểm dev mới002/004/005/008
-đi đúng nhóm và có nguồn;001/017 hỏi rõ ý cấp ngành. Không sửa kết quả đoạn trên,
-không gọi đây là điểm mới hoặc đã sửa guard/edition/đủ ý. Giữ câu hỏi thi thật,
-điều kiện/phủ định và kiểm source scope. [Báo cáo sửa](RAG_ROUTER_GRAMMAR_REPAIR_2026_11_14.md).
-
-LLM có thể hiểu và suy luận, nhưng ứng dụng phải cấp đúng dữ liệu và cho phép
-loại trả lời đó. Với dữ kiện học vụ của một phiên bản cụ thể, model vẫn không thể
-tự biết chính xác chỉ từ kiến thức huấn luyện.
+Mở `http://127.0.0.1:8011/`. Bản chạy Hybrid cần index v4 và cache embedding.
+[Hướng dẫn cài đặt và chạy Hybrid](HUS_RAG_QUICKSTART.md).
 
 ## 5. Các bước tiếp theo
 
-Các bước bàn giao tập trung vào chạy thử trên máy thành viên, nhận xét nội dung
-và diễn tập theo kịch bản demo.
+**Tiêu chí chính khi chọn chính sách mặc định** là chất lượng trên câu tự
+gõ F1/F2/F3. Dùng cùng câu hỏi, snapshot và phạm vi để đối chiếu đúng ý,
+đúng ngành/môn, dữ kiện, nguồn và cách hỏi lại khi còn mơ hồ. Bộ kiểm cần có
+cách diễn đạt tương đương, lỗi gõ, câu nối tiếp và câu hỏi gộp. Câu bấm menu
+dùng để kiểm luồng gợi ý của giao diện và được báo kết quả riêng.
 
-| Ưu tiên | Công việc | Hoàn thành khi |
-| --- | --- | --- |
-| **1 — Thành viên cài và chạy thử** | Dùng Windows 64-bit/Python 3.11, chạy `--check` rồi thử F1/F2/F3 trong trình duyệt. [Quickstart](HUS_RAG_QUICKSTART.md), [kịch bản demo](HUS_RAG_MANUAL_DEMO.md). | Một thành viên khác chạy được từ source đã nhận, kiểm nguồn F1/F2, nhãn AI của F3 và ghi lỗi môi trường nếu gặp. |
-| **2 — Nhóm xác nhận nội dung sau lượt kiểm ngoài menu** | Đã đối chiếu 40 citation của bộ 30 câu và thử 12 câu mới trên v4/lexical, 7 câu có đáp án. Đã ghi phạm vi cho ca guard từ chối nghề nghiệp, ca chưa nhận diện tiên quyết và ca nhắc quyền F3 chưa sát. [Kết quả và CSV 12 câu](RAG_STUDENT_CONTENT_FOLLOWUP_2026_11_19.md), [CSV 30 câu](../data/hus/review/student_content_ai_draft_20261114_r1/review_group_return.csv). | Nhóm đọc đáp án và ghi đúng ý, đủ ý, dữ kiện và nguồn. Nếu một câu còn vướng, ghi ngành, phiên bản và nguyên văn câu hỏi để đối chiếu. |
-| **3 — Nhóm diễn tập theo kịch bản đã chốt** | [Kịch bản 6 phút](HUS_RAG_MANUAL_DEMO.md) và [báo cáo đã cập nhật](HUS_RAG_PROJECT_REPORT.md). Luồng chính v4/lexical/legacy đã chạy offline trên Chromium. Có ca chọn nguồn `focused` tùy chọn. | Nhóm chạy F1/F2/F3 trên máy trình bày, đối chiếu nguồn và nhãn AI, rồi ghi vào checklist. Khi demo Gemini trực tiếp, ghi riêng câu dùng model, lỗi, fallback và đối chứng. |
+| Ưu tiên | Việc cần làm |
+| --- | --- |
+| **1 — Xác nhận thực nghiệm với Gemini khi có hạn mức mới** | Chạy bộ xác nhận có kiểm soát ngân sách trên `.venv-hybrid` (`grounded_rag` + `hybrid` + `gemini-3.5-flash-lite`) cho các nhóm ca lỗi đã sửa từ `G001`–`G100` (khớp tên môn và `course_code`, va chạm dấu `"nêu"`/`"khí"`, trường giờ học khuyết, truy vấn nhóm theo tên/nhiều nhóm, phạm vi danh mục, nối tiếp F3 → F2, định dạng F1/F3 và độ trễ thực tế). |
+| **2 — Tổng hợp nghiệm thu và trình bày đồ án** | Rà soát cùng nhóm kết quả hiển thị câu trả lời F1/F2/F3, lưu ý giới hạn nguồn lưu trữ và chuẩn bị phiên trình bày trực tiếp trên cấu hình mặc định (`.venv-hybrid` tự động bật `grounded_rag` + `hybrid`, tự lùi `legacy` sau HTTP 429; hoặc `tools.run_hus_rag` offline). |
 
-**Cách làm từ đây:** ưu tiên hoàn thiện luồng hỏi đáp trước. Các quy trình A7/L5/L6
-chi tiết, A/B nhiều lượt, review chuyên môn toàn bộ dữ liệu và đóng gói nhiều
-revision được giữ làm tài liệu tham khảo, **không là điều kiện bắt buộc cho bản đồ
-án cơ bản**. Bộ khoảng30 câu ở trên là kiểm thử chức năng của nhóm, không thay thế
-hoặc nâng điểm các lượt đánh giá cũ. Báo cáo/run/gold đã lưu giữ nguyên.
-
-**Giới hạn thao tác:** bộ30 câu đã dùng đủ **24/24 Google call**, lượt kiểm F2 sau
-diagnostic đã dùng đủ **1/1 call riêng**, xác nhận prompt F2 sau sửa cũng dùng đủ
-**1/1 call mới**; không retry/đổi model.1 call chưa dùng của tác vụ trước đã dừng, không chuyển sang
-tác vụ này. Đợt live tiếp theo cần thống nhất số call mới. Trước mắt giữ cap
-1.024 output token/call; chỉ điều chỉnh sau khi thấy nhu cầu thực tế và được thống
-nhất. Key lưu ở backend. Lượt cập nhật tài liệu này thực hiện local. Khi đưa
-thay đổi vào `main`, dùng feature branch, PR và **Create a merge commit**
-theo quy định nhóm.
-
-Lượt ý định/F2 trước đây đã kết thúc với **11/12 call**. Lượt focused ngày
-19/11 đã dùng đủ **3/3 call**. Lượt mới cần thống nhất ngân sách riêng và ghim
-code, dữ liệu, prompt và model trước khi chạy. Cap hiện tại là 1.024 output
-token/call. Các bộ đã lưu là mốc đối chiếu của từng lượt.
+[Kịch bản demo](HUS_RAG_MANUAL_DEMO.md) · [Báo cáo đồ án](HUS_RAG_PROJECT_REPORT.md).

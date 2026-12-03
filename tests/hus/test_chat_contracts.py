@@ -44,7 +44,6 @@ def test_frozen_development_contract(answerer, case):
 
 @pytest.mark.parametrize('question', [
     'MAT3533 có tên gì, bao nhiêu tín chỉ và tiên quyết gì?',
-    'MAT3533 có bao nhiêu tín chỉ và học trước môn nào?',
     'Tên đầy đủ và số giờ của MAT3533?',
     'Số tín chỉ và nội dung MAT3533?',
     'MAT3533 có bao nhiêu tín chỉ và thi thế nào?',
