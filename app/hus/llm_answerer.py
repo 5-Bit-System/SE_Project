@@ -288,7 +288,17 @@ def generate_grounded_answer(
         return None
 
     try:
-        bundle = answerer.retrieve_context(request, top_k=5)
+        precomputed_hits = getattr(answer, "_retrieved_hits", None) if answer is not None else None
+        precomputed_dataset = getattr(answer, "_retrieved_dataset", None) if answer is not None else None
+        if precomputed_hits is not None:
+            bundle = answerer.retrieve_context(
+                request,
+                top_k=5,
+                precomputed_hits=precomputed_hits,
+                precomputed_dataset=precomputed_dataset,
+            )
+        else:
+            bundle = answerer.retrieve_context(request, top_k=5)
     except Exception as exc:
         LOGGER.warning("Context retrieval failed for LLM generation: %s", exc)
         return None

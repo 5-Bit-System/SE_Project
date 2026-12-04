@@ -3,7 +3,7 @@
 from typing import Any, Literal
 import re
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 from urllib.parse import urlsplit
 
 HUSMajor = Literal["mathematics", "mathematics_informatics", "computer_science", "data_science"]
@@ -118,6 +118,8 @@ class HUSAnswer(BaseModel):
     release_sha256: str | None = None
     generated_reference_allowed: bool = False
     diagnostic: HUSDiagnostic | None = Field(default=None, exclude_if=lambda value: value is None)
+    _retrieved_hits: tuple[Any, ...] | None = PrivateAttr(default=None)
+    _retrieved_dataset: str | None = PrivateAttr(default=None)
 
 class HUSRetrievedChunk(BaseModel):
     rank: int = Field(ge=1)

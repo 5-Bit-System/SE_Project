@@ -108,9 +108,14 @@ class HUSPreparedAnswer:
 
     evidence: HUSAnswer
     render_reply: Callable[[], str]
+    retrieved_hits: tuple[Any, ...] | None = None
+    retrieved_dataset: str | None = None
 
     def materialize(self) -> HUSAnswer:
-        return self.evidence.model_copy(update={'reply': self.render_reply()})
+        result = self.evidence.model_copy(update={'reply': self.render_reply()})
+        result._retrieved_hits = self.retrieved_hits
+        result._retrieved_dataset = self.retrieved_dataset
+        return result
 
 
 class HUSAnswerer:
@@ -132,13 +137,18 @@ class HUSAnswerer:
         selected = self._answer(request)
         if isinstance(selected, HUSPreparedAnswer):
             answer, render = selected.evidence, selected.render_reply
+            retrieved_hits, retrieved_dataset = selected.retrieved_hits, selected.retrieved_dataset
         else:
             answer, render = selected, lambda: selected.reply
+            if answer.dataset == "f2" and answer.status == "answered":
+                retrieved_hits, retrieved_dataset = (), "f2"
+            else:
+                retrieved_hits, retrieved_dataset = None, None
         identity = self.data.release_identity
         evidence = answer.model_copy(update={"release_id": identity["release_id"],
                                             "release_sha256": identity["release_sha256"],
                                             "generated_reference_allowed": request.allow_generated_reference})
-        return HUSPreparedAnswer(evidence, render)
+        return HUSPreparedAnswer(evidence, render, retrieved_hits=retrieved_hits, retrieved_dataset=retrieved_dataset)
 
     def _answer(self, request: HUSQuestion) -> HUSAnswer | HUSPreparedAnswer:
         dataset, field = self.route_question(request.question)
@@ -279,6 +289,7 @@ class HUSAnswerer:
             hits = self.retriever.search(f"{query} {code}", dataset=dataset, major=request.major,
                 version=request.version, course_code=code, field=field, program_variant=variant,
                 allow_generated=request.allow_generated_reference, top_k=5)
+        raw_hits = tuple(hits)
         retrieved_any = bool(hits)
 
         def source_catalog():
@@ -319,7 +330,7 @@ class HUSAnswerer:
 
         evidence = HUSAnswer(reply='', status="answered", dataset=dataset, major=request.major,
                              version=request.version, citations=citations, warnings=warnings)
-        return HUSPreparedAnswer(evidence, render_reply)
+        return HUSPreparedAnswer(evidence, render_reply, retrieved_hits=raw_hits, retrieved_dataset=dataset)
 
     def _matched_courses_with_aliases(self, request: HUSQuestion) -> tuple[set[str], set[str]]:
         """Match exact scoped course names and abbreviations longest-first alongside major aliases."""
@@ -560,7 +571,14 @@ class HUSAnswerer:
         return HUSAnswer(reply=reply, status="answered", dataset="f2", major=request.major,
                          version=request.version, facts=facts, citations=citations, warnings=warnings)
 
-    def retrieve_context(self, request: HUSQuestion, *, top_k: int = 5) -> HUSRetrievalBundle:
+    def retrieve_context(
+        self,
+        request: HUSQuestion,
+        *,
+        top_k: int = 5,
+        precomputed_hits: tuple[Any, ...] | None = None,
+        precomputed_dataset: str | None = None,
+    ) -> HUSRetrievalBundle:
         """Retrieve ranked Top-K evidence chunks alongside structured F2 facts and intent metadata."""
         if type(top_k) is not int or not 1 <= top_k <= 20:
             raise ValueError("top_k must be an integer between 1 and 20")
@@ -767,7 +785,12 @@ class HUSAnswerer:
                 structured_data["program"] = program_summary
 
         top_k_chunks: list[HUSRetrievedChunk] = []
-        if intent_source != "none":
+        skip_f2_chunk_search = (
+            precomputed_dataset == "f2"
+            and dataset == "f2"
+            and not request.allow_generated_reference
+        )
+        if intent_source != "none" and not skip_f2_chunk_search:
             if dataset == "f3" and request.allow_generated_reference:
                 search_dataset = "f3"
                 search_field = field if field in {"content", "objectives", "suggested_assessment"} else None
@@ -795,17 +818,20 @@ class HUSAnswerer:
                 else request.question
             )
             retriever_top_k = top_k if isinstance(self.retriever, HUSRAGRetriever) else 5
-            base_hits = self.retriever.search(
-                search_query,
-                dataset=search_dataset,
-                major=request.major,
-                version=chunk_version,
-                course_code=chunk_course,
-                field=search_field,
-                program_variant=request.program_variant,
-                top_k=retriever_top_k,
-                allow_generated=request.allow_generated_reference,
-            )
+            if precomputed_hits is not None and precomputed_dataset == search_dataset:
+                base_hits = precomputed_hits
+            else:
+                base_hits = self.retriever.search(
+                    search_query,
+                    dataset=search_dataset,
+                    major=request.major,
+                    version=chunk_version,
+                    course_code=chunk_course,
+                    field=search_field,
+                    program_variant=request.program_variant,
+                    top_k=retriever_top_k,
+                    allow_generated=request.allow_generated_reference,
+                )
             primary_candidates = self.data.chunks(
                 search_dataset,
                 major=request.major,
