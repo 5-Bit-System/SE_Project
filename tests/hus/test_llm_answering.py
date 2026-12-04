@@ -650,3 +650,54 @@ def test_prerequisite_enrichment_with_prerequisites(answerer, monkeypatch):
 
     assert "MAT2505" in prompt_str
     assert "Lập trình cơ bản" in prompt_str
+
+
+@pytest.mark.parametrize(
+    "question,allow_gen,expected_searches",
+    [
+        ("Giới thiệu ngành", False, 1),
+        ("Nội dung MAT3533?", True, 1),
+        ("MAT3533 có bao nhiêu tín chỉ?", False, 0),
+    ],
+)
+def test_chat_with_gemini_avoids_double_retrieval(
+    answerer, monkeypatch, question, allow_gen, expected_searches
+):
+    """Verify chat() with Gemini enabled runs retriever.search() at most once (no double retrieval)."""
+    search_calls = 0
+    original_search = answerer.retriever.search
+
+    def counting_search(*args, **kwargs):
+        nonlocal search_calls
+        search_calls += 1
+        return original_search(*args, **kwargs)
+
+    monkeypatch.setattr(answerer.retriever, "search", counting_search)
+    monkeypatch.setattr(
+        "app.hus.llm_answerer.call_gemini_llm",
+        lambda prompt, **kwargs: "Phản hồi kiểm thử từ Gemini [1].",
+    )
+    monkeypatch.setattr(
+        "app.hus.llm_answerer.get_settings",
+        lambda: SimpleNamespace(
+            hus_rag_llm_enabled=True,
+            gemini_api_key="mock-valid-key",
+            hus_rag_llm_model="gemini-3.5-flash-lite",
+            gemini_base_url="",
+            gemini_model="gemini-3.5-flash-lite",
+            recommendation_llm_enabled=True,
+        ),
+    )
+
+    req = HUSQuestion(
+        question=question,
+        major="data_science",
+        version="QD3569-2023",
+        allow_generated_reference=allow_gen,
+        allow_llm_rewrite=True,
+    )
+    res = chat(req, answerer)
+    assert res.mode == "hus_rag"
+    assert res.generation_mode == "grounded_llm"
+    assert search_calls == expected_searches
+
