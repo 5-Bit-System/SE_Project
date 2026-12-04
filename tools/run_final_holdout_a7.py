@@ -60,9 +60,9 @@ def _load_holdout_data() -> HUSRAGData:
 
 
 def run_a7_evaluation():
-    from app.hus.workspace_answering import WorkspaceAnswerer
+    from app.hus.answering import HUSAnswerer
 
-    answerer = WorkspaceAnswerer(_load_holdout_data())
+    answerer = HUSAnswerer(_load_holdout_data())
     questions = load_jsonl(PACK_DIR / "questions.jsonl")
     gold_items = {g["question_id"]: g for g in load_jsonl(PACK_DIR / "gold.jsonl")}
     evidence_items = {e["evidence_id"]: e for e in load_jsonl(PACK_DIR / "evidence.jsonl")}

@@ -38,7 +38,7 @@ REQUEST_WORDS = frozenset(_tokens(
     "kết hợp ba xây dựng dùng nhằm làm kiến thức chủ đề nội dung gồm các phần "
     "gợi ý đề xuất tham khảo mức do AI sinh đồng ý cho phép bật quyền nhớ rõ nguồn gốc "
     "cũng và hay hoặc chưa chính đủ riêng với còn của về tại đến một hai ba "
-    "mà như sẽ ghi nhé sao xong nhắc tục chuyên "
+    "mà như sẽ ghi nhé sao xong nhắc tục chuyên khung kỳ tiết bảng rồi ngoài tập coi đạt "
     + " ".join(FIELD_LABELS.values()))) | STOP_WORDS
 
 
@@ -357,6 +357,8 @@ def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
     neutral.update(_tokens(" ".join(extra_neutral)))
     for hit in hits:
         neutral.update(_tokens(hit.chunk.metadata.get("course_name", "")))
+    if hits and all(hit.chunk.dataset == "f3" for hit in hits):
+        neutral.update(("day", "cot", "loi", "chuong", "trong", "tam"))
     specific = set(_tokens(query)) - neutral
     # These are factual qualifications even though their individual words can
     # occur in ordinary requests to enumerate programs or describe a degree.

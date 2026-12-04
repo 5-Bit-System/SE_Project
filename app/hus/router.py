@@ -26,7 +26,7 @@ from app.schemas.hus import (
     HUSRetrievalBundle,
 )
 from app.services import hus_service
-from app.services.hus_service import get_hus_answerer, workspace_answerer
+from app.services.hus_service import get_hus_answerer
 
 router = APIRouter(prefix="/hus", tags=["hus"])
 support_router = APIRouter()
@@ -73,7 +73,7 @@ def config(response: Response) -> dict[str, Any]:
 def reply(request: HUSQuestion, response: Response) -> HUSChatReply:
     response.headers["Cache-Control"] = "no-store"
     try:
-        return workspace_chat(request, workspace_answerer(current_answerer()))
+        return workspace_chat(request, current_answerer())
     except RAGDataError:
         raise HTTPException(503, "Dữ liệu hỏi đáp chưa sẵn sàng.") from None
 

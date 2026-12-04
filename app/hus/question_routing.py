@@ -364,6 +364,8 @@ def requested_course_fields(question: str) -> tuple[str, ...]:
         active = _prerequisite_text(clauses) if field == "prerequisites" else text
         if field == "content":
             active = " ".join(content_parts)
+            active = re.sub(r"\bnoi dung (?:ai|do ai|tham khao|sinh)\b", " ", active)
+            active = re.sub(r"\bcho phep dung noi dung\b", " ", active)
         if field == 'suggested_assessment':
             active = _assessment_text(active)
         if field == 'name':
@@ -393,7 +395,8 @@ SCOPED_CATALOG_LIST = re.compile(
     r'(?:liet ke (?:(?:tat ca|toan bo) )?(?:cac )?|(?:toan bo )?danh sach )'
     + CATALOG_OBJECT + CATALOG_REQUEST_SUFFIX)
 CAREER_TERMS = ("nghe nghiep", "viec lam", "lam nghe", "sau tot nghiep", "ra truong",
-                "lam o dau", "lam viec", "noi lam viec", "cong viec", "vi tri", "nghien cuu phat trien")
+                "lam o dau", "lam viec", "noi lam viec", "cong viec", "vi tri",
+                "nghien cuu phat trien", "nghien cuu va phat trien", "co hoi lam")
 FURTHER_STUDY_TERMS = ("hoc tiep", "sau dai hoc", "hoc len", "cao hoc", "nghien cuu sinh", "hoc cao hon")
 FURTHER_STUDY_HEADINGS = ('kha nang hoc tap nang cao', 'kha nang hoc tap va nang cao',
                          'hoc tap nang cao sau tot nghiep', 'hoc tap nang cao sau khi tot nghiep')
@@ -513,6 +516,8 @@ def question_intent(question: str) -> tuple[str | None, str | None]:
     if has(text, *COURSE_FIELD_TERMS["content"]) or (course and concept_requested(question)):
         if not course and has(text, 'chuong trinh', 'ctdt'):
             return 'f1', 'introduction'
+        return "f3", "content"
+    if course and course_overview_requested(text):
         return "f3", "content"
     if any(COURSE_OVERVIEW.match(clause) for clause in clauses):
         return 'f3', 'content'
