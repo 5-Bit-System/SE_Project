@@ -25,8 +25,6 @@ class HUSQuestion(BaseModel):
                    "program_course_count", "program_course_list"] | None = None
     group_key: str | None = Field(default=None, max_length=32, pattern=r"^[IVX]+(?:\.[0-9]+)*$")
     program_variant: str | None = Field(default=None, min_length=1, max_length=80)
-    source_id: str | None = Field(default=None, min_length=1, max_length=200,
-                                 pattern=r'^[A-Za-z0-9_:.-]+$', exclude_if=lambda value: value is None)
     allow_generated_reference: bool = Field(default=False, strict=True)
     allow_llm_rewrite: bool = Field(default=False, strict=True, exclude_if=lambda value: value is False)
 
@@ -107,15 +105,6 @@ class HUSDiagnostic(BaseModel):
                                     exclude_if=lambda value: value is None)
 
 
-class HUSSourceChoice(BaseModel):
-    model_config = ConfigDict(extra='forbid', frozen=True)
-    source_id: str
-    version: str
-    program_variant: str | None
-    label: str
-    review_status: str
-
-
 class HUSAnswer(BaseModel):
     reply: str
     status: Literal["answered", "no_information", "needs_clarification"]
@@ -129,8 +118,6 @@ class HUSAnswer(BaseModel):
     release_sha256: str | None = None
     generated_reference_allowed: bool = False
     diagnostic: HUSDiagnostic | None = Field(default=None, exclude_if=lambda value: value is None)
-    source_choices: list[HUSSourceChoice] = Field(default_factory=list, exclude_if=lambda value: not value)
-    focus_plan: str | None = Field(default=None, exclude=True)
 
 class HUSRetrievedChunk(BaseModel):
     rank: int = Field(ge=1)
