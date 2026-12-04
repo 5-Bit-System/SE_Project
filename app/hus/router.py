@@ -30,7 +30,6 @@ from app.services import hus_service
 from app.services.hus_service import get_hus_answerer
 
 router = APIRouter(prefix="/hus", tags=["hus"])
-support_router = APIRouter()
 
 LABELS: dict[str, str] = {
     "mathematics": "Toán học",
@@ -91,7 +90,7 @@ async def _resolve_account_id(request: Request) -> str:
     return str(principal["account_id"])
 
 
-@support_router.get("/chat/history", response_model=HUSChatHistoryResponse)
+@router.get("/chat/history", response_model=HUSChatHistoryResponse)
 async def get_chat_history(
     request: Request,
     response: Response,
@@ -107,7 +106,7 @@ async def get_chat_history(
         raise HTTPException(400, detail=str(exc)) from exc
 
 
-@support_router.post("/chat/history")
+@router.post("/chat/history")
 async def append_chat_history(
     payload: HUSChatHistoryAppend,
     request: Request,
@@ -126,7 +125,7 @@ async def append_chat_history(
         raise HTTPException(400, detail=str(exc)) from exc
 
 
-@support_router.delete("/chat/history")
+@router.delete("/chat/history")
 async def delete_chat_history(
     request: Request,
     response: Response,
@@ -142,7 +141,7 @@ async def delete_chat_history(
 
 
 
-@support_router.post("/retrieve", response_model=HUSRetrievalBundle)
+@router.post("/retrieve", response_model=HUSRetrievalBundle)
 def retrieve(
     request: HUSQuestion,
     response: Response,
@@ -178,6 +177,3 @@ def source(
     page: int | None = Query(default=None, ge=1),
 ) -> Response:
     return source_response(request, current_answerer().citation_resolver.assets, source_id, page)
-
-
-router.include_router(support_router)
