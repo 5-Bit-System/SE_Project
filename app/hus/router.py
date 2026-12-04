@@ -12,8 +12,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from app.hus import chat_history_repository
-from app.hus.chat import HUSChatReply, workspace_chat
-from app.hus.llm.config import llm_rewrite_available
+from app.hus.chat import HUSChatReply, chat
+from app.hus.llm_answerer import is_llm_available
 from app.hus.question_catalog import question_catalog
 from app.hus.rag_loader import RAGDataError
 from app.hus.source_response import source_response
@@ -41,9 +41,6 @@ LABELS: dict[str, str] = {
 
 def current_answerer():
     try:
-        demo_mod = sys.modules.get("app.hus.demo")
-        if demo_mod and getattr(demo_mod, "get_hus_answerer", None) not in (None, get_hus_answerer):
-            return demo_mod.get_hus_answerer()
         hus_api_mod = sys.modules.get("app.api.hus")
         if hus_api_mod and getattr(hus_api_mod, "get_hus_answerer", None) not in (None, get_hus_answerer):
             return hus_api_mod.get_hus_answerer()
@@ -65,7 +62,7 @@ def config(response: Response) -> dict[str, Any]:
     return {
         "majors": [{"id": major, "label": LABELS[major], "version": version} for major, version in scopes],
         **answerer.data.release_identity,
-        "llm_rewrite_available": llm_rewrite_available(),
+        "llm_rewrite_available": is_llm_available(),
     }
 
 
@@ -73,7 +70,7 @@ def config(response: Response) -> dict[str, Any]:
 def reply(request: HUSQuestion, response: Response) -> HUSChatReply:
     response.headers["Cache-Control"] = "no-store"
     try:
-        return workspace_chat(request, current_answerer())
+        return chat(request, current_answerer())
     except RAGDataError:
         raise HTTPException(503, "Dữ liệu hỏi đáp chưa sẵn sàng.") from None
 

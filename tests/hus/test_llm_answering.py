@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app.hus.chat import workspace_chat as chat
+from app.hus.chat import chat
 from app.hus.llm_answerer import _redact_key, call_gemini_llm, generate_grounded_answer
 from app.schemas.hus import HUSCitation, HUSQuestion
 from app.services.hus_service import get_hus_answerer
