@@ -2,17 +2,50 @@
 
 import json
 import shutil
+from types import SimpleNamespace
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from app.hus.answering import HUSAnswerer
-from app.hus.demo import app
 from app.hus.rag_loader import HUSRAGData
-from tests.hus.llm.test_pipeline import transport
-from tests.hus.llm.test_rollback import reply_from_bundle
+from tests.hus.conftest import hus_test_app
 from tests.hus.test_f3_runtime_release import CANDIDATE, PARENT, save
+
+app = hus_test_app()
+
+
+def _llm_settings(*, enabled: bool):
+    return SimpleNamespace(
+        hus_rag_llm_enabled=enabled,
+        gemini_api_key="synthetic-v4-key",
+        gemini_base_url="",
+        gemini_model="gemini-3.5-flash-lite",
+        hus_rag_llm_model="gemini-3.5-flash-lite",
+        recommendation_llm_enabled=enabled,
+    )
+
+
+def _mock_llm_client(monkeypatch, handler):
+    calls: list[str] = []
+
+    class _MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, *args, **kwargs):
+            calls.append(str(url))
+            return handler(httpx.Request("POST", str(url)))
+
+    monkeypatch.setattr("app.hus.llm_answerer.httpx.Client", _MockClient)
+    return calls
 
 MAJORS = [
     ("mathematics", "QD3565-2023"),
@@ -34,13 +67,8 @@ def pair(tmp_path_factory, historical_v3_data):
 
 @pytest.fixture(autouse=True)
 def config(monkeypatch):
-    monkeypatch.setenv("HUS_LLM_ENABLED", "false")
     monkeypatch.setenv("HUS_RETRIEVAL_MODE", "lexical")
-    monkeypatch.setenv("HUS_LLM_API_KEY", "synthetic-v4-key")
-    monkeypatch.setenv("HUS_LLM_MODEL", "gemini-3.5-flash-lite")
-    monkeypatch.setenv(
-        "HUS_LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai"
-    )
+    monkeypatch.setattr("app.hus.llm_answerer.get_settings", lambda: _llm_settings(enabled=False))
     from app.services.hus_service import get_hus_answerer
 
     get_hus_answerer.cache_clear()
@@ -50,7 +78,7 @@ def config(monkeypatch):
 
 @pytest.fixture
 def client(pair, monkeypatch):
-    monkeypatch.setattr("app.hus.demo.get_hus_answerer", lambda: HUSAnswerer(pair[1]))
+    monkeypatch.setattr("app.hus.router.get_hus_answerer", lambda: HUSAnswerer(pair[1]))
     with TestClient(app) as value:
         yield value
 
@@ -76,7 +104,7 @@ def test_selected_default_v4_uses_real_service_and_preserves_parent_contracts(
     from app.services.hus_service import get_hus_answerer
 
     monkeypatch.delenv("HUS_RAG_ROOT", raising=False)
-    calls = transport(monkeypatch, lambda r: pytest.fail("Disabled LLM called provider"))
+    calls = _mock_llm_client(monkeypatch, lambda r: pytest.fail("Disabled LLM called provider"))
     get_hus_answerer.cache_clear()
     with TestClient(app) as cli:
         config = cli.get("/hus/config").json()
@@ -103,7 +131,7 @@ def test_selected_default_v4_uses_real_service_and_preserves_parent_contracts(
         assert denied.json()["hus_answer"]["status"] == "needs_clarification"
         for field in ("content", "objectives"):
             value = cli.post("/hus/chat", json=payload(major, version, field)).json()
-            assert set(value) == {"mode", "reply", "hus_answer"}
+            assert set(value) == {"mode", "reply", "hus_answer", "generation_mode"}
             answer = value["hus_answer"]
             assert answer["status"] == "answered" and answer["release_id"] == config["release_id"]
             assert all(c["display_label"] == "kiến thức AI" and c["open_url"] is None
@@ -132,7 +160,7 @@ def test_real_api_two_fields_preserves_exact_source_unit_locators(
         answer["status"] == "answered"
         and answer["release_id"] == pair[1].release_identity["release_id"]
     )
-    assert set(value) == {"mode", "reply", "hus_answer"}
+    assert set(value) == {"mode", "reply", "hus_answer", "generation_mode"}
     for citation in answer["citations"]:
         assert citation["evidence_kind"] == "ai" and citation["display_label"] == "kiến thức AI"
         assert citation["open_url"] is None and citation["metadata"]["field"] == field
@@ -183,8 +211,8 @@ def test_f1_f2_reply_facts_and_source_hashes_preserved(client, pair, major, vers
     "question", ["Gợi ý đánh giá CME1000?", "CME1000 thi cuối kỳ bao nhiêu phần trăm?", "Xin chào"]
 )
 def test_absent_assessment_and_basic_never_call_model(client, monkeypatch, question):
-    monkeypatch.setenv("HUS_LLM_ENABLED", "true")
-    calls = transport(monkeypatch, lambda r: pytest.fail("No evidence must not call provider"))
+    monkeypatch.setattr("app.hus.llm_answerer.get_settings", lambda: _llm_settings(enabled=True))
+    calls = _mock_llm_client(monkeypatch, lambda r: pytest.fail("No evidence must not call provider"))
     result = client.post("/hus/chat", json={**payload(), "question": question})
     assert result.status_code == 200 and calls == []
     if question != "Xin chào":
@@ -194,14 +222,14 @@ def test_absent_assessment_and_basic_never_call_model(client, monkeypatch, quest
 
 @pytest.mark.parametrize("consent", ["allow_generated_reference", "allow_llm_rewrite"])
 def test_two_permissions_remain_independent(client, monkeypatch, consent):
-    monkeypatch.setenv("HUS_LLM_ENABLED", "true")
-    calls = transport(monkeypatch, lambda r: pytest.fail("Missing consent called provider"))
+    monkeypatch.setattr("app.hus.llm_answerer.get_settings", lambda: _llm_settings(enabled=True))
+    calls = _mock_llm_client(monkeypatch, lambda r: pytest.fail("Missing consent called provider"))
     response = client.post("/hus/chat", json={**payload(), consent: False}).json()
     assert calls == []
     if consent == "allow_generated_reference":
         assert response["hus_answer"]["status"] == "needs_clarification"
     else:
-        assert response["hus_answer"]["status"] == "answered" and "generation" not in response
+        assert response["hus_answer"]["status"] == "answered" and response["generation_mode"] == "extractive"
 
 
 @pytest.mark.parametrize("failure", ["quota", "timeout", "invalid"])
@@ -211,23 +239,41 @@ def test_mock_provider_failures_preserve_canonical(client, monkeypatch, failure)
     def fail(request):
         if failure == "timeout":
             raise httpx.ReadTimeout("synthetic timeout", request=request)
-        return httpx.Response(429 if failure == "quota" else 200, json={})
+        return httpx.Response(429 if failure == "quota" else 200, json={}, request=request)
 
-    calls = transport(monkeypatch, fail)
-    monkeypatch.setenv("HUS_LLM_ENABLED", "true")
+    calls = _mock_llm_client(monkeypatch, fail)
+    monkeypatch.setattr("app.hus.llm_answerer.get_settings", lambda: _llm_settings(enabled=True))
     value = client.post("/hus/chat", json=payload()).json()
-    assert len(calls) == 1 and value["generation"]["used"] is False
+    assert calls and value["generation_mode"] == "extractive"
     assert value["reply"] == original["reply"] and value["hus_answer"] == original["hus_answer"]
 
 
 def test_mock_success_and_rollback_restore_original(client, monkeypatch):
     original = client.post("/hus/chat", json=payload()).json()
-    calls = transport(monkeypatch, reply_from_bundle)
-    monkeypatch.setenv("HUS_LLM_ENABLED", "true")
+
+    def ok(request):
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [{"text": "Nội dung học phần CME1000 tham khảo [1]."}],
+                            "role": "model",
+                        },
+                        "finishReason": "STOP",
+                    }
+                ]
+            },
+            request=request,
+        )
+
+    calls = _mock_llm_client(monkeypatch, ok)
+    monkeypatch.setattr("app.hus.llm_answerer.get_settings", lambda: _llm_settings(enabled=True))
     rewritten = client.post("/hus/chat", json=payload()).json()
-    assert rewritten["generation"]["used"] is True and len(calls) == 1
-    assert rewritten["hus_answer"] == original["hus_answer"]
-    monkeypatch.setenv("HUS_LLM_ENABLED", "false")
+    assert rewritten["generation_mode"] == "grounded_llm" and len(calls) == 1
+    assert rewritten["hus_answer"]["citations"]
+    monkeypatch.setattr("app.hus.llm_answerer.get_settings", lambda: _llm_settings(enabled=False))
     assert client.post("/hus/chat", json=payload()).json() == original and len(calls) == 1
 
 

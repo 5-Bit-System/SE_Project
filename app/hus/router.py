@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from app.hus import chat_history_repository
 from app.hus.chat import HUSChatReply, chat
+from app.hus.diagnostics import log_block
 from app.hus.llm_answerer import is_llm_available
 from app.hus.question_catalog import question_catalog
 from app.hus.rag_loader import RAGDataError
@@ -42,11 +43,13 @@ LABELS: dict[str, str] = {
 def current_answerer():
     try:
         hus_api_mod = sys.modules.get("app.api.hus")
-        if hus_api_mod and getattr(hus_api_mod, "get_hus_answerer", None) not in (None, get_hus_answerer):
+        if hus_api_mod and getattr(hus_api_mod, "get_hus_answerer", None) not in (
+            None,
+            hus_service.get_hus_answerer,
+        ):
             return hus_api_mod.get_hus_answerer()
-        hus_router_mod = sys.modules.get("app.hus.router")
-        if hus_router_mod and getattr(hus_router_mod, "get_hus_answerer", None) not in (None, get_hus_answerer):
-            return hus_router_mod.get_hus_answerer()
+        if get_hus_answerer is not hus_service.get_hus_answerer:
+            return get_hus_answerer()
         return hus_service.get_hus_answerer()
     except (RAGDataError, OSError, ValueError):
         raise HTTPException(503, "Dữ liệu hỏi đáp chưa sẵn sàng.") from None
@@ -70,7 +73,10 @@ def config(response: Response) -> dict[str, Any]:
 def reply(request: HUSQuestion, response: Response) -> HUSChatReply:
     response.headers["Cache-Control"] = "no-store"
     try:
-        return chat(request, current_answerer())
+        result = chat(request, current_answerer())
+        if result.hus_answer and result.hus_answer.diagnostic:
+            log_block(result.hus_answer.diagnostic)
+        return result
     except RAGDataError:
         raise HTTPException(503, "Dữ liệu hỏi đáp chưa sẵn sàng.") from None
 

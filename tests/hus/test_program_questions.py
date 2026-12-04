@@ -6,8 +6,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.hus.demo import app
 from app.services.hus_service import get_hus_answerer
+from tests.hus.conftest import hus_test_app
+
+app = hus_test_app()
 
 SCOPES = [('mathematics', 'QD3565-2023', 135, 12),
           ('mathematics_informatics', 'QD3567-2023', 132, 9),

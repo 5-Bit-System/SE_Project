@@ -9,12 +9,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.hus.answering import HUSAnswerer
-from app.hus.demo import app
 from app.hus.rag_loader import HUSRAGData, RAGDataError
 from app.hus.retrieval import HUSRAGRetriever
 from app.schemas.hus import HUSQuestion
 from app.services.hus_service import get_hus_answerer
+from tests.hus.conftest import hus_test_app
 from tools.compare_hus_releases import compare
+
+app = hus_test_app()
 
 ROOT = Path("data/hus/rag")
 RELEASE = "hus-data-20261031-v3"

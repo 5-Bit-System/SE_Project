@@ -3,8 +3,10 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.hus.demo import app
 from app.services.hus_service import get_hus_answerer
+from tests.hus.conftest import hus_test_app
+
+app = hus_test_app()
 
 
 @pytest.fixture(scope="module")
@@ -83,13 +85,13 @@ def test_catalog_ai_questions_cannot_enable_their_own_consent(client):
 
 
 def test_catalog_data_error_is_sanitized(client, monkeypatch):
-    from app.hus import demo
+    from app.hus import router as hus_router_mod
     from app.hus.rag_loader import RAGDataError
 
     def corrupt():
         raise RAGDataError('private/path')
 
-    monkeypatch.setattr(demo, 'get_hus_answerer', corrupt)
+    monkeypatch.setattr(hus_router_mod, 'get_hus_answerer', corrupt)
     response = client.get('/hus/questions', params={'major': 'data_science', 'version': 'QD3569-2023'})
     assert response.status_code == 503 and 'private/path' not in response.text
 

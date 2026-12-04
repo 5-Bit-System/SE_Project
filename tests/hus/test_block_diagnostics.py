@@ -4,11 +4,12 @@ import logging
 import pytest
 from fastapi.testclient import TestClient
 
-from app.hus import demo
+from app.hus import router as hus_router_mod
 from app.hus.answering import HUSAnswerer
 from app.hus.chat import chat
 from app.schemas.hus import HUSQuestion
 from app.services.hus_service import get_hus_answerer
+from tests.hus.conftest import hus_test_app
 
 
 @pytest.fixture(scope='module')
@@ -67,10 +68,9 @@ def test_answered_contract_does_not_gain_diagnostic(answerer):
 
 
 def test_api_logs_only_safe_code(answerer, monkeypatch, caplog):
-    monkeypatch.setenv('HUS_LLM_AUTO', 'false')
-    monkeypatch.setattr(demo, 'current_answerer', lambda: answerer)
+    monkeypatch.setattr(hus_router_mod, 'current_answerer', lambda: answerer)
     caplog.set_level(logging.INFO, logger='hus.diagnostics')
-    with TestClient(demo.app) as client:
+    with TestClient(hus_test_app()) as client:
         result = client.post('/hus/chat', json={'question': 'Tôi muốn biết vài điều secret-test-only',
                                                'major': 'data_science', 'version': 'QD3569-2023'})
     assert result.json()['hus_answer']['diagnostic']['code'] == 'routing_unknown'

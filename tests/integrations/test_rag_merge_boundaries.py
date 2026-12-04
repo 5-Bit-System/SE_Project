@@ -2,7 +2,6 @@
 
 from fastapi.testclient import TestClient
 
-from app.hus.demo import app as demo_app
 from app.main import app as main_app
 
 
@@ -19,16 +18,13 @@ def test_main_advisor_origin_boundary_is_preserved():
     assert response.status_code == 403
 
 
-def test_demo_is_not_a_public_main_auth_bypass_or_recommendation_app():
+def test_hus_chat_stays_isolated_from_protected_product_endpoints():
     payload = {"question": "Xin chào", "major": "data_science"}
     product = TestClient(main_app, base_url="http://127.0.0.1:8000")
-    demo = TestClient(demo_app)
     product_res = product.post("/hus/chat", json=payload)
     assert product_res.status_code == 200 and product_res.json()["mode"] == "basic_chat"
     assert product_res.headers.get("cache-control") == "no-store"
-    result = demo.post("/hus/chat", json=payload)
-    assert result.status_code == 200 and result.json()["mode"] == "basic_chat"
-    assert demo.post("/me/recommendations", json={}).status_code == 404
+    assert product.post("/me/recommendations", json={}).status_code == 403
 
 
 def test_main_app_exposes_all_hus_rag_endpoints_with_cache_control_no_store():

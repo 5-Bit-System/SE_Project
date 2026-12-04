@@ -196,10 +196,11 @@ def test_student_work_question_keeps_real_career_sources(answerer):
 def test_public_chat_api_resolves_natural_questions_offline(answerer, monkeypatch, text, dataset, status, consent):
     from fastapi.testclient import TestClient
 
-    from app.hus import demo
-    monkeypatch.setenv('HUS_LLM_AUTO', 'false')
-    monkeypatch.setattr(demo, 'current_answerer', lambda: answerer)
-    with TestClient(demo.app) as client:
+    from app.hus import router as hus_router_mod
+    from tests.hus.conftest import hus_test_app
+
+    monkeypatch.setattr(hus_router_mod, 'current_answerer', lambda: answerer)
+    with TestClient(hus_test_app()) as client:
         response = client.post('/hus/chat', json={'question': text, 'major': 'mathematics',
             'version': 'QD3565-2023', 'allow_generated_reference': consent})
     assert response.status_code == 200

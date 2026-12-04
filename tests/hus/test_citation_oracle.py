@@ -6,10 +6,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.hus.answering import HUSAnswerer
-from app.hus.demo import app
 from app.hus.retrieval import _body
 from app.schemas.hus import HUSQuestion
+from tests.hus.conftest import hus_test_app
 from tools.verify_hus_e2e import EvidenceOracle
+
+app = hus_test_app()
 
 
 @pytest.fixture(scope="module")
@@ -130,7 +132,7 @@ def test_oracle_rejects_hidden_ai_warning(oracle, answers, location):
 
 @pytest.mark.parametrize("endpoint", ["/hus/chat"])
 def test_real_api_preserves_same_pdf_distinct_pages_and_opens_the_binary(answerer, oracle, monkeypatch, endpoint):
-    monkeypatch.setattr("app.hus.demo.get_hus_answerer", lambda: answerer)
+    monkeypatch.setattr("app.hus.router.get_hus_answerer", lambda: answerer)
     payload = ({"question": "Tiên quyết MAT3325?", "major": "mathematics", "version": "QD3565-2023"}
                if endpoint == "/hus/chat" else {"message": "Tiên quyết MAT3325?", "program_id": "toan_hoc_7460101_2022"})
     client = TestClient(app)
@@ -150,7 +152,7 @@ def test_real_api_preserves_same_pdf_distinct_pages_and_opens_the_binary(answere
 
 @pytest.mark.parametrize("endpoint", ["/hus/chat"])
 def test_real_api_ai_citation_has_null_links_without_hiding_evidence(answerer, oracle, monkeypatch, endpoint):
-    monkeypatch.setattr("app.hus.demo.get_hus_answerer", lambda: answerer)
+    monkeypatch.setattr("app.hus.router.get_hus_answerer", lambda: answerer)
     payload = ({"question": "Nội dung MAT3533?", "major": "data_science", "version": "QD3569-2023"}
                if endpoint == "/hus/chat" else {"message": "Nội dung MAT3533?", "program_id": "khdl_7460108_2022"})
     response = TestClient(app).post(endpoint, json={**payload, "allow_generated_reference": True})
