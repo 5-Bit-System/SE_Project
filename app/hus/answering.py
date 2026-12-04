@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from app.hus.rag_loader import F2Course, HUSRAGData, RAGDataError
+from app.hus.rag_loader import F2Course, HUSRAGData
 from app.hus.citations import CitationResolver, citation_line
 from app.hus.course_aliases import COURSE_ALIAS_MAP, match_scoped_courses, resolve_course_details
 from app.hus.retrieval import COURSE_CODE, HUSRAGRetriever, _body, _tokens
@@ -118,10 +118,7 @@ class HUSAnswerer:
     course_fields = staticmethod(requested_course_fields)
     select_evidence = staticmethod(supported_hits)
 
-    def __init__(self, data: HUSRAGData, *, asset_root=None, retriever=None, answer_policy='legacy'):
-        if answer_policy not in {'legacy', 'focused'}:
-            raise ValueError('Unknown answer policy')
-        self.answer_policy = answer_policy
+    def __init__(self, data: HUSRAGData, *, asset_root=None, retriever=None):
         self.data = data
         self.citation_resolver = CitationResolver(data, **({"asset_root": asset_root} if asset_root is not None else {}))
         self.retriever = HUSRAGRetriever(data) if retriever is None else retriever
@@ -144,14 +141,7 @@ class HUSAnswerer:
         return HUSPreparedAnswer(evidence, render)
 
     def _answer(self, request: HUSQuestion) -> HUSAnswer | HUSPreparedAnswer:
-        if request.source_id and self.answer_policy != 'focused':
-            return self._missing(request, None, 'Chọn nguồn cụ thể cần chế độ trả lời focused.', clarify=True)
         dataset, field = self.route_question(request.question)
-        if self.answer_policy == 'focused' and dataset is None:
-            from app.hus.focused import focused_content_request
-
-            if focused_content_request(request.question):
-                dataset, field = 'f3', 'content'
         # Request hints never authorize actions outside the standalone Q&A scope.
         if out_of_scope(request.question):
             return self._missing(request, dataset, "Phạm vi hỏi đáp không hỗ trợ xếp hạng, chọn môn hoặc thao tác bên ngoài.",
@@ -279,70 +269,26 @@ class HUSAnswerer:
             if not enumeration:
                 variant = next(iter(variants), variant)
         query = request.question
-        focus, selected_source = None, None
-        if self.answer_policy == 'focused':
-            from app.hus.focused import focus_request, resolve_sources
-
-            inventory = self.data.chunks(dataset, major=request.major, version=request.version,
-                course_code=code, field=field, program_variant=variant,
-                allow_generated=request.allow_generated_reference)
-            selection = resolve_sources(inventory, request, variant, self._source_format_supported)
-            if selection.choices:
-                answer = self._missing(request, dataset,
-                    'Có nhiều nguồn/phiên bản/hệ phù hợp. Hãy chọn một nguồn để tránh trộn thông tin.', clarify=True)
-                return answer.model_copy(update={'source_choices': list(selection.choices)})
-            if not selection.chunks:
-                if field == 'suggested_assessment' and not inventory:
-                    return self._missing(request, dataset, ASSESSMENT_NOT_FOUND, diagnostic_code='retrieval_empty')
-                return self._missing(request, dataset, 'Không có nguồn đúng phiên bản/hệ/nguồn đã chọn.')
-            selected_source = selection.chunks
-            focus = focus_request(request, selected_source, field)
-            if not focus.valid:
-                return self._missing(request, dataset, 'Chưa đủ bằng chứng cho mọi ý hoặc điều kiện được hỏi.',
-                                     diagnostic_code='evidence_rejected')
-            query = focus.guard_question
-            if focus.related_only:
-                query += ' quá khớp điều chuẩn ghi nhớ nhiễu'
         if dataset == 'f1' and field == 'objectives' and training_purpose_requested(query):
             query += ' nhằm mục tiêu chung'
-        selection_options = {}
-        search_version, search_variant = request.version, variant
-        if selected_source is not None:
-            selection_options['parent_ids'] = tuple(c.chunk_id for c in selected_source)
-            search_version = selected_source[0].version
-            search_variant = selected_source[0].metadata.get('program_variant')
         hits = self.retriever.search(query, dataset=dataset, major=request.major,
-                                     version=search_version, course_code=code, field=field,
-                                     program_variant=search_variant, top_k=5,
-                                     allow_generated=request.allow_generated_reference, **selection_options)
-        if not hits and alias_tokens and code and selected_source is None:
+                                     version=request.version, course_code=code, field=field,
+                                     program_variant=variant, top_k=5,
+                                     allow_generated=request.allow_generated_reference)
+        if not hits and alias_tokens and code:
             hits = self.retriever.search(f"{query} {code}", dataset=dataset, major=request.major,
-                version=search_version, course_code=code, field=field, program_variant=search_variant,
+                version=request.version, course_code=code, field=field, program_variant=variant,
                 allow_generated=request.allow_generated_reference, top_k=5)
         retrieved_any = bool(hits)
-        if selected_source is not None:
-            canonical = {c.chunk_id: c for c in selected_source}
-            if any(h.chunk.chunk_id not in canonical or h.chunk != canonical[h.chunk.chunk_id] for h in hits):
-                raise RAGDataError('Retriever changed the selected canonical source')
+
         def source_catalog():
-            if selected_source is not None:
-                return selected_source
             return self.data.chunks(dataset, major=request.major, version=request.version,
                 course_code=code, field=field, program_variant=variant,
                 allow_generated=request.allow_generated_reference)
 
-        if focus and focus.whole:
-            from app.hus.retrieval import RetrievalHit
-
-            hits = tuple(RetrievalHit(c, 0.0, ()) for c in selected_source)
-        if focus and focus.topics:
-            from app.hus.focused import select_focus_hits
-
-            hits = select_focus_hits(hits, focus)
-        else:
-            hits = self.select_evidence(focus.guard_question if focus else request.question,
-                hits, aliases=MAJOR_NAMES, codes=codes | ({code} if code else set()),
-                format_supported=self._source_format_supported, source_catalog=source_catalog, extra_neutral=alias_tokens)
+        hits = self.select_evidence(request.question,
+            hits, aliases=MAJOR_NAMES, codes=codes | ({code} if code else set()),
+            format_supported=self._source_format_supported, source_catalog=source_catalog, extra_neutral=alias_tokens)
         if not hits:
             if field == 'suggested_assessment' and not retrieved_any:
                 return self._missing(request, dataset, ASSESSMENT_NOT_FOUND, diagnostic_code='retrieval_empty')
@@ -361,17 +307,8 @@ class HUSAnswerer:
         warnings = list(dict.fromkeys(warnings))
         if dataset == "f1":
             warnings.append("Chỉ mô tả theo nguồn đã lưu; chưa xác minh hiệu lực hiện tại.")
-        focus_plan = None
-        if focus is not None:
-            from app.hus.focused import build_plan
 
-            focus_plan = build_plan(request, hits, focus, self.data.release_identity)
         def render_reply():
-            if focus_plan is not None:
-                from app.hus.focused import render_plan
-
-                return '\n\n'.join([*warnings, render_plan(focus_plan),
-                    *(citation_line(c) for c in citations)])
             excerpts = []
             for hit, citation in zip(hits, citations, strict=True):
                 source = citation_line(citation) + f"; phiên bản: {hit.chunk.version}"
@@ -381,7 +318,7 @@ class HUSAnswerer:
             return '\n\n'.join(warnings + excerpts)
 
         evidence = HUSAnswer(reply='', status="answered", dataset=dataset, major=request.major,
-                             version=request.version, citations=citations, warnings=warnings, focus_plan=focus_plan)
+                             version=request.version, citations=citations, warnings=warnings)
         return HUSPreparedAnswer(evidence, render_reply)
 
     def _matched_courses_with_aliases(self, request: HUSQuestion) -> tuple[set[str], set[str]]:

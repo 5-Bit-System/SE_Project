@@ -23,7 +23,6 @@ def _settings(*, enabled: bool, api_key: str = "synthetic-workspace-key"):
 
 def test_workspace_opt_in_runs_unified_llm_answerer_and_preserves_sources(monkeypatch):
     monkeypatch.setenv("HUS_RETRIEVAL_MODE", "lexical")
-    monkeypatch.setenv("HUS_ANSWER_POLICY", "legacy")
     monkeypatch.delenv("HUS_RAG_ROOT", raising=False)
     monkeypatch.setattr("app.hus.llm_answerer.get_settings", lambda: _settings(enabled=True))
 
@@ -123,7 +122,6 @@ def test_workspace_opt_in_runs_unified_llm_answerer_and_preserves_sources(monkey
 
 def test_course_guidance_uses_scoped_evidence_or_asks_for_course(monkeypatch):
     monkeypatch.setenv("HUS_RETRIEVAL_MODE", "lexical")
-    monkeypatch.setenv("HUS_ANSWER_POLICY", "legacy")
     monkeypatch.delenv("HUS_RAG_ROOT", raising=False)
     monkeypatch.setattr("app.hus.llm_answerer.get_settings", lambda: _settings(enabled=False))
     followup = {

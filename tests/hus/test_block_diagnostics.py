@@ -44,11 +44,10 @@ def test_empty_retrieval_is_not_support_rejection(answerer, monkeypatch):
     assert ask(answerer, 'Giới thiệu ngành').diagnostic.code == 'retrieval_empty'
 
 
-@pytest.mark.parametrize('policy', ['legacy', 'focused'])
-def test_missing_assessment_names_the_missing_field(answerer, policy):
+def test_missing_assessment_names_the_missing_field(answerer):
     request = HUSQuestion(question='MAT2300 thi gi?', major='mathematics', version='QD3565-2023',
                           allow_generated_reference=True)
-    result = HUSAnswerer(answerer.data, answer_policy=policy).answer(request)
+    result = HUSAnswerer(answerer.data).answer(request)
     assert result.status == 'no_information' and result.dataset == 'f3'
     assert result.diagnostic.code == 'retrieval_empty'
     assert 'dữ liệu đánh giá' in result.reply
