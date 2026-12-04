@@ -180,6 +180,8 @@ def chat(request: HUSQuestion, answerer: HUSAnswerer) -> HUSChatReply:
         )
     guidance = _course_guidance(request, answerer)
     if guidance is not None:
+        if guidance.hus_answer is not None and guidance.hus_answer.status == "answered":
+            guidance.generation_mode = "extractive"
         return guidance
     result = _extractive_chat(request, answerer)
     answer = result.hus_answer
