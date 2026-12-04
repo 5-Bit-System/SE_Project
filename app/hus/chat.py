@@ -113,6 +113,9 @@ def _extractive_chat(request: HUSQuestion, answerer: HUSAnswerer) -> HUSChatRepl
 def _course_guidance(request: HUSQuestion, answerer: HUSAnswerer) -> HUSChatReply | None:
     if request.dataset != "auto" or request.field is not None or request.group_key is not None:
         return None
+    route_question = getattr(answerer, "route_question", question_intent)
+    if route_question(request.question)[0] == "f1":
+        return None
     text = " ".join(_tokens(request.question))
     difficulty = _DIFFICULTY_QUESTION.fullmatch(text)
     match = difficulty or _STUDY_METHOD[0].fullmatch(text) or _STUDY_METHOD[1].fullmatch(text)

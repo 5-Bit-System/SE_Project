@@ -40,15 +40,18 @@ LABELS: dict[str, str] = {
 }
 
 
+_DEFAULT_GET_HUS_ANSWERER = get_hus_answerer
+
+
 def current_answerer():
     try:
         hus_api_mod = sys.modules.get("app.api.hus")
         if hus_api_mod and getattr(hus_api_mod, "get_hus_answerer", None) not in (
             None,
-            hus_service.get_hus_answerer,
+            _DEFAULT_GET_HUS_ANSWERER,
         ):
             return hus_api_mod.get_hus_answerer()
-        if get_hus_answerer is not hus_service.get_hus_answerer:
+        if get_hus_answerer is not _DEFAULT_GET_HUS_ANSWERER:
             return get_hus_answerer()
         return hus_service.get_hus_answerer()
     except (RAGDataError, OSError, ValueError):
