@@ -11,10 +11,10 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.hus import router as hus_router_mod
-from app.hus.answering import HUSAnswerer
 from app.hus.citation_assets import DOCX_TYPE, PDF_TYPE, CitationAssetError, CitationAssets
 from app.hus.citations import CitationResolver
 from app.hus.data_release import encoded
+from app.hus.f2_lookup import build_f2_extractive_answer
 from app.hus.rag_loader import HUSRAGData
 from app.hus.retrieval import _body
 from app.schemas.hus import HUSCitation, HUSQuestion
@@ -145,7 +145,7 @@ def test_invalid_pdf_missing_and_unknown_assets(tmp_path):
 
 
 def _client(assets, monkeypatch):
-    monkeypatch.setattr(hus_router_mod, "get_hus_answerer", lambda: SimpleNamespace(
+    monkeypatch.setattr(hus_router_mod, "get_hus_runtime", lambda: SimpleNamespace(
         citation_resolver=SimpleNamespace(assets=assets)))
     return TestClient(hus_test_app())
 
@@ -185,16 +185,18 @@ def test_docx_is_attachment_without_pdf_page(tmp_path, monkeypatch):
 
 
 def test_missing_store_does_not_hide_evidence_or_invent_links(current, tmp_path):
-    answerer = HUSAnswerer(current, asset_root=tmp_path)
-    answer = answerer.answer(HUSQuestion(question="Số tín chỉ MAT3533", major="data_science", version="QD3569-2023"))
+    resolver = CitationResolver(current, asset_root=tmp_path)
+    req = HUSQuestion(question="Số tín chỉ MAT3533", major="data_science", version="QD3569-2023")
+    answer = build_f2_extractive_answer(current, resolver, req, course_code="MAT3533", field="credits")
     assert answer.status == "answered" and answer.facts["value"] == 3
     assert all(c.open_url is None and c.availability == "missing" for c in answer.citations)
     assert "chưa khả dụng" in answer.reply
 
 
 def test_schema_rejects_wrong_hash_page_and_web_rewrites(current):
-    answerer = HUSAnswerer(current)
-    citation = answerer.answer(HUSQuestion(question="Số tín chỉ MAT3533", major="data_science", version="QD3569-2023")).citations[0]
+    resolver = CitationResolver(current)
+    req = HUSQuestion(question="Số tín chỉ MAT3533", major="data_science", version="QD3569-2023")
+    citation = build_f2_extractive_answer(current, resolver, req, course_code="MAT3533", field="credits").citations[0]
     for updates in [{"document_sha256": "b" * 64}, {"pdf_page": 1},
                     {"open_url": "https://example.test/source.pdf"}, {"availability": "missing"}]:
         with pytest.raises(ValidationError):

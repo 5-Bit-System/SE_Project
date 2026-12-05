@@ -1,154 +1,19 @@
-"""Tests for HUS chat history repository, schemas, and REST endpoints."""
+"""Tests for checkpointer-backed HUS chat history endpoints and multi-major isolation."""
 
 from __future__ import annotations
-
-import concurrent.futures
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.hus import chat_history_repository
-from app.schemas.hus import (
-    HUSChatHistoryAppend,
-    HUSChatHistoryResponse,
-    HUSChatMessage,
-)
-from tests.hus.conftest import hus_test_app
-
-app = hus_test_app()
+from app.hus import router as hus_router_mod
+from app.hus.rag_loader import HUSRAGData
+from app.schemas.hus import HUSChatHistoryResponse, HUSChatMessage, HUSQuestion
+from tests.hus.conftest import auth_patch, hus_test_app, make_test_runtime
 
 
-@pytest.fixture(autouse=True)
-def isolated_history_dir(tmp_path, monkeypatch):
-    monkeypatch.setenv("HUS_CHAT_HISTORY_DIR", str(tmp_path))
-    yield tmp_path
-
-
-def test_empty_account_returns_empty_list():
-    account_id = "test_user_empty"
-    assert chat_history_repository.get_history(account_id, major="data_science") == []
-    assert chat_history_repository.get_history(account_id, major=None) == []
-
-
-def test_corrupted_json_returns_empty_list(tmp_path):
-    account_id = "test_user_corrupt"
-    bad_file = tmp_path / f"{account_id}.json"
-    bad_file.write_text("{this is not valid json!}", encoding="utf-8")
-
-    assert chat_history_repository.get_history(account_id, major="data_science") == []
-    assert chat_history_repository.get_history(account_id, major=None) == []
-
-
-def test_append_message_separated_by_major():
-    account_id = "test_user_majors"
-
-    msg1 = {"role": "user", "reply": "khdl question", "citations": []}
-    msg2 = {"role": "assistant", "reply": "khdl answer", "generation_mode": "grounded_llm"}
-    chat_history_repository.append_message(account_id, "data_science", msg1)
-    chat_history_repository.append_message(account_id, "data_science", msg2)
-
-    msg3 = {"role": "user", "reply": "khmt question", "citations": []}
-    chat_history_repository.append_message(account_id, "computer_science", msg3)
-
-    ds_history = chat_history_repository.get_history(account_id, major="data_science")
-    cs_history = chat_history_repository.get_history(account_id, major="computer_science")
-    all_history = chat_history_repository.get_history(account_id, major=None)
-
-    assert len(ds_history) == 2
-    assert ds_history[0]["reply"] == "khdl question"
-    assert ds_history[1]["reply"] == "khdl answer"
-    assert ds_history[1]["generation_mode"] == "grounded_llm"
-
-    assert len(cs_history) == 1
-    assert cs_history[0]["reply"] == "khmt question"
-
-    assert len(all_history) == 3
-
-
-def test_max_messages_truncation():
-    account_id = "test_user_truncate"
-    for i in range(15):
-        chat_history_repository.append_message(
-            account_id,
-            "data_science",
-            {"role": "user", "reply": f"message {i}"},
-            max_messages_per_major=5,
-        )
-
-    history = chat_history_repository.get_history(account_id, "data_science")
-    assert len(history) == 5
-    assert history[0]["reply"] == "message 10"
-    assert history[-1]["reply"] == "message 14"
-
-
-@pytest.mark.parametrize(
-    "invalid_id",
-    [
-        "../../etc/passwd",
-        "../account",
-        "user/name",
-        "user\\name",
-        "user name",
-        "user$name",
-        "",
-        None,
-    ],
-)
-def test_path_traversal_and_invalid_account_id_rejected(invalid_id: Any):
-    with pytest.raises(ValueError, match="invalid_account_id"):
-        chat_history_repository.get_history(invalid_id, major="data_science")
-
-    with pytest.raises(ValueError, match="invalid_account_id"):
-        chat_history_repository.append_message(
-            invalid_id, "data_science", {"role": "user", "reply": "hi"}
-        )
-
-    with pytest.raises(ValueError, match="invalid_account_id"):
-        chat_history_repository.clear_history(invalid_id, major="data_science")
-
-
-def test_atomic_write_concurrency():
-    account_id = "test_user_concurrent"
-
-    def worker(worker_id: int):
-        for i in range(10):
-            chat_history_repository.append_message(
-                account_id,
-                "data_science",
-                {"role": "user", "reply": f"worker {worker_id} msg {i}"},
-                max_messages_per_major=100,
-            )
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
-        futures = [executor.submit(worker, w) for w in range(5)]
-        for f in concurrent.futures.as_completed(futures):
-            f.result()
-
-    history = chat_history_repository.get_history(account_id, "data_science")
-    assert len(history) == 50
-
-
-def test_clear_history_specific_major_and_all():
-    account_id = "test_user_clear"
-
-    chat_history_repository.append_message(
-        account_id, "data_science", {"role": "user", "reply": "ds msg"}
-    )
-    chat_history_repository.append_message(
-        account_id, "computer_science", {"role": "user", "reply": "cs msg"}
-    )
-
-    # Clear specific major
-    assert chat_history_repository.clear_history(account_id, major="data_science") is True
-    assert chat_history_repository.get_history(account_id, "data_science") == []
-    assert len(chat_history_repository.get_history(account_id, "computer_science")) == 1
-
-    # Clear all majors (removes file)
-    assert chat_history_repository.clear_history(account_id, major=None) is True
-    assert chat_history_repository.get_history(account_id, "computer_science") == []
-    assert chat_history_repository.get_history(account_id, None) == []
+@pytest.fixture(scope="module")
+def rag_data() -> HUSRAGData:
+    return HUSRAGData.load_current()
 
 
 def test_schema_serialization():
@@ -158,125 +23,56 @@ def test_schema_serialization():
         citations=[{"label": "QĐ 3569"}],
         generation_mode="grounded_llm",
     )
-    assert msg.role == "assistant"
-    assert msg.citations == [{"label": "QĐ 3569"}]
-
-    append_payload = HUSChatHistoryAppend(
-        major="data_science",
-        role="user",
-        reply="Học phí bao nhiêu?",
-    )
-    assert append_payload.major == "data_science"
-    assert append_payload.citations == []
-
-    response = HUSChatHistoryResponse(
-        account_id="acc-123",
-        major="data_science",
-        messages=[msg],
-    )
-    assert response.account_id == "acc-123"
-    assert len(response.messages) == 1
+    resp = HUSChatHistoryResponse(account_id="acc-123", major="data_science", messages=[msg])
+    assert resp.account_id == "acc-123" and len(resp.messages) == 1
 
 
-# --- API Endpoint tests ---
+def test_history_separated_by_major_and_account(rag_data: HUSRAGData):
+    runtime = make_test_runtime(rag_data)
+    runtime.chat(HUSQuestion(question="Xin chào", major="data_science"), account_id="acc-A")
+    runtime.chat(HUSQuestion(question="Cảm ơn", major="computer_science"), account_id="acc-A")
+
+    ds = runtime.get_history("acc-A", major="data_science")
+    cs = runtime.get_history("acc-A", major="computer_science")
+    other = runtime.get_history("acc-B", major="data_science")
+
+    assert len(ds) == 2 and ds[0].reply == "Xin chào"
+    assert len(cs) == 2 and cs[0].reply == "Cảm ơn"
+    assert other == []
+
+    runtime.clear_history("acc-A", major="data_science")
+    assert runtime.get_history("acc-A", major="data_science") == []
+    assert len(runtime.get_history("acc-A", major="computer_science")) == 2
+
+    runtime.clear_history("acc-A", major=None)
+    assert runtime.get_history("acc-A", major="computer_science") == []
 
 
-def test_api_get_history_without_auth():
-    with TestClient(app) as client:
-        res = client.get("/hus/chat/history", params={"major": "data_science"})
-        assert res.status_code == 401
+def test_api_history_requires_auth_and_rejects_deleted_post(rag_data: HUSRAGData, monkeypatch):
+    runtime = make_test_runtime(rag_data)
+    monkeypatch.setattr(hus_router_mod, "get_hus_runtime", lambda: runtime)
+    with TestClient(hus_test_app()) as client:
+        assert client.get("/hus/chat/history", params={"major": "data_science"}).status_code == 401
+        assert client.delete("/hus/chat/history", params={"major": "data_science"}).status_code == 401
+        assert client.post("/hus/chat/history", json={"major": "data_science"}).status_code == 405
+        headers = {"X-Account-ID": "../../etc/passwd"}
+        assert client.get("/hus/chat/history", params={"major": "data_science"}, headers=headers).status_code == 401
 
 
-def test_api_post_history_guest_ignored():
-    with TestClient(app) as client:
-        payload = {
-            "major": "data_science",
-            "role": "user",
-            "reply": "xin chào",
-            "citations": [],
-        }
-        res = client.post("/hus/chat/history", json=payload)
-        assert res.status_code == 401
+def test_api_chat_history_lifecycle_with_authenticated_session(rag_data: HUSRAGData, monkeypatch):
+    runtime = make_test_runtime(rag_data)
+    monkeypatch.setattr(hus_router_mod, "get_hus_runtime", lambda: runtime)
+    with auth_patch("auth-user-999"), TestClient(hus_test_app()) as client:
+        res = client.post("/hus/chat", json={"question": "Xin chào", "major": "data_science"})
+        assert res.status_code == 200
 
+        hist = client.get("/hus/chat/history", params={"major": "data_science"})
+        assert hist.status_code == 200
+        body = hist.json()
+        assert body["account_id"] == "auth-user-999"
+        assert len(body["messages"]) == 2
+        assert body["messages"][0]["reply"] == "Xin chào"
 
-def test_api_delete_history_no_account():
-    with TestClient(app) as client:
-        res = client.delete("/hus/chat/history", params={"major": "data_science"})
-        assert res.status_code == 401
-
-
-def test_api_chat_history_with_mocked_cookie_auth():
-    mock_principal = {"account_id": "auth-user-999", "role": "student"}
-    mock_auth_dep = MagicMock()
-    mock_auth_dep.require_account = AsyncMock(return_value=mock_principal)
-    with patch.dict("sys.modules", {"app.auth.dependencies": mock_auth_dep}):
-        with TestClient(app) as client:
-            client.cookies.set("study_app_session", "valid-token")
-            # 1. Post message with session cookie
-            res = client.post(
-                "/hus/chat/history",
-                json={
-                    "major": "data_science",
-                    "role": "user",
-                    "reply": "Câu hỏi từ tài khoản đã đăng nhập",
-                },
-            )
-            assert res.status_code == 200
-            assert res.json() == {"status": "saved", "count": 1}
-
-            # 2. Get history
-            res_get = client.get(
-                "/hus/chat/history",
-                params={"major": "data_science"},
-            )
-            assert res_get.status_code == 200
-            data = res_get.json()
-            assert data["account_id"] == "auth-user-999"
-            assert len(data["messages"]) == 1
-            assert data["messages"][0]["reply"] == "Câu hỏi từ tài khoản đã đăng nhập"
-
-            # 3. Clear history
-            res_del = client.delete(
-                "/hus/chat/history",
-            )
-            assert res_del.status_code == 200
-            assert res_del.json() == {"status": "cleared"}
-
-            res_get2 = client.get(
-                "/hus/chat/history",
-                params={"major": "data_science"},
-            )
-            assert res_get2.json()["messages"] == []
-
-
-def test_corrupted_majors_null_returns_empty_list(tmp_path):
-    account_id = "test_user_null_majors"
-    bad_file = tmp_path / f"{account_id}.json"
-    bad_file.write_text('{"account_id": "test_user_null_majors", "majors": null}', encoding="utf-8")
-
-    assert chat_history_repository.get_history(account_id, major="data_science") == []
-    assert chat_history_repository.get_history(account_id, major=None) == []
-
-
-def test_api_invalid_account_id_header_cannot_authenticate():
-    headers = {"X-Account-ID": "../../etc/passwd"}
-    with TestClient(app) as client:
-        res = client.get(
-            "/hus/chat/history", params={"major": "data_science"}, headers=headers
-        )
-        assert res.status_code == 401
-        assert res.json()["detail"] == "session_expired"
-
-        res_post = client.post(
-            "/hus/chat/history",
-            headers=headers,
-            json={"major": "data_science", "role": "user", "reply": "hi"},
-        )
-        assert res_post.status_code == 401
-        assert res_post.json()["detail"] == "session_expired"
-
-        res_del = client.delete(
-            "/hus/chat/history", params={"major": "data_science"}, headers=headers
-        )
-        assert res_del.status_code == 401
-        assert res_del.json()["detail"] == "session_expired"
+        cleared = client.delete("/hus/chat/history", params={"major": "data_science"})
+        assert cleared.status_code == 200 and cleared.json() == {"status": "cleared"}
+        assert client.get("/hus/chat/history", params={"major": "data_science"}).json()["messages"] == []

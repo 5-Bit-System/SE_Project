@@ -17,7 +17,6 @@ select = ["E4", "E7", "E9", "F", "I"]
 
 [tool.ruff.lint.per-file-ignores]
 # Captured HUS implementations: retain pinned import/replay/build identity.
-"app/hus/answering.py" = ["I"]
 "app/hus/citation_assets.py" = ["I"]
 "app/hus/citations.py" = ["I"]
 "app/hus/cleaning.py" = ["I"]
@@ -44,5 +43,4 @@ select = ["E4", "E7", "E9", "F", "I"]
 "app/hus/scope_audit.py" = ["I", "F401"]
 "app/hus/source_response.py" = ["I"]
 "app/schemas/hus.py" = ["I"]
-"app/services/hus_service.py" = ["I"]
 "tools/prepare_hus_corpus.py" = ["I"]

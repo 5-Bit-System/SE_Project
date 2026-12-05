@@ -23,6 +23,9 @@ class Settings:
     recommendation_llm_enabled: bool
     hus_rag_llm_enabled: bool = True
     hus_rag_llm_model: str = "gemini-3.5-flash-lite"
+    hus_embedding_model: str = "models/gemini-embedding-001"
+    hus_embedding_dimensions: int = 1024
+    hus_pgvector_collection: str = "hus_rag_chunks_1024"
     auto_sync_document_reviews: bool = False
 
 
@@ -44,6 +47,13 @@ def get_settings() -> Settings:
             valid = False
         if not valid:
             raise ValueError("DATABASE_URL must identify a PostgreSQL database")
+    raw_embed_dim = os.getenv("HUS_EMBEDDING_DIMENSIONS", "1024").strip()
+    try:
+        embed_dim = int(raw_embed_dim)
+    except ValueError as exc:
+        raise ValueError("HUS_EMBEDDING_DIMENSIONS must be 1024") from exc
+    if embed_dim != 1024:
+        raise ValueError("HUS_EMBEDDING_DIMENSIONS must be 1024")
     return Settings(
         storage_backend=backend,
         database_model=database_model,
@@ -59,6 +69,11 @@ def get_settings() -> Settings:
         in {"1", "true", "yes", "on"},
         hus_rag_llm_model=os.getenv("HUS_RAG_LLM_MODEL", "gemini-3.5-flash-lite").strip()
         or "gemini-3.5-flash-lite",
+        hus_embedding_model=os.getenv("HUS_EMBEDDING_MODEL", "models/gemini-embedding-001").strip()
+        or "models/gemini-embedding-001",
+        hus_embedding_dimensions=embed_dim,
+        hus_pgvector_collection=os.getenv("HUS_PGVECTOR_COLLECTION", "hus_rag_chunks_1024").strip()
+        or "hus_rag_chunks_1024",
         auto_sync_document_reviews=os.getenv("AUTO_SYNC_DOCUMENT_REVIEWS", "false")
         .strip()
         .casefold()

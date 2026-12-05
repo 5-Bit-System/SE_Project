@@ -1,0 +1,816 @@
+"""LangGraph nodes implementing guardrails, LLM routing, F2 lookup, and Corrective RAG."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from datetime import datetime, timezone
+from typing import Any
+
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
+
+from app.hus.citations import CitationResolver
+from app.hus.course_aliases import DEFAULT_MAJOR_ALIASES, resolve_course_details
+from app.hus.diagnostics import MAJOR_LABELS
+from app.hus.f2_lookup import (
+    CATALOG_FIELDS,
+    PROGRAM_FIELDS,
+    build_f2_extractive_answer,
+    lookup_f2_course_facts,
+    lookup_f2_program_facts,
+    resolve_f2_citations,
+)
+from app.hus.graph.llm import (
+    ANSWER_PROMPT,
+    GRADER_PROMPT,
+    REWRITER_PROMPT,
+    ROUTER_PROMPT,
+    redact_api_key,
+)
+from app.hus.graph.retriever import HUSHybridRetriever, HUSRetrievalScope
+from app.hus.graph.schemas import GradeDecision, RewrittenQuery, RouteDecision
+from app.hus.graph.state import PROMPT_HISTORY_WINDOW, HUSRAGState
+from app.hus.rag_loader import HUSRAGData, RAGChunk
+from app.hus.retrieval import _body
+from app.hus.text_utils import (
+    COURSE_CODE,
+    COURSE_FIELD_TERMS,
+    extract_course_codes,
+    extract_group_keys,
+    tokens,
+)
+from app.schemas.hus import HUSCitation, HUSQuestion
+
+LOGGER = logging.getLogger(__name__)
+
+_F1_FIELDS = frozenset({"introduction", "careers", "further_study", "objectives"})
+_F3_FIELDS = frozenset({"content", "objectives", "suggested_assessment"})
+_GREETING_RE = re.compile(
+    r"(?:xin )?chao(?: ban)? chuc (?:ban )?(?:mot )?ngay (?:tot lanh|vui ve)"
+)
+_QD_RE = re.compile(r"\b(?:qd\s*|quyet dinh\s+)(\d{3,6})\s+(\d{4})\b")
+
+
+def basic_reply(question: str) -> str | None:
+    """Fast-path deterministic reply for greetings and built-in usage help."""
+    text = " ".join(tokens(question))
+    if text == "cach doc nguon":
+        return (
+            "Với câu trả lời dựa trên dữ liệu, đọc nội dung và phiên bản nguồn kèm theo. "
+            "Các thẻ dẫn chứng bên dưới ghi tên nguồn và trạng thái review. "
+            "Bấm tên nguồn để mở tài liệu khi có liên kết đã kiểm tra; "
+            "nhãn “kiến thức AI” là nội dung tham khảo do AI sinh, không phải nguồn chính thức."
+        )
+    if text == "cach bat noi dung ai":
+        return (
+            "Đánh dấu “Cho phép kiến thức AI tham khảo” bên dưới ô nhập câu hỏi để xem nội dung học phần AI tham khảo. "
+            "Nội dung AI không phải đề cương hay quy định đánh giá chính thức."
+        )
+    if text in {"chao", "xin chao", "chao ban", "xin chao ban", "hi", "hello", "alo"} or _GREETING_RE.fullmatch(text):
+        return "Chào bạn! Bạn muốn tìm hiểu về ngành học, chương trình đào tạo hay một học phần?"
+    if text in {"cam on", "cam on ban", "thanks", "thank you", "ok cam on"}:
+        return "Rất vui được giúp bạn. Bạn có thể hỏi tiếp về ngành học hoặc học phần."
+    if text in {"tam biet", "bye", "hen gap lai", "goodbye"}:
+        return "Hẹn gặp lại bạn!"
+    if text in {"ban la ai", "ban co the lam gi", "ban giup duoc gi", "toi co the hoi gi", "huong dan su dung"}:
+        return (
+            "Tôi là Trợ lý học vụ HUS. Tôi hỗ trợ thông tin ngành học, dữ kiện chương trình (tín chỉ, tiên quyết, giờ học, nhóm kiến thức) "
+            "và nội dung học phần tham khảo cho 4 ngành của Khoa Toán - Cơ - Tin học."
+        )
+    return None
+
+
+def _extract_message_text(msg: Any) -> str:
+    """Extract plain text from LangChain AIMessage/str/content-block lists (Gemini v4 blocks)."""
+    content = getattr(msg, "content", msg)
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and block.get("type", "text") == "text" and block.get("text"):
+                parts.append(str(block["text"]))
+        return "\n".join(parts).strip()
+    return str(content or "").strip()
+
+
+def _format_history(messages: list[AnyMessage]) -> str:
+    recent = messages[-PROMPT_HISTORY_WINDOW:] if messages else []
+    if not recent:
+        return "(Chưa có lịch sử hội thoại)"
+    lines = []
+    for msg in recent:
+        role = "Sinh viên" if isinstance(msg, HumanMessage) else "Trợ lý"
+        snippet = " ".join(_extract_message_text(msg).split())[:350]
+        lines.append(f"- {role}: {snippet}")
+    return "\n".join(lines)
+
+
+def _mentioned_majors(norm_text: str) -> set[str]:
+    named, found = f" {norm_text} ", set()
+    aliases = sorted(
+        ((name, major) for major, names in DEFAULT_MAJOR_ALIASES.items() for name in names),
+        key=lambda item: (item[0].startswith("nganh "), -len(item[0])),
+    )
+    for name, major in aliases:
+        if f" {name} " in named:
+            found.add(major)
+            named = named.replace(f" {name} ", " ")
+    return found
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _turn_messages(
+    question: str,
+    reply: str,
+    *,
+    citations: list[dict[str, Any]] | None = None,
+    generation_mode: str | None = None,
+) -> list[AnyMessage]:
+    ts = _now_iso()
+    return [
+        HumanMessage(content=question, additional_kwargs={"timestamp": ts}),
+        AIMessage(
+            content=reply,
+            additional_kwargs={
+                "citations": citations or [],
+                "generation_mode": generation_mode,
+                "timestamp": ts,
+            },
+        ),
+    ]
+
+
+def _clear_ephemeral() -> dict[str, Any]:
+    return {"retrieved_docs": [], "graded_docs": [], "structured_facts": {}, "extractive_fallback": None}
+
+
+class HUSGraphNodes:
+    """Node handlers bound to verified HUSRAGData, CitationResolver, optional PGVector, and ChatModel."""
+
+    def __init__(
+        self,
+        data: HUSRAGData,
+        citation_resolver: CitationResolver,
+        *,
+        chat_model: Any,
+        structured_model: Any = None,
+        vector_store: Any = None,
+        api_key_for_redaction: str = "",
+    ):
+        self.data = data
+        self.citation_resolver = citation_resolver
+        self.chat_model = chat_model
+        self.structured_model = structured_model if structured_model is not None else chat_model
+        self.vector_store = vector_store
+        self._api_key = api_key_for_redaction
+        self._programs = data.program_scopes()
+        self._chunk_by_id: dict[str, RAGChunk] = {}
+        for ds in ("f1", "f3"):
+            for major in {m for m, _ in self._programs.values()}:
+                for chunk in data.chunks(ds, major=major, allow_generated=(ds == "f3")):
+                    self._chunk_by_id[chunk.chunk_id] = chunk
+
+    def _default_version(self, major: str) -> str | None:
+        return next((v for m, v in self._programs.values() if m == major), None)
+
+    def _safe_err(self, exc: Exception) -> str:
+        return redact_api_key(str(exc), self._api_key)
+
+    def input_guard(self, state: HUSRAGState) -> dict[str, Any]:
+        """Reset all per-turn ephemeral fields, run basic fast-path, and enforce hard scope checks."""
+        req = HUSQuestion.model_validate(state["request"])
+        version = req.version or self._default_version(req.major)
+        base: dict[str, Any] = {
+            "version": version,
+            "standalone_query": req.question,
+            "detected_courses": [],
+            "mode": "hus_rag",
+            "route": None,
+            "field": req.field,
+            "course_code": req.course_code,
+            "group_key": req.group_key,
+            "structured_facts": {},
+            "response_facts": {},
+            "extractive_fallback": None,
+            "retrieved_docs": [],
+            "graded_docs": [],
+            "grade_reason": "",
+            "rewrite_count": 0,
+            "status": "answered",
+            "diagnostic": None,
+            "warnings": [],
+            "citations": [],
+            "reply": "",
+            "generation_mode": None,
+        }
+
+        if req.dataset == "auto" and req.course_code is None and req.field is None and req.group_key is None:
+            greeting = basic_reply(req.question)
+            if greeting is not None:
+                return {
+                    **base,
+                    "mode": "basic_chat",
+                    "route": "basic",
+                    "reply": greeting,
+                    "messages": _turn_messages(req.question, greeting),
+                }
+
+        norm = " ".join(tokens(req.question))
+        editions = {f"qd{num} {yr}" for num, yr in _QD_RE.findall(norm)}
+        if editions and (len(editions) > 1 or (version and editions != {" ".join(tokens(version))})):
+            msg = "Phiên bản trong câu hỏi không khớp phiên bản đã chọn."
+            return {
+                **base,
+                "route": "out_of_scope",
+                "status": "no_information",
+                "diagnostic": {"code": "scope_conflict"},
+                "reply": msg,
+            }
+
+        mentioned = _mentioned_majors(norm)
+        if mentioned and mentioned != {req.major}:
+            target = next(iter(mentioned)) if len(mentioned) == 1 else None
+            msg = (
+                f"Bạn đang chọn {MAJOR_LABELS[req.major]} nhưng câu hỏi nhắc đến "
+                f"{MAJOR_LABELS[target]}. Hãy chọn {MAJOR_LABELS[target]} ở ô ngành rồi hỏi lại."
+                if target
+                else "Câu hỏi nhắc đến nhiều ngành. Hãy chọn và hỏi một ngành mỗi lượt."
+            )
+            diag: dict[str, Any] = {"code": "scope_conflict"}
+            if target:
+                diag["suggested_major"] = target
+            return {
+                **base,
+                "route": "out_of_scope",
+                "status": "no_information",
+                "diagnostic": diag,
+                "reply": msg,
+            }
+
+        codes = extract_course_codes(req.question)
+        if len(codes) > 1 or (codes and req.course_code and req.course_code not in codes):
+            return {
+                **base,
+                "route": "clarify",
+                "status": "needs_clarification",
+                "diagnostic": {"code": "unsupported_operation"},
+                "reply": "Cần một mã học phần thống nhất cho mỗi câu hỏi.",
+            }
+
+        scoped_courses = self.data.f2_courses(major=req.major, version=version) if version else ()
+        resolved = resolve_course_details(
+            req.question,
+            scoped_courses,
+            major_aliases=DEFAULT_MAJOR_ALIASES,
+            field_terms=COURSE_FIELD_TERMS,
+        )
+        detected_code = req.course_code or next(iter(codes), None)
+        if detected_code is None and len(resolved) == 1:
+            detected_code = resolved[0]["course_code"]
+        group_key = req.group_key or next(iter(extract_group_keys(req.question)), None)
+        return {
+            **base,
+            "course_code": detected_code,
+            "group_key": group_key,
+            "detected_courses": resolved,
+        }
+
+    def llm_router(self, state: HUSRAGState) -> dict[str, Any]:
+        """Classify F1/F2/F3/out_of_scope/clarify via structured output and apply hard Python guardrails."""
+        req = HUSQuestion.model_validate(state["request"])
+        version = state.get("version") or self._default_version(req.major)
+        detected_code = state.get("course_code")
+        group_key = state.get("group_key")
+        standalone_query = req.question
+        clarification_reason: str | None = None
+
+        # Explicit dataset + field (e.g. catalog button) bypasses router LLM call
+        if req.dataset != "auto" and req.field is not None:
+            route = req.dataset
+            field = req.field
+            mentioned_other = None
+        else:
+            detected_desc = (
+                ", ".join(f"{c['course_code']} ({c['course_name']})" for c in (state.get("detected_courses") or []))
+                or (detected_code or "Không có")
+            )
+            try:
+                chain = ROUTER_PROMPT | self.structured_model.with_structured_output(RouteDecision)
+                decision: RouteDecision = chain.invoke(
+                    {
+                        "major": req.major,
+                        "major_label": MAJOR_LABELS[req.major],
+                        "version": version or "chưa rõ",
+                        "detected_courses": detected_desc,
+                        "history": _format_history(state.get("messages") or []),
+                        "question": req.question,
+                    }
+                )
+            except Exception as exc:
+                LOGGER.warning("LLM router failed: %s", self._safe_err(exc))
+                return {
+                    "route": "out_of_scope",
+                    "status": "no_information",
+                    "diagnostic": {"code": "provider_error"},
+                    "reply": "Hệ thống AI đang gặp sự cố tạm thời khi phân tích câu hỏi. Vui lòng thử lại sau.",
+                }
+            route = req.dataset if req.dataset != "auto" else decision.route
+            field = req.field or decision.field
+            standalone_query = decision.standalone_query.strip() or req.question
+            mentioned_other = decision.mentioned_other_major
+            clarification_reason = decision.clarification_reason
+            if not detected_code and decision.course_code:
+                cand = decision.course_code.strip().upper()
+                if COURSE_CODE.fullmatch(cand.lower()):
+                    detected_code = cand
+            if not group_key and decision.group_key:
+                group_key = decision.group_key.strip().upper()
+
+        # Post-router hard Python guardrails (never delegated to LLM probability)
+        if mentioned_other and mentioned_other != req.major:
+            return {
+                "route": "out_of_scope",
+                "status": "no_information",
+                "diagnostic": {"code": "scope_conflict", "suggested_major": mentioned_other},
+                "reply": (
+                    f"Bạn đang chọn {MAJOR_LABELS[req.major]} nhưng câu hỏi nhắc đến "
+                    f"{MAJOR_LABELS[mentioned_other]}. Hãy chọn {MAJOR_LABELS[mentioned_other]} ở ô ngành rồi hỏi lại."
+                ),
+            }
+
+        if field == "official_assessment":
+            return {
+                "route": "out_of_scope",
+                "status": "no_information",
+                "diagnostic": {"code": "evidence_unavailable"},
+                "reply": (
+                    "Chưa có thông tin đã xác minh về tỷ lệ điểm hay quy định đánh giá chính thức. "
+                    "Bạn hãy đối chiếu đề cương học phần chính thức của khoa."
+                ),
+            }
+
+        if route == "out_of_scope":
+            return {
+                "route": "out_of_scope",
+                "status": "no_information",
+                "diagnostic": {"code": "unsupported_operation"},
+                "reply": clarification_reason
+                or "Câu hỏi nằm ngoài phạm vi tra cứu ngành học và chương trình đào tạo HUS.",
+            }
+
+        if route == "clarify":
+            return {
+                "route": "clarify",
+                "status": "needs_clarification",
+                "diagnostic": {"code": "clarification_required"},
+                "reply": clarification_reason
+                or "Bạn hãy nêu rõ hơn ngành, khối kiến thức hoặc mã học phần cần tra cứu.",
+            }
+
+        if route == "f3":
+            if not detected_code:
+                return {
+                    "route": "clarify",
+                    "status": "needs_clarification",
+                    "diagnostic": {"code": "clarification_required"},
+                    "reply": "Cần mã hoặc tên đầy đủ của học phần để tránh nhầm nội dung giữa các môn.",
+                }
+            if version and self.data.get_f2_course(detected_code, major=req.major, version=version) is None:
+                return {
+                    "route": "out_of_scope",
+                    "status": "no_information",
+                    "diagnostic": {"code": "retrieval_empty"},
+                    "reply": f"Không có học phần {detected_code} trong ngành và phiên bản đã chọn.",
+                }
+            if not req.allow_generated_reference:
+                return {
+                    "route": "clarify",
+                    "status": "needs_clarification",
+                    "diagnostic": {"code": "permission_required"},
+                    "reply": "Cần bật “Cho phép kiến thức AI tham khảo” để xem nội dung học phần F3 do AI sinh.",
+                }
+
+        if route == "f2" and detected_code and version:
+            if self.data.get_f2_course(detected_code, major=req.major, version=version) is None:
+                return {
+                    "route": "out_of_scope",
+                    "status": "no_information",
+                    "diagnostic": {"code": "retrieval_empty"},
+                    "reply": f"Không có học phần {detected_code} trong ngành và phiên bản đã chọn.",
+                }
+
+        if route == "f1":
+            detected_code = None
+
+        return {
+            "route": route,
+            "field": field,
+            "course_code": detected_code,
+            "group_key": group_key,
+            "standalone_query": standalone_query,
+        }
+
+    def blocked_or_clarify(self, state: HUSRAGState) -> dict[str, Any]:
+        """Finalize blocked/clarify turns and persist turn messages cleanly."""
+        req = HUSQuestion.model_validate(state["request"])
+        reply = state.get("reply") or "Chưa đủ thông tin để trả lời câu hỏi này."
+        return {
+            **_clear_ephemeral(),
+            "reply": reply,
+            "citations": [],
+            "messages": _turn_messages(req.question, reply),
+        }
+
+    def f2_lookup(self, state: HUSRAGState) -> dict[str, Any]:
+        """Deterministic F2 table lookup for course & program curriculum facts."""
+        req = HUSQuestion.model_validate(state["request"])
+        version = state.get("version") or self._default_version(req.major)
+        field = state.get("field") or ("course_info" if state.get("course_code") else "program_credits")
+        course_code = state.get("course_code")
+        group_key = state.get("group_key")
+
+        extractive = build_f2_extractive_answer(
+            self.data,
+            self.citation_resolver,
+            req.model_copy(update={"version": version}),
+            course_code=course_code,
+            field=field,
+            group_key=group_key,
+        )
+        if extractive.status != "answered":
+            return {
+                "status": extractive.status,
+                "diagnostic": extractive.diagnostic.model_dump() if extractive.diagnostic else None,
+                "reply": extractive.reply,
+                "route": "clarify" if extractive.status == "needs_clarification" else "out_of_scope",
+            }
+
+        structured: dict[str, Any] = {}
+        if course_code and version:
+            c_facts = lookup_f2_course_facts(self.data, course_code=course_code, major=req.major, version=version)
+            if c_facts:
+                structured["course"] = c_facts
+        if (field in PROGRAM_FIELDS or group_key is not None or not course_code) and version:
+            p_facts = lookup_f2_program_facts(
+                self.data,
+                major=req.major,
+                version=version,
+                group_key=group_key,
+                field=field,
+                include_group_courses=bool(group_key),
+            )
+            if p_facts:
+                structured["program"] = p_facts
+        if extractive.facts:
+            structured["extractive_facts"] = extractive.facts
+
+        response_facts: dict[str, Any] = dict(extractive.facts or {})
+        if course_code:
+            response_facts.setdefault("course_code", course_code)
+        response_facts.setdefault("field", field)
+        if "course" in structured and structured["course"].get("prerequisite_status"):
+            response_facts["prerequisite_status"] = structured["course"]["prerequisite_status"]
+
+        return {
+            "status": "answered",
+            "structured_facts": structured,
+            "response_facts": response_facts,
+            "extractive_fallback": extractive.model_dump(mode="json"),
+            "warnings": list(extractive.warnings),
+        }
+
+    def hybrid_retrieve(self, state: HUSRAGState) -> dict[str, Any]:
+        """Run Hybrid BM25 + PGVector (1024d cosine) retrieval with strict scope pre-filtering."""
+        req = HUSQuestion.model_validate(state["request"])
+        route = state["route"]
+        if route not in {"f1", "f3"}:
+            raise ValueError(f"hybrid_retrieve requires route 'f1' or 'f3', got {route!r}")
+        version = state.get("version") or self._default_version(req.major)
+        default_versions = {v for m, v in self._programs.values() if m == req.major}
+        search_version = None if (route == "f1" and version in default_versions) else version
+        field = state.get("field")
+        valid_fields = _F1_FIELDS if route == "f1" else _F3_FIELDS
+        scoped_field = field if field in valid_fields else None
+        course_code = state.get("course_code") if route == "f3" else None
+        query = state.get("standalone_query") or req.question
+
+        scope = HUSRetrievalScope(
+            dataset=route,
+            major=req.major,
+            version=search_version,
+            course_code=course_code,
+            field=scoped_field,
+            program_variant=req.program_variant,
+            allow_generated=req.allow_generated_reference,
+            top_k=5,
+        )
+        docs = HUSHybridRetriever(data=self.data, scope=scope, vector_store=self.vector_store).invoke(query)
+        if not docs and scoped_field is not None:
+            broader = scope.model_copy(update={"field": None})
+            docs = HUSHybridRetriever(data=self.data, scope=broader, vector_store=self.vector_store).invoke(query)
+
+        structured = dict(state.get("structured_facts") or {})
+        if route == "f3" and course_code and version and "course" not in structured:
+            c_facts = lookup_f2_course_facts(self.data, course_code=course_code, major=req.major, version=version)
+            if c_facts:
+                structured["course"] = c_facts
+        return {"retrieved_docs": docs, "structured_facts": structured}
+
+    def grade_documents(self, state: HUSRAGState) -> dict[str, Any]:
+        """Grade all top-k retrieved documents in one batched structured-output LLM call."""
+        docs = list(state.get("retrieved_docs") or [])
+        if not docs:
+            return {"graded_docs": [], "grade_reason": "Không tìm thấy đoạn dữ liệu phù hợp."}
+
+        req = HUSQuestion.model_validate(state["request"])
+        formatted = "\n\n".join(
+            f"[{i}] ({d.metadata.get('dataset')}/{d.metadata.get('field') or 'info'} "
+            f"{d.metadata.get('course_code') or ''}):\n{d.page_content[:900]}"
+            for i, d in enumerate(docs, 1)
+        )
+        try:
+            chain = GRADER_PROMPT | self.structured_model.with_structured_output(GradeDecision)
+            grade: GradeDecision = chain.invoke(
+                {
+                    "query": state.get("standalone_query") or req.question,
+                    "major": MAJOR_LABELS[req.major],
+                    "course_code": state.get("course_code") or "Không chỉ định",
+                    "documents": formatted,
+                }
+            )
+        except Exception as exc:
+            LOGGER.warning("Document grading failed; keeping retrieved docs: %s", self._safe_err(exc))
+            return {"graded_docs": docs, "grade_reason": "fallback_keep_all"}
+
+        if not grade.sufficient:
+            return {"graded_docs": [], "grade_reason": grade.reason or "Tài liệu tìm được chưa đủ căn cứ."}
+
+        selected = [docs[i - 1] for i in dict.fromkeys(grade.relevant_indices) if 1 <= i <= len(docs)]
+        if not selected:
+            selected = docs[:2]
+        return {"graded_docs": selected, "grade_reason": grade.reason}
+
+    def rewrite_query(self, state: HUSRAGState) -> dict[str, Any]:
+        """Rewrite query once when Corrective RAG grading rejects initial documents."""
+        req = HUSQuestion.model_validate(state["request"])
+        query = state.get("standalone_query") or req.question
+        next_count = int(state.get("rewrite_count") or 0) + 1
+        try:
+            chain = REWRITER_PROMPT | self.structured_model.with_structured_output(RewrittenQuery)
+            rewritten: RewrittenQuery = chain.invoke(
+                {
+                    "major_label": MAJOR_LABELS[req.major],
+                    "course_code": state.get("course_code") or "Không có",
+                    "query": query,
+                    "reason": state.get("grade_reason") or "Chưa tìm thấy đoạn khớp câu hỏi",
+                }
+            )
+            new_query = rewritten.rewritten_query.strip() or query
+        except Exception as exc:
+            LOGGER.warning("Query rewrite failed: %s", self._safe_err(exc))
+            new_query = query
+        return {"standalone_query": new_query, "rewrite_count": next_count}
+
+    def no_information(self, state: HUSRAGState) -> dict[str, Any]:
+        """Emit structured no_information reply after retrieval/grading fails."""
+        req = HUSQuestion.model_validate(state["request"])
+        had_hits = bool(state.get("retrieved_docs"))
+        code = "evidence_rejected" if had_hits else "retrieval_empty"
+        reply = (
+            "Đã tìm thấy đoạn liên quan nhưng chưa đủ căn cứ chính xác cho câu hỏi của bạn. Hãy nêu rõ hơn ý cần hỏi."
+            if had_hits
+            else "Chưa tìm thấy đoạn dữ liệu phù hợp trong phạm vi ngành/phiên bản đã chọn."
+        )
+        return {
+            **_clear_ephemeral(),
+            "status": "no_information",
+            "diagnostic": {"code": code},
+            "reply": reply,
+            "citations": [],
+            "messages": _turn_messages(req.question, reply),
+        }
+
+    def _build_citations_and_context(self, state: HUSRAGState) -> tuple[list[HUSCitation], str, list[str]]:
+        req = HUSQuestion.model_validate(state["request"])
+        version = state.get("version") or self._default_version(req.major)
+        structured = state.get("structured_facts") or {}
+        graded_docs = list(state.get("graded_docs") or [])
+        citations: list[HUSCitation] = []
+        sig_to_idx: dict[tuple[Any, ...], int] = {}
+        warnings = list(state.get("warnings") or [])
+
+        def _add_cit(cit: HUSCitation) -> int:
+            sig = (cit.dataset, cit.source_id, cit.open_url)
+            if sig in sig_to_idx:
+                return sig_to_idx[sig]
+            citations.append(cit)
+            idx = len(citations)
+            sig_to_idx[sig] = idx
+            return idx
+
+        sections: list[str] = []
+        f2_cit_num: int | None = None
+        fallback = state.get("extractive_fallback")
+        if (
+            state.get("field") in CATALOG_FIELDS
+            and not state.get("group_key")
+            and isinstance(fallback, dict)
+            and fallback.get("citations")
+        ):
+            for raw_cit in fallback["citations"]:
+                num = _add_cit(HUSCitation.model_validate(raw_cit))
+                if f2_cit_num is None:
+                    f2_cit_num = num
+        elif ("course" in structured or "program" in structured) and version:
+            f2_cits = resolve_f2_citations(
+                self.data,
+                self.citation_resolver,
+                major=req.major,
+                version=version,
+                course_code=state.get("course_code"),
+                group_key=state.get("group_key"),
+                field=state.get("field"),
+            )
+            for cit in f2_cits:
+                num = _add_cit(cit)
+                if f2_cit_num is None:
+                    f2_cit_num = num
+
+        if "course" in structured:
+            c = structured["course"]
+            prereq_status = c.get("prerequisite_status") or "unknown"
+            name_by_code = {
+                p["course_code"]: p.get("course_name")
+                for p in (c.get("prerequisites_named") or [])
+                if p.get("course_code")
+            }
+            raw_variants = [
+                " ".join(str(p).split()) for p in (c.get("prerequisites_raw") or []) if p and str(p).strip()
+            ]
+            groups_by_no: dict[int, list[str]] = {}
+            for entry in c.get("prerequisite_groups") or []:
+                if isinstance(entry, dict) and entry.get("prerequisite_course_code"):
+                    code = str(entry["prerequisite_course_code"])
+                    label = f"{code} ({name_by_code[code]})" if name_by_code.get(code) else code
+                    gno = int(entry.get("group_no") or 1)
+                    if label not in groups_by_no.setdefault(gno, []):
+                        groups_by_no[gno].append(label)
+
+            if prereq_status == "unknown":
+                prereq_str = "Chưa rõ từ nguồn (dòng nguồn không ghi điều kiện tiên quyết)"
+            elif groups_by_no:
+                group_exprs = [" / ".join(groups_by_no[g]) for g in sorted(groups_by_no)]
+                prereq_str = " VÀ ".join(f"({expr})" if " / " in expr and len(group_exprs) > 1 else expr for expr in group_exprs)
+            elif raw_variants:
+                prereq_str = "; ".join(dict.fromkeys(raw_variants))
+            else:
+                prereq_str = "Chưa rõ từ nguồn (dòng nguồn không ghi điều kiện tiên quyết)"
+
+            lines = [
+                f"### Dữ kiện học phần chính thức (F2){f' [{f2_cit_num}]' if f2_cit_num else ''}:",
+                f"- Mã học phần: {c.get('course_code')}",
+                f"- Tên học phần: {c.get('course_name')}",
+                f"- Số tín chỉ: {c.get('credits')}",
+                f"- Trạng thái tiên quyết: {prereq_status}",
+                f"- Điều kiện tiên quyết: {prereq_str}",
+            ]
+            if raw_variants and prereq_status in {"unresolved", "conflict"}:
+                lines.append(f"- Văn bản gốc cột tiên quyết: {' | '.join(dict.fromkeys(raw_variants))}")
+            if c.get("has_prerequisite_conflict") or prereq_status == "conflict":
+                lines.append("- Cảnh báo mâu thuẫn: Các dòng nguồn ghi điều kiện tiên quyết khác nhau; cần nêu rõ mâu thuẫn.")
+            if c.get("unresolved_prerequisites"):
+                lines.append(f"- Mã tiên quyết chưa chuẩn hóa hết: {', '.join(c['unresolved_prerequisites'])}")
+            if c.get("hours"):
+                lines.append(f"- Phân bổ giờ học: {json.dumps(c['hours'], ensure_ascii=False)}")
+            deps = c.get("dependent_courses") or []
+            if deps:
+                dep_str = ", ".join(
+                    f"{d['course_code']} ({d['course_name']})" if d.get("course_name") else d["course_code"]
+                    for d in deps[:5]
+                )
+                lines.append(f"- Là học phần tiên quyết cho: {dep_str}")
+            sections.append("\n".join(lines))
+
+        if "program" in structured:
+            p = structured["program"]
+            p_lines = [
+                f"### Dữ kiện chương trình đào tạo (F2){f' [{f2_cit_num}]' if f2_cit_num else ''}:",
+                f"- Ngành: {p.get('major_name')}",
+                f"- Phiên bản CTĐT: {p.get('version')}",
+                f"- Tổng tín chỉ yêu cầu: {p.get('credits_required')}",
+            ]
+            for grp in (p.get("group_rules") or [])[:12]:
+                p_lines.append(
+                    f"  * Nhóm {grp.get('group_key')}: {grp.get('group_title')} "
+                    f"(Tối thiểu: {grp.get('min_credits_if_selected')} tín chỉ)"
+                )
+            for gc in (p.get("group_courses") or [])[:30]:
+                p_lines.append(f"  - {gc.get('course_code')}: {gc.get('course_name')} ({gc.get('credits')} tín chỉ)")
+            sections.append("\n".join(p_lines))
+
+        if "extractive_facts" in structured and isinstance(structured["extractive_facts"].get("value"), dict):
+            val = structured["extractive_facts"]["value"]
+            if "catalog_course_count" in val:
+                sections.append(f"### Danh mục học phần F2:\n{json.dumps(val, ensure_ascii=False)}")
+
+        if graded_docs:
+            doc_lines = []
+            for doc in graded_docs:
+                cid = doc.metadata.get("chunk_id")
+                chunk = self._chunk_by_id.get(cid) if isinstance(cid, str) else None
+                if chunk is not None:
+                    cit = self.citation_resolver.chunk(chunk, _body(chunk), len(citations) + 1)
+                    num = _add_cit(cit)
+                    if chunk.dataset == "f3" and chunk.metadata.get("warning"):
+                        warnings.append(chunk.metadata["warning"])
+                    elif chunk.dataset == "f1" and chunk.metadata.get("review_status") == "include_markdown":
+                        warnings.append("Nguồn được duyệt trên Markdown; chưa đối chiếu PDF/DOCX gốc.")
+                else:
+                    num = len(citations) + 1
+                tag = f"[{num}] ({doc.metadata.get('dataset')}/{doc.metadata.get('field') or 'info'}"
+                if doc.metadata.get("course_code"):
+                    tag += f" - {doc.metadata['course_code']}"
+                tag += ")"
+                doc_lines.append(f"{tag}:\n{doc.page_content.strip()}")
+            sections.append("### Trích đoạn tài liệu đã kiểm chứng:\n" + "\n\n".join(doc_lines))
+
+        numbered = [cit.model_copy(update={"citation_id": str(i)}) for i, cit in enumerate(citations, 1)]
+        return numbered, "\n\n".join(sections), list(dict.fromkeys(warnings))
+
+    def generate_answer(self, state: HUSRAGState) -> dict[str, Any]:
+        """Generate natural grounded Vietnamese answer via LangChain prompt | chat_model with extractive fallback."""
+        req = HUSQuestion.model_validate(state["request"])
+        version = state.get("version") or self._default_version(req.major) or "chính thức"
+        citations, context_text, warnings = self._build_citations_and_context(state)
+        if not context_text.strip():
+            return {"status": "no_information", "reply": "Chưa có đủ ngữ cảnh để trả lời.", "citations": []}
+
+        try:
+            prompt_value = ANSWER_PROMPT.invoke(
+                {
+                    "major_label": MAJOR_LABELS[req.major],
+                    "version": version,
+                    "history": _format_history(state.get("messages") or []),
+                    "question": state.get("standalone_query") or req.question,
+                    "context": context_text,
+                }
+            )
+            ai_msg = self.chat_model.invoke(prompt_value)
+            text = _extract_message_text(ai_msg)
+            if not text:
+                raise ValueError("Empty LLM response")
+            return {
+                "status": "answered",
+                "reply": text,
+                "generation_mode": "grounded_llm",
+                "citations": [c.model_dump(mode="json") for c in citations],
+                "warnings": warnings,
+            }
+        except Exception as exc:
+            LOGGER.warning("Answer generation failed; falling back to extractive: %s", self._safe_err(exc))
+            fallback = state.get("extractive_fallback")
+            if isinstance(fallback, dict) and fallback.get("reply"):
+                return {
+                    "status": "answered",
+                    "reply": str(fallback["reply"]),
+                    "generation_mode": "extractive",
+                    "citations": fallback.get("citations") or [c.model_dump(mode="json") for c in citations],
+                    "warnings": fallback.get("warnings") or warnings,
+                }
+            docs = state.get("graded_docs") or []
+            snippet = "\n\n".join(f"[{i}] {d.page_content.strip()}" for i, d in enumerate(docs[:3], 1))
+            return {
+                "status": "answered",
+                "reply": snippet or "Chưa thể diễn đạt câu trả lời lúc này.",
+                "generation_mode": "extractive",
+                "citations": [c.model_dump(mode="json") for c in citations],
+                "warnings": warnings,
+            }
+
+    def finalize_citations(self, state: HUSRAGState) -> dict[str, Any]:
+        """Validate citations, append compact turn messages, and clear heavy ephemeral fields."""
+        req = HUSQuestion.model_validate(state["request"])
+        raw_cits = list(state.get("citations") or [])
+        if not raw_cits and (state.get("graded_docs") or state.get("structured_facts")):
+            cits, _, warnings = self._build_citations_and_context(state)
+            raw_cits = [c.model_dump(mode="json") for c in cits]
+        else:
+            warnings = list(state.get("warnings") or [])
+            # Validate every citation through HUSCitation.evidence_contract
+            raw_cits = [HUSCitation.model_validate(c).model_dump(mode="json") for c in raw_cits]
+
+        reply = state.get("reply") or ""
+        gen_mode = (state.get("generation_mode") or "extractive") if state.get("status") == "answered" else None
+        return {
+            **_clear_ephemeral(),
+            "citations": raw_cits,
+            "warnings": warnings,
+            "messages": _turn_messages(req.question, reply, citations=raw_cits, generation_mode=gen_mode),
+        }

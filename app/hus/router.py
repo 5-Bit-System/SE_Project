@@ -1,34 +1,30 @@
-"""HUS RAG router.
-
-Exposes question answering, retrieval context, catalog discovery, and source
-document streaming for HUS curriculum data.
-"""
+"""HUS RAG FastAPI router backed by LangGraph, PGVector 1024d, and PostgresSaver."""
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import sys
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
-from app.hus import chat_history_repository
-from app.hus.chat import HUSChatReply, chat
 from app.hus.diagnostics import log_block
-from app.hus.llm_answerer import is_llm_available
+from app.hus.graph.llm import LLMUnavailableError, redact_api_key
 from app.hus.question_catalog import question_catalog
 from app.hus.rag_loader import RAGDataError
 from app.hus.source_response import source_response
 from app.schemas.hus import (
-    HUSChatHistoryAppend,
     HUSChatHistoryResponse,
-    HUSChatMessage,
+    HUSChatReply,
     HUSMajor,
     HUSQuestion,
     HUSRetrievalBundle,
 )
 from app.services import hus_service
-from app.services.hus_service import get_hus_answerer
+from app.services.hus_service import HUSRAGRuntime, get_hus_runtime
 
+LOGGER = logging.getLogger(__name__)
 router = APIRouter(prefix="/hus", tags=["hus"])
 
 LABELS: dict[str, str] = {
@@ -38,48 +34,22 @@ LABELS: dict[str, str] = {
     "data_science": "Khoa học dữ liệu",
 }
 
+_DEFAULT_GET_HUS_RUNTIME = get_hus_runtime
 
-_DEFAULT_GET_HUS_ANSWERER = get_hus_answerer
 
-
-def current_answerer():
+def current_runtime() -> HUSRAGRuntime:
     try:
+        if get_hus_runtime is not _DEFAULT_GET_HUS_RUNTIME:
+            return get_hus_runtime()
         hus_api_mod = sys.modules.get("app.api.hus")
-        if hus_api_mod and getattr(hus_api_mod, "get_hus_answerer", None) not in (
+        if hus_api_mod and getattr(hus_api_mod, "get_hus_runtime", None) not in (
             None,
-            _DEFAULT_GET_HUS_ANSWERER,
+            _DEFAULT_GET_HUS_RUNTIME,
         ):
-            return hus_api_mod.get_hus_answerer()
-        if get_hus_answerer is not _DEFAULT_GET_HUS_ANSWERER:
-            return get_hus_answerer()
-        return hus_service.get_hus_answerer()
-    except (RAGDataError, OSError, ValueError):
-        raise HTTPException(503, "Dữ liệu hỏi đáp chưa sẵn sàng.") from None
-
-
-@router.get("/config")
-def config(response: Response) -> dict[str, Any]:
-    response.headers["Cache-Control"] = "no-store"
-    answerer = current_answerer()
-    scopes = sorted(set(answerer.programs.values()))
-    if len({major for major, _ in scopes}) != len(scopes):
-        raise HTTPException(503, "Phiên bản chương trình chưa xác định duy nhất.")
-    return {
-        "majors": [{"id": major, "label": LABELS[major], "version": version} for major, version in scopes],
-        **answerer.data.release_identity,
-        "llm_rewrite_available": is_llm_available(),
-    }
-
-
-@router.post("/chat", response_model=HUSChatReply)
-def reply(request: HUSQuestion, response: Response) -> HUSChatReply:
-    response.headers["Cache-Control"] = "no-store"
-    try:
-        result = chat(request, current_answerer())
-        if result.hus_answer and result.hus_answer.diagnostic:
-            log_block(result.hus_answer.diagnostic)
-        return result
-    except RAGDataError:
+            return hus_api_mod.get_hus_runtime()
+        return hus_service.get_hus_runtime()
+    except (RAGDataError, OSError, ValueError) as exc:
+        LOGGER.warning("HUS runtime unavailable: %s", redact_api_key(str(exc), ""))
         raise HTTPException(503, "Dữ liệu hỏi đáp chưa sẵn sàng.") from None
 
 
@@ -90,37 +60,51 @@ async def _resolve_account_id(request: Request) -> str:
     return str(principal["account_id"])
 
 
+@router.get("/config")
+def config(response: Response) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    runtime = current_runtime()
+    scopes = sorted(set(runtime.programs.values()))
+    if len({major for major, _ in scopes}) != len(scopes):
+        raise HTTPException(503, "Phiên bản chương trình chưa xác định duy nhất.")
+    return {
+        "majors": [{"id": major, "label": LABELS[major], "version": version} for major, version in scopes],
+        **runtime.data.release_identity,
+    }
+
+
+@router.post("/chat", response_model=HUSChatReply)
+async def reply(
+    payload: HUSQuestion,
+    request: Request,
+    response: Response,
+) -> HUSChatReply:
+    response.headers["Cache-Control"] = "no-store"
+    account_id = await _resolve_account_id(request)
+    try:
+        runtime = current_runtime()
+        result = await asyncio.to_thread(runtime.chat, payload, account_id=account_id)
+        if result.hus_answer and result.hus_answer.diagnostic:
+            log_block(result.hus_answer.diagnostic)
+        return result
+    except LLMUnavailableError as exc:
+        raise HTTPException(503, str(exc)) from None
+    except RAGDataError:
+        raise HTTPException(503, "Dữ liệu hỏi đáp chưa sẵn sàng.") from None
+
+
 @router.get("/chat/history", response_model=HUSChatHistoryResponse)
 async def get_chat_history(
     request: Request,
     response: Response,
-    major: str = Query(...),
+    major: HUSMajor = Query(...),
 ) -> HUSChatHistoryResponse:
     response.headers["Cache-Control"] = "no-store"
     account_id = await _resolve_account_id(request)
     try:
-        raw_messages = chat_history_repository.get_history(account_id, major=major)
-        messages = [HUSChatMessage(**msg) for msg in raw_messages]
+        runtime = current_runtime()
+        messages = await asyncio.to_thread(runtime.get_history, account_id, major=major)
         return HUSChatHistoryResponse(account_id=account_id, major=major, messages=messages)
-    except ValueError as exc:
-        raise HTTPException(400, detail=str(exc)) from exc
-
-
-@router.post("/chat/history")
-async def append_chat_history(
-    payload: HUSChatHistoryAppend,
-    request: Request,
-    response: Response,
-) -> dict[str, Any]:
-    response.headers["Cache-Control"] = "no-store"
-    account_id = await _resolve_account_id(request)
-    try:
-        messages = chat_history_repository.append_message(
-            account_id=account_id,
-            major=payload.major,
-            message=payload.model_dump(),
-        )
-        return {"status": "saved", "count": len(messages)}
     except ValueError as exc:
         raise HTTPException(400, detail=str(exc)) from exc
 
@@ -129,27 +113,30 @@ async def append_chat_history(
 async def delete_chat_history(
     request: Request,
     response: Response,
-    major: str | None = Query(default=None),
+    major: HUSMajor | None = Query(default=None),
 ) -> dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
     account_id = await _resolve_account_id(request)
     try:
-        chat_history_repository.clear_history(account_id=account_id, major=major)
+        runtime = current_runtime()
+        await asyncio.to_thread(runtime.clear_history, account_id, major=major)
         return {"status": "cleared"}
     except ValueError as exc:
         raise HTTPException(400, detail=str(exc)) from exc
 
 
-
 @router.post("/retrieve", response_model=HUSRetrievalBundle)
-def retrieve(
-    request: HUSQuestion,
+async def retrieve(
+    payload: HUSQuestion,
+    request: Request,
     response: Response,
     top_k: int = Query(default=5, ge=1, le=20),
 ) -> HUSRetrievalBundle:
     response.headers["Cache-Control"] = "no-store"
+    await _resolve_account_id(request)
     try:
-        return current_answerer().retrieve_context(request, top_k=top_k)
+        runtime = current_runtime()
+        return await asyncio.to_thread(runtime.retrieve_context, payload, top_k=top_k)
     except RAGDataError:
         raise HTTPException(503, "Dữ liệu hỏi đáp chưa sẵn sàng.") from None
 
@@ -161,11 +148,11 @@ def questions(
     version: str = Query(min_length=1, max_length=80),
 ) -> dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
-    answerer = current_answerer()
-    if (major, version) not in set(answerer.programs.values()):
+    runtime = current_runtime()
+    if (major, version) not in set(runtime.programs.values()):
         raise HTTPException(404, "Không có ngành và phiên bản chương trình này.")
     try:
-        return question_catalog(answerer.data, major=major, version=version)
+        return question_catalog(runtime.data, major=major, version=version)
     except RAGDataError:
         raise HTTPException(503, "Danh mục câu hỏi chưa sẵn sàng.") from None
 
@@ -176,4 +163,4 @@ def source(
     source_id: str,
     page: int | None = Query(default=None, ge=1),
 ) -> Response:
-    return source_response(request, current_answerer().citation_resolver.assets, source_id, page)
+    return source_response(request, current_runtime().citation_resolver.assets, source_id, page)
