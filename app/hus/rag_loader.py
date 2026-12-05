@@ -259,6 +259,7 @@ class HUSRAGData:
                     raise RAGDataError(f"F2 {table} row has no curriculum membership")
                 target[row["curriculum_id"], row["course_code"]].append(row)
         review = bundle["prerequisite_pdf_review"]
+        package_sha256 = hashlib.sha256(payloads[path]).hexdigest()
         result = {}
         for membership in tables["curriculum_courses"]:
             cid, code = membership["curriculum_id"], membership["course_code"]
@@ -296,7 +297,7 @@ class HUSRAGData:
                 unresolved_prerequisites=tuple(sorted(mentioned_prerequisites & set(review["unresolved_codes"]))),
                 has_prerequisite_conflict=any(c["major_code"] == major_code and c["course_code"] == code
                                               for c in review["conflicting_courses"]),
-                provenance={"package_path": path, "package_sha256": hashlib.sha256(payloads[path]).hexdigest(),
+                provenance={"package_path": path, "package_sha256": package_sha256,
                             "source_description": bundle["source"], "source_comparison": comparison,
                             "metadata_source_archive": bundle["metadata_source_archive"],
                             "source_manifests": manifests, "prerequisite_pdf_review": review,
@@ -309,6 +310,7 @@ class HUSRAGData:
     def _load_chunks(self, dataset: ChunkDataset, payloads: dict[str, bytes]) -> tuple[RAGChunk, ...]:
         path = f"{dataset}/rag_chunks.jsonl"
         raw = payloads[path]
+        raw_sha256 = hashlib.sha256(raw).hexdigest()
         result, ids = [], set()
         for line, content in enumerate(raw.splitlines(), 1):
             if not content.strip():
@@ -340,5 +342,5 @@ class HUSRAGData:
                     raise RAGDataError(f"F3 has no matching F2 membership: {chunk_id}")
             result.append(RAGChunk(dataset, chunk_id, text, major, version,
                                    {k: v for k, v in row.items() if k != "text"},
-                                   path, hashlib.sha256(raw).hexdigest()))
+                                   path, raw_sha256))
         return tuple(result)
