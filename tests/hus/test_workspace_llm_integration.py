@@ -101,6 +101,22 @@ def test_course_guidance_uses_scoped_evidence_or_asks_for_course(monkeypatch):
             assert {c['metadata']['course_code'] for c in study['hus_answer']['citations']} == {'MAT3533'}
             assert 'thử làm lại ví dụ' in study['reply']
 
+            english = {**followup, 'major': 'computer_science', 'version': 'QD3568-2023'}
+            for question in ('Tiếng Anh B1 học như nào nhỉ?', 'Tiếng Anh B1 học như thế nào?'):
+                summary = client.post('/hus/chat', json={**english, 'question': question}).json()
+                evidence = summary['hus_answer']
+                assert evidence['status'] == 'answered' and evidence['dataset'] == 'f3'
+                citation, = evidence['citations']
+                assert citation['metadata']['course_code'] == 'FLF1107'
+                assert citation['locator']['start_char'] == 0
+                assert 'Hiểu ý chính và thông tin cụ thể' in summary['reply']
+                assert 'Nội dung tham khảo do AI biên soạn' in summary['reply']
+
+            detailed = client.post('/hus/chat', json={
+                **english, 'question': 'Nội dung học phần Tiếng Anh B1',
+            }).json()
+            assert len(detailed['hus_answer']['citations']) > 1
+
             study_without_subject = client.post('/hus/chat', json={
                 **followup, 'question': study_question,
             }).json()
