@@ -23,7 +23,7 @@ def configured(monkeypatch):
     monkeypatch.setenv('HUS_LLM_INTENT_ENABLED', 'true')
 
 
-def request(text='MAT2300 được tính mấy TC?', **updates):
+def request(text='MAT2300 có định mức bao nhiêu?', **updates):
     return HUSQuestion(question=text, major='mathematics', version='QD3565-2023', **updates)
 
 
@@ -184,15 +184,17 @@ def test_intent_provider_errors_obey_auto_quota_policy(configured, answerer, sta
     def provider(*args):
         calls.append(1)
         raise HUSLLMError('http_error', status_code=status)
+    def forbid_rewrite(*args):
+        pytest.fail('Intent error must not invoke rewriter')
     if status == 429:
-        result = policy.reply(request(), answerer, interpreter=provider)
+        result = policy.reply(request(), answerer, interpreter=provider, rewriter=forbid_rewrite)
         assert policy.quota_exhausted and not result.hus_answer.facts
-        policy.reply(request(), answerer, interpreter=provider)
+        policy.reply(request(), answerer, interpreter=provider, rewriter=forbid_rewrite)
         assert len(calls) == 1
         assert result.interpretation.http_status == 429
     else:
         with pytest.raises(AutoLLMUnavailable):
-            policy.reply(request(), answerer, interpreter=provider)
+            policy.reply(request(), answerer, interpreter=provider, rewriter=forbid_rewrite)
         assert not policy.quota_exhausted
 
 
@@ -237,11 +239,13 @@ def test_interpretation_waiting_for_preparation_rechecks_quota(configured, answe
         return interpreter()(*args)
     def quota(*args):
         raise HUSLLMError('http_error', status_code=429)
+    def forbid_rewrite(*args):
+        pytest.fail('Quota-exhausted intent check must not invoke rewriter')
     with ThreadPoolExecutor(max_workers=1) as pool:
-        pending = pool.submit(policy.reply, request(), SlowAnswerer(), interpreter=success)
+        pending = pool.submit(policy.reply, request(), SlowAnswerer(), interpreter=success, rewriter=forbid_rewrite)
         try:
             assert entered.wait(10)
-            policy.reply(request(), answerer, interpreter=quota)
+            policy.reply(request(), answerer, interpreter=quota, rewriter=forbid_rewrite)
         finally:
             release.set()
         result = pending.result(timeout=15)

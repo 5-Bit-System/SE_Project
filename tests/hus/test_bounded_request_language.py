@@ -100,12 +100,22 @@ def test_english_name_request_never_borrows_vietnamese_fact(answerer, question, 
     values = {'dataset': 'f2', 'field': 'name', 'course_code': 'MAT2403'} if hint else {}
     answer = chat(HUSQuestion(major='data_science', version='QD3569-2023',
                              question=question, **values), answerer).hus_answer
-    assert answer.status != 'answered' and not answer.facts and not answer.citations
+    assert answer.status == 'answered'
+    assert answer.facts['field'] == 'name' and answer.facts['value'] == 'Differential Equations'
+    assert answer.facts['course_code'] == 'MAT2403' and answer.citations
 
 
 def test_name_language_guard_with_code_only_in_hint(answerer):
     answer = chat(HUSQuestion(major='data_science', version='QD3569-2023',
         question='Tên tiếng Anh là gì?', dataset='f2', field='name', course_code='MAT2403'), answerer).hus_answer
+    assert answer.status == 'answered'
+    assert answer.facts['field'] == 'name' and answer.facts['value'] == 'Differential Equations'
+    assert answer.facts['course_code'] == 'MAT2403' and answer.citations
+
+
+def test_unsupported_language_name_request_never_borrows_vietnamese_fact(answerer):
+    answer = chat(HUSQuestion(major='data_science', version='QD3569-2023',
+        question='Tên tiếng Pháp của MAT2403 là gì?'), answerer).hus_answer
     assert answer.status != 'answered' and not answer.facts and not answer.citations
 
 

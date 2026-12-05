@@ -242,14 +242,14 @@ def test_call_gemini_llm_all_models_fail_raises_exception(monkeypatch):
 
 
 def test_call_gemini_llm_empty_response_raises_value_error(monkeypatch):
-    """Kịch bản 3B: API trả về 200 nhưng rỗng candidates hoặc content rỗng -> ném ValueError an toàn."""
+    """Kịch bản 3B: API trả về 200 nhưng rỗng candidates hoặc content rỗng -> ném RuntimeError an toàn."""
     def mock_post_empty_candidates(client_self, url, *args, **kwargs):
         req = httpx.Request("POST", str(url))
         return httpx.Response(200, json={"candidates": []}, request=req)
 
     monkeypatch.setattr(httpx.Client, "post", mock_post_empty_candidates)
 
-    with pytest.raises(ValueError, match="không trả về candidate nào"):
+    with pytest.raises(RuntimeError, match="không trả về candidate nào"):
         call_gemini_llm(
             "Câu hỏi test",
             api_key="test-empty-key",
@@ -262,7 +262,7 @@ def test_call_gemini_llm_empty_response_raises_value_error(monkeypatch):
 
     monkeypatch.setattr(httpx.Client, "post", mock_post_empty_text)
 
-    with pytest.raises(ValueError, match="rỗng"):
+    with pytest.raises(RuntimeError, match="rỗng"):
         call_gemini_llm(
             "Câu hỏi test",
             api_key="test-empty-key",

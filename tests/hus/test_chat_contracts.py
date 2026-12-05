@@ -44,7 +44,7 @@ def test_frozen_development_contract(answerer, case):
 
 @pytest.mark.parametrize('question', [
     'MAT3533 có tên gì, bao nhiêu tín chỉ và tiên quyết gì?',
-    'MAT3533 có bao nhiêu tín chỉ và học trước môn nào?',
+    'MAT3533 có bao nhiêu tín chỉ và học mấy giờ?',
     'Tên đầy đủ và số giờ của MAT3533?',
     'Số tín chỉ và nội dung MAT3533?',
     'MAT3533 có bao nhiêu tín chỉ và thi thế nào?',
@@ -61,6 +61,14 @@ def test_multi_field_never_silently_answers_only_one(answerer, question, hints):
     assert answer.status == 'needs_clarification'
     assert not answer.facts and not answer.citations
     assert 'một loại thông tin' in answer.reply
+
+
+def test_supported_credits_and_prerequisites_pair_answers_both(answerer):
+    answer = ask(answerer, 'MAT3533 có bao nhiêu tín chỉ và học trước môn nào?')
+    assert answer.status == 'answered'
+    assert answer.facts['field'] == 'credits_and_prerequisites'
+    assert answer.facts['credits'] == 3 and answer.facts['prerequisites']
+    assert answer.citations
 
 
 @pytest.mark.parametrize('question', [

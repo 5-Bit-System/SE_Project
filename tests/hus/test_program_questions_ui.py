@@ -7,7 +7,8 @@ from tests.hus.test_question_catalog_ui import click_and_answer
 from tests.hus.test_question_catalog_ui import page as page
 
 
-def test_program_menu_and_group_notes_match_api(page):
+def test_program_menu_and_group_notes_match_api(page, browser_app):
+    _, base = browser_app
     f2 = page.locator('[data-family="f2"]')
     f2.locator('summary').first.click()
     section = f2.locator('.rag-catalog-section').first
@@ -22,8 +23,10 @@ def test_program_menu_and_group_notes_match_api(page):
     answer = response['hus_answer']
     assert answer['facts']['value']['min_credits_if_selected'] == 5
     assert answer['facts']['value']['offered_credits'] == 13
-    link = page.locator('.rag-message-assistant').last.locator('.rag-citations a').first
-    expect(link).to_have_attribute('href', answer['citations'][0]['open_url'])
+    links = page.locator('.rag-message-assistant').last.locator('.rag-citations a')
+    citation = answer['citations'][0]
+    expect(links.nth(0)).to_have_attribute('href', f"{base.rstrip('/')}{citation['open_url']}")
+    expect(links.nth(1)).to_have_attribute('href', citation['metadata']['source_page_url'])
     expect(page.locator('#rag-single-turn')).to_contain_text('chương trình')
 
 

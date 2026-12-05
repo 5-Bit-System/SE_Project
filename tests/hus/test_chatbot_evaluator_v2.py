@@ -158,12 +158,11 @@ def test_review_cannot_be_reused_on_another_measurement(tiny_pack):
 def test_program_integrity_checks_envelope_release_and_citation_references(
     tamper, monkeypatch, historical_v3_data, historical_v3_auditor
 ):
-    runner()
+    m = runner()
     from fastapi.testclient import TestClient
 
     from app.hus.answering import HUSAnswerer
     from app.hus.demo import app
-    from tools.hus_chatbot_source_audit import SourceAuditor
 
     answerer = HUSAnswerer(historical_v3_data)
     monkeypatch.setattr('app.hus.demo.get_hus_answerer', lambda: answerer)
@@ -172,7 +171,7 @@ def test_program_integrity_checks_envelope_release_and_citation_references(
     with TestClient(app) as client:
         observation = {'question_id': 'program-integrity', 'request': request, 'http_status': 200,
                        'response': client.post('/hus/chat', json=request).json()}
-        auditor = SourceAuditor()
+        auditor = m.ChatbotSourceAuditor()
         assert auditor.audit(observation, target, {}, client)['passed'] is True
         changed = deepcopy(observation)
         answer = changed['response']['hus_answer']
