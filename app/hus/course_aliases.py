@@ -5,7 +5,13 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from app.hus.rag_loader import F2Course
-from app.hus.retrieval import COURSE_CODE, _tokens
+from app.hus.text_utils import (
+    COURSE_CODE,
+    COURSE_FIELD_TERMS,
+    CREDIT_TERMS,
+    _tokens,
+    requested_text,
+)
 
 DEFAULT_MAJOR_ALIASES: dict[str, tuple[str, ...]] = {
     "mathematics": ("toan hoc", "toanhoc", "nganh toan", "mathematics"),
@@ -188,8 +194,6 @@ def _match_scoped_phrases(
     field_terms: dict[str, tuple[str, ...]] | None = None,
 ) -> tuple[set[str], set[str], set[str]]:
     """Consume longest phrases first and return (matched_codes, alias_tokens_used, name_matched_codes)."""
-    from app.hus.question_routing import COURSE_FIELD_TERMS, CREDIT_TERMS, requested_text
-
     active_major_aliases = DEFAULT_MAJOR_ALIASES if major_aliases is None else major_aliases
     active_field_terms = COURSE_FIELD_TERMS if field_terms is None else field_terms
 
