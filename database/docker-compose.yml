@@ -1,7 +1,7 @@
 name: se_hus
 services:
   db:
-    image: pgvector/pgvector:pg16-alpine
+    image: pgvector/pgvector:pg16
     container_name: se_hus_db
     environment:
       POSTGRES_USER: ${HUS_POSTGRES_USER:-ai07}
