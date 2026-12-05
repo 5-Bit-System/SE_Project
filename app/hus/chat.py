@@ -6,10 +6,11 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from app.hus.answering import HUSAnswerer, question_intent
+from app.hus.llm.config import llm_rewrite_provider
 from app.hus.llm.contracts import HUSGeneration, HUSRewriteHandler
 from app.hus.llm.generation import generate_reply
 from app.hus.llm_answerer import generate_grounded_answer
-from app.hus.question_routing import out_of_scope, unsupported_request
+from app.hus.question_routing import out_of_scope, short_program_overview, unsupported_request
 from app.hus.retrieval import _tokens
 from app.schemas.hus import HUSAnswer, HUSQuestion
 
@@ -51,30 +52,62 @@ def basic_reply(question: str) -> str | None:
         return ("Tôi hỗ trợ thông tin ngành học, dữ kiện chương trình và nội dung học phần. "
                 "Bạn có thể hỏi giới thiệu ngành, tín chỉ hoặc tiên quyết theo mã môn. "
                 "Câu hỏi cấp chương trình/nhóm không cần mã môn; chọn đúng ngành và phiên bản. "
-                "Mỗi lượt hỏi một loại thông tin; câu cấp môn ghi lại mã hoặc tên đầy đủ của môn; "
-                "câu sau không tự lấy môn từ câu trước. "
+                "Mỗi lượt hỏi một chủ đề. Có thể hỏi cùng lúc tín chỉ và môn tiên quyết của một học phần. "
+                "Câu cấp môn ghi lại mã hoặc tên đầy đủ của môn; "
+                "Trong demo, bạn có thể hỏi tiếp về môn vừa được xác định trong cùng tab. "
                 "Nội dung học phần AI cần bật cho phép kiến thức AI tham khảo.")
     return None
 
 
+def program_overview_reply(request: HUSQuestion, answerer: HUSAnswerer) -> HUSChatReply | None:
+    if (request.dataset in {'auto', 'f2'} and request.field in {None, 'program_groups'}
+            and not (request.course_code or request.group_key or request.source_id)
+            and short_program_overview(request.question)):
+        answer = answerer.answer(request)
+        return HUSChatReply(mode='hus_rag', reply=answer.reply, hus_answer=answer)
+    return None
+
+
 def chat(request: HUSQuestion, answerer: HUSAnswerer, *,
-         rewriter: HUSRewriteHandler | None = None) -> HUSChatReply:
+         rewriter: HUSRewriteHandler | None = None, study_overview: bool = False) -> HUSChatReply:
+    if overview := program_overview_reply(request, answerer):
+        return overview
     if request.dataset == "auto" and request.course_code is None and request.field is None:
         reply = basic_reply(request.question)
         if reply is not None:
             reply, generation = generate_reply(request, None, reply, rewriter=rewriter)
             return HUSChatReply(mode="basic_chat", reply=reply, generation=generation)
+    if (request.allow_llm_rewrite and rewriter is None
+            and getattr(answerer, "answer_policy", "legacy") == "grounded_rag"):
+        from app.hus.llm.capacity import llm_call_slot
+        from app.hus.llm.client import HUSLLMClient, HUSLLMError
+        from app.hus.llm.config import HUSLLMSettings, llm_rewrite_available
+        from app.hus.llm.grounded_rag import grounded_rag_reply
+
+        if llm_rewrite_available():
+            try:
+                with llm_call_slot():
+                    return grounded_rag_reply(request, answerer, HUSLLMClient(HUSLLMSettings.from_env()))
+            except HUSLLMError as error:
+                fallback = answerer.answer(request)
+                gen = HUSGeneration(used=False, fallback_reason=error.code,
+                                    http_status=error.status_code)
+                return HUSChatReply(mode="hus_rag", reply=fallback.reply, hus_answer=fallback,
+                                    generation=gen if fallback.status == "answered" else None)
     route_question = getattr(answerer, "route_question", question_intent)
     dataset, _ = route_question(request.question)
     decision_versions = {version for major, version in answerer.programs.values() if major == request.major}
     match_codes = getattr(answerer, "_matched_course_codes", None)
     if (request.dataset == "auto" and dataset == "f1" and request.version in decision_versions
             and not (match_codes and match_codes(request))):
-        # The selector's decision version belongs to F2/F3, not F1 source editions.
-        request = request.model_copy(update={"version": None})
+        scoped_f2_match = getattr(answerer, "scoped_f2_match", None)
+        match = scoped_f2_match(request)[1] if callable(scoped_f2_match) else None
+        if not match or not (match.codes or match.foreign_title):
+            # The selector's decision version belongs to F2/F3, not F1 source editions.
+            request = request.model_copy(update={"version": None})
     prepare = getattr(answerer, 'prepare_evidence', None)
-    if request.allow_llm_rewrite and callable(prepare):
-        plan = prepare(request)
+    if (request.allow_llm_rewrite or study_overview) and callable(prepare):
+        plan = prepare(request, study_overview=True) if study_overview else prepare(request)
         evidence = plan.evidence
         reply, generation = generate_reply(request, evidence, evidence.reply, rewriter=rewriter)
         answer = plan.materialize()
@@ -89,11 +122,12 @@ def chat(request: HUSQuestion, answerer: HUSAnswerer, *,
 _DIFFICULTY_QUESTION = re.compile(
     r"(?:(?P<subject>.+?) )?(?:co )?kho(?: lam)? (?:khong|k|ko|kh|hong|hok|ha|a)"
 )
+_STUDY_QUESTION_END = r'(?:nhu (?:the )?nao|the nao|ra sao|tu dau)(?: nhi| vay| a)?'
 _STUDY_METHOD = (
     re.compile(r"(?:(?:toi|minh|em) )?(?:(?:co the|nen|muon) )?(?:bat dau )?"
-               r"(?:hoc|on) (?P<subject>.+?) (?:nhu the nao|the nao|ra sao|tu dau)"),
+               rf"(?:hoc|on) (?P<subject>.+?) {_STUDY_QUESTION_END}"),
     re.compile(r"(?P<subject>.+?) (?:(?:co the|nen) )?(?:bat dau )?"
-               r"(?:hoc|on) (?:nhu the nao|the nao|ra sao|tu dau)"),
+               rf"(?:hoc|on) {_STUDY_QUESTION_END}"),
 )
 _COURSE_REFERENCE = re.compile(r"(?:mon|hoc phan) (?:nay|do|day)")
 _GEMINI_IDENTITY = re.compile(
@@ -114,15 +148,16 @@ def _workspace_course_guidance(request: HUSQuestion, answerer: HUSAnswerer) -> H
     if _COURSE_REFERENCE.fullmatch(subject):
         subject = ''
     if request.allow_generated_reference:
-        result = chat(request.model_copy(update={'question': f'Nội dung học phần {subject}'.strip()}), answerer)
+        result = chat(request.model_copy(update={'question': f'Nội dung học phần {subject}'.strip()}),
+                      answerer, study_overview=not difficulty)
         answer = result.hus_answer
         if answer.status == 'answered':
             introduction = (
                 'Độ khó tùy vào nền tảng của bạn. Nguồn đang tra cứu chưa đánh giá độ khó. '
                 'Bạn có thể xem các chủ đề dưới đây để biết phần nào cần ôn trước.'
                 if difficulty else
-                'Bạn có thể bắt đầu bằng phần tổng quan bên dưới. Chọn một chủ đề nền tảng, '
-                'thử làm lại ví dụ bằng tay, rồi làm một bài tương tự để kiểm tra mình đã hiểu chưa.'
+                'Chọn một chủ đề trong danh sách bên dưới và tự giải thích ý chính. '
+                'Sau đó, thử làm lại ví dụ nếu có, rồi làm một bài tương tự để kiểm tra.'
             )
             result.reply = introduction + '\n\n' + result.reply
             return result
@@ -145,16 +180,25 @@ def _workspace_course_guidance(request: HUSQuestion, answerer: HUSAnswerer) -> H
 
 
 def workspace_chat(request: HUSQuestion, answerer: HUSAnswerer) -> HUSChatReply:
+    if overview := program_overview_reply(request, answerer):
+        return overview
     if (request.dataset == 'auto' and request.field is None and request.course_code is None
             and request.group_key is None and _GEMINI_IDENTITY.fullmatch(" ".join(_tokens(request.question)))):
+        if llm_rewrite_provider(allow_local_ofm=True) == 'ofm':
+            return HUSChatReply(
+                mode='basic_chat',
+                reply=('Mình là Trợ lý HUS. Với câu hỏi phù hợp, hệ thống có thể gửi câu hỏi và dẫn chứng '
+                       'qua OFM Gateway để diễn đạt câu trả lời.'),
+            )
         return HUSChatReply(
             mode='basic_chat',
-            reply=('Mình là Trợ lý HUS. Khi bạn bật tùy chọn Gemini, '
-                   'Gemini có thể giúp diễn đạt câu trả lời dựa trên dữ liệu và dẫn chứng của HUS.'),
+            reply=('Mình là Trợ lý HUS. Khi Gemini khả dụng, hệ thống có thể dùng Gemini để diễn đạt '
+                   'câu trả lời phù hợp dựa trên dữ liệu và dẫn chứng của HUS.'),
         )
-    guidance = _workspace_course_guidance(request, answerer)
-    if guidance is not None:
-        return guidance
+    if not (request.allow_llm_rewrite and getattr(answerer, "answer_policy", "legacy") == "grounded_rag"):
+        guidance = _workspace_course_guidance(request, answerer)
+        if guidance is not None:
+            return guidance
     result = chat(request, answerer)
     answer = result.hus_answer
     if answer is None or answer.status != "answered":
