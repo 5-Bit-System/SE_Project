@@ -61,14 +61,26 @@ class HUSLLMSettings:
                    api_key=env.get('HUS_LLM_API_KEY', ''))
 
 
-def llm_rewrite_available() -> bool:
-    """Safe UI capability only; its consent text promises direct HTTPS to Google."""
+def llm_rewrite_provider(*, allow_local_ofm: bool = False) -> str | None:
+    """Return the provider label supported by the caller's consent UI."""
     try:
         if not HUSLLMSettings.read_enabled():
-            return False
+            return None
         settings = HUSLLMSettings.from_env()
         url = httpx.URL(settings.base_url)
-        return (url.scheme == 'https' and url.host == 'generativelanguage.googleapis.com'
-                and settings.api_key not in settings.model)
+        if settings.api_key in settings.model:
+            return None
+        if url.scheme == 'https' and url.host == 'generativelanguage.googleapis.com':
+            return 'gemini'
+        if (allow_local_ofm and url.scheme == 'http' and url.host == '127.0.0.1'
+                and url.port == 18900 and url.path.rstrip('/') == '/v1'
+                and settings.api_key.startswith('ofm-')):
+            return 'ofm'
     except ValueError:
-        return False
+        return None
+    return None
+
+
+def llm_rewrite_available() -> bool:
+    """The standalone demo's consent text covers direct Google HTTPS only."""
+    return llm_rewrite_provider() is not None

@@ -14,6 +14,13 @@ AccessIssue = Literal['key_reported_leaked', 'verification_required', 'project_a
 TextIssue = Literal['blank', 'raw_line_break', 'decoded_line_break', 'structure', 'link_or_html', 'restored_length']
 FactsIssue = Literal['budget', 'json', 'kind', 'style', 'schema', 'duplicate_fact_keys',
                      'duplicate_citation_ids', 'fact_keys', 'citation_ids', 'presentation', 'credential_echo']
+GroundedIssue = Literal['wire_kind', 'wire_schema', 'mixed_course_selection', 'selection_shape',
+                        'unknown_course', 'duplicate_course', 'course_fields', 'scope_mismatch',
+                        'condition_unverified', 'missing_course_fact', 'missing_program_fact',
+                        'group_scope', 'f3_topic_source', 'f3_topic_reply', 'schema_extra_field',
+                        'schema_decision', 'schema_dataset', 'schema_condition_audit',
+                        'schema_chunk_ids', 'schema_course_codes', 'schema_course_fields',
+                        'schema_f2_fields', 'schema_suggested_major', 'schema_active_course', 'schema_reply']
 
 
 class HUSLLMDiagnostic(BaseModel):
@@ -28,6 +35,7 @@ class HUSLLMDiagnostic(BaseModel):
     access_issue: AccessIssue | None = None
     text_issue: TextIssue | None = None
     facts_issue: FactsIssue | None = None
+    grounded_issue: GroundedIssue | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def text_issue_stage(self):
