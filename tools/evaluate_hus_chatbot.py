@@ -158,12 +158,16 @@ def run_evaluation(pack, out):
     write_json(out / 'inputs.json', bundle)
     write_json(out / 'input_snapshot.json', before)
     # Imports and all requests are confined to the collection command.
+    from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from app.hus.demo import app
     from app.hus.question_routing import question_intent
+    from app.hus.router import router as hus_router
     from app.services.hus_service import get_hus_answerer
     from tools.hus_chatbot_source_audit import SourceAuditor
+
+    app = FastAPI()
+    app.include_router(hus_router)
 
     start = perf_counter_ns()
     answerer = get_hus_answerer()

@@ -6,9 +6,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.hus.answering import HUSAnswerer
-from app.hus.demo import app
 from app.hus.rag_loader import HUSRAGData, RAGDataError
 from app.schemas.hus import HUSQuestion
+from tests.hus.conftest import hus_test_app
+
+app = hus_test_app()
 
 
 @pytest.fixture(scope="module")
@@ -162,7 +164,7 @@ def test_standalone_recommendation_request_is_not_forwarded(monkeypatch):
 def test_invalid_package_is_service_failure_not_fabricated_no_information(monkeypatch, path, body):
     def broken():
         raise RAGDataError("private local path and bad checksum")
-    monkeypatch.setattr("app.hus.demo.get_hus_answerer", broken)
+    monkeypatch.setattr("app.hus.router.get_hus_answerer", broken)
     response = TestClient(app).post(path, json=body)
     assert response.status_code == 503
     assert "private local path" not in response.text

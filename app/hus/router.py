@@ -12,8 +12,9 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from app.hus import chat_history_repository
-from app.hus.chat import HUSChatReply, workspace_chat
-from app.hus.llm.config import llm_rewrite_available
+from app.hus.chat import HUSChatReply, chat
+from app.hus.diagnostics import log_block
+from app.hus.llm_answerer import is_llm_available
 from app.hus.question_catalog import question_catalog
 from app.hus.rag_loader import RAGDataError
 from app.hus.source_response import source_response
@@ -26,10 +27,9 @@ from app.schemas.hus import (
     HUSRetrievalBundle,
 )
 from app.services import hus_service
-from app.services.hus_service import get_hus_answerer, workspace_answerer
+from app.services.hus_service import get_hus_answerer
 
 router = APIRouter(prefix="/hus", tags=["hus"])
-support_router = APIRouter()
 
 LABELS: dict[str, str] = {
     "mathematics": "Toán học",
@@ -39,17 +39,19 @@ LABELS: dict[str, str] = {
 }
 
 
+_DEFAULT_GET_HUS_ANSWERER = get_hus_answerer
+
+
 def current_answerer():
     try:
-        demo_mod = sys.modules.get("app.hus.demo")
-        if demo_mod and getattr(demo_mod, "get_hus_answerer", None) not in (None, get_hus_answerer):
-            return demo_mod.get_hus_answerer()
         hus_api_mod = sys.modules.get("app.api.hus")
-        if hus_api_mod and getattr(hus_api_mod, "get_hus_answerer", None) not in (None, get_hus_answerer):
+        if hus_api_mod and getattr(hus_api_mod, "get_hus_answerer", None) not in (
+            None,
+            _DEFAULT_GET_HUS_ANSWERER,
+        ):
             return hus_api_mod.get_hus_answerer()
-        hus_router_mod = sys.modules.get("app.hus.router")
-        if hus_router_mod and getattr(hus_router_mod, "get_hus_answerer", None) not in (None, get_hus_answerer):
-            return hus_router_mod.get_hus_answerer()
+        if get_hus_answerer is not _DEFAULT_GET_HUS_ANSWERER:
+            return get_hus_answerer()
         return hus_service.get_hus_answerer()
     except (RAGDataError, OSError, ValueError):
         raise HTTPException(503, "Dữ liệu hỏi đáp chưa sẵn sàng.") from None
@@ -65,7 +67,7 @@ def config(response: Response) -> dict[str, Any]:
     return {
         "majors": [{"id": major, "label": LABELS[major], "version": version} for major, version in scopes],
         **answerer.data.release_identity,
-        "llm_rewrite_available": llm_rewrite_available(),
+        "llm_rewrite_available": is_llm_available(),
     }
 
 
@@ -73,7 +75,10 @@ def config(response: Response) -> dict[str, Any]:
 def reply(request: HUSQuestion, response: Response) -> HUSChatReply:
     response.headers["Cache-Control"] = "no-store"
     try:
-        return workspace_chat(request, workspace_answerer(current_answerer()))
+        result = chat(request, current_answerer())
+        if result.hus_answer and result.hus_answer.diagnostic:
+            log_block(result.hus_answer.diagnostic)
+        return result
     except RAGDataError:
         raise HTTPException(503, "Dữ liệu hỏi đáp chưa sẵn sàng.") from None
 
@@ -85,7 +90,7 @@ async def _resolve_account_id(request: Request) -> str:
     return str(principal["account_id"])
 
 
-@support_router.get("/chat/history", response_model=HUSChatHistoryResponse)
+@router.get("/chat/history", response_model=HUSChatHistoryResponse)
 async def get_chat_history(
     request: Request,
     response: Response,
@@ -101,7 +106,7 @@ async def get_chat_history(
         raise HTTPException(400, detail=str(exc)) from exc
 
 
-@support_router.post("/chat/history")
+@router.post("/chat/history")
 async def append_chat_history(
     payload: HUSChatHistoryAppend,
     request: Request,
@@ -120,7 +125,7 @@ async def append_chat_history(
         raise HTTPException(400, detail=str(exc)) from exc
 
 
-@support_router.delete("/chat/history")
+@router.delete("/chat/history")
 async def delete_chat_history(
     request: Request,
     response: Response,
@@ -136,7 +141,7 @@ async def delete_chat_history(
 
 
 
-@support_router.post("/retrieve", response_model=HUSRetrievalBundle)
+@router.post("/retrieve", response_model=HUSRetrievalBundle)
 def retrieve(
     request: HUSQuestion,
     response: Response,
@@ -172,6 +177,3 @@ def source(
     page: int | None = Query(default=None, ge=1),
 ) -> Response:
     return source_response(request, current_answerer().citation_resolver.assets, source_id, page)
-
-
-router.include_router(support_router)

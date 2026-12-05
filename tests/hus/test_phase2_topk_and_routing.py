@@ -7,17 +7,19 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from app.hus.answering import HUSAnswerer
 from app.hus.chat import chat
-from app.hus.demo import app
-from app.hus.workspace_answering import WorkspaceAnswerer
 from app.schemas.hus import HUSQuestion, HUSRetrievalBundle
+from tests.hus.conftest import hus_test_app
 from tools import inspect_hus_topk
+
+app = hus_test_app()
 
 
 @pytest.fixture(scope="module")
 def answerer(historical_v3_data):
     # Workspace's original coverage includes legacy F3 assessment evidence.
-    return WorkspaceAnswerer(historical_v3_data)
+    return HUSAnswerer(historical_v3_data)
 
 
 @pytest.fixture(scope="module")

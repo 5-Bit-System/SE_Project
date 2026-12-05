@@ -168,9 +168,11 @@
     for (const citation of citations) {
       if (!citation || typeof citation !== 'object') continue;
       const url = citationURL(citation, origin);
+      const scope = citation.metadata?.scope || {};
+      const editionKey = `${citation.review_status || ''}:${scope.curriculum_version || ''}:${scope.program_variant || ''}`;
       const key = url
-        ? `url:${url}`
-        : `meta:${citation.evidence_kind || ''}:${citation.source_id || ''}:${citationLabel(citation)}:${citation.pdf_page || ''}`;
+        ? `url:${url}:${editionKey}`
+        : `meta:${citation.evidence_kind || ''}:${citation.source_id || ''}:${citationLabel(citation)}:${citation.pdf_page || ''}:${editionKey}`;
 
       const existing = groups.get(key);
       if (existing) {
@@ -743,7 +745,7 @@
       if (!['basic_chat', 'hus_rag'].includes(result.mode) || typeof result.reply !== 'string'
           || !result.reply.trim()) throw new Error('invalid_response');
       const citations = result.mode === 'hus_rag' ? result.hus_answer?.citations : [];
-      const generationMode = result.generation?.used === true ? 'grounded_llm' : result.generation_mode;
+      const generationMode = result.generation_mode || 'extractive';
       appendMessage('assistant', result.reply, citations, generationMode);
       recordTurn('assistant', result.reply, citations, generationMode);
       if (result.hus_answer?.status === 'answered') {
@@ -760,7 +762,7 @@
         if (result.hus_answer.facts?.field === 'prerequisites'
             && result.hus_answer.facts?.prerequisite_status === 'unknown') {
           setStatus('Đã đối chiếu nguồn. Điều kiện tiên quyết vẫn chưa rõ.');
-        } else if (result.generation?.used === true) {
+        } else if (result.generation_mode === 'grounded_llm') {
           setStatus('Gemini đã diễn đạt câu trả lời dựa trên nguồn đã chọn.');
         } else if (payload.allow_llm_rewrite) {
           setStatus('Gemini không khả dụng cho lượt này. Đã trả lời từ nguồn đã chọn.');

@@ -93,8 +93,11 @@ class RejectProductStack(importlib.abc.MetaPathFinder):
         if any(fullname == p or fullname.startswith(p + '.') for p in banned):
             raise AssertionError('RAG imported product stack: ' + fullname)
 sys.meta_path.insert(0, RejectProductStack())
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from app.hus.demo import app
+from app.hus.router import router as hus_router
+app = FastAPI()
+app.include_router(hus_router)
 with TestClient(app) as client:
     config = client.get('/hus/config')
     assert config.status_code == 200 and len(config.json()['majors']) == 4
@@ -113,7 +116,9 @@ print('isolated-rag-ok')
 def test_demo_api_rejects_ranking_inputs_and_binds_source_binary_hash():
     import hashlib
 
-    from app.hus.demo import app
+    from tests.hus.conftest import hus_test_app
+
+    app = hus_test_app()
 
     client = TestClient(app)
     payload = {"question": "Tín chỉ MAT3533?", "major": "data_science", "version": "QD3569-2023"}
@@ -129,12 +134,15 @@ def test_demo_api_rejects_ranking_inputs_and_binds_source_binary_hash():
 
 
 def test_demo_corrupt_data_is_a_service_error_without_private_paths(monkeypatch):
-    from app.hus import demo
+    from app.hus import router as hus_router_mod
     from app.hus.rag_loader import RAGDataError
+    from tests.hus.conftest import hus_test_app
 
     def corrupt():
         raise RAGDataError("private local path")
 
-    monkeypatch.setattr(demo, "get_hus_answerer", corrupt)
-    response = TestClient(demo.app).post("/hus/chat", json={"question": "Giới thiệu ngành", "major": "data_science"})
+    monkeypatch.setattr(hus_router_mod, "get_hus_answerer", corrupt)
+    response = TestClient(hus_test_app()).post(
+        "/hus/chat", json={"question": "Giới thiệu ngành", "major": "data_science"}
+    )
     assert response.status_code == 503 and "private local path" not in response.text

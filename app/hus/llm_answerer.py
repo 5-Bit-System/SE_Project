@@ -62,6 +62,20 @@ def get_settings() -> Any:
         return get_hus_llm_settings()
 
 
+def is_llm_available() -> bool:
+    """Return True when grounded HUS RAG LLM generation is enabled and configured."""
+    try:
+        settings = get_settings()
+    except Exception:
+        settings = get_hus_llm_settings()
+    enabled = getattr(
+        settings,
+        "hus_rag_llm_enabled",
+        getattr(settings, "recommendation_llm_enabled", False),
+    )
+    return bool(enabled and getattr(settings, "gemini_api_key", "").strip())
+
+
 def _redact_key(text: str, key: str) -> str:
     if not key or not isinstance(text, str):
         return text
@@ -274,7 +288,17 @@ def generate_grounded_answer(
         return None
 
     try:
-        bundle = answerer.retrieve_context(request, top_k=5)
+        precomputed_hits = getattr(answer, "_retrieved_hits", None) if answer is not None else None
+        precomputed_dataset = getattr(answer, "_retrieved_dataset", None) if answer is not None else None
+        if precomputed_hits is not None:
+            bundle = answerer.retrieve_context(
+                request,
+                top_k=5,
+                precomputed_hits=precomputed_hits,
+                precomputed_dataset=precomputed_dataset,
+            )
+        else:
+            bundle = answerer.retrieve_context(request, top_k=5)
     except Exception as exc:
         LOGGER.warning("Context retrieval failed for LLM generation: %s", exc)
         return None

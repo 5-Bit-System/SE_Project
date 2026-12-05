@@ -10,12 +10,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.hus import chat_history_repository
-from app.hus.demo import app
 from app.schemas.hus import (
     HUSChatHistoryAppend,
     HUSChatHistoryResponse,
     HUSChatMessage,
 )
+from tests.hus.conftest import hus_test_app
+
+app = hus_test_app()
 
 
 @pytest.fixture(autouse=True)
