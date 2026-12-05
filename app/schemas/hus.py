@@ -3,7 +3,7 @@
 from typing import Any, Literal
 import re
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from urllib.parse import urlsplit
 
 HUSMajor = Literal["mathematics", "mathematics_informatics", "computer_science", "data_science"]
@@ -26,7 +26,6 @@ class HUSQuestion(BaseModel):
     group_key: str | None = Field(default=None, max_length=32, pattern=r"^[IVX]+(?:\.[0-9]+)*$")
     program_variant: str | None = Field(default=None, min_length=1, max_length=80)
     allow_generated_reference: bool = Field(default=False, strict=True)
-    allow_llm_rewrite: bool = Field(default=False, strict=True, exclude_if=lambda value: value is False)
 
     @field_validator("course_code", mode="before")
     @classmethod
@@ -118,8 +117,18 @@ class HUSAnswer(BaseModel):
     release_sha256: str | None = None
     generated_reference_allowed: bool = False
     diagnostic: HUSDiagnostic | None = Field(default=None, exclude_if=lambda value: value is None)
-    _retrieved_hits: tuple[Any, ...] | None = PrivateAttr(default=None)
-    _retrieved_dataset: str | None = PrivateAttr(default=None)
+
+
+class HUSChatReply(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["basic_chat", "hus_rag"]
+    reply: str
+    hus_answer: HUSAnswer | None = None
+    generation_mode: Literal["grounded_llm", "extractive"] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
+
 
 class HUSRetrievedChunk(BaseModel):
     rank: int = Field(ge=1)
@@ -134,7 +143,6 @@ class HUSRetrievedChunk(BaseModel):
     body: str
     score: float
     matched_terms: list[str] = Field(default_factory=list)
-    passed_support_gate: bool = False
     review_status: str | None = None
     content_origin: str | None = None
     citation: HUSCitation | None = None
@@ -147,7 +155,7 @@ class HUSRetrievalBundle(BaseModel):
     version: str | None = None
     dataset: HUSDataset | None = None
     field: str | None = None
-    intent_source: Literal["explicit", "rule", "semantic", "broad_fallback", "none"]
+    intent_source: Literal["explicit", "hybrid", "none"]
     intent_confidence: float = 0.0
     resolved_course_code: str | None = None
     resolved_courses: list[dict[str, str]] = Field(default_factory=list)
@@ -159,15 +167,6 @@ class HUSRetrievalBundle(BaseModel):
 
 
 class HUSChatMessage(BaseModel):
-    role: Literal["user", "assistant"]
-    reply: str = Field(max_length=20000)
-    citations: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
-    generation_mode: str | None = Field(default=None, max_length=64)
-    timestamp: str | None = Field(default=None, max_length=64)
-
-
-class HUSChatHistoryAppend(BaseModel):
-    major: str = Field(min_length=1, max_length=64)
     role: Literal["user", "assistant"]
     reply: str = Field(max_length=20000)
     citations: list[dict[str, Any]] = Field(default_factory=list, max_length=50)

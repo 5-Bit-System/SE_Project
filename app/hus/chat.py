@@ -1,26 +1,12 @@
 """F1/F2/F3 and basic conversation, with no course recommendation dependencies."""
 
 import re
-from typing import Literal
-
-from pydantic import BaseModel, ConfigDict, Field
 
 from app.hus.answering import HUSAnswerer, question_intent
 from app.hus.llm_answerer import generate_grounded_answer
 from app.hus.question_routing import out_of_scope, unsupported_request
 from app.hus.retrieval import _tokens
-from app.schemas.hus import HUSAnswer, HUSQuestion
-
-
-class HUSChatReply(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    mode: Literal["basic_chat", "hus_rag"]
-    reply: str
-    hus_answer: HUSAnswer | None = None
-    generation_mode: Literal["grounded_llm", "extractive"] | None = Field(
-        default=None,
-        exclude_if=lambda value: value is None,
-    )
+from app.schemas.hus import HUSChatReply, HUSQuestion
 
 
 def basic_reply(question: str) -> str | None:

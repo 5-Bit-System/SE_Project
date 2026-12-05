@@ -19,7 +19,6 @@ from app.hus.question_catalog import question_catalog
 from app.hus.rag_loader import RAGDataError
 from app.hus.source_response import source_response
 from app.schemas.hus import (
-    HUSChatHistoryAppend,
     HUSChatHistoryResponse,
     HUSChatMessage,
     HUSMajor,
@@ -102,25 +101,6 @@ async def get_chat_history(
         raw_messages = chat_history_repository.get_history(account_id, major=major)
         messages = [HUSChatMessage(**msg) for msg in raw_messages]
         return HUSChatHistoryResponse(account_id=account_id, major=major, messages=messages)
-    except ValueError as exc:
-        raise HTTPException(400, detail=str(exc)) from exc
-
-
-@router.post("/chat/history")
-async def append_chat_history(
-    payload: HUSChatHistoryAppend,
-    request: Request,
-    response: Response,
-) -> dict[str, Any]:
-    response.headers["Cache-Control"] = "no-store"
-    account_id = await _resolve_account_id(request)
-    try:
-        messages = chat_history_repository.append_message(
-            account_id=account_id,
-            major=payload.major,
-            message=payload.model_dump(),
-        )
-        return {"status": "saved", "count": len(messages)}
     except ValueError as exc:
         raise HTTPException(400, detail=str(exc)) from exc
 
