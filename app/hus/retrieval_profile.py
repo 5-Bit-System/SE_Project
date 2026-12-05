@@ -23,10 +23,36 @@ def _profile(root):
     return profile
 
 
-def configure_retrieval(mode, *, model_cache=None, root=ROOT):
+def hybrid_available(*, model_cache=None, root=ROOT) -> bool:
+    """Fast local check for vector packages, pinned v4 index and E5 cache; no ML import."""
+    import importlib.util
+
+    if any(importlib.util.find_spec(pkg) is None for pkg in ('chromadb', 'torch', 'transformers')):
+        return False
     root = Path(root).resolve()
-    if mode not in {'lexical', 'hybrid'}:
-        raise ValueError('Launcher supports lexical or hybrid retrieval')
+    if not (root / PROFILE).is_file():
+        return False
+    try:
+        profile = _profile(root)
+    except (OSError, ValueError):
+        return False
+    index_dir = root / profile['index_path']
+    if any(not (index_dir / name).is_file() for name in ('manifest.json', 'vectors.jsonl', 'chroma/chroma.sqlite3')):
+        return False
+    if (not (root / profile['contract_path']).is_dir()
+            or not (root / profile['passage_path'] / 'passages.jsonl').is_file()):
+        return False
+    cache = model_cache or os.environ.get('HUS_VECTOR_MODEL_CACHE') or root / '.cache/hus/multilingual-e5-small'
+    cache_dir = Path(cache) if Path(cache).is_absolute() else root / cache
+    return cache_dir.is_dir() and (cache_dir / 'config.json').is_file()
+
+
+def configure_retrieval(mode, *, model_cache=None, root=ROOT) -> str:
+    root = Path(root).resolve()
+    if mode not in {'auto', 'lexical', 'hybrid'}:
+        raise ValueError('Launcher supports auto, lexical or hybrid retrieval')
+    if mode == 'auto':
+        mode = 'hybrid' if hybrid_available(model_cache=model_cache, root=root) else 'lexical'
     if mode == 'hybrid':
         profile = _profile(root)
         for field, env in [('contract_path', 'HUS_VECTOR_CONTRACT_PATH'),
@@ -38,6 +64,7 @@ def configure_retrieval(mode, *, model_cache=None, root=ROOT):
         os.environ['HUS_VECTOR_MODEL_CACHE'] = str(cache if cache.is_absolute() else root / cache)
     os.environ['HUS_RETRIEVAL_MODE'] = mode
     os.environ['HUS_RAG_ROOT'] = str(root / 'data/hus/rag')
+    return mode
 
 
 def require_hybrid(*, root=ROOT):
