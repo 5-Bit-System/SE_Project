@@ -30,6 +30,24 @@ PROGRAMS = {
     "7480113QTD": ("computer_science", "khmtt_7480113qtd_2022", "MAT3507"),
     "7460108": ("data_science", "khdl_7460108_2022", "MAT3533"),
 }
+_EXPECTED_MIM_PUBLICATIONS = {
+    "e6e33a8a489f7ab77f3db0c727cc4c837ba86f8f17a7eae17c9da08d3c066bd0": (
+        "http://mim.hus.vnu.edu.vn/sites/default/files/101.%20To%C3%83%C2%A1n%20h%C3%A1%C2%BB%C2%8Dc-chu%C3%A1%C2%BA%C2%A9n%20final%20QD%203565%20Scan.pdf",
+        "http://mim.hus.vnu.edu.vn/vi/toanhoc",
+    ),
+    "6c19e390ba61c1766e2826b055fe39b3987db25ef707263f60ce337347d87df8": (
+        "http://mim.hus.vnu.edu.vn/sites/default/files/103.%20To%C3%83%C2%A1n%20tin-chu%C3%A1%C2%BA%C2%A9n%20final%20QD%203567%20Scan.pdf",
+        "http://mim.hus.vnu.edu.vn/vi/toantin",
+    ),
+    "bc070d7ae3713f77c36817d960b73dec53dcdeacda5e25e557c37a732abe09ab": (
+        "http://mim.hus.vnu.edu.vn/sites/default/files/104.-KHMTTT-chu%C3%A1%C2%BA%C2%A9n%20final%20QD%203568%20Scan%20final.pdf",
+        "http://mim.hus.vnu.edu.vn/vi/khmt-tt",
+    ),
+    "b4b0289701a6c1e2b7d288ea880970a2a9f49d680dc6c3986d9b840d93083ab2": (
+        "http://mim.hus.vnu.edu.vn/sites/default/files/105.-Khoa-h%C3%A1%C2%BB%C2%8Dc-d%C3%A1%C2%BB%C2%AF-li%C3%A1%C2%BB%C2%87u-chu%C3%A1%C2%BA%C2%A9n%20final%20Q%C3%84%C2%90%203569%20Scan.pdf",
+        "http://mim.hus.vnu.edu.vn/vi/khoa-hoc-du-lieu",
+    ),
+}
 
 
 def _read(path):
@@ -43,7 +61,12 @@ def _rows(path):
 class EvidenceOracle:
     """Read original artifacts directly; do not call loader/retriever to derive expected facts."""
 
-    def __init__(self, package=None, asset_root=None):
+    def __init__(self, package=None, asset_root=None, *, allow_archived_f2_urls=None):
+        self.allow_archived_f2_urls = (
+            type(self).__name__ == "V4EvidenceOracle"
+            if allow_archived_f2_urls is None
+            else bool(allow_archived_f2_urls)
+        )
         self.package = Path(package) if package is not None else ROOT / "data/hus/rag"
         self.current = _read(self.package / "CURRENT.json")
         self.root = self.package / self.current["release_path"]
@@ -79,6 +102,20 @@ class EvidenceOracle:
 
     def check_f3_quote(self, citation, original):
         assert citation["quote"] == original["text"]
+
+    def _check_f2_publication(self, citation, pdf_locator):
+        expected_publication = _EXPECTED_MIM_PUBLICATIONS.get(pdf_locator["sha256"])
+        if not expected_publication:
+            assert citation["source_url"] == pdf_locator["url"]
+            return
+        if (
+            self.allow_archived_f2_urls
+            and citation["source_url"] == pdf_locator["url"]
+            and citation["metadata"].get("source_page_url") is None
+        ):
+            return
+        assert citation["source_url"] == expected_publication[0]
+        assert citation["metadata"].get("source_page_url") == expected_publication[1]
 
     def expected_f1_pages(self, source_id, quote):
         """Independent character ownership oracle; never call CitationResolver._quote_pages.
@@ -158,7 +195,8 @@ class EvidenceOracle:
                 assert curriculum["curriculum_version"] == version and row["course_code"] == code
                 pdf_locator = next(p for p in self.records[row["curriculum_id"], code]["citation"]["pdf_locators"]
                                    if p["document"] == row["pdf_document"] and p["page"] == row["pdf_page"])
-                assert kind == "pdf" and citation["source_url"] == pdf_locator["url"]
+                assert kind == "pdf"
+                self._check_f2_publication(citation, pdf_locator)
                 assert citation["content_origin"] == "structured_source_draft"
                 assert citation["document_sha256"] == pdf_locator["sha256"]
                 assert citation["pdf_pages"] == [row["pdf_page"]]
