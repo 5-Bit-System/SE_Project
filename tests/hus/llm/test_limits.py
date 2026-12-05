@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.hus.chat import chat
 from app.hus.llm import HUSLLMClient, HUSLLMError
+from app.hus.llm.config import llm_rewrite_available, llm_rewrite_provider
 from app.hus.llm.contracts import HUSTextRewrite
 from app.hus.rag_loader import RAGDataError
 from tests.hus.llm.fixtures import compact_text_output, context
@@ -144,3 +145,17 @@ def test_config_exposes_only_availability_without_constructing_http_client(monke
     assert response.json()['llm_rewrite_available'] is expected
     assert 'synthetic-l4-key' not in response.text
     assert 'HUS_LLM_API_KEY' not in response.text
+
+
+@pytest.mark.parametrize(('base_url', 'api_key', 'expected'), [
+    ('http://127.0.0.1:18900/v1', 'ofm-synthetic-test-key', 'ofm'),
+    ('http://127.0.0.1:18901/v1', 'ofm-synthetic-test-key', None),
+    ('http://127.0.0.1:18900/other', 'ofm-synthetic-test-key', None),
+    ('http://127.0.0.1:18900/v1', 'synthetic-l4-key', None),
+    ('https://other-provider.example/v1', 'ofm-synthetic-test-key', None),
+])
+def test_workspace_ofm_consent_covers_only_configured_local_gateway(monkeypatch, base_url, api_key, expected):
+    monkeypatch.setenv('HUS_LLM_BASE_URL', base_url)
+    monkeypatch.setenv('HUS_LLM_API_KEY', api_key)
+    assert llm_rewrite_provider(allow_local_ofm=True) == expected
+    assert llm_rewrite_available() is False

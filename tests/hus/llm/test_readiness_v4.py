@@ -81,3 +81,39 @@ def test_changed_observed_model_blocks_even_if_requested_model_matches(monkeypat
     monkeypatch.setattr(checker, 'read_sealed', lambda path: saved)
     monkeypatch.setattr(checker, 'replay', lambda path: {'reproduced': True})
     assert 'observed_model_changed' in checker.assess(RUN)['reasons']
+
+
+@pytest.mark.parametrize('tamper', ['json_url', 'bogus_page_url'])
+def test_historical_v4_archived_f2_audit_still_rejects_unverified_urls(monkeypatch, tamper):
+    saved = deepcopy(checker.read_sealed(RUN))
+    f2_record = next(
+        record
+        for record in saved['prepared.json']['records']
+        if (record['baseline'].get('hus_answer') or {}).get('dataset') == 'f2'
+        and record['baseline']['hus_answer']['citations']
+    )
+    citation = f2_record['baseline']['hus_answer']['citations'][0]
+    if tamper == 'json_url':
+        citation['source_url'] = citation['metadata']['provenance']['source_comparison']['source']['url']
+    else:
+        citation['metadata']['source_page_url'] = 'https://evil.example/fake-faculty'
+    monkeypatch.setattr(checker, 'read_sealed', lambda path: saved)
+    monkeypatch.setattr(checker, 'replay', lambda path: {'reproduced': True})
+    with pytest.raises(ValueError, match='source audit'):
+        checker.assess(RUN)
+
+
+def test_strict_oracle_still_enforces_current_mim_publication_urls(historical_v3_root):
+    from tools.hus_llm_v4_audit import V4EvidenceOracle
+    from tools.verify_hus_e2e import EvidenceOracle
+
+    assert EvidenceOracle(package=historical_v3_root).allow_archived_f2_urls is False
+    saved = checker.read_sealed(RUN)
+    f2_record = next(
+        record
+        for record in saved['prepared.json']['records']
+        if (record['baseline'].get('hus_answer') or {}).get('dataset') == 'f2'
+        and record['baseline']['hus_answer']['citations']
+    )
+    strict_v4 = V4EvidenceOracle(allow_archived_f2_urls=False)
+    assert strict_v4.audit(f2_record) == {'passed': False, 'error': 'AssertionError'}
