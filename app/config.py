@@ -24,6 +24,7 @@ class Settings:
     hus_rag_llm_enabled: bool = True
     hus_rag_llm_model: str = "gemini-3.5-flash-lite"
     auto_sync_document_reviews: bool = False
+    hus_warmup_on_startup: bool = True
 
 
 @lru_cache(maxsize=1)
@@ -44,6 +45,9 @@ def get_settings() -> Settings:
             valid = False
         if not valid:
             raise ValueError("DATABASE_URL must identify a PostgreSQL database")
+    hus_warmup_raw = os.getenv("HUS_WARMUP_ON_STARTUP", "true").strip().casefold()
+    if hus_warmup_raw not in {"1", "true", "yes", "on", "0", "false", "no", "off"}:
+        raise ValueError("HUS_WARMUP_ON_STARTUP must be a boolean value")
     return Settings(
         storage_backend=backend,
         database_model=database_model,
@@ -63,6 +67,7 @@ def get_settings() -> Settings:
         .strip()
         .casefold()
         in {"1", "true", "yes", "on"},
+        hus_warmup_on_startup=hus_warmup_raw in {"1", "true", "yes", "on"},
     )
 
 
