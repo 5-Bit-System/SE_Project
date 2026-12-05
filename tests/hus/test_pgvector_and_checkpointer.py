@@ -7,6 +7,7 @@ import os
 import uuid
 
 import pytest
+from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
 from app.hus.citations import CitationResolver
@@ -15,8 +16,8 @@ from app.hus.graph.retriever import HUSHybridRetriever, HUSRetrievalScope
 from app.hus.graph.vector_store import (
     EMBEDDING_DIMENSIONS,
     build_pgvector_store,
-    chunk_to_document,
     normalize_psycopg_url,
+    sync_release_to_pgvector,
 )
 from app.hus.graph.workflow import (
     build_hus_rag_graph,
@@ -67,9 +68,19 @@ def test_pgvector_1024d_cosine_search_and_hybrid_rrf():
         embedding_length=1024,
     )
     try:
-        chunks = list(data.chunks("f1", major="data_science"))[:6]
-        docs = [chunk_to_document(c, embedding_model="test-1024", embedding_dimensions=1024) for c in chunks]
-        store.add_documents(docs, ids=[c.chunk_id for c in chunks])
+        # Insert a stale-release vector first; sync_release_to_pgvector must purge it after full indexing
+        store.add_documents(
+            [Document(page_content="stale old release", metadata={"chunk_id": "stale:1", "release_sha256": "0" * 64})],
+            ids=["stale:1"],
+        )
+        res1 = sync_release_to_pgvector(data, store, embedding_model="test-1024", batch_size=128)
+        assert res1["skipped"] is False
+        assert res1["indexed"] > 0
+        assert res1["purged_stale"] == 1
+
+        # Second call with identical release/model/dim/count must be an idempotent skip
+        res2 = sync_release_to_pgvector(data, store, embedding_model="test-1024", batch_size=128)
+        assert res2["skipped"] is True
 
         scope = HUSRetrievalScope(dataset="f1", major="data_science", top_k=5)
         hybrid = HUSHybridRetriever(data=data, scope=scope, vector_store=store)
@@ -114,6 +125,22 @@ def test_postgres_saver_persists_isolates_and_deletes_threads():
             assert len(hist_a) == 2
             assert hist_a[0].role == "user" and "MAT3507" in hist_a[0].reply
             assert hist_a[1].role == "assistant" and hist_a[1].citations
+
+            # Turn 2 F1 overview on same thread must NOT inherit MAT3507 from Turn 1 (Review Focus #1)
+            turn2 = invoke_chat(
+                g2,
+                HUSQuestion(
+                    question="Giới thiệu ngành Khoa học máy tính và thông tin",
+                    major="computer_science",
+                    version="QD3568-2023",
+                ),
+                account_id=acc_a,
+                release_identity=data.release_identity,
+            )
+            assert turn2.hus_answer is not None
+            assert turn2.hus_answer.dataset == "f1"
+            assert "course_code" not in turn2.hus_answer.facts
+            assert len(get_thread_history(g2, account_id=acc_a, major="computer_science")) == 4
 
             # Strict cross-account and cross-major isolation
             assert get_thread_history(g2, account_id=acc_b, major="computer_science") == []

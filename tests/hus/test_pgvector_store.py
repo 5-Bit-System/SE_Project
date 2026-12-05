@@ -35,15 +35,19 @@ class _FakeStore:
         self.docs: dict[str, Document] = {}
         self.deleted_filters: list[dict[str, Any]] = []
 
-    def existing_release_markers(self) -> set[tuple[str, str, int]]:
-        return {
-            (
+    def existing_release_counts(self) -> dict[tuple[str, str, int], int]:
+        counts: dict[tuple[str, str, int], int] = {}
+        for d in self.docs.values():
+            key = (
                 str(d.metadata.get("release_sha256", "")),
                 str(d.metadata.get("embedding_model", "")),
                 int(d.metadata.get("embedding_dimensions", 0)),
             )
-            for d in self.docs.values()
-        }
+            counts[key] = counts.get(key, 0) + 1
+        return counts
+
+    def existing_release_markers(self) -> set[tuple[str, str, int]]:
+        return set(self.existing_release_counts())
 
     def delete_non_matching_release(self, release_sha256: str) -> int:
         stale = [k for k, d in self.docs.items() if d.metadata.get("release_sha256") != release_sha256]
@@ -123,3 +127,38 @@ def test_pgvector_filters_by_active_release_and_enforces_1024d():
     res2 = sync_release_to_pgvector(data, store, embedding_model="models/gemini-embedding-001", batch_size=64)
     assert res2["skipped"] is True
     assert good_emb.calls == calls_after_first
+
+
+def test_sync_release_preserves_stale_on_batch_failure_and_recovers_partial_index():
+    data = HUSRAGData.load_current()
+
+    class _FailOnSecondBatchStore(_FakeStore):
+        def __init__(self, embeddings: _FakeEmbeddings):
+            super().__init__(embeddings)
+            self.batches = 0
+            self.fail_on_batch = 2
+
+        def add_documents(self, documents: list[Document], *, ids: list[str] | None = None) -> list[str]:
+            self.batches += 1
+            if self.batches == self.fail_on_batch:
+                raise RuntimeError("429 RESOURCE_EXHAUSTED")
+            return super().add_documents(documents, ids=ids)
+
+    store = _FailOnSecondBatchStore(_FakeEmbeddings(dim=1024))
+    store.docs["stale:chunk"] = Document(
+        page_content="old",
+        metadata={"chunk_id": "stale:chunk", "release_sha256": "0" * 64},
+    )
+    with pytest.raises(RuntimeError, match="429"):
+        sync_release_to_pgvector(data, store, embedding_model="models/gemini-embedding-001", batch_size=16)
+
+    # Stale release must NOT be purged before all new batches succeed
+    assert "stale:chunk" in store.docs
+    assert len(store.docs) > 1  # batch 1 committed
+
+    # Retry without force=True must NOT skip on partial batch-1 state, and must purge stale after full success
+    store.fail_on_batch = -1
+    res = sync_release_to_pgvector(data, store, embedding_model="models/gemini-embedding-001", batch_size=64)
+    assert res["skipped"] is False
+    assert res["purged_stale"] == 1
+    assert "stale:chunk" not in store.docs

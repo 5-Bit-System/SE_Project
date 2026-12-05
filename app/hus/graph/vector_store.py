@@ -95,21 +95,22 @@ def build_pgvector_store(
     )
 
 
-def _existing_markers(store: Any) -> set[tuple[str, str, int]]:
-    if hasattr(store, "existing_release_markers"):
-        return store.existing_release_markers()
+def _existing_marker_counts(store: Any) -> dict[tuple[str, str, int], int]:
+    if hasattr(store, "existing_release_counts"):
+        return dict(store.existing_release_counts())
     if not hasattr(store, "session_maker"):
-        return set()
+        return {}
     sql = text(
-        "SELECT DISTINCT e.cmetadata->>'release_sha256', e.cmetadata->>'embedding_model', "
-        "COALESCE((e.cmetadata->>'embedding_dimensions')::int, 0) "
+        "SELECT e.cmetadata->>'release_sha256', e.cmetadata->>'embedding_model', "
+        "COALESCE((e.cmetadata->>'embedding_dimensions')::int, 0), COUNT(*) "
         "FROM langchain_pg_embedding e "
         "JOIN langchain_pg_collection c ON c.uuid = e.collection_id "
-        "WHERE c.name = :name"
+        "WHERE c.name = :name "
+        "GROUP BY 1, 2, 3"
     )
     with store.session_maker() as session:
         rows = session.execute(sql, {"name": store.collection_name}).all()
-    return {(str(r[0] or ""), str(r[1] or ""), int(r[2] or 0)) for r in rows}
+    return {(str(r[0] or ""), str(r[1] or ""), int(r[2] or 0)): int(r[3] or 0) for r in rows}
 
 
 def _purge_stale_releases(store: Any, release_sha256: str) -> int:
@@ -161,8 +162,9 @@ def sync_release_to_pgvector(
         if len(probe) != EMBEDDING_DIMENSIONS:
             raise ValueError(f"Expected {EMBEDDING_DIMENSIONS}d embeddings, got {len(probe)}d")
 
-    markers = _existing_markers(store)
-    if not force and markers == {expected_marker}:
+    chunks = _canonical_f1_f3_chunks(data)
+    counts = _existing_marker_counts(store)
+    if not force and counts == {expected_marker: len(chunks)}:
         return {
             "skipped": True,
             "release_id": identity["release_id"],
@@ -171,8 +173,6 @@ def sync_release_to_pgvector(
             "purged_stale": 0,
         }
 
-    purged = _purge_stale_releases(store, release_sha)
-    chunks = _canonical_f1_f3_chunks(data)
     docs = [
         chunk_to_document(c, embedding_model=embedding_model, embedding_dimensions=EMBEDDING_DIMENSIONS)
         for c in chunks
@@ -180,6 +180,7 @@ def sync_release_to_pgvector(
     ids = [c.chunk_id for c in chunks]
     for start in range(0, len(docs), batch_size):
         store.add_documents(docs[start : start + batch_size], ids=ids[start : start + batch_size])
+    purged = _purge_stale_releases(store, release_sha)
 
     LOGGER.info(
         "Synced %d HUS F1/F3 chunks to pgvector (release=%s, purged=%d)",
