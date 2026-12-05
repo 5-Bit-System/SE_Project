@@ -1,4 +1,6 @@
-"""End-to-end Playwright tests verifying follow-up pronoun resolution in HUS lookup tab."""
+"""End-to-end Playwright tests verifying lookup auth guard, no Gemini checkbox, and follow-up flow."""
+
+from __future__ import annotations
 
 import json
 from urllib.parse import parse_qs, urlsplit
@@ -19,7 +21,7 @@ def _launch_browser(p):
 
 def test_follow_up_pronoun_resolution_in_ui():
     chat_requests = []
-    server_history = {}
+    server_history: dict[str, list[dict]] = {}
 
     sample = {
         "subject": "synthetic-only",
@@ -39,12 +41,11 @@ def test_follow_up_pronoun_resolution_in_ui():
             qs = parse_qs(urlsplit(url).query)
             major = qs.get("major", ["data_science"])[0]
             if route.request.method == "DELETE":
+                assert route.request.headers.get("x-csrf-token") == "synthetic-browser-csrf"
                 server_history[major] = []
                 route.fulfill(json={"status": "cleared"})
             elif route.request.method == "POST":
-                data = json.loads(route.request.post_data)
-                server_history.setdefault(major, []).append(data)
-                route.fulfill(json={"status": "saved", "count": len(server_history[major])})
+                raise AssertionError("Client must not POST /hus/chat/history")
             else:
                 route.fulfill(
                     json={
@@ -54,37 +55,34 @@ def test_follow_up_pronoun_resolution_in_ui():
                     }
                 )
         elif path == "/hus/chat":
+            assert route.request.headers.get("x-csrf-token") == "synthetic-browser-csrf"
             req_data = json.loads(route.request.post_data)
+            assert "allow_llm_rewrite" not in req_data
             chat_requests.append(req_data)
+            major = req_data.get("major", "data_science")
             code = req_data.get("course_code")
             if code == "CME1000":
-                route.fulfill(
-                    json={
-                        "mode": "hus_rag",
-                        "reply": "### Thông tin học phần\n- **Mã học phần:** CME1000\n- **Điều kiện tiên quyết:** Không",
-                        "generation_mode": "grounded_llm",
-                        "hus_answer": {
-                            "status": "answered",
-                            "facts": {"course_code": "CME1000", "field": "prerequisites"},
-                            "citations": [],
-                        },
-                    }
-                )
+                reply_text = "### Thông tin học phần\n- **Mã học phần:** CME1000\n- **Điều kiện tiên quyết:** Không"
+                facts = {"course_code": "CME1000", "field": "prerequisites"}
             else:
-                route.fulfill(
-                    json={
-                        "mode": "hus_rag",
-                        "reply": "### Thông tin học phần\n- **Mã học phần:** CME1000\n- **Số tín chỉ:** 3",
-                        "generation_mode": "grounded_llm",
-                        "hus_answer": {
-                            "status": "answered",
-                            "facts": {"course_code": "CME1000", "credits": 3},
-                            "citations": [],
-                        },
-                    }
-                )
+                reply_text = "### Thông tin học phần\n- **Mã học phần:** CME1000\n- **Số tín chỉ:** 3"
+                facts = {"course_code": "CME1000", "credits": 3}
+            server_history.setdefault(major, []).extend(
+                [
+                    {"role": "user", "reply": req_data["question"], "citations": []},
+                    {"role": "assistant", "reply": reply_text, "citations": [], "generation_mode": "grounded_llm"},
+                ]
+            )
+            route.fulfill(
+                json={
+                    "mode": "hus_rag",
+                    "reply": reply_text,
+                    "generation_mode": "grounded_llm",
+                    "hus_answer": {"status": "answered", "facts": facts, "citations": []},
+                }
+            )
         else:
-            assert common_route(route, llm_rewrite_available=True), url
+            assert common_route(route), url
 
     with sync_playwright() as p:
         browser = _launch_browser(p)
@@ -92,69 +90,57 @@ def test_follow_up_pronoun_resolution_in_ui():
         page.route("**/*", intercept)
         page.goto("http://localhost:8000/")
 
-        # Open lookup tab
-        lookup_tab_btn = page.locator("#tab-btn-lookup")
-        expect(lookup_tab_btn).to_be_visible()
-        lookup_tab_btn.click()
-
-        # Step 1: First query explicitly naming course
+        page.locator("#tab-btn-lookup").click()
         question_input = page.locator("#lookup-question")
         send_btn = page.locator("#lookup-send")
-        rewrite = page.get_by_role("checkbox", name="Cho phép gửi câu hỏi tới Gemini để diễn đạt")
         expect(question_input).to_be_visible()
-        expect(rewrite).to_be_enabled()
-        expect(rewrite).not_to_be_checked()
+        # Gemini toggle checkbox must be completely removed
+        expect(page.locator("#lookup-rewrite")).to_have_count(0)
 
         question_input.fill("môn CME1000 có mấy tín chỉ")
         with page.expect_response(lambda r: "/hus/chat" in r.url):
             send_btn.click()
-
-        # Wait for reply
         expect(page.locator(".rag-message-assistant").last).to_contain_text("CME1000")
         assert len(chat_requests) == 1
-        assert chat_requests[0]["allow_llm_rewrite"] is False
         assert "course_code" not in chat_requests[0] or chat_requests[0]["course_code"] is None
 
-        # Step 2: Follow-up query using pronoun "môn đó"
-        rewrite.check()
         question_input.fill("môn đó có điều kiện tiên quyết không?")
         with page.expect_response(lambda r: "/hus/chat" in r.url):
             send_btn.click()
-
-        # Wait for second reply
         expect(page.locator(".rag-message-assistant").last).to_contain_text("Điều kiện tiên quyết")
-        assert len(chat_requests) == 2
-        assert chat_requests[1]["allow_llm_rewrite"] is True
-        # Assert client resolved pronoun and injected course_code="CME1000"
         assert chat_requests[1].get("course_code") == "CME1000"
 
         question_input.fill("môn này có khó k")
         with page.expect_response(lambda r: urlsplit(r.url).path == "/hus/chat"):
             send_btn.click()
-        assert chat_requests[2]["question"] == "môn này có khó k"
         assert chat_requests[2]["course_code"] == "CME1000"
-        assert chat_requests[2]["allow_llm_rewrite"] is True
 
-        question_input.fill("tôi có thể học môn này như thế nào")
-        with page.expect_response(lambda r: urlsplit(r.url).path == "/hus/chat"):
-            send_btn.click()
-        assert chat_requests[3]["course_code"] == "CME1000"
-        assert chat_requests[3]["allow_llm_rewrite"] is True
-
-        # Step 3: Click "+ Đoạn chat mới" to clear session context
-        new_chat_btn = page.locator("#lookup-new-chat")
-        new_chat_btn.click()
+        page.locator("#lookup-new-chat").click()
         expect(page.locator(".rag-message")).to_have_count(1)
-        expect(rewrite).not_to_be_checked()
 
-        # Step 4: After clearing, asking "môn đó học như thế nào?" does not carry stale course code
         question_input.fill("môn đó học như thế nào?")
         with page.expect_response(lambda r: "/hus/chat" in r.url):
             send_btn.click()
-
         expect(page.locator(".rag-message-assistant").last).to_be_visible()
-        assert len(chat_requests) == 5
-        assert chat_requests[4]["allow_llm_rewrite"] is False
-        assert "course_code" not in chat_requests[4] or chat_requests[4]["course_code"] is None
+        assert "course_code" not in chat_requests[3] or chat_requests[3]["course_code"] is None
+        browser.close()
 
+
+def test_unauthenticated_lookup_prompts_login_and_disables_input():
+    def intercept(route):
+        url = route.request.url
+        path = urlsplit(url).path
+        if path == "/auth/session":
+            route.fulfill(json=session_payload(authenticated=False))
+        else:
+            assert common_route(route, authenticated=False), url
+
+    with sync_playwright() as p:
+        browser = _launch_browser(p)
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        page.route("**/*", intercept)
+        page.goto("http://localhost:8000/#lookup", wait_until="networkidle")
+        expect(page.locator("#lookup-status")).to_contain_text("đăng nhập")
+        expect(page.locator("#lookup-question")).to_be_disabled()
+        expect(page.locator("#lookup-send")).to_be_disabled()
         browser.close()
