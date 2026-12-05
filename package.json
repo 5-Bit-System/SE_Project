@@ -1,0 +1,23 @@
+{
+  "name": "se-project",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "gateway"
+  ],
+  "scripts": {
+    "gateway:install": "npm install --workspace=gateway",
+    "gateway:start": "npm run start:standalone --workspace=gateway",
+    "dev": "concurrently \"npm run gateway:start\" \"python -m uvicorn app.main:app --port 8000\"",
+    "dev:gateway-only": "npm run gateway:start",
+    "dev:app-only": "python -m uvicorn app.main:app --port 8000"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "description": "SE_Project with OFM Gateway for free LLM",
+  "repository": "https://github.com/5-Bit-System/SE_Project"
+}
