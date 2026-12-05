@@ -276,7 +276,7 @@
   let activeAccountId = null;
   let activeCsrfToken = '';
   let currentConversation = [];
-  let syncingHistory = false;
+  let historyController = null;
   let lastResolvedCourseCode = null;
 
   function getCsrfToken() {
@@ -546,6 +546,7 @@
       if (window.systemAuth.csrf) activeCsrfToken = String(window.systemAuth.csrf);
       if (window.systemAuth.authenticated === false) {
         activeAccountId = null;
+        activeCsrfToken = '';
         lastResolvedCourseCode = null;
         return null;
       }
@@ -576,22 +577,26 @@
       /* Session probe failed */
     }
     activeAccountId = null;
+    activeCsrfToken = '';
     lastResolvedCourseCode = null;
     return null;
   }
 
   async function syncHistoryWithServer(majorId) {
-    if (!activeAccountId || syncingHistory) return;
-    syncingHistory = true;
+    if (!activeAccountId) return;
+    historyController?.abort();
+    const controller = new AbortController();
+    historyController = controller;
     const epoch = scopeGeneration;
     try {
       const res = await fetch(`/hus/chat/history?major=${encodeURIComponent(majorId)}`, {
         credentials: 'same-origin',
         cache: 'no-store',
+        signal: controller.signal,
       });
       if (!res.ok) return;
       const data = await res.json();
-      if (epoch !== scopeGeneration) return;
+      if (epoch !== scopeGeneration || historyController !== controller) return;
       const selected = currentMajor();
       if (selected && selected.id === majorId) {
         currentConversation = Array.isArray(data.messages) ? data.messages : [];
@@ -602,9 +607,9 @@
         }
       }
     } catch {
-      /* Ignore transient network failure */
+      /* Ignore aborted or transient network failure */
     } finally {
-      syncingHistory = false;
+      if (historyController === controller) historyController = null;
     }
   }
 
@@ -622,8 +627,11 @@
 
   async function restoreScopeHistory(clearActive = false) {
     scopeGeneration += 1;
+    const epoch = scopeGeneration;
     requestController?.abort();
     requestController = null;
+    historyController?.abort();
+    historyController = null;
     busy = false;
     if (generated) generated.checked = true;
     if (catalogSearch) catalogSearch.value = '';
@@ -637,6 +645,7 @@
     }
 
     await resolveAccountId();
+    if (epoch !== scopeGeneration) return;
 
     if (!activeAccountId) {
       currentConversation = [];
@@ -652,18 +661,37 @@
       currentConversation = [];
       lastResolvedCourseCode = null;
       renderConversation([], selected);
-      fetch(`/hus/chat/history?major=${encodeURIComponent(selected.id)}`, {
-        method: 'DELETE',
-        headers: {'X-CSRF-Token': getCsrfToken()},
-        credentials: 'same-origin',
-      }).catch(() => {});
-      setStatus('Đã bắt đầu đoạn chat mới cho ngành ' + selected.label + '.');
+      busy = true;
+      updateControls();
+      setStatus('Đang xóa lịch sử hội thoại ' + selected.label + '…');
+      try {
+        const res = await fetch(`/hus/chat/history?major=${encodeURIComponent(selected.id)}`, {
+          method: 'DELETE',
+          headers: {'X-CSRF-Token': getCsrfToken()},
+          credentials: 'same-origin',
+        });
+        if (epoch !== scopeGeneration) return;
+        if (!res.ok) {
+          setStatus('Không thể xóa lịch sử đoạn chat trên máy chủ. Vui lòng thử lại.', true);
+        } else {
+          setStatus('Đã bắt đầu đoạn chat mới cho ngành ' + selected.label + '.');
+        }
+      } catch {
+        if (epoch !== scopeGeneration) return;
+        setStatus('Không thể xóa lịch sử đoạn chat trên máy chủ. Vui lòng thử lại.', true);
+      } finally {
+        if (epoch === scopeGeneration) {
+          busy = false;
+          updateControls();
+        }
+      }
     } else {
       currentConversation = [];
       lastResolvedCourseCode = null;
       renderConversation([], selected);
       setStatus('Đã chọn ' + selected.label + '. Đổi ngành sẽ tách riêng lịch sử hội thoại.');
       await syncHistoryWithServer(selected.id);
+      if (epoch !== scopeGeneration) return;
     }
 
     updateControls();
@@ -738,6 +766,7 @@
       if (epoch !== scopeGeneration || requestController !== controller || error.name === 'AbortError') return;
       if (error.message === 'http_401') {
         activeAccountId = null;
+        activeCsrfToken = '';
         setStatus('Vui lòng đăng nhập lại để sử dụng trợ lý tra cứu HUS.', true);
       } else {
         const unavailable = error.message === 'http_503';
@@ -792,6 +821,7 @@
         : null);
     if (newAccountId !== activeAccountId) {
       activeAccountId = newAccountId;
+      activeCsrfToken = '';
       lastResolvedCourseCode = null;
       if (config) resetScope();
     }
