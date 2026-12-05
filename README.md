@@ -102,6 +102,41 @@ conda activate SE_Project
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
+## OFM Gateway - Free LLM Integration (Tùy chọn)
+
+SE_Project tích hợp **Our Free Model (OFM) Gateway** để chạy LLM miễn phí không cần API key trả phí. Xem chi tiết tại **[docs/OFM_GATEWAY_SETUP.md](docs/OFM_GATEWAY_SETUP.md)**.
+
+### Khởi động nhanh (cả gateway + app)
+
+```bash
+# 1. Khởi tạo submodule (lần đầu)
+git submodule update --init --recursive
+
+# 2. Cài dependencies
+npm run gateway:install
+
+# 3. Chạy cả gateway và app
+npm run dev
+```
+
+Hoặc chạy riêng từng terminal:
+
+```bash
+# Terminal 1: Gateway
+./scripts/start_gateway.sh
+
+# Terminal 2: App
+./scripts/start_app.sh
+```
+
+### Kiểm tra tích hợp
+
+```bash
+./scripts/verify_setup.sh
+```
+
+Model mặc định: `nvidia/nemotron-3-ultra-550b-a55b:free` qua Kilo/anonymous lanes.
+
 Mở <http://127.0.0.1:8000/>. `/health` kiểm tra tiến trình; `/ready` kiểm tra
 schema/catalog. Sau pull có migration mới, sao lưu DB rồi chạy
 `python -m database.tools.migrate upgrade`. Kiểm tra trạng thái DB trước khi
