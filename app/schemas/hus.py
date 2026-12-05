@@ -1,6 +1,6 @@
 """Evidence-bearing contracts for the HUS question-answering branch."""
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 import re
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -103,6 +103,8 @@ class HUSDiagnostic(BaseModel):
                   'clarification_required', 'permission_required', 'output_rejected',
                   'provider_error', 'configuration_error', 'context_budget', 'busy', 'quota']
     suggested_major: HUSMajor | None = Field(default=None, exclude_if=lambda value: value is None)
+    suggested_course_code: str | None = Field(default=None, pattern=r'^[A-Z]{3}\d{4}[A-Z]?$',
+                                              exclude_if=lambda value: value is None)
     http_status: int | None = Field(default=None, ge=100, le=599, strict=True,
                                     exclude_if=lambda value: value is None)
 
@@ -190,3 +192,102 @@ class HUSChatHistoryResponse(BaseModel):
     account_id: str | None = Field(default=None, max_length=128)
     major: str = Field(min_length=1, max_length=64)
     messages: list[HUSChatMessage] = Field(default_factory=list)
+
+
+SESSION_ID_PATTERN = r"^[a-zA-Z0-9_-]{1,64}$"
+
+
+class HUSConversationTurnContext(BaseModel):
+    """Scoped hints for the next turn. Recheck evidence against the corpus."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    major: HUSMajor
+    version: str = Field(min_length=1, max_length=80)
+    release_id: str = Field(min_length=1, max_length=100)
+    dataset: HUSDataset | None = None
+    course_code: str | None = Field(default=None, pattern=r"^[A-Z]{3}\d{4}[A-Z]?$")
+    evidence_ids: list[Annotated[str, Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_.:-]+$")]] = Field(
+        default_factory=list, max_length=6,
+    )
+
+
+class HUSConversationTurn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    question: str = Field(min_length=1, max_length=600)
+    reply: str = Field(min_length=1, max_length=1200)
+    context: HUSConversationTurnContext
+
+
+class HUSChatSessionMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str = Field(max_length=20000)
+    citations: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+    generation_mode: str | None = Field(default=None, max_length=64)
+    timestamp: str | None = Field(default=None, max_length=64)
+    context: HUSConversationTurnContext | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class HUSChatSessionSummary(BaseModel):
+    session_id: str = Field(pattern=SESSION_ID_PATTERN)
+    major: HUSMajor
+    title: str = Field(min_length=1, max_length=120)
+    message_count: int = Field(ge=0)
+    created_at: str = Field(max_length=64)
+    updated_at: str = Field(max_length=64)
+    preview: str = Field(default="", max_length=200)
+
+
+class HUSChatSessionListResponse(BaseModel):
+    account_id: str = Field(max_length=128)
+    major: HUSMajor
+    sessions: list[HUSChatSessionSummary] = Field(default_factory=list)
+
+
+class HUSChatSessionDetailResponse(BaseModel):
+    account_id: str = Field(max_length=128)
+    session_id: str = Field(pattern=SESSION_ID_PATTERN)
+    major: HUSMajor
+    title: str = Field(min_length=1, max_length=120)
+    created_at: str = Field(max_length=64)
+    updated_at: str = Field(max_length=64)
+    messages: list[HUSChatSessionMessage] = Field(default_factory=list)
+
+
+class HUSChatSessionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    major: HUSMajor
+    title: str | None = Field(default=None, max_length=200)
+    session_id: str | None = Field(default=None, pattern=SESSION_ID_PATTERN)
+
+
+class HUSChatSessionCreateResponse(BaseModel):
+    session: HUSChatSessionSummary
+
+
+class HUSChatSessionMessageAppend(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    major: HUSMajor
+    role: Literal["user", "assistant"]
+    text: str = Field(max_length=20000)
+    citations: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+    generation_mode: str | None = Field(default=None, max_length=64)
+    timestamp: str | None = Field(default=None, max_length=64)
+    context: HUSConversationTurnContext | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @field_validator("citations", mode="before")
+    @classmethod
+    def coerce_none_citations(cls, value):
+        return [] if value is None else value
+
+    @model_validator(mode="after")
+    def context_matches_message(self):
+        if self.context is not None and (self.role != "assistant" or self.context.major != self.major):
+            raise ValueError("Conversation context must belong to an assistant message in the same major")
+        return self
+
+
+class HUSChatSessionMessageSavedResponse(BaseModel):
+    status: Literal["saved"] = "saved"
+    session_id: str = Field(pattern=SESSION_ID_PATTERN)
+    title: str = Field(min_length=1, max_length=120)
+    count: int = Field(ge=0)
