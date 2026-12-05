@@ -284,8 +284,6 @@ def resolve_course_details(
     **kwargs,
 ) -> list[dict[str, str]]:
     """Return sorted details (`course_code`, `course_name`, `match_type`) for matched courses in `courses`."""
-    from app.hus.question_routing import requested_text
-
     scoped_courses = tuple(courses)
     if not scoped_courses:
         return []
