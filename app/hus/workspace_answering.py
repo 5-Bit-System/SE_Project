@@ -34,6 +34,7 @@ from app.hus.question_routing import (
     requested_text,
 )
 from app.hus.retrieval import COURSE_CODE, RetrievalHit, _body, _tokens
+from app.schemas.hus import HUSQuestion
 
 # Workspace accepts these common parts of a request across exact source excerpts.
 WORKSPACE_REQUEST_WORDS = REQUEST_WORDS | frozenset((
@@ -213,6 +214,31 @@ class WorkspaceAnswerer(HUSAnswerer):
     # The Workspace is the student-facing free-form surface, so F1 program prose
     # may tolerate wording surplus; F2/F3 stay strict inside HUSAnswerer.
     default_evidence_min_coverage = RELAXED_F1_COVERAGE
+
+    def combined_course_field(self, request: HUSQuestion, dataset: str | None,
+                              question: str, code: str | None) -> str | None:
+        if dataset != 'f2' or request.field is not None:
+            return None
+        # Resolved exact titles may contain words such as Thị/Khí, which fold
+        # to an assessment/condition token. Mask that title, never other clauses.
+        text = ' '.join(_tokens(question))
+        course = (self.data.get_f2_course(code, major=request.major, version=request.version)
+                  if code and request.version else None)
+        if course:
+            title = ' '.join(_tokens(course.course['course_name']))
+            text = re.sub(r'\b' + re.escape(title) + r'\b', ' ', text)
+        if set(self.course_fields(text)) != {'credits', 'prerequisites'}:
+            return None
+        # Catalog facts cannot answer conditional credit/eligibility claims.
+        # Strip only ordinary prerequisite framing, retaining real conditions.
+        text = re.sub(r'\btruoc khi (?:hoc|dang ky)\b', ' ', text)
+        if (has(text, 'neu', 'khi', 'hoc lai', 'hoc vuot', 'hoc cai thien', 'chuyen doi',
+                'quy doi', 'chi tinh', 'rieng phan', 'khong tinh', 'khong duoc tinh',
+                'mien thuc hanh', 'mien ly thuyet', 'mien tu hoc', 'mien mon', 'mien hoc phan',
+                'mien tin chi', 'du dieu kien', 'duoc dang ky')
+                or re.search(r'\b(?:khong|chua|chang|dung)\b.{0,60}\b(?:tin chi|tien quyet|hoc truoc)\b', text)):
+            return None
+        return 'credits_and_prerequisites'
 
     def __init__(self, *args, evidence_min_coverage=None, **kwargs):
         super().__init__(*args, evidence_min_coverage=(
