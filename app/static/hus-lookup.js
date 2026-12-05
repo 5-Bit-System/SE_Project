@@ -253,8 +253,6 @@
   const send = document.getElementById('lookup-send');
   const generated = document.getElementById('lookup-generated');
   if (generated) generated.checked = true;
-  const rewrite = document.getElementById('lookup-rewrite');
-  const rewriteLabel = document.getElementById('lookup-rewrite-label');
   const messages = document.getElementById('lookup-messages');
   const status = document.getElementById('lookup-status');
   const form = document.getElementById('lookup-form');
@@ -276,9 +274,14 @@
   let initialized = false;
   let initializing = false;
   let activeAccountId = null;
+  let activeCsrfToken = '';
   let currentConversation = [];
   let syncingHistory = false;
   let lastResolvedCourseCode = null;
+
+  function getCsrfToken() {
+    return (typeof window !== 'undefined' && window.systemAuth?.csrf) || activeCsrfToken || '';
+  }
 
   function updateLastResolvedCourseFromConversation(convo) {
     if (!convo || !convo.length) {
@@ -308,24 +311,22 @@
   }
 
   function updateControls() {
-    const unavailable = !currentMajor();
-    if (major) major.disabled = unavailable;
-    if (question) question.disabled = unavailable || busy;
+    const noMajor = !currentMajor();
+    const locked = noMajor || !activeAccountId;
+    if (major) major.disabled = noMajor;
+    if (question) question.disabled = locked || busy;
     if (generated) {
       generated.checked = true;
-      generated.disabled = unavailable || busy;
+      generated.disabled = locked || busy;
     }
-    const canRewrite = config?.llm_rewrite_available === true;
-    if (rewrite) rewrite.disabled = !canRewrite || unavailable || busy;
-    if (rewriteLabel) rewriteLabel.textContent = canRewrite
-      ? 'Cho phép gửi câu hỏi tới Gemini để diễn đạt' : 'Gemini chưa được bật';
     if (send) {
-      send.disabled = unavailable || busy || !question.value.trim();
+      send.disabled = locked || busy || !question.value.trim();
       if (send.firstChild) send.firstChild.textContent = busy ? 'Đang trả lời ' : 'Gửi ';
     }
+    if (newChatBtn) newChatBtn.disabled = locked || busy;
     if (form) form.setAttribute('aria-busy', String(busy));
     for (const {button} of catalogEntries) {
-      button.disabled = unavailable || busy;
+      button.disabled = locked || busy;
     }
   }
 
@@ -524,38 +525,6 @@
     messages.scrollTop = messages.scrollHeight;
   }
 
-  function getHistoryStorageKey(majorId) {
-    const accountId = activeAccountId || 'guest';
-    return `hus_chat_history_${accountId}_${majorId}`;
-  }
-
-  function loadCachedMessages(majorId) {
-    try {
-      const raw = localStorage.getItem(getHistoryStorageKey(majorId));
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : null;
-    } catch {
-      return null;
-    }
-  }
-
-  function saveCachedMessages(majorId, msgList) {
-    try {
-      localStorage.setItem(getHistoryStorageKey(majorId), JSON.stringify(msgList));
-    } catch {
-      /* Quota exceeded or private browsing */
-    }
-  }
-
-  function clearCachedMessages(majorId) {
-    try {
-      localStorage.removeItem(getHistoryStorageKey(majorId));
-    } catch {
-      /* Storage unavailable */
-    }
-  }
-
   function renderConversation(msgList, selected) {
     if (!messages) return;
     messages.replaceChildren();
@@ -573,36 +542,48 @@
   }
 
   async function resolveAccountId() {
-    const currentAuthId = typeof window !== 'undefined' && window.systemAuth?.account?.account_id
-      ? String(window.systemAuth.account.account_id)
-      : null;
-    if (currentAuthId) {
-      if (activeAccountId && activeAccountId !== currentAuthId) {
-        activeAccountId = currentAuthId;
+    if (typeof window !== 'undefined' && window.systemAuth) {
+      if (window.systemAuth.csrf) activeCsrfToken = String(window.systemAuth.csrf);
+      if (window.systemAuth.authenticated === false) {
+        activeAccountId = null;
         lastResolvedCourseCode = null;
-      } else {
-        activeAccountId = currentAuthId;
+        return null;
       }
-      return activeAccountId;
+      const currentAuthId = window.systemAuth.account?.account_id
+        ? String(window.systemAuth.account.account_id)
+        : null;
+      if (currentAuthId) {
+        if (activeAccountId && activeAccountId !== currentAuthId) {
+          lastResolvedCourseCode = null;
+        }
+        activeAccountId = currentAuthId;
+        return activeAccountId;
+      }
     }
-    if (activeAccountId) return activeAccountId;
     try {
       const res = await fetch('/auth/session', {credentials: 'same-origin', cache: 'no-store'});
       if (res.ok) {
         const data = await res.json();
+        if (data.csrf_token) activeCsrfToken = String(data.csrf_token);
         if (data.authenticated && data.account?.account_id) {
-          activeAccountId = String(data.account.account_id);
+          const nextId = String(data.account.account_id);
+          if (activeAccountId && activeAccountId !== nextId) lastResolvedCourseCode = null;
+          activeAccountId = nextId;
+          return activeAccountId;
         }
       }
     } catch {
-      /* Offline or guest */
+      /* Session probe failed */
     }
-    return activeAccountId;
+    activeAccountId = null;
+    lastResolvedCourseCode = null;
+    return null;
   }
 
   async function syncHistoryWithServer(majorId) {
     if (!activeAccountId || syncingHistory) return;
     syncingHistory = true;
+    const epoch = scopeGeneration;
     try {
       const res = await fetch(`/hus/chat/history?major=${encodeURIComponent(majorId)}`, {
         credentials: 'same-origin',
@@ -610,17 +591,18 @@
       });
       if (!res.ok) return;
       const data = await res.json();
-      if (Array.isArray(data.messages) && data.messages.length) {
-        const selected = currentMajor();
-        if (selected && selected.id === majorId) {
-          currentConversation = data.messages;
-          saveCachedMessages(majorId, currentConversation);
-          renderConversation(currentConversation, selected);
-          updateLastResolvedCourseFromConversation(currentConversation);
+      if (epoch !== scopeGeneration) return;
+      const selected = currentMajor();
+      if (selected && selected.id === majorId) {
+        currentConversation = Array.isArray(data.messages) ? data.messages : [];
+        renderConversation(currentConversation, selected);
+        updateLastResolvedCourseFromConversation(currentConversation);
+        if (currentConversation.length) {
+          setStatus('Đã tải lịch sử hội thoại ' + selected.label + '.');
         }
       }
     } catch {
-      /* Fallback to localStorage */
+      /* Ignore transient network failure */
     } finally {
       syncingHistory = false;
     }
@@ -629,31 +611,13 @@
   function recordTurn(role, reply, citations = [], generationMode = null) {
     const selected = currentMajor();
     if (!selected) return;
-    const entry = {
+    currentConversation.push({
       role,
       reply,
       citations: citations || [],
       generation_mode: generationMode,
       timestamp: new Date().toISOString(),
-    };
-    currentConversation.push(entry);
-    saveCachedMessages(selected.id, currentConversation);
-
-    if (activeAccountId) {
-      fetch('/hus/chat/history', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': window.systemAuth?.csrf || ''},
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          major: selected.id,
-          role,
-          reply,
-          citations: citations || [],
-          generation_mode: generationMode,
-          timestamp: entry.timestamp,
-        }),
-      }).catch(() => {});
-    }
+    });
   }
 
   async function restoreScopeHistory(clearActive = false) {
@@ -662,7 +626,6 @@
     requestController = null;
     busy = false;
     if (generated) generated.checked = true;
-    if (rewrite) rewrite.checked = false;
     if (catalogSearch) catalogSearch.value = '';
     if (question) question.value = '';
     const selected = currentMajor();
@@ -675,33 +638,32 @@
 
     await resolveAccountId();
 
+    if (!activeAccountId) {
+      currentConversation = [];
+      lastResolvedCourseCode = null;
+      renderConversation([], selected);
+      setStatus('Vui lòng đăng nhập để sử dụng trợ lý tra cứu HUS.', true);
+      updateControls();
+      loadCatalog();
+      return;
+    }
+
     if (clearActive) {
       currentConversation = [];
       lastResolvedCourseCode = null;
-      clearCachedMessages(selected.id);
       renderConversation([], selected);
-      if (activeAccountId) {
-        fetch(`/hus/chat/history?major=${encodeURIComponent(selected.id)}`, {
-          method: 'DELETE',
-          headers: {'X-CSRF-Token': window.systemAuth?.csrf || ''},
-          credentials: 'same-origin',
-        }).catch(() => {});
-      }
+      fetch(`/hus/chat/history?major=${encodeURIComponent(selected.id)}`, {
+        method: 'DELETE',
+        headers: {'X-CSRF-Token': getCsrfToken()},
+        credentials: 'same-origin',
+      }).catch(() => {});
       setStatus('Đã bắt đầu đoạn chat mới cho ngành ' + selected.label + '.');
     } else {
-      const cached = loadCachedMessages(selected.id);
-      if (cached && cached.length) {
-        currentConversation = cached;
-        renderConversation(currentConversation, selected);
-        updateLastResolvedCourseFromConversation(currentConversation);
-        setStatus('Đã tải lịch sử hội thoại ' + selected.label + '.');
-      } else {
-        currentConversation = [];
-        lastResolvedCourseCode = null;
-        renderConversation([], selected);
-        setStatus('Đã chọn ' + selected.label + '. Đổi ngành sẽ bắt đầu hội thoại mới.');
-      }
-      syncHistoryWithServer(selected.id);
+      currentConversation = [];
+      lastResolvedCourseCode = null;
+      renderConversation([], selected);
+      setStatus('Đã chọn ' + selected.label + '. Đổi ngành sẽ tách riêng lịch sử hội thoại.');
+      await syncHistoryWithServer(selected.id);
     }
 
     updateControls();
@@ -717,14 +679,13 @@
     if (!question) return;
     const text = question.value.trim();
     const selected = currentMajor();
-    if (!selected || !text || busy) return;
+    if (!selected || !activeAccountId || !text || busy) return;
     const epoch = scopeGeneration;
     const controller = new AbortController();
     requestController = controller;
     const payload = {...(catalogRequest || {}), question: text, major: selected.id,
       version: catalogRequest?.version || selected.version,
-      allow_generated_reference: true,
-      allow_llm_rewrite: config?.llm_rewrite_available === true && rewrite?.checked === true};
+      allow_generated_reference: true};
     if (isFollowUpCourseQuery(text) && lastResolvedCourseCode) {
       payload.course_code = lastResolvedCourseCode;
     }
@@ -737,8 +698,11 @@
     setStatus('Đang tìm thông tin trong dữ liệu của ngành đã chọn…');
     try {
       const response = await fetch('/hus/chat', {method: 'POST',
-        headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload),
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': getCsrfToken()},
+        credentials: 'same-origin',
+        body: JSON.stringify(payload),
         signal: controller.signal, cache: 'no-store'});
+      if (response.status === 401) throw new Error('http_401');
       if (!response.ok) throw new Error('http_' + response.status);
       const result = await response.json();
       if (epoch !== scopeGeneration || requestController !== controller) return;
@@ -763,9 +727,7 @@
             && result.hus_answer.facts?.prerequisite_status === 'unknown') {
           setStatus('Đã đối chiếu nguồn. Điều kiện tiên quyết vẫn chưa rõ.');
         } else if (result.generation_mode === 'grounded_llm') {
-          setStatus('Gemini đã diễn đạt câu trả lời dựa trên nguồn đã chọn.');
-        } else if (payload.allow_llm_rewrite) {
-          setStatus('Gemini không khả dụng cho lượt này. Đã trả lời từ nguồn đã chọn.');
+          setStatus('Trợ lý AI HUS đã trả lời dựa trên nguồn đã kiểm chứng.');
         } else {
           setStatus('Đã trả lời theo phạm vi dữ liệu đã chọn.');
         }
@@ -774,9 +736,14 @@
       }
     } catch (error) {
       if (epoch !== scopeGeneration || requestController !== controller || error.name === 'AbortError') return;
-      const unavailable = error.message === 'http_503';
-      setStatus(unavailable ? 'Dữ liệu HUS chưa sẵn sàng. Hãy kiểm tra máy chủ trước khi hỏi lại.'
-        : 'Không nhận được câu trả lời. Bạn có thể nhập và gửi lại câu hỏi.', true);
+      if (error.message === 'http_401') {
+        activeAccountId = null;
+        setStatus('Vui lòng đăng nhập lại để sử dụng trợ lý tra cứu HUS.', true);
+      } else {
+        const unavailable = error.message === 'http_503';
+        setStatus(unavailable ? 'Trợ lý AI HUS chưa sẵn sàng. Hãy kiểm tra cấu hình máy chủ trước khi hỏi lại.'
+          : 'Không nhận được câu trả lời. Bạn có thể nhập và gửi lại câu hỏi.', true);
+      }
     } finally {
       if (epoch === scopeGeneration && requestController === controller) {
         requestController = null;

@@ -673,18 +673,6 @@ body:has(#tab-lookup.active) .main-content {
   padding: 0 4px;
 }
 
-#tab-lookup .lookup-rewrite-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  color: var(--text-dim);
-}
-
-#tab-lookup .lookup-rewrite-label input {
-  margin: 0;
-}
-
 #tab-lookup .lookup-generated-label {
   display: none !important;
 }
