@@ -135,7 +135,7 @@ def test_auto_ui_intent_quota_shows_offline_and_stops_calls(llm_ui, monkeypatch)
     monkeypatch.setattr(demo, 'auto_policy', AutoLLMPolicy())
     mode['failure'] = 'quota'
     page.reload(wait_until='networkidle')
-    _, first = ask(page, 'MAT3533 được tính mấy TC?')
+    _, first = ask(page, 'MAT3533 nặng bao nhiêu đơn vị học trình?')
     assert first['interpretation']['http_status'] == 429
     expect(page.locator('#rag-auto-note')).to_contain_text('Gemini đã báo chạm hạn mức (429)')
     _, second = ask(page)

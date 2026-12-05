@@ -30,14 +30,18 @@ def test_unknown_is_visible_and_still_has_a_source(page):
 
 
 def test_multifield_and_followup_show_clarification_without_citations(page):
+    unanchored = send(page, 'Môn đó có bao nhiêu tín chỉ?')['hus_answer']
+    assert unanchored['status'] == 'needs_clarification'
+    expect(page.locator('#rag-status')).to_contain_text('làm rõ')
+    expect(page.locator('.rag-message-assistant').last.locator('.rag-citations a')).to_have_count(0)
+
     send(page, 'Số tín chỉ MAT3533?')
-    for question in ['MAT3533 có tên gì, bao nhiêu tín chỉ và tiên quyết gì?', 'Môn đó có bao nhiêu tín chỉ?']:
-        answer = send(page, question)['hus_answer']
-        assert answer['status'] == 'needs_clarification'
-        expect(page.locator('#rag-status')).to_contain_text('làm rõ')
-        if answer['diagnostic']['code'] == 'unsupported_operation':
-            expect(page.locator('#rag-status')).to_contain_text('Yêu cầu này chưa được triển khai')
-        expect(page.locator('.rag-message-assistant').last.locator('.rag-citations a')).to_have_count(0)
+    multifield = send(page, 'MAT3533 có tên gì, bao nhiêu tín chỉ và tiên quyết gì?')['hus_answer']
+    assert multifield['status'] == 'needs_clarification'
+    expect(page.locator('#rag-status')).to_contain_text('làm rõ')
+    assert multifield['diagnostic']['code'] == 'unsupported_operation'
+    expect(page.locator('#rag-status')).to_contain_text('Yêu cầu này chưa được triển khai')
+    expect(page.locator('.rag-message-assistant').last.locator('.rag-citations a')).to_have_count(0)
     expect(page.locator('#rag-question')).to_have_attribute('aria-describedby', 'rag-single-turn')
 
 
@@ -58,5 +62,11 @@ def test_credits_show_the_fact_and_one_source_without_review_boilerplate(page):
     message = page.locator('.rag-message-assistant').last
     expect(message.locator('.rag-message-text')).to_contain_text('Số tín chỉ: 3')
     expect(message).not_to_contain_text('verified theo sign-off')
-    expect(message.locator('.rag-citations a')).to_have_count(1)
+    expect(message.locator('.rag-citation')).to_have_count(1)
+    expect(message.locator('.rag-citations a')).to_have_count(2)
+    expect(message.locator('.rag-citation-title a')).to_have_count(1)
+    expect(message.locator('.rag-citation-source-page a')).to_have_text('Trang chương trình trên website Khoa')
+    expect(message.locator('.rag-citation-source-page a')).to_have_attribute(
+        'href', 'http://mim.hus.vnu.edu.vn/vi/khmt-tt'
+    )
     expect(message.locator('.rag-citations')).to_contain_text('Trang 12')

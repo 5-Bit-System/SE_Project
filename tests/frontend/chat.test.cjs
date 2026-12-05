@@ -1,5 +1,8 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 const {
   citationURL,
   citationLabel,
@@ -11,8 +14,19 @@ const {
   groupCitations,
 } = require('../../app/static/hus-rag-demo.js');
 const {
+  citationURL: lookupCitationURL,
+  citationSourcePageURL: lookupCitationSourcePageURL,
   isFollowUpCourseQuery,
   extractCourseCode,
+  displayReply: displayLookupReply,
+  groupCitations: groupLookupCitations,
+  renderSafeMarkdown: renderLookupMarkdown,
+  extractEvidenceIds,
+  normalizeTurnContext,
+  buildTurnContextFromResponse,
+  buildRecentTurns,
+  buildChatPayload,
+  normalizeStoredMessage,
 } = require('../../app/static/hus-lookup.js');
 const origin = 'http://127.0.0.1:8000';
 const sha = 'a'.repeat(64);
@@ -321,8 +335,470 @@ test('groupCitations preserves distinct source editions and review states on a s
     metadata: {scope: {...first.metadata.scope, curriculum_version: '2024'}},
   };
   const otherReview = {...first, citation_id: '3', review_status: 'unreviewed'};
-  assert.deepEqual(
-    groupCitations([first, otherEdition, otherReview], origin).map(citation => citation.citation_id),
-    ['1', '2', '3'],
+  for (const group of [groupCitations, groupLookupCitations]) {
+    assert.deepEqual(
+      group([first, otherEdition, otherReview], origin).map(citation => citation.citation_id),
+      ['1', '2', '3'],
+    );
+  }
+});
+
+test('Workspace keeps inline source markers and lists a repeated source only in its card', () => {
+  const source = {
+    citation_id: '1', evidence_kind: 'web', source_id: 'curriculum',
+    source_url: 'https://example.test/program', open_url: 'https://example.test/program',
+  };
+  const second = {...source, citation_id: '2'};
+  const main = 'Nhóm I [1]\n\nNhóm II [2]';
+  const reply = main + '\n\nNguồn [1]: Bản chép\n\nNguồn [2]: Bản chép';
+  assert.equal(displayLookupReply(reply, [source, second]), main);
+  assert.equal(displayLookupReply(reply, []), reply);
+  assert.equal(displayLookupReply(reply + '\nNguồn [9]: Nguồn khác', [source, second]),
+    reply + '\nNguồn [9]: Nguồn khác');
+  assert.equal(groupLookupCitations([source, second], origin)[0].citation_id, '1, 2');
+});
+
+test('hus-lookup blocks canonical_f2 github.com web citation URLs from rendering an anchor link', () => {
+  const blocked = {
+    dataset: 'f2',
+    source_id: 'canonical_f2',
+    evidence_kind: 'web',
+    source_url: 'https://github.com/org/repo/blob/main/curriculum.json',
+    open_url: 'https://github.com/org/repo/blob/main/curriculum.json',
+  };
+  assert.equal(lookupCitationURL(blocked, origin), null);
+  const nonCanonical = {...blocked, source_id: 'other_source'};
+  assert.equal(lookupCitationURL(nonCanonical, origin), nonCanonical.source_url);
+});
+
+test('hus-lookup allows valid mim.hus.vnu.edu.vn /vi/{slug} source_page_url alongside a PDF link', () => {
+  for (const slug of ['/vi/toanhoc', '/vi/toantin', '/vi/khmt-tt', '/vi/khoa-hoc-du-lieu']) {
+    const pageUrl = `https://mim.hus.vnu.edu.vn${slug}`;
+    const citation = {
+      ...pdf(5),
+      metadata: {source_page_url: pageUrl},
+    };
+    assert.equal(lookupCitationURL(citation, origin), origin + citation.open_url);
+    assert.equal(lookupCitationSourcePageURL(citation, origin), pageUrl);
+  }
+  const duplicateWeb = {
+    evidence_kind: 'web',
+    source_url: 'https://mim.hus.vnu.edu.vn/vi/toanhoc',
+    open_url: 'https://mim.hus.vnu.edu.vn/vi/toanhoc',
+    metadata: {source_page_url: 'https://mim.hus.vnu.edu.vn/vi/toanhoc'},
+  };
+  assert.equal(lookupCitationSourcePageURL(duplicateWeb, origin), null);
+});
+
+test('hus-lookup rejects invalid or untrusted source_page_url values', () => {
+  const invalidUrls = [
+    'https://evil.example/vi/toanhoc',
+    'https://mim.hus.vnu.edu.vn.evil.test/vi/toanhoc',
+    'https://mim.hus.vnu.edu.vn/vi/toanhoc?ref=1',
+    'https://mim.hus.vnu.edu.vn/vi/toanhoc#section',
+    'https://mim.hus.vnu.edu.vn/vi/../vi/toanhoc',
+    'https://mim.hus.vnu.edu.vn/vi/unknown-slug',
+    'https://user@mim.hus.vnu.edu.vn/vi/toanhoc',
+    'https://mim.hus.vnu.edu.vn:8443/vi/toanhoc',
+    'javascript:alert(1)',
+    'https://mim.hus.vnu.edu.vn/vi/toanhoc\\foo',
+  ];
+  for (const bad of invalidUrls) {
+    assert.equal(lookupCitationSourcePageURL({...pdf(5), metadata: {source_page_url: bad}}, origin), null);
+  }
+  const aiCitation = {
+    evidence_kind: 'ai',
+    content_origin: 'generated',
+    metadata: {source_page_url: 'https://mim.hus.vnu.edu.vn/vi/toanhoc'},
+  };
+  assert.equal(lookupCitationSourcePageURL(aiCitation, origin), null);
+});
+
+test('hus-lookup displayReply strips verified audit boilerplate, collapses blank lines, and keeps non-verified warnings', () => {
+  const reply = [
+    'Nguồn được duyệt trên Markdown; chưa đối chiếu PDF/DOCX gốc.',
+    'Chỉ mô tả theo nguồn đã lưu; chưa xác minh hiệu lực hiện tại.',
+    'Trạng thái: verified theo sign-off cấp dự án đã ghi trong nguồn; không phải chứng nhận của trường.',
+    'Trạng thái xác minh: verified (2026-11-11)',
+    'Trạng thái review: VERIFIED theo biên bản',
+    '',
+    'MAT2400 — Đại số tuyến tính',
+    'Số tín chỉ: 5 [1]',
+    '',
+    'Chỉ mô tả theo nguồn; không kết luận đủ điều kiện tốt nghiệp hoặc đăng ký học phần.',
+    'Các nhóm cha/con và số liệu khác nhau được giữ riêng; không cộng hoặc tự sửa số liệu.',
+    'Các nhóm cha/con và số liệu mâu thuẫn được giữ riêng; không cộng hoặc tự sửa số liệu.',
+    '',
+    'Trạng thái xác minh: draft — chưa duyệt chính thức.',
+    'Trạng thái review: unverified',
+    'Trạng thái xác minh: needs_review',
+    '',
+    'Nguồn [1]: Khung chương trình',
+  ].join('\n');
+
+  const expected = [
+    'MAT2400 — Đại số tuyến tính',
+    'Số tín chỉ: 5 [1]',
+    '',
+    'Trạng thái xác minh: draft — chưa duyệt chính thức.',
+    'Trạng thái review: unverified',
+    'Trạng thái xác minh: needs_review',
+  ].join('\n');
+
+  assert.equal(displayLookupReply(reply, [{citation_id: '1'}]), expected);
+  // Also strips boilerplate for saved history without citations
+  assert.equal(
+    displayLookupReply(
+      'Nguồn được duyệt trên Markdown; chưa đối chiếu PDF/DOCX gốc.\n\n\nNội dung chính.',
+      []
+    ),
+    'Nội dung chính.'
   );
+});
+
+test('hus-lookup renderSafeMarkdown preserves soft line breaks with <br> and escapes HTML', () => {
+  const container = {
+    children: [],
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+  };
+  renderLookupMarkdown('MAT2400 — Đại số tuyến tính\nSố tín chỉ: 5 <script>alert(1)</script>', container);
+  assert.equal(container.children.length, 1);
+  assert.equal(container.children[0].className, 'rag-para');
+  assert.equal(
+    container.children[0].innerHTML,
+    'MAT2400 — Đại số tuyến tính<br>Số tín chỉ: 5 &lt;script&gt;alert(1)&lt;/script&gt;'
+  );
+});
+
+test('extractEvidenceIds keeps only stable metadata.chunk_id, deduplicates, and caps at 6', () => {
+  const citations = [
+    {citation_id: '1', source_id: 'src1', quote: 'secret quote', open_url: '/hus/sources/' + sha,
+      metadata: {chunk_id: 'f1:data_science:c1'}},
+    {citation_id: '2', metadata: {chunk_id: 'f3_1'}}, // per-request id ignored
+    {citation_id: '3', metadata: {chunk_id: 'f1:data_science:c1'}}, // duplicate
+    {citation_id: '4', metadata: {chunk_id: 'has space'}}, // invalid whitespace
+    {citation_id: '5', metadata: {}}, // no chunk_id -> must not fall back to citation_id
+    {citation_id: '6', evidence_kind: 'ai', content_origin: 'generated',
+      metadata: {chunk_id: 'f3:data_science:MAT3507:content'}},
+    {citation_id: '7', metadata: {chunk_id: 'f1:data_science:c3'}},
+    {citation_id: '8', metadata: {chunk_id: 'f1:data_science:c4'}},
+    {citation_id: '9', metadata: {chunk_id: 'f1:data_science:c5'}},
+    {citation_id: '10', metadata: {chunk_id: 'f1:data_science:c6'}},
+    {citation_id: '11', metadata: {chunk_id: 'f1:data_science:c7'}}, // capped
+  ];
+  assert.deepEqual(extractEvidenceIds(citations), [
+    'f1:data_science:c1',
+    'f3:data_science:MAT3507:content',
+    'f1:data_science:c3',
+    'f1:data_science:c4',
+    'f1:data_science:c5',
+    'f1:data_science:c6',
+  ]);
+});
+
+test('buildTurnContextFromResponse binds scope, keeps selected curriculum version for F1, and handles clarifications/resets', () => {
+  const scope = {major: 'data_science', version: 'QD3569-2023', release_id: 'rel-2026'};
+
+  // F1 source edition differs from curriculum version -> stores selected curriculum version, course_code=null
+  const f1Ctx = buildTurnContextFromResponse({
+    mode: 'hus_rag',
+    reply: 'Ngành Khoa học dữ liệu...',
+    hus_answer: {
+      status: 'answered',
+      major: 'data_science',
+      version: '2015',
+      dataset: 'f1',
+      release_id: 'rel-2026',
+      facts: {course_code: 'MAT3507'},
+      citations: [{citation_id: '1', metadata: {chunk_id: 'f1:ds:careers'}}],
+    },
+  }, scope);
+  assert.deepEqual(f1Ctx, {
+    major: 'data_science',
+    version: 'QD3569-2023',
+    release_id: 'rel-2026',
+    dataset: 'f1',
+    course_code: null,
+    evidence_ids: ['f1:ds:careers'],
+  });
+
+  // Clarification with dataset: null is accepted
+  const clarifyCtx = buildTurnContextFromResponse({
+    mode: 'hus_rag',
+    reply: 'Bạn muốn hỏi nguồn nào?',
+    hus_answer: {
+      status: 'needs_clarification',
+      major: 'data_science',
+      dataset: null,
+      release_id: 'rel-2026',
+      citations: [],
+    },
+  }, scope);
+  assert.equal(clarifyCtx.dataset, null);
+  assert.equal(clarifyCtx.course_code, null);
+
+  // resetCourse clears course_code even on F2
+  const resetCtx = buildTurnContextFromResponse({
+    mode: 'hus_rag',
+    reply: 'So sánh 2 môn',
+    hus_answer: {
+      status: 'answered',
+      major: 'data_science',
+      version: 'QD3569-2023',
+      dataset: 'f2',
+      release_id: 'rel-2026',
+      facts: {course_code: 'MAT3507'},
+      citations: [],
+    },
+  }, scope, {resetCourse: true});
+  assert.equal(resetCtx.course_code, null);
+
+  // Rejects basic_chat, missing release_id, mismatched release_id/major/F2 version
+  assert.equal(buildTurnContextFromResponse({mode: 'basic_chat', reply: 'Hi', hus_answer: null}, scope), null);
+  assert.equal(buildTurnContextFromResponse({
+    mode: 'hus_rag',
+    hus_answer: {status: 'answered', major: 'data_science', dataset: 'f2', citations: []},
+  }, scope), null);
+  assert.equal(buildTurnContextFromResponse({
+    mode: 'hus_rag',
+    hus_answer: {status: 'answered', major: 'mathematics', dataset: 'f2', release_id: 'rel-2026', citations: []},
+  }, scope), null);
+  assert.equal(buildTurnContextFromResponse({
+    mode: 'hus_rag',
+    hus_answer: {status: 'answered', major: 'data_science', dataset: 'f2', release_id: 'old-rel', citations: []},
+  }, scope), null);
+  assert.equal(buildTurnContextFromResponse({
+    mode: 'hus_rag',
+    hus_answer: {status: 'answered', major: 'data_science', version: 'QD9999-2020', dataset: 'f2', release_id: 'rel-2026', citations: []},
+  }, scope), null);
+});
+
+test('buildRecentTurns caps to 2 chronological scoped turns, bounds lengths, ignores unscoped/trailing user, and strips citations', () => {
+  const scope = {major: 'data_science', version: 'QD3569-2023', release_id: 'rel-2026'};
+  const ctx = (dataset, course_code, evidence_ids = []) => ({
+    major: 'data_science',
+    version: 'QD3569-2023',
+    release_id: 'rel-2026',
+    dataset,
+    course_code,
+    evidence_ids,
+  });
+  const longQ = 'Q'.repeat(599) + '📚' + 'Q'.repeat(150);
+  const longR = 'R'.repeat(1500);
+  const convo = [
+    // Old unscoped message -> ignored
+    {role: 'user', text: 'Câu hỏi cũ'},
+    {role: 'assistant', text: 'Trả lời cũ không có context'},
+    // Different release -> ignored
+    {role: 'user', text: 'Release cũ'},
+    {role: 'assistant', text: 'Trả lời release cũ', context: {...ctx('f2', 'MAT1001'), release_id: 'rel-old'}},
+    // Valid turn 1 (will be dropped once 3 valid turns exist)
+    {role: 'user', text: 'Turn 1'},
+    {role: 'assistant', text: 'Reply 1', context: ctx('f2', 'MAT1001')},
+    // Valid turn 2
+    {role: 'user', text: longQ},
+    {role: 'assistant', text: longR + '\n\nNguồn [1]: PDF', citations: [{citation_id: '1', quote: 'raw quote', open_url: '/hus/sources/' + sha}],
+      context: ctx('f3', 'MAT3507', ['f3:ds:MAT3507:content'])},
+    // Valid turn 3
+    {role: 'user', text: 'Còn nghề nghiệp?'},
+    {role: 'assistant', text: 'Nghề nghiệp ngành KHDL.', context: ctx('f1', null, ['f1:ds:careers'])},
+    // Incomplete trailing user message -> must not be echoed
+    {role: 'user', text: 'Câu hỏi đang gửi'},
+  ];
+
+  const turns = buildRecentTurns(convo, scope);
+  assert.equal(turns.length, 2);
+  assert.equal(Array.from(turns[0].question).length, 600);
+  assert.equal(turns[0].question.endsWith('📚'), true);
+  assert.equal(turns[0].reply.length, 1200);
+  assert.deepEqual(turns[0].context, ctx('f3', 'MAT3507', ['f3:ds:MAT3507:content']));
+  assert.equal(turns[1].question, 'Còn nghề nghiệp?');
+  assert.equal(turns[1].reply, 'Nghề nghiệp ngành KHDL.');
+  assert.deepEqual(Object.keys(turns[0]).sort(), ['context', 'question', 'reply']);
+  assert.equal(JSON.stringify(turns).includes('raw quote'), false);
+  assert.equal(JSON.stringify(turns).includes('Câu hỏi đang gửi'), false);
+});
+
+test('buildChatPayload attaches recent_turns only for grounded_rag with provider and preserves legacy/course_context behavior', () => {
+  const selected = {id: 'data_science', version: 'QD3569-2023'};
+  const convo = [
+    {role: 'user', text: 'MAT3507 có mấy tín chỉ?'},
+    {role: 'assistant', text: 'MAT3507 có 4 tín chỉ.', context: {
+      major: 'data_science',
+      version: 'QD3569-2023',
+      release_id: 'rel-2026',
+      dataset: 'f2',
+      course_code: 'MAT3507',
+      evidence_ids: [],
+    }},
+  ];
+
+  // grounded_rag + provider available -> attaches both course_context and recent_turns
+  const grounded = buildChatPayload({
+    question: 'môn đó có tiên quyết không?',
+    selected,
+    config: {answer_policy: 'grounded_rag', llm_rewrite_available: true, release_id: 'rel-2026'},
+    conversation: convo,
+    lastResolvedCourseCode: 'MAT3507',
+  });
+  assert.equal(grounded.recent_turns.length, 1);
+  assert.deepEqual(grounded.course_context, {major: 'data_science', version: 'QD3569-2023', course_code: 'MAT3507'});
+
+  // grounded_rag + empty convo -> omits recent_turns
+  const groundedEmpty = buildChatPayload({
+    question: 'MAT3507 có mấy tín chỉ?',
+    selected,
+    config: {answer_policy: 'grounded_rag', llm_rewrite_available: true, release_id: 'rel-2026'},
+    conversation: [],
+    lastResolvedCourseCode: null,
+  });
+  assert.equal('recent_turns' in groundedEmpty, false);
+
+  // grounded_rag + provider unavailable -> omits recent_turns, preserves course_context
+  const noProvider = buildChatPayload({
+    question: 'môn đó có tiên quyết không?',
+    selected,
+    config: {answer_policy: 'grounded_rag', llm_rewrite_available: false, release_id: 'rel-2026'},
+    conversation: convo,
+    lastResolvedCourseCode: 'MAT3507',
+  });
+  assert.equal('recent_turns' in noProvider, false);
+  assert.deepEqual(noProvider.course_context, {major: 'data_science', version: 'QD3569-2023', course_code: 'MAT3507'});
+
+  // legacy policy + provider available -> omits recent_turns, uses legacy course_code
+  const legacy = buildChatPayload({
+    question: 'môn đó có tiên quyết không?',
+    selected,
+    config: {answer_policy: 'legacy', llm_rewrite_available: true, release_id: 'rel-2026'},
+    conversation: convo,
+    lastResolvedCourseCode: 'MAT3507',
+  });
+  assert.equal('recent_turns' in legacy, false);
+  assert.equal(legacy.course_code, 'MAT3507');
+});
+
+test('normalizeStoredMessage preserves absent context for legacy/user messages and normalizes assistant context', () => {
+  const legacyAssistant = normalizeStoredMessage({role: 'assistant', text: 'Old reply', citations: []});
+  assert.equal('context' in legacyAssistant, false);
+
+  const userWithContext = normalizeStoredMessage({
+    role: 'user',
+    text: 'Hi',
+    context: {major: 'data_science', version: 'QD3569-2023', release_id: 'rel-2026', dataset: 'f2', course_code: 'MAT3507'},
+  });
+  assert.equal('context' in userWithContext, false);
+
+  const scopedAssistant = normalizeStoredMessage({
+    role: 'assistant',
+    text: 'MAT3507 có 4 tín chỉ.',
+    context: {
+      major: 'data_science',
+      version: 'QD3569-2023',
+      release_id: 'rel-2026',
+      dataset: 'f2',
+      course_code: 'mat3507',
+      evidence_ids: ['f3:ds:MAT3507', 'f3_1', 'f3:ds:MAT3507'],
+      extra_field: 'dropped',
+    },
+  });
+  assert.deepEqual(scopedAssistant.context, {
+    major: 'data_science',
+    version: 'QD3569-2023',
+    release_id: 'rel-2026',
+    dataset: 'f2',
+    course_code: 'MAT3507',
+    evidence_ids: ['f3:ds:MAT3507'],
+  });
+  assert.equal(normalizeTurnContext({major: 'invalid', version: 'v1', release_id: 'r1'}), null);
+});
+
+test('hus-lookup pre-warms /hus/config once on workspace:portal-data and deduplicates later tab activation', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../../app/static/hus-lookup.js'), 'utf8');
+  const listeners = new Map();
+  const fetchCalls = [];
+  const tabLookup = {
+    classList: {contains: () => false},
+    addEventListener() {},
+  };
+  const tabBtn = {
+    listeners: [],
+    addEventListener(type, fn) {
+      if (type === 'click') this.listeners.push(fn);
+    },
+  };
+  const lookupMajor = {
+    value: '',
+    disabled: false,
+    replaceChildren() {},
+    appendChild() {},
+    addEventListener() {},
+  };
+  const sandbox = {
+    document: {
+      readyState: 'complete',
+      getElementById(id) {
+        if (id === 'tab-lookup') return tabLookup;
+        if (id === 'tab-btn-lookup') return tabBtn;
+        if (id === 'lookup-major') return lookupMajor;
+        return null;
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      createElement() {
+        return {appendChild() {}, setAttribute() {}};
+      },
+    },
+    window: {
+      location: {origin, hash: ''},
+      addEventListener() {},
+    },
+    location: {origin, hash: ''},
+    localStorage: {getItem: () => null, setItem() {}},
+    sessionStorage: {getItem: () => null, setItem() {}, removeItem() {}},
+    matchMedia: () => ({matches: false}),
+    setTimeout,
+    clearTimeout,
+    URL,
+    fetch(url, opts) {
+      fetchCalls.push({url, opts});
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({
+          majors: [
+            {id: 'mathematics', label: 'Toán học', version: 'QD3565-2023'},
+            {id: 'mathematics_informatics', label: 'Toán tin', version: 'QD3567-2023'},
+            {id: 'computer_science', label: 'Khoa học máy tính và thông tin', version: 'QD3568-2023'},
+            {id: 'data_science', label: 'Khoa học dữ liệu', version: 'QD3569-2023'},
+          ],
+        }),
+      });
+    },
+  };
+
+  vm.runInNewContext(source, sandbox);
+  assert.equal(fetchCalls.length, 0);
+
+  for (const fn of listeners.get('workspace:portal-data') || []) {
+    fn({detail: {profile: {program: 'Khoa học dữ liệu'}}});
+  }
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(fetchCalls[0].url, '/hus/config');
+
+  // Subsequent navigate / click while initializing or after initialized must not re-fetch /hus/config
+  for (const fn of listeners.get('workspace:navigate') || []) {
+    fn({detail: 'tab-lookup'});
+  }
+  for (const fn of tabBtn.listeners) {
+    fn();
+  }
+  await new Promise(resolve => setImmediate(resolve));
+  for (const fn of listeners.get('workspace:portal-data') || []) {
+    fn({detail: {profile: {program: 'Khoa học dữ liệu'}}});
+  }
+  assert.equal(fetchCalls.filter(c => c.url === '/hus/config').length, 1);
 });
