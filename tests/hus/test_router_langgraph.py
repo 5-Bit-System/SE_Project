@@ -189,3 +189,32 @@ def test_router_offloads_blocking_runtime_to_worker_thread_and_closes_engine(
     r2 = hus_service.get_hus_runtime()
     assert r1 is not r2
     hus_service.shutdown_hus_runtime()
+
+
+def test_startup_hus_runtime_sets_up_checkpointer_without_blocking_on_corpus_load(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.services import hus_service
+
+    pg_settings = SimpleNamespace(
+        storage_backend="postgres",
+        gemini_api_key="secret-key",
+        database_url="postgresql://user:pass@127.0.0.1:5433/ai07",
+    )
+    monkeypatch.setattr(hus_service, "get_settings", lambda: pg_settings)
+    monkeypatch.setattr(
+        HUSRAGData,
+        "load_current",
+        classmethod(lambda cls, *a, **kw: (_ for _ in ()).throw(AssertionError("corpus must stay lazy at boot"))),
+    )
+    fake_pool = MagicMock()
+    called_urls: list[str] = []
+    monkeypatch.setattr(
+        hus_service,
+        "_build_postgres_checkpointer",
+        lambda url: (called_urls.append(url), (MagicMock(), fake_pool))[1],
+    )
+    hus_service.shutdown_hus_runtime()
+    hus_service.startup_hus_runtime()
+    assert len(called_urls) == 1
+    fake_pool.close.assert_called_once()

@@ -236,12 +236,19 @@ def get_hus_runtime() -> HUSRAGRuntime:
 
 
 def startup_hus_runtime() -> None:
-    """Eagerly initialize PostgresSaver tables when running on PostgreSQL backend."""
-    if get_settings().storage_backend == "postgres":
-        try:
-            get_hus_runtime()
-        except Exception as exc:
-            LOGGER.warning("Deferred HUS runtime startup warning: %s", redact_api_key(str(exc), ""))
+    """Eagerly ensure PostgresSaver tables exist without blocking server boot on corpus I/O."""
+    settings = get_settings()
+    if settings.storage_backend != "postgres":
+        return
+    try:
+        conn_url = resolve_hus_postgres_url(settings)
+        _, pool = _build_postgres_checkpointer(conn_url)
+        pool.close()
+    except Exception as exc:
+        LOGGER.warning(
+            "Deferred HUS checkpointer startup warning: %s",
+            redact_api_key(str(exc), getattr(settings, "gemini_api_key", "")),
+        )
 
 
 def shutdown_hus_runtime() -> None:
