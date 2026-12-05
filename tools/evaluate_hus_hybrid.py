@@ -139,19 +139,15 @@ def run(packs, out, mode, settings):
     out = reserve_output(out)
     write_json(out / 'inputs.json', bundle)
     write_json(out / 'input_pins.json', before)
-    from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from app.hus import router as hus_router_mod
+    from app.hus import demo
     from app.hus.answering import HUSAnswerer
     from app.hus.question_routing import question_intent
     from app.hus.rag_loader import HUSRAGData
     from app.hus.vector_query import HUSVectorRetriever
     from app.hus.vector_runtime import LocalVectorRuntime
     from tools.hus_chatbot_source_audit import SourceAuditor
-
-    app = FastAPI()
-    app.include_router(hus_router_mod.router)
 
     started = perf_counter()
     data = HUSRAGData.load_current()
@@ -162,11 +158,11 @@ def run(packs, out, mode, settings):
     captured = CapturedRetriever(HUSHybridRetriever(data, vector=vector, mode=mode), data)
     answerer = HUSAnswerer(data, retriever=captured)
     initialization_ms = (perf_counter() - started) * 1000
-    original = hus_router_mod.get_hus_answerer
-    hus_router_mod.get_hus_answerer = lambda: answerer
+    original = demo.get_hus_answerer
+    demo.get_hus_answerer = lambda: answerer
     predictions, audits = [], []
     try:
-        with TestClient(app, raise_server_exceptions=False) as client:
+        with TestClient(demo.app, raise_server_exceptions=False) as client:
             warm = dict(question='Cơ hội nghề nghiệp của ngành là gì?', major='data_science',
                         dataset='f1', field='careers', allow_generated_reference=False)
             start = perf_counter()
@@ -191,7 +187,7 @@ def run(packs, out, mode, settings):
             audits = [auditor.audit(o, g, by_id, client)
                       for o, g in zip(predictions, bundle['gold'], strict=True)]
     finally:
-        hus_router_mod.get_hus_answerer = original
+        demo.get_hus_answerer = original
     write_rows(out / 'citation_audits.jsonl', audits)
     result = evaluate(bundle, predictions, audits)
     after = current_pins(bundle, settings)

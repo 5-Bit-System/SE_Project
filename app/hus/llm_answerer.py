@@ -5,6 +5,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
+import time
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -62,24 +65,83 @@ def get_settings() -> Any:
         return get_hus_llm_settings()
 
 
-def is_llm_available() -> bool:
-    """Return True when grounded HUS RAG LLM generation is enabled and configured."""
-    try:
-        settings = get_settings()
-    except Exception:
-        settings = get_hus_llm_settings()
-    enabled = getattr(
-        settings,
-        "hus_rag_llm_enabled",
-        getattr(settings, "recommendation_llm_enabled", False),
-    )
-    return bool(enabled and getattr(settings, "gemini_api_key", "").strip())
-
-
 def _redact_key(text: str, key: str) -> str:
     if not key or not isinstance(text, str):
         return text
     return text.replace(key, "[REDACTED_API_KEY]")
+
+
+_UNSAFE_HTML_RE = re.compile(
+    r"<\s*/?\s*(?:script|iframe|img|svg|a|object|embed|form|input|style|link|meta|base|body|html|video|audio|source|details|marquee)\b",
+    re.IGNORECASE,
+)
+_UNSAFE_SCHEME_RE = re.compile(r"(?:javascript|vbscript)\s*:", re.IGNORECASE)
+_EXTERNAL_URL_RE = re.compile(r"(?:https?://|www\.)[^\s<>\"'\]\)]+", re.IGNORECASE)
+_NUMERIC_CITATION_RE = re.compile(r"\[(\d+)\]")
+_REPLY_COURSE_CODE_RE = re.compile(r"\b[A-Z]{2,6}\s*[0-9]{3,6}[A-Z]?\b")
+_CONTEXT_COURSE_CODE_RE = re.compile(r"\b[A-Z]{2,6}\s*[0-9]{3,6}[A-Z]?\b", re.IGNORECASE)
+
+
+def _normalize_course_code(code: str) -> str:
+    return re.sub(r"\s+", "", code).casefold()
+
+
+def _validate_legacy_reply(
+    reply_text: str,
+    *,
+    context_text: str,
+    valid_citation_ids: Collection[str],
+    api_key: str,
+) -> bool:
+    """Validate legacy LLM output before returning it to the user."""
+    if not isinstance(reply_text, str) or not reply_text.strip():
+        LOGGER.warning("Rejected legacy LLM reply: empty response.")
+        return False
+
+    if api_key and len(api_key) >= 8 and api_key in reply_text:
+        LOGGER.warning("Rejected legacy LLM reply: API key leaked in generated text.")
+        return False
+
+    if _UNSAFE_HTML_RE.search(reply_text) or _UNSAFE_SCHEME_RE.search(reply_text):
+        LOGGER.warning("Rejected legacy LLM reply: unsafe HTML tag or script scheme detected.")
+        return False
+
+    context_lower = context_text.casefold()
+    for match in _EXTERNAL_URL_RE.finditer(reply_text):
+        url = match.group(0).rstrip(".,;:!?")
+        if url and url.casefold() not in context_lower:
+            LOGGER.warning(
+                "Rejected legacy LLM reply: ungrounded external URL (%s).",
+                _redact_key(url, api_key),
+            )
+            return False
+
+    valid_ids = {str(cid).strip() for cid in valid_citation_ids if str(cid).strip()}
+    if valid_ids:
+        for match in _NUMERIC_CITATION_RE.finditer(reply_text):
+            cid = match.group(1)
+            if cid not in valid_ids:
+                LOGGER.warning(
+                    "Rejected legacy LLM reply: invalid citation reference [%s] (valid: %s).",
+                    cid,
+                    sorted(valid_ids),
+                )
+                return False
+
+    context_codes = {
+        _normalize_course_code(match.group(0))
+        for match in _CONTEXT_COURSE_CODE_RE.finditer(context_text)
+    }
+    for match in _REPLY_COURSE_CODE_RE.finditer(reply_text):
+        raw_code = match.group(0)
+        if _normalize_course_code(raw_code) not in context_codes:
+            LOGGER.warning(
+                "Rejected legacy LLM reply: ungrounded course code (%s).",
+                _redact_key(raw_code, api_key),
+            )
+            return False
+
+    return True
 
 
 def call_gemini_llm(
@@ -88,12 +150,17 @@ def call_gemini_llm(
     api_key: str,
     base_url: str = "",
     model: str = "gemini-3.8-flash",
+    total_timeout: float = 30.0,
 ) -> str:
     """Call Google Gemini API directly or via an OpenAI-compatible proxy."""
     model_name = model.removeprefix("models/").strip()
+    deadline = time.monotonic() + max(0.0, total_timeout)
 
     # 1. OpenAI-compatible endpoint (e.g., Beeknoee proxy)
     if base_url and "generativelanguage.googleapis.com" not in base_url:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.5:
+            raise RuntimeError("Proxy API request exceeded total timeout budget.") from None
         endpoint = base_url.rstrip("/")
         if not endpoint.endswith("/chat/completions"):
             endpoint = f"{endpoint}/chat/completions"
@@ -116,8 +183,12 @@ def call_gemini_llm(
             "temperature": 0.4,
             "max_tokens": 4000,
         }
-        with httpx.Client(timeout=30.0) as client:
-            try:
+        try:
+            with httpx.Client(
+                timeout=min(30.0, remaining),
+                follow_redirects=False,
+                trust_env=False,
+            ) as client:
                 resp = client.post(endpoint, headers=headers, json=payload)
                 resp.raise_for_status()
                 data = resp.json()
@@ -128,11 +199,9 @@ def call_gemini_llm(
                 if not content:
                     raise ValueError("Nội dung phản hồi từ LLM API rỗng.")
                 return content.strip()
-            except Exception as exc:
-                if api_key and api_key in str(exc):
-                    clean_msg = _redact_key(str(exc), api_key)
-                    raise RuntimeError(f"Lỗi khi gọi Proxy API ({clean_msg})") from None
-                raise
+        except Exception as exc:
+            clean_msg = _redact_key(str(exc), api_key)
+            raise RuntimeError(f"Lỗi khi gọi Proxy API ({clean_msg})") from None
 
     # 2. Google AI Studio / Generative Language API directly
     models_to_try = [model_name]
@@ -155,8 +224,17 @@ def call_gemini_llm(
         if alt not in models_to_try:
             models_to_try.append(alt)
 
-    last_error: Exception | None = None
+    last_error_msg: str | None = None
     for cur_model in models_to_try:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.5:
+            LOGGER.warning(
+                "Gemini API total timeout budget (%.1fs) exhausted before trying %s",
+                total_timeout,
+                cur_model,
+            )
+            break
+        req_timeout = min(15.0, remaining)
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{cur_model}:generateContent"
         headers = {
             "x-goog-api-key": api_key,
@@ -174,7 +252,11 @@ def call_gemini_llm(
             },
         }
         try:
-            with httpx.Client(timeout=15.0) as client:
+            with httpx.Client(
+                timeout=req_timeout,
+                follow_redirects=False,
+                trust_env=False,
+            ) as client:
                 resp = client.post(url, headers=headers, json=payload)
                 if resp.status_code == 503:
                     LOGGER.warning("Model %s 503 high demand, trying next fallback model...", cur_model)
@@ -192,21 +274,18 @@ def call_gemini_llm(
                     LOGGER.info("Successfully used fallback model %s instead of %s", cur_model, model_name)
                 return text
         except (httpx.TimeoutException, httpx.HTTPStatusError) as exc:
-            last_error = exc
             clean_msg = _redact_key(str(exc), api_key)
+            last_error_msg = clean_msg
             LOGGER.warning("Call to %s failed (%s), trying next fallback...", cur_model, clean_msg)
             continue
         except Exception as exc:
-            last_error = exc
             clean_msg = _redact_key(str(exc), api_key)
+            last_error_msg = clean_msg
             LOGGER.warning("Call to %s failed unexpectedly (%s)", cur_model, clean_msg)
             break
 
-    if last_error is not None:
-        if api_key and api_key in str(last_error):
-            clean_msg = _redact_key(str(last_error), api_key)
-            raise RuntimeError(f"Lỗi khi gọi Gemini API ({clean_msg})") from None
-        raise last_error
+    if last_error_msg is not None:
+        raise RuntimeError(f"Lỗi khi gọi Gemini API ({last_error_msg})") from None
     raise RuntimeError("Tất cả các model Gemini đều không phản hồi.")
 
 
@@ -233,35 +312,11 @@ def _resolve_f2_pdf_citation(
     if prog_fact and version:
         prog = answerer.data.get_f2_program(major=major, version=version)
         if prog:
-            source_note = prog.get("source_note", "")
-            for pdf_name, pdf_info in answerer.citation_resolver.pdfs.items():
-                if pdf_name in source_note:
-                    sha = pdf_info.get("sha256")
-                    base = {
-                        "citation_id": "1",
-                        "dataset": "f2",
-                        "label": pdf_name,
-                        "source_id": f"canonical_f2:{pdf_name}",
-                        "source_url": None,
-                        "quote": (
-                            f"Quyết định ban hành CTĐT ngành {prog.get('major_name', '')} "
-                            f"({prog.get('credits_required', '')} tín chỉ)"
-                        ),
-                        "locator": {"evidence_path": f"docs/pdf/{pdf_name}"},
-                        "review_status": prog.get("catalog_review", {}).get("status", "draft_unverified"),
-                        "content_origin": "structured_source_draft",
-                        "metadata": {
-                            "program_id": prog.get("program_id"),
-                            **answerer.citation_resolver.release_identity,
-                        },
-                    }
-                    return answerer.citation_resolver._file(
-                        base,
-                        sha,
-                        "pdf",
-                        [1],
-                        "Quyết định ban hành CTĐT chính thức (PDF).",
-                    )
+            citation = answerer.citation_resolver.program_record(
+                prog, {"credits_required": prog["credits_required"]}, 1,
+            )
+            if citation.evidence_kind == "pdf":
+                return citation
     return None
 
 
@@ -288,17 +343,7 @@ def generate_grounded_answer(
         return None
 
     try:
-        precomputed_hits = getattr(answer, "_retrieved_hits", None) if answer is not None else None
-        precomputed_dataset = getattr(answer, "_retrieved_dataset", None) if answer is not None else None
-        if precomputed_hits is not None:
-            bundle = answerer.retrieve_context(
-                request,
-                top_k=5,
-                precomputed_hits=precomputed_hits,
-                precomputed_dataset=precomputed_dataset,
-            )
-        else:
-            bundle = answerer.retrieve_context(request, top_k=5)
+        bundle = answerer.retrieve_context(request, top_k=5)
     except Exception as exc:
         LOGGER.warning("Context retrieval failed for LLM generation: %s", exc)
         return None
@@ -417,13 +462,16 @@ def generate_grounded_answer(
             chunk_lines.append(f"{source_tag}:\n{c.body.strip()}\n")
         context_sections.append("### Các đoạn trích dẫn tài liệu liên quan:\n" + "\n".join(chunk_lines))
 
+    context_text = "\n".join(context_sections)
+    valid_citation_ids = {cit.citation_id for cit in llm_citations if cit.citation_id}
+
     prompt = (
         "Bạn là trợ lý AI học vụ của Trường Đại học Khoa học Tự nhiên (HUS - ĐHQGHN).\n"
         f"Sinh viên đang hỏi: \"{request.question}\"\n"
         f"Phạm vi: Ngành {request.major}, Phiên bản {bundle.version or 'chính thức'}.\n\n"
         "Dưới đây là các thông tin chính thức và trích đoạn tài liệu đã được đối chiếu từ hệ thống HUS:\n"
         "----------------------------------------\n"
-        f"{chr(10).join(context_sections)}\n"
+        f"{context_text}\n"
         "----------------------------------------\n\n"
         "HƯỚNG DẪN TRẢ LỜI CHO SINH VIÊN:\n"
         "1. Trả lời đúng trọng tâm trước tiên (Answer-first): Đi thẳng vào nội dung sinh viên hỏi ngay câu đầu tiên. Tuyệt đối không mở bài rườm rà hay chào hỏi thừa thãi.\n"
@@ -451,6 +499,13 @@ def generate_grounded_answer(
             base_url=base_url,
             model=model,
         )
+        if not _validate_legacy_reply(
+            reply_text,
+            context_text=context_text,
+            valid_citation_ids=valid_citation_ids,
+            api_key=api_key,
+        ):
+            return None
         return (reply_text, llm_citations)
     except Exception as exc:
         clean_msg = _redact_key(str(exc), api_key)

@@ -123,15 +123,11 @@ def audit_prediction(observation, oracle, client, binary_cache):
 
 
 def run_evaluation(pack: Path, out: Path):
-    from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from app.hus.router import router as hus_router
+    from app.hus.demo import app
     from app.services.hus_service import get_hus_answerer
     from tools.verify_hus_e2e import EvidenceOracle
-
-    app = FastAPI()
-    app.include_router(hus_router)
 
     pack, out = Path(pack).resolve(), Path(out).resolve()
     preflight = validate_pack(pack, ROOT)

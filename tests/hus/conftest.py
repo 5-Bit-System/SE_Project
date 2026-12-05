@@ -7,17 +7,6 @@ from pathlib import Path
 import pytest
 
 
-def hus_test_app():
-    """Minimal FastAPI app mounting the unified HUS router for isolated API tests."""
-    from fastapi import FastAPI
-
-    from app.hus.router import router as hus_router
-
-    app = FastAPI()
-    app.include_router(hus_router)
-    return app
-
-
 @pytest.fixture(scope="session")
 def historical_v3_root(tmp_path_factory):
     """Reproduce the original selector from its receipt, independent of CURRENT."""

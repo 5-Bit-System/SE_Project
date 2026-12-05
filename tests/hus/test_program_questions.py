@@ -4,17 +4,24 @@ import json
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.hus.answering import HUSAnswerer
+from app.hus.demo import app
+from app.hus.router import _refresh_saved_program_links, router
 from app.services.hus_service import get_hus_answerer
-from tests.hus.conftest import hus_test_app
-
-app = hus_test_app()
 
 SCOPES = [('mathematics', 'QD3565-2023', 135, 12),
           ('mathematics_informatics', 'QD3567-2023', 132, 9),
           ('computer_science', 'QD3568-2023', 129, 9),
           ('data_science', 'QD3569-2023', 127, 12)]
+PUBLISHED_SOURCES = {
+    'mathematics': ('toanhoc', 'e6e33a8a489f7ab77f3db0c727cc4c837ba86f8f17a7eae17c9da08d3c066bd0'),
+    'mathematics_informatics': ('toantin', '6c19e390ba61c1766e2826b055fe39b3987db25ef707263f60ce337347d87df8'),
+    'computer_science': ('khmt-tt', 'bc070d7ae3713f77c36817d960b73dec53dcdeacda5e25e557c37a732abe09ab'),
+    'data_science': ('khoa-hoc-du-lieu', 'b4b0289701a6c1e2b7d288ea880970a2a9f49d680dc6c3986d9b840d93083ab2'),
+}
 
 
 @pytest.fixture(scope='module')
@@ -46,13 +53,84 @@ def test_program_credits_and_groups_have_exact_scope_and_source(client, major, v
     assert citation['locator']['json_pointer'].startswith('/tables/curricula/')
     assert citation['metadata']['scope']['major'] == major
     assert citation['metadata']['scope']['curriculum_version'] == version
-    assert citation['evidence_kind'] == 'web' and citation['pdf_page'] is None
-    assert '/94b7d05988d4118df283ad09a12ff75cef3161fc/' in citation['open_url']
+    slug, sha = PUBLISHED_SOURCES[major]
+    assert citation['evidence_kind'] == 'pdf' and citation['pdf_page'] is None
+    assert citation['document_sha256'] == sha and citation['open_url'] == f'/hus/sources/{sha}'
+    assert citation['source_url'].startswith('http://mim.hus.vnu.edu.vn/sites/default/files/')
+    assert version[2:6] in citation['source_url']
+    assert citation['metadata']['source_page_url'] == f'http://mim.hus.vnu.edu.vn/vi/{slug}'
     assert citation['metadata']['source_sha256'] == 'e0449d63cd73e90042880941df784d78800a9f7743c2dc99d7b251c4a1a06c6c'
+    pdf = client.get(citation['open_url'], headers={'Range': 'bytes=0-4'})
+    assert pdf.status_code == 206 and pdf.content == b'%PDF-'
     groups = ask(client, 'Chương trình gồm những nhóm kiến thức nào?', major=major, version=version)
     assert groups['status'] == 'answered' and groups['facts']['field'] == 'program_groups'
     assert len(groups['facts']['value']) == len(groups['citations']) == count
     assert len({g['group_key'] for g in groups['facts']['value']}) == count
+    assert all(c['open_url'] == citation['open_url'] and c['pdf_page'] is None for c in groups['citations'])
+
+
+def test_saved_program_citation_reopens_correct_pdf_and_preserves_provenance(client):
+    major, version, _, _ = SCOPES[2]
+    current = ask(client, 'Khung chương trình thì sao?', major=major, version=version)['citations'][0]
+    program = get_hus_answerer().data.get_f2_program(major=major, version=version)
+    old_url = program['citation']['url']
+    old = {**current, 'label': program['major_name'], 'display_label': program['major_name'],
+           'open_url': old_url, 'source_url': old_url, 'evidence_kind': 'web',
+           'availability': 'unverified', 'document_sha256': None, 'media_type': None,
+           'metadata': {key: value for key, value in current['metadata'].items() if key != 'source_page_url'}}
+    saved = [{'role': 'assistant', 'citations': [old]}]
+    assert _refresh_saved_program_links(saved, major)[0]['citations'] == [current]
+    assert saved[0]['citations'][0]['open_url'] == old_url
+    assert _refresh_saved_program_links(saved, 'data_science') == saved
+
+
+def test_short_program_overview_after_course_uses_selected_version_without_llm(monkeypatch):
+    answerer = HUSAnswerer(get_hus_answerer().data, answer_policy='grounded_rag')
+    monkeypatch.setattr('app.hus.router.current_answerer', lambda: answerer)
+    monkeypatch.setenv('HUS_LLM_ENABLED', 'true')
+    monkeypatch.setenv('HUS_LLM_API_KEY', 'synthetic-program-overview-key')
+
+    def provider_called(*_args, **_kwargs):
+        pytest.fail('A scoped program overview must not call the LLM')
+
+    monkeypatch.setattr('app.hus.llm.client.HUSLLMClient.complete_result', provider_called)
+    workspace = FastAPI()
+    workspace.include_router(router)
+    major, version, _, count = SCOPES[2]
+    scope = {'major': major, 'version': version}
+    payload = {**scope, 'course_context': {**scope, 'course_code': 'MAT2400'}}
+    with TestClient(workspace) as workspace_client:
+        assert workspace_client.get('/hus/config').json()['llm_rewrite_available'] is True
+        for rewrite in (False, True):
+            for question in ('khung chương trình', 'khung chương trình thì sao', 'Còn khung đào tạo thế nào?'):
+                response = workspace_client.post('/hus/chat', json={
+                    **payload, 'question': question, 'allow_llm_rewrite': rewrite,
+                })
+                assert response.status_code == 200, response.text
+                result = response.json()
+                assert 'generation' not in result and 'interpretation' not in result
+                answer = result['hus_answer']
+                assert (answer['status'], answer['dataset'], answer['version']) == ('answered', 'f2', version)
+                assert answer['facts']['field'] == 'program_groups'
+                assert len(answer['facts']['value']) == len(answer['citations']) == count
+                assert len({c['locator']['json_pointer'] for c in answer['citations']}) == count
+                assert 'Tín chỉ được liệt kê: chưa ghi' not in result['reply']
+                assert 'Ghi chú nguồn: Kiến thức theo lĩnh vực' not in result['reply']
+                assert '[2]\n\nTín chỉ tối thiểu nếu chọn' in result['reply']
+                assert response.headers['x-hus-reset-course-context'] == '1'
+
+        for overrides, status in (
+            ({'version': None}, 'needs_clarification'),
+            ({'version': 'QD3565-2023'}, 'no_information'),
+            ({'program_variant': 'high_quality'}, 'no_information'),
+        ):
+            response = workspace_client.post('/hus/chat', json={
+                **payload, 'question': 'khung chương trình thì sao', 'allow_llm_rewrite': True, **overrides,
+            })
+            assert response.status_code == 200, response.text
+            answer = response.json()['hus_answer']
+            assert answer['status'] == status
+            assert not answer['facts'] and not answer['citations']
 
 
 @pytest.mark.parametrize('question', [
@@ -260,4 +338,25 @@ def test_program_and_group_credit_shorthand_variants(client):
     assert group_answer['status'] == 'answered'
     assert group_answer['facts']['field'] == 'group_rules'
     assert group_answer['facts']['value']['group_key'] == 'II'
+
+
+@pytest.mark.parametrize('question', [
+    'khung chương trình của tôi',
+    'khung chương trình năm 2023',
+])
+def test_short_program_overview_possessive_and_matching_year(client, question):
+    answer = ask(client, question, major='computer_science', version='QD3568-2023')
+    assert answer['status'] == 'answered'
+    assert answer['dataset'] == 'f2'
+    assert answer['version'] == 'QD3568-2023'
+    assert answer['facts']['field'] == 'program_groups'
+    assert len(answer['facts']['value']) == len(answer['citations']) == 9
+
+
+def test_short_program_overview_mismatched_year_returns_no_information(client):
+    answer = ask(client, 'khung chương trình năm 2022', major='computer_science', version='QD3568-2023')
+    assert answer['status'] == 'no_information'
+    assert answer['dataset'] == 'f2'
+    assert not answer['facts'] and not answer['citations']
+    assert 'QD3568-2023' in answer['reply'] and '2022' in answer['reply']
 

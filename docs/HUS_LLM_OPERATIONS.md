@@ -9,9 +9,9 @@ Kiểm nguồn dữ liệu đang được nạp tại `GET /hus/config`.
 Đặt `HUS_LLM_ENABLED=true` và `HUS_LLM_API_KEY` trong `.env` của backend,
 giữ `HUS_LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`
 và chọn `HUS_LLM_MODEL` nếu cần. Khởi động lại web. Khi
-`GET /hus/config` trả `llm_rewrite_available: true`, người dùng có thể bật ô
-**Cho phép gửi câu hỏi tới Gemini để diễn đạt** trong tab tra cứu. Ô mặc định tắt
-và được đặt lại khi đổi ngành, tài khoản hoặc bắt đầu đoạn chat mới.
+`GET /hus/config` trả `llm_rewrite_available: true`, tab Tra cứu tự động yêu cầu
+LLM cho các câu hỏi phù hợp. Các câu tra cứu khung chương trình có thể trả trực
+tiếp từ dữ liệu F2.
 
 Workspace dùng pipeline Gemini có kiểm tra nguồn và đầu ra của HUS RAG.
 `generation.used: true` trong `/hus/chat` xác nhận câu Gemini được dùng.

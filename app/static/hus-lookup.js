@@ -2,9 +2,22 @@
 (function () {
   'use strict';
 
+  function searchable(text) {
+    return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+  }
+
   function isAI(citation) {
     return citation.evidence_kind === 'ai' || citation.content_origin === 'generated';
   }
+
+  const OFFICIAL_PROGRAM_PAGE_HOST = 'mim.hus.vnu.edu.vn';
+  const OFFICIAL_PROGRAM_PAGE_PATHS = new Set([
+    '/vi/toanhoc',
+    '/vi/toantin',
+    '/vi/khmt-tt',
+    '/vi/khoa-hoc-du-lieu',
+  ]);
+  const OFFICIAL_PROGRAM_PAGE_LABEL = 'Trang chương trình trên website Khoa';
 
   function citationURL(citation, origin) {
     if (!citation || isAI(citation) || typeof citation.open_url !== 'string') return null;
@@ -13,6 +26,8 @@
     try {
       const url = new URL(raw, origin);
       if (citation.evidence_kind === 'web') {
+        if (citation.dataset === 'f2' && citation.source_id === 'canonical_f2'
+            && url.hostname === 'github.com') return null;
         return raw === citation.source_url && /^https?:\/\//i.test(raw)
           && ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
           ? url.href : null;
@@ -23,6 +38,27 @@
       if (!match || (citation.document_sha256 && match[1] !== citation.document_sha256)
           || (match[2] && match[3] && match[2] !== match[3])) return null;
       if (citation.pdf_page != null && String(citation.pdf_page) !== (match[2] || match[3])) return null;
+      return url.href;
+    } catch {
+      return null;
+    }
+  }
+
+  function citationSourcePageURL(citation, origin) {
+    if (!citation || isAI(citation)) return null;
+    const raw = citation.metadata?.source_page_url;
+    if (typeof raw !== 'string' || !raw || /\s|[\u0000-\u001f\u007f]/u.test(raw)) return null;
+    if (!/^https?:\/\//i.test(raw) || /[?#]/.test(raw) || raw.includes('@')
+        || raw.includes('..') || raw.includes('\\')) return null;
+    try {
+      const url = new URL(raw);
+      if (!['http:', 'https:'].includes(url.protocol)) return null;
+      if (url.hostname !== OFFICIAL_PROGRAM_PAGE_HOST) return null;
+      if (url.username || url.password || url.port) return null;
+      if (!OFFICIAL_PROGRAM_PAGE_PATHS.has(url.pathname)) return null;
+      if (url.search || url.hash) return null;
+      const primary = citationURL(citation, origin);
+      if (primary && url.href === primary) return null;
       return url.href;
     } catch {
       return null;
@@ -157,7 +193,7 @@
         currentPara.innerHTML = formatInlineMarkdown(trimmed);
         target.appendChild(currentPara);
       } else {
-        currentPara.innerHTML += ' ' + formatInlineMarkdown(trimmed);
+        currentPara.innerHTML += '<br>' + formatInlineMarkdown(trimmed);
       }
     }
   }
@@ -168,11 +204,15 @@
     for (const citation of citations) {
       if (!citation || typeof citation !== 'object') continue;
       const url = citationURL(citation, origin);
-      const scope = citation.metadata?.scope || {};
-      const editionKey = `${citation.review_status || ''}:${scope.curriculum_version || ''}:${scope.program_variant || ''}`;
-      const key = url
-        ? `url:${url}:${editionKey}`
-        : `meta:${citation.evidence_kind || ''}:${citation.source_id || ''}:${citationLabel(citation)}:${citation.pdf_page || ''}:${editionKey}`;
+      const sourcePageUrl = citationSourcePageURL(citation, origin);
+      const scope = citation.metadata?.scope;
+      const key = JSON.stringify([
+        url, sourcePageUrl, citation.evidence_kind, citation.source_id, citationLabel(citation),
+        citation.document_sha256, citation.pdf_page, citation.pdf_pages,
+        citation.availability, citation.availability_note, citation.review_status,
+        scope?.curriculum_version || citation.metadata?.program_version, scope?.program_variant,
+        citation.metadata?.course_code,
+      ]);
 
       const existing = groups.get(key);
       if (existing) {
@@ -189,6 +229,37 @@
       citation_ids: g.ids,
       citation_id: g.ids.join(', '),
     }));
+  }
+
+  const VERIFIED_AUDIT_BOILERPLATE = new Set([
+    'Nguồn được duyệt trên Markdown; chưa đối chiếu PDF/DOCX gốc.',
+    'Chỉ mô tả theo nguồn đã lưu; chưa xác minh hiệu lực hiện tại.',
+    'Trạng thái: verified theo sign-off cấp dự án đã ghi trong nguồn; không phải chứng nhận của trường.',
+    'Chỉ mô tả theo nguồn; không kết luận đủ điều kiện tốt nghiệp hoặc đăng ký học phần.',
+    'Các nhóm cha/con và số liệu khác nhau được giữ riêng; không cộng hoặc tự sửa số liệu.',
+    'Các nhóm cha/con và số liệu mâu thuẫn được giữ riêng; không cộng hoặc tự sửa số liệu.',
+  ]);
+  const VERIFIED_STATUS_LINE_PATTERN = /^Trạng thái (?:xác minh|review):\s*verified\b/i;
+
+  function displayReply(reply, citations) {
+    if (typeof reply !== 'string' || !reply) return reply;
+    const lines = reply.trimEnd().split(/\r?\n/);
+    if (Array.isArray(citations) && citations.length) {
+      const ids = new Set(citations.map(citation => String(citation?.citation_id)));
+      while (lines.length) {
+        const line = lines.at(-1).trim();
+        const footer = /^Nguồn \[(\d+)\]:/.exec(line);
+        if (line && (!footer || !ids.has(footer[1]))) break;
+        lines.pop();
+      }
+    }
+    const filtered = lines.filter(line => {
+      const trimmed = line.trim();
+      if (!trimmed) return true;
+      return !VERIFIED_AUDIT_BOILERPLATE.has(trimmed) && !VERIFIED_STATUS_LINE_PATTERN.test(trimmed);
+    });
+    const cleaned = filtered.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    return cleaned || reply;
   }
 
   const FOLLOW_UP_PRONOUN_PATTERN = /(?:^|[^\p{L}\p{N}_])(?:môn|mon|học phần|hoc phan)\s+(?:đó|do|này|nay|đấy|day)(?:[^\p{L}\p{N}_]|$)/iu;
@@ -216,16 +287,244 @@
     return codes.size === 1 ? codes.values().next().value : null;
   }
 
+  const VALID_HUS_MAJORS = new Set(['mathematics', 'mathematics_informatics', 'computer_science', 'data_science']);
+  const VALID_HUS_DATASETS = new Set(['f1', 'f2', 'f3']);
+  const COURSE_CODE_EXACT_PATTERN = /^[A-Z]{3}\d{4}[A-Z]?$/;
+  const PER_REQUEST_CHUNK_ID_PATTERN = /^f3_\d+$/i;
+  const MAX_RECENT_TURNS = 2;
+  const MAX_TURN_QUESTION_CHARS = 600;
+  const MAX_TURN_REPLY_CHARS = 1200;
+  const MAX_EVIDENCE_IDS = 6;
+  const MAX_RELEASE_ID_CHARS = 100;
+  const STABLE_CHUNK_ID_PATTERN = /^[A-Za-z0-9_.:-]{1,100}$/;
+
+  function strictCourseCode(value) {
+    if (typeof value !== 'string') return null;
+    const clean = value.trim().toUpperCase();
+    return COURSE_CODE_EXACT_PATTERN.test(clean) ? clean : null;
+  }
+
+  function isStableChunkId(value) {
+    if (typeof value !== 'string') return false;
+    const clean = value.trim();
+    if (!STABLE_CHUNK_ID_PATTERN.test(clean)) return false;
+    if (PER_REQUEST_CHUNK_ID_PATTERN.test(clean)) return false;
+    return true;
+  }
+
+  function normalizeEvidenceIds(rawIds) {
+    if (!Array.isArray(rawIds)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of rawIds) {
+      if (!isStableChunkId(item)) continue;
+      const clean = item.trim();
+      if (seen.has(clean)) continue;
+      seen.add(clean);
+      out.push(clean);
+      if (out.length >= MAX_EVIDENCE_IDS) break;
+    }
+    return out;
+  }
+
+  function extractEvidenceIds(citations) {
+    if (!Array.isArray(citations)) return [];
+    return normalizeEvidenceIds(citations.map(item => item?.metadata?.chunk_id));
+  }
+
+  function normalizeTurnContext(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const major = typeof raw.major === 'string' ? raw.major.trim() : '';
+    const version = typeof raw.version === 'string' ? raw.version.trim() : '';
+    const releaseId = typeof raw.release_id === 'string' ? raw.release_id.trim() : '';
+    if (!VALID_HUS_MAJORS.has(major) || !version || version.length > 80
+        || !releaseId || releaseId.length > MAX_RELEASE_ID_CHARS) {
+      return null;
+    }
+    let dataset = null;
+    if (raw.dataset != null) {
+      if (typeof raw.dataset !== 'string' || !VALID_HUS_DATASETS.has(raw.dataset)) return null;
+      dataset = raw.dataset;
+    }
+    const courseCode = strictCourseCode(raw.course_code);
+    return {
+      major,
+      version,
+      release_id: releaseId,
+      dataset,
+      course_code: courseCode,
+      evidence_ids: normalizeEvidenceIds(raw.evidence_ids),
+    };
+  }
+
+  function buildTurnContextFromResponse(result, scope, {resetCourse = false} = {}) {
+    if (!result || typeof result !== 'object' || result.mode !== 'hus_rag') return null;
+    const ans = result.hus_answer;
+    if (!ans || typeof ans !== 'object') return null;
+    if (!['answered', 'needs_clarification', 'no_information'].includes(ans.status)) return null;
+    if (!scope || typeof scope !== 'object') return null;
+    const major = typeof scope.major === 'string' ? scope.major.trim() : '';
+    const version = typeof scope.version === 'string' ? scope.version.trim() : '';
+    if (!VALID_HUS_MAJORS.has(major) || !version || version.length > 80) return null;
+    if (ans.major != null && ans.major !== major) return null;
+    const releaseId = typeof ans.release_id === 'string' ? ans.release_id.trim() : '';
+    if (!releaseId || releaseId.length > MAX_RELEASE_ID_CHARS) return null;
+    const scopeReleaseId = typeof scope.release_id === 'string' ? scope.release_id.trim() : '';
+    if (scopeReleaseId && releaseId !== scopeReleaseId) return null;
+    let dataset = null;
+    if (ans.dataset != null) {
+      if (typeof ans.dataset !== 'string' || !VALID_HUS_DATASETS.has(ans.dataset)) return null;
+      dataset = ans.dataset;
+    }
+    // Browser stores selected curriculum version even for F1 source editions;
+    // reject mismatched curriculum versions for F2/F3 responses.
+    if ((dataset === 'f2' || dataset === 'f3') && typeof ans.version === 'string'
+        && ans.version.trim() && ans.version.trim() !== version) {
+      return null;
+    }
+    const courseCode = (resetCourse || dataset === 'f1')
+      ? null
+      : (strictCourseCode(ans.facts?.course_code) || strictCourseCode(citedCourseCode(ans.citations)));
+    return {
+      major,
+      version,
+      release_id: releaseId,
+      dataset,
+      course_code: courseCode,
+      evidence_ids: extractEvidenceIds(ans.citations),
+    };
+  }
+
+  function truncateTurnText(text, maxLen) {
+    if (typeof text !== 'string') return '';
+    const clean = text.trim();
+    if (!clean) return '';
+    if (clean.length <= maxLen) return clean;
+    return Array.from(clean).slice(0, maxLen).join('').trimEnd();
+  }
+
+  function buildRecentTurns(conversation, scope) {
+    if (!Array.isArray(conversation) || conversation.length < 2) return [];
+    if (!scope || typeof scope !== 'object') return [];
+    const expectedMajor = typeof scope.major === 'string' ? scope.major.trim() : '';
+    const expectedVersion = typeof scope.version === 'string' ? scope.version.trim() : '';
+    const expectedReleaseId = typeof scope.release_id === 'string' ? scope.release_id.trim() : '';
+    if (!VALID_HUS_MAJORS.has(expectedMajor) || !expectedVersion) return [];
+
+    const turns = [];
+    for (let i = 0; i < conversation.length - 1; i++) {
+      const userMsg = conversation[i];
+      const assistantMsg = conversation[i + 1];
+      if (userMsg?.role !== 'user' || assistantMsg?.role !== 'assistant') continue;
+      i += 1;
+      const ctx = normalizeTurnContext(assistantMsg.context);
+      if (!ctx) continue;
+      if (ctx.major !== expectedMajor || ctx.version !== expectedVersion) continue;
+      if (expectedReleaseId && ctx.release_id !== expectedReleaseId) continue;
+      const q = truncateTurnText(messageText(userMsg), MAX_TURN_QUESTION_CHARS);
+      const r = truncateTurnText(displayReply(messageText(assistantMsg), assistantMsg.citations), MAX_TURN_REPLY_CHARS);
+      if (!q || !r) continue;
+      turns.push({question: q, reply: r, context: ctx});
+    }
+    if (!turns.length) return [];
+    let scoped = turns;
+    if (!expectedReleaseId && turns.length > 1) {
+      const latestRelease = turns[turns.length - 1].context.release_id;
+      scoped = turns.filter(t => t.context.release_id === latestRelease);
+    }
+    return scoped.slice(-MAX_RECENT_TURNS);
+  }
+
+  function buildChatPayload({question: text, selected, config: cfg, conversation, lastResolvedCourseCode: activeCode}) {
+    const allowRewrite = cfg?.llm_rewrite_available === true;
+    const isGroundedRag = cfg?.answer_policy === 'grounded_rag';
+    const payload = {
+      question: text,
+      major: selected.id,
+      version: selected.version,
+      allow_generated_reference: true,
+      allow_llm_rewrite: allowRewrite,
+    };
+    if (activeCode && isGroundedRag) {
+      payload.course_context = {
+        major: selected.id,
+        version: selected.version,
+        course_code: activeCode,
+      };
+    } else if (isFollowUpCourseQuery(text) && activeCode) {
+      payload.course_code = activeCode;
+    }
+    if (isGroundedRag && allowRewrite) {
+      const recentTurns = buildRecentTurns(conversation, {
+        major: selected.id,
+        version: selected.version,
+        release_id: cfg?.release_id || null,
+      });
+      if (recentTurns.length) {
+        payload.recent_turns = recentTurns;
+      }
+    }
+    return payload;
+  }
+
+  function normalizeStoredMessage(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const role = raw.role === 'user' ? 'user' : 'assistant';
+    const msg = {
+      role,
+      text: messageText(raw),
+      citations: Array.isArray(raw.citations) ? raw.citations : [],
+      generation_mode: raw.generation_mode || null,
+      timestamp: raw.timestamp || null,
+    };
+    if (role === 'assistant' && raw.context != null) {
+      const ctx = normalizeTurnContext(raw.context);
+      if (ctx) msg.context = ctx;
+    }
+    return msg;
+  }
+
+  function deriveSessionTitle(text) {
+    const clean = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return 'Đoạn chat mới';
+    if (clean.length <= 60) return clean;
+    return clean.slice(0, 57).trimEnd() + '…';
+  }
+
+  function generateSessionId() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    return 'chat_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+  }
+
+  function messageText(msg) {
+    if (!msg || typeof msg !== 'object') return '';
+    if (typeof msg.text === 'string') return msg.text;
+    if (typeof msg.reply === 'string') return msg.reply;
+    return '';
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       citationURL,
+      citationSourcePageURL,
       citationLabel,
       escapeHtml,
       formatInlineMarkdown,
       renderSafeMarkdown,
       groupCitations,
+      displayReply,
       isFollowUpCourseQuery,
       extractCourseCode,
+      deriveSessionTitle,
+      generateSessionId,
+      extractEvidenceIds,
+      normalizeTurnContext,
+      buildTurnContextFromResponse,
+      buildRecentTurns,
+      buildChatPayload,
+      normalizeStoredMessage,
     };
   }
   if (typeof document === 'undefined') return;
@@ -247,38 +546,119 @@
     return null;
   }
 
+  const HISTORY_PREF_KEY = 'hus_lookup_history_open';
+  const ACTIVE_TAB_SESSION_PREFIX = 'hus_lookup_active_session:';
+  const LOOKUP_INTRO_MESSAGE = [
+    'Chào bạn! Mình là trợ lý Hỏi đáp HUS. Mình giúp bạn tra cứu thông tin về ngành học, chương trình đào tạo và học phần.',
+    '',
+    '- **Tìm hiểu ngành học.** Bạn có thể hỏi về mục tiêu đào tạo, chuẩn đầu ra và định hướng nghề nghiệp. Chẳng hạn, “Sinh viên ngành này có thể làm công việc gì sau khi tốt nghiệp?”',
+    '- **Xem khung chương trình.** Mình có thể tra tổng số tín chỉ, các nhóm kiến thức và danh mục học phần. Bạn có thể hỏi “Chương trình gồm những nhóm kiến thức nào?”',
+    '- **Tra thông tin học phần.** Hãy nhập mã hoặc tên đầy đủ của môn để hỏi về số tín chỉ và môn tiên quyết. Ví dụ, “MAT3507 có môn tiên quyết nào?”',
+    '- **Tìm hiểu nội dung môn học.** Bạn có thể hỏi môn học gồm những chủ đề nào và sẽ học được gì. Nội dung AI tham khảo được đánh dấu riêng trong câu trả lời.',
+    '',
+    'Trước khi hỏi, hãy chọn ngành ở phía trên và xem phiên bản chương trình hiển thị bên cạnh. Khi câu trả lời có dẫn chứng, bạn có thể mở nguồn ở cuối tin nhắn để đối chiếu.',
+  ].join('\n');
+
+  const tabLookup = document.getElementById('tab-lookup');
   const major = document.getElementById('lookup-major');
   const version = document.getElementById('lookup-version');
   const question = document.getElementById('lookup-question');
   const send = document.getElementById('lookup-send');
   const generated = document.getElementById('lookup-generated');
   if (generated) generated.checked = true;
-  const rewrite = document.getElementById('lookup-rewrite');
-  const rewriteLabel = document.getElementById('lookup-rewrite-label');
   const messages = document.getElementById('lookup-messages');
   const status = document.getElementById('lookup-status');
   const form = document.getElementById('lookup-form');
-  const catalog = document.getElementById('lookup-catalog');
-  const catalogSearch = document.getElementById('lookup-catalog-search');
-  const catalogStatus = document.getElementById('lookup-catalog-status');
-  const catalogGroups = document.getElementById('lookup-catalog-groups');
-  const catalogRetry = document.getElementById('lookup-catalog-retry');
+  const historyPanel = document.getElementById('lookup-history');
+  const historyToggle = document.getElementById('lookup-history-toggle');
+  const historyClose = document.getElementById('lookup-history-close');
+  const historyCount = document.getElementById('lookup-history-count');
+  const historyStatus = document.getElementById('lookup-history-status');
+  const historyList = document.getElementById('lookup-history-list');
+  const historyEmpty = document.getElementById('lookup-history-empty');
+  const historyNewBtn = document.getElementById('lookup-history-new');
+  const historyClearAllBtn = document.getElementById('lookup-history-clear-all');
+  const drawerBackdrop = document.getElementById('lookup-drawer-backdrop');
   const newChatBtn = document.getElementById('lookup-new-chat');
 
   let config = null;
   let busy = false;
   let scopeGeneration = 0;
+  let sessionLoadGeneration = 0;
   let requestController = null;
-  let catalogController = null;
-  let catalogEntries = [];
   let userChangedMajor = false;
   let latestPortalProgram = null;
   let initialized = false;
   let initializing = false;
   let activeAccountId = null;
+  let activeAuthSessionId = null;
+  let authHydrated = false;
+  let cachedCsrfToken = '';
+  let activeSessionId = null;
+  let sessionsList = [];
   let currentConversation = [];
-  let syncingHistory = false;
   let lastResolvedCourseCode = null;
+  let historyOpen = false;
+  let lastDrawerTrigger = null;
+  let clearAllConfirmTimer = null;
+  let accountWriteController = null;
+  const sessionWriteQueues = new Map();
+
+  function isDrawerViewport() {
+    return typeof matchMedia === 'function' && matchMedia('(max-width: 1099px)').matches;
+  }
+
+  function getCsrfToken() {
+    return (typeof window !== 'undefined' && window.systemAuth?.csrf) || cachedCsrfToken || '';
+  }
+
+  function readStoragePref(key) {
+    try {
+      return localStorage.getItem(key) === 'true';
+    } catch {
+      return false;
+    }
+  }
+
+  function writeStoragePref(key, value) {
+    try {
+      localStorage.setItem(key, value ? 'true' : 'false');
+    } catch {
+      /* Storage unavailable */
+    }
+  }
+
+  function updateDrawerBackdrop() {
+    if (!drawerBackdrop) return;
+    const showBackdrop = isDrawerViewport() && historyOpen;
+    drawerBackdrop.hidden = !showBackdrop;
+  }
+
+  function setHistoryOpen(open, {persist = true, focus = false} = {}) {
+    historyOpen = Boolean(open);
+    if (historyPanel) historyPanel.hidden = !historyOpen;
+    if (historyToggle) historyToggle.setAttribute('aria-expanded', String(historyOpen));
+    if (persist && !isDrawerViewport()) writeStoragePref(HISTORY_PREF_KEY, historyOpen);
+    if (historyOpen) lastDrawerTrigger = historyToggle;
+    updateDrawerBackdrop();
+    if (focus && historyOpen) {
+      historyClose?.focus();
+    }
+  }
+
+  function closeOpenDrawers({restoreFocus = false} = {}) {
+    const trigger = lastDrawerTrigger;
+    if (historyOpen) setHistoryOpen(false, {persist: !isDrawerViewport()});
+    if (restoreFocus && trigger) trigger.focus();
+  }
+
+  function applyInitialPanelPreferences() {
+    if (isDrawerViewport()) {
+      setHistoryOpen(false, {persist: false});
+      return;
+    }
+    setHistoryOpen(readStoragePref(HISTORY_PREF_KEY), {persist: false});
+  }
 
   function updateLastResolvedCourseFromConversation(convo) {
     if (!convo || !convo.length) {
@@ -287,7 +667,17 @@
     }
     for (let i = convo.length - 1; i >= 0; i--) {
       if (convo[i].role === 'assistant') {
-        const code = citedCourseCode(convo[i].citations) || extractCourseCode(convo[i].reply);
+        const ctx = normalizeTurnContext(convo[i].context);
+        if (ctx) {
+          const selected = currentMajor();
+          const sameScope = selected
+            && ctx.major === selected.id
+            && ctx.version === selected.version
+            && (!config?.release_id || ctx.release_id === config.release_id);
+          lastResolvedCourseCode = sameScope ? ctx.course_code : null;
+          return;
+        }
+        const code = citedCourseCode(convo[i].citations) || extractCourseCode(messageText(convo[i]));
         if (code) {
           lastResolvedCourseCode = code;
           return;
@@ -315,128 +705,11 @@
       generated.checked = true;
       generated.disabled = unavailable || busy;
     }
-    const canRewrite = config?.llm_rewrite_available === true;
-    if (rewrite) rewrite.disabled = !canRewrite || unavailable || busy;
-    if (rewriteLabel) rewriteLabel.textContent = canRewrite
-      ? 'Cho phép gửi câu hỏi tới Gemini để diễn đạt' : 'Gemini chưa được bật';
     if (send) {
       send.disabled = unavailable || busy || !question.value.trim();
-      if (send.firstChild) send.firstChild.textContent = busy ? 'Đang trả lời ' : 'Gửi ';
+      send.setAttribute('aria-label', busy ? 'Đang trả lời' : 'Gửi');
     }
     if (form) form.setAttribute('aria-busy', String(busy));
-    for (const {button} of catalogEntries) {
-      button.disabled = unavailable || busy;
-    }
-  }
-
-  function searchable(text) {
-    return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
-  }
-
-  function filterCatalog() {
-    if (!catalogSearch || !catalogStatus || !catalogGroups) return;
-    const terms = searchable(catalogSearch.value).trim().split(/\s+/).filter(Boolean);
-    let visible = 0;
-    for (const {button, item} of catalogEntries) {
-      const text = searchable([item.question, item.course_label, item.scope_label].join(' '));
-      button.hidden = !terms.every(term => text.includes(term));
-      if (!button.hidden) visible += 1;
-    }
-    for (const section of catalogGroups.querySelectorAll('.rag-catalog-section')) {
-      section.hidden = !section.querySelector('.rag-catalog-question:not([hidden])');
-      if (terms.length && !section.hidden) section.open = true;
-    }
-    for (const group of catalogGroups.children) {
-      group.hidden = !group.querySelector('.rag-catalog-question:not([hidden])');
-      if (terms.length && !group.hidden) group.open = true;
-    }
-    catalogStatus.textContent = visible
-      ? (visible === catalogEntries.length ? `${visible} câu hỏi` : `${visible}/${catalogEntries.length} câu hỏi`)
-      : 'Không có kết quả phù hợp';
-  }
-
-  function renderCatalog(value) {
-    if (!catalogGroups) return;
-    catalogGroups.replaceChildren();
-    catalogEntries = [];
-    for (const group of value.groups) {
-      const details = document.createElement('details');
-      details.className = 'rag-catalog-group';
-      details.dataset.family = group.id;
-      details.open = group.id === 'f1';
-      const summary = document.createElement('summary');
-      summary.textContent = group.title + ' (' + group.questions.length + ')';
-      const note = document.createElement('p');
-      note.className = 'rag-catalog-note';
-      note.textContent = group.note;
-      details.append(summary, note);
-      const sections = new Map();
-      for (const item of group.questions) {
-        const label = item.course_label || item.scope_label;
-        let section = sections.get(label);
-        if (!section) {
-          section = document.createElement('details');
-          section.className = 'rag-catalog-section';
-          section.open = group.id === 'help';
-          const title = document.createElement('summary');
-          title.textContent = label;
-          section.appendChild(title);
-          sections.set(label, section);
-          details.appendChild(section);
-        }
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'rag-catalog-question';
-        button.textContent = item.question;
-        if (item.requires_ai) button.title = 'Tham khảo kiến thức AI';
-        const epoch = scopeGeneration;
-        button.addEventListener('click', () => {
-          if (epoch !== scopeGeneration || button.disabled) return;
-          question.value = item.question;
-          submit(null, item.request);
-        });
-        section.appendChild(button);
-        catalogEntries.push({button, item});
-      }
-      catalogGroups.appendChild(details);
-    }
-    filterCatalog();
-    updateControls();
-  }
-
-  async function loadCatalog() {
-    catalogController?.abort();
-    const selected = currentMajor();
-    if (!selected) return;
-    const epoch = scopeGeneration;
-    const controller = new AbortController();
-    catalogController = controller;
-    catalogEntries = [];
-    if (catalogGroups) catalogGroups.replaceChildren();
-    if (catalogSearch) catalogSearch.disabled = true;
-    if (catalogRetry) catalogRetry.hidden = true;
-    if (catalog) catalog.removeAttribute('data-major');
-    if (catalogStatus) catalogStatus.textContent = 'Đang tải danh mục theo ngành đã chọn…';
-    try {
-      const params = new URLSearchParams({major: selected.id, version: selected.version});
-      const response = await fetch('/hus/questions?' + params, {cache: 'no-store', signal: controller.signal});
-      if (!response.ok) throw new Error('catalog_unavailable');
-      const value = await response.json();
-      if (epoch !== scopeGeneration || catalogController !== controller) return;
-      if (value.major !== selected.id || value.version !== selected.version
-          || value.release_sha256 !== config.release_sha256 || !Array.isArray(value.groups)) {
-        throw new Error('invalid_catalog');
-      }
-      renderCatalog(value);
-      if (catalog) catalog.dataset.major = selected.id;
-      if (catalogSearch) catalogSearch.disabled = false;
-    } catch (error) {
-      if (epoch !== scopeGeneration || catalogController !== controller || error.name === 'AbortError') return;
-      catalogEntries = [];
-      if (catalogGroups) catalogGroups.replaceChildren();
-      if (catalogStatus) catalogStatus.textContent = 'Không tải được danh mục. Bạn vẫn có thể nhập câu hỏi bên cạnh.';
-      if (catalogRetry) catalogRetry.hidden = false;
-    }
   }
 
   function appendCitation(container, citation) {
@@ -458,6 +731,7 @@
     kind.textContent = ai ? 'AI' : ({pdf: 'PDF', web: 'WEB', file: 'TỆP'}[citation.evidence_kind] || 'NGUỒN');
     heading.appendChild(kind);
     const url = citationURL(citation, window.location.origin);
+    const sourcePageUrl = citationSourcePageURL(citation, window.location.origin);
     const label = document.createElement(url ? 'a' : 'span');
     label.textContent = citationLabel(citation);
     if (url) {
@@ -470,7 +744,9 @@
     const details = [];
     if (citation.pdf_page) details.push('Trang ' + citation.pdf_page);
     if (ai) details.push('Nội dung tham khảo do AI sinh; không phải nguồn chính thức.');
-    else if (!url) details.push(citation.availability_note || 'Chưa có liên kết nguồn khả dụng.');
+    else if (citation.availability_note && citation.availability !== 'available') {
+      details.push(citation.availability_note);
+    } else if (!url && !sourcePageUrl) details.push('Chưa có liên kết nguồn khả dụng.');
     if (citation.review_status) details.push('Trạng thái nguồn: ' + citation.review_status);
     if (details.length) {
       const detail = document.createElement('p');
@@ -478,38 +754,50 @@
       detail.textContent = details.join(' · ');
       card.appendChild(detail);
     }
+    if (sourcePageUrl) {
+      const pageRow = document.createElement('p');
+      pageRow.className = 'rag-citation-detail rag-citation-source-page';
+      const pageLink = document.createElement('a');
+      pageLink.href = sourcePageUrl;
+      pageLink.target = '_blank';
+      pageLink.rel = 'noopener noreferrer';
+      pageLink.textContent = OFFICIAL_PROGRAM_PAGE_LABEL;
+      pageRow.appendChild(pageLink);
+      card.appendChild(pageRow);
+    }
     container.appendChild(card);
   }
 
   function appendMessage(role, reply, citations = [], generationMode = 'extractive') {
     if (!messages) return;
+    const safeReply = typeof reply === 'string' ? displayReply(reply, citations) : '';
     const article = document.createElement('article');
     article.className = 'rag-message rag-message-' + role;
-    const avatar = document.createElement('span');
-    avatar.className = 'rag-avatar';
-    avatar.setAttribute('aria-hidden', 'true');
-    avatar.textContent = role === 'user' ? 'BẠN' : 'H';
+    const isAssistant = role === 'assistant';
     const body = document.createElement('div');
     body.className = 'rag-message-content';
-    const speaker = document.createElement('p');
-    speaker.className = 'rag-message-speaker';
-    speaker.textContent = role === 'user' ? 'Bạn' : 'Hỏi đáp HUS';
-    const isAssistant = role === 'assistant';
-    const isLLM = isAssistant && (generationMode === 'grounded_llm' || reply.includes('###') || (!generationMode && (reply.includes('**') || reply.includes('[1]'))));
+    const srSpeaker = document.createElement('span');
+    srSpeaker.className = 'sr-only';
+    srSpeaker.textContent = isAssistant ? 'Hỏi đáp HUS' : 'Bạn';
+    body.appendChild(srSpeaker);
+    const isLLM = isAssistant && generationMode === 'grounded_llm';
     if (isLLM) {
+      const speaker = document.createElement('p');
+      speaker.className = 'rag-message-speaker';
       const badge = document.createElement('span');
       badge.className = 'rag-badge-llm';
-      badge.textContent = '✨ Trợ lý AI HUS';
+      badge.textContent = 'Trợ lý AI HUS';
       speaker.appendChild(badge);
+      body.appendChild(speaker);
     }
     const text = document.createElement(isAssistant ? 'div' : 'p');
     text.className = 'rag-message-text';
     if (isAssistant) {
-      renderSafeMarkdown(reply, text);
+      renderSafeMarkdown(safeReply, text);
     } else {
-      text.textContent = reply;
+      text.textContent = safeReply;
     }
-    body.append(speaker, text);
+    body.appendChild(text);
     if (Array.isArray(citations) && citations.length) {
       const sources = document.createElement('div');
       sources.className = 'rag-citations';
@@ -519,40 +807,237 @@
       for (const citation of uniqueCitations) appendCitation(sources, citation);
       body.appendChild(sources);
     }
-    article.append(avatar, body);
+    article.appendChild(body);
     messages.appendChild(article);
     messages.scrollTop = messages.scrollHeight;
   }
 
-  function getHistoryStorageKey(majorId) {
-    const accountId = activeAccountId || 'guest';
-    return `hus_chat_history_${accountId}_${majorId}`;
+  /* ── Session Storage (Tab Login Session) & LocalStorage Cache ── */
+
+  function getSessionsStorageKey(majorId) {
+    const accountKey = activeAccountId || 'guest';
+    return `hus_chat_sessions_v2_${accountKey}_${majorId}`;
   }
 
-  function loadCachedMessages(majorId) {
+  function getLegacyHistoryStorageKey(majorId) {
+    const accountKey = activeAccountId || 'guest';
+    return `hus_chat_history_${accountKey}_${majorId}`;
+  }
+
+  function getActiveTabSessionKey(majorId) {
+    const accountKey = activeAccountId || 'guest';
+    const authKey = activeAuthSessionId || 'default';
+    return `${ACTIVE_TAB_SESSION_PREFIX}${accountKey}:${authKey}:${majorId}`;
+  }
+
+  function readActiveTabSessionId(majorId) {
     try {
-      const raw = localStorage.getItem(getHistoryStorageKey(majorId));
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : null;
+      return sessionStorage.getItem(getActiveTabSessionKey(majorId)) || null;
     } catch {
       return null;
     }
   }
 
-  function saveCachedMessages(majorId, msgList) {
+  function writeActiveTabSessionId(majorId, sessionId) {
     try {
-      localStorage.setItem(getHistoryStorageKey(majorId), JSON.stringify(msgList));
+      const key = getActiveTabSessionKey(majorId);
+      if (sessionId) sessionStorage.setItem(key, sessionId);
+      else sessionStorage.removeItem(key);
+    } catch {
+      /* sessionStorage unavailable */
+    }
+  }
+
+  function clearAllActiveTabSessions() {
+    try {
+      const keysToRemove = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const key = sessionStorage.key(i);
+        if (key && key.startsWith(ACTIVE_TAB_SESSION_PREFIX)) {
+          keysToRemove.push(key);
+        }
+      }
+      for (const key of keysToRemove) sessionStorage.removeItem(key);
+    } catch {
+      /* sessionStorage unavailable */
+    }
+  }
+
+  function loadLocalSessions(majorId) {
+    try {
+      const raw = localStorage.getItem(getSessionsStorageKey(majorId));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+      // Graceful one-time client fallback migration from legacy flat localStorage
+      const legacyRaw = localStorage.getItem(getLegacyHistoryStorageKey(majorId));
+      if (legacyRaw) {
+        const legacyMsgs = JSON.parse(legacyRaw);
+        if (Array.isArray(legacyMsgs) && legacyMsgs.length) {
+          const normalized = legacyMsgs.map(normalizeStoredMessage).filter(Boolean);
+          const firstUser = normalized.find(m => m.role === 'user');
+          const lastMsg = normalized[normalized.length - 1];
+          const now = new Date().toISOString();
+          const migrated = [{
+            session_id: 'legacy-local',
+            major: majorId,
+            title: firstUser ? deriveSessionTitle(firstUser.text) : 'Lịch sử trước đây',
+            created_at: normalized[0]?.timestamp || now,
+            updated_at: lastMsg?.timestamp || now,
+            message_count: normalized.length,
+            preview: lastMsg ? deriveSessionTitle(lastMsg.text) : '',
+            messages: normalized,
+          }];
+          saveLocalSessions(majorId, migrated);
+          return migrated;
+        }
+      }
+    } catch {
+      /* Storage unavailable */
+    }
+    return [];
+  }
+
+  function saveLocalSessions(majorId, list) {
+    try {
+      localStorage.setItem(getSessionsStorageKey(majorId), JSON.stringify(list));
     } catch {
       /* Quota exceeded or private browsing */
     }
   }
 
-  function clearCachedMessages(majorId) {
+  function upsertLocalSession(majorId, sessionSummary, msgs = null) {
+    const stored = loadLocalSessions(majorId);
+    const idx = stored.findIndex(item => item.session_id === sessionSummary.session_id);
+    const existing = idx >= 0 ? stored[idx] : null;
+    const updated = {
+      session_id: sessionSummary.session_id,
+      major: majorId,
+      title: sessionSummary.title || existing?.title || 'Đoạn chat mới',
+      created_at: sessionSummary.created_at || existing?.created_at || new Date().toISOString(),
+      updated_at: sessionSummary.updated_at || new Date().toISOString(),
+      message_count: typeof sessionSummary.message_count === 'number'
+        ? sessionSummary.message_count
+        : (Array.isArray(msgs) ? msgs.length : (existing?.message_count || 0)),
+      preview: sessionSummary.preview != null ? sessionSummary.preview : (existing?.preview || ''),
+      messages: Array.isArray(msgs) ? msgs : (existing?.messages || []),
+    };
+    if (idx >= 0) stored[idx] = updated;
+    else stored.unshift(updated);
+    stored.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+    saveLocalSessions(majorId, stored);
+    return updated;
+  }
+
+  function removeLocalSession(majorId, sessionId) {
+    const stored = loadLocalSessions(majorId).filter(item => item.session_id !== sessionId);
+    saveLocalSessions(majorId, stored);
+  }
+
+  function clearLocalSessions(majorId) {
     try {
-      localStorage.removeItem(getHistoryStorageKey(majorId));
+      localStorage.removeItem(getSessionsStorageKey(majorId));
+      localStorage.removeItem(getLegacyHistoryStorageKey(majorId));
     } catch {
       /* Storage unavailable */
+    }
+  }
+
+  function formatSessionTime(iso) {
+    if (!iso) return '';
+    try {
+      const date = new Date(iso);
+      if (Number.isNaN(date.getTime())) return '';
+      const now = new Date();
+      const sameDay = date.getFullYear() === now.getFullYear()
+        && date.getMonth() === now.getMonth()
+        && date.getDate() === now.getDate();
+      const hh = String(date.getHours()).padStart(2, '0');
+      const mm = String(date.getMinutes()).padStart(2, '0');
+      if (sameDay) return `${hh}:${mm}`;
+      const dd = String(date.getDate()).padStart(2, '0');
+      const mo = String(date.getMonth() + 1).padStart(2, '0');
+      return `${dd}/${mo} ${hh}:${mm}`;
+    } catch {
+      return '';
+    }
+  }
+
+  function resetClearAllConfirm() {
+    if (clearAllConfirmTimer) {
+      clearTimeout(clearAllConfirmTimer);
+      clearAllConfirmTimer = null;
+    }
+    if (historyClearAllBtn) {
+      delete historyClearAllBtn.dataset.confirm;
+      historyClearAllBtn.textContent = 'Xóa tất cả';
+    }
+  }
+
+  function renderSessionList() {
+    if (!historyList) return;
+    resetClearAllConfirm();
+    historyList.replaceChildren();
+    const count = sessionsList.length;
+
+    if (historyCount) {
+      historyCount.textContent = String(count);
+      historyCount.hidden = count === 0;
+    }
+    if (historyStatus) {
+      historyStatus.textContent = count ? `${count} phiên đã lưu` : 'Chưa có phiên nào';
+    }
+    if (historyEmpty) {
+      historyEmpty.hidden = count > 0;
+    }
+    if (historyClearAllBtn) {
+      historyClearAllBtn.hidden = count === 0;
+    }
+
+    for (const session of sessionsList) {
+      const li = document.createElement('li');
+      const isActive = session.session_id === activeSessionId;
+      li.className = 'lookup-session-item' + (isActive ? ' is-active' : '');
+      li.dataset.sessionId = session.session_id;
+
+      const selectBtn = document.createElement('button');
+      selectBtn.type = 'button';
+      selectBtn.className = 'lookup-session-select';
+      if (isActive) selectBtn.setAttribute('aria-current', 'true');
+
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'lookup-session-title';
+      titleSpan.textContent = session.title || 'Đoạn chat mới';
+
+      const metaSpan = document.createElement('span');
+      metaSpan.className = 'lookup-session-meta';
+      const metaParts = [];
+      const timeLabel = formatSessionTime(session.updated_at || session.created_at);
+      if (timeLabel) metaParts.push(timeLabel);
+      if (typeof session.message_count === 'number' && session.message_count > 0) {
+        metaParts.push(`${session.message_count} tin nhắn`);
+      }
+      metaSpan.textContent = metaParts.join(' · ') || 'Phiên đã lưu';
+
+      selectBtn.append(titleSpan, metaSpan);
+      selectBtn.addEventListener('click', () => {
+        openSession(session.session_id);
+      });
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'lookup-session-delete';
+      deleteBtn.textContent = '×';
+      deleteBtn.setAttribute('aria-label', `Xóa phiên ${session.title || 'Đoạn chat mới'}`);
+      deleteBtn.title = 'Xóa phiên này';
+      deleteBtn.addEventListener('click', event => {
+        event.stopPropagation();
+        deleteSession(session.session_id);
+      });
+
+      li.append(selectBtn, deleteBtn);
+      historyList.appendChild(li);
     }
   }
 
@@ -561,37 +1046,73 @@
     messages.replaceChildren();
     if (!msgList || !msgList.length) {
       if (selected) {
-        appendMessage('assistant', 'Xin chào! Bạn đang tra cứu ngành ' + selected.label
-          + '. Bạn có thể hỏi giới thiệu ngành, tín chỉ, môn tiên quyết hoặc nội dung học phần.');
+        appendMessage('assistant', LOOKUP_INTRO_MESSAGE);
+        messages.scrollTop = 0;
       }
       return;
     }
     for (const msg of msgList) {
-      appendMessage(msg.role, msg.reply, msg.citations || [], msg.generation_mode || 'extractive');
+      appendMessage(msg.role, messageText(msg), msg.citations || [], msg.generation_mode || 'extractive');
     }
     messages.scrollTop = messages.scrollHeight;
   }
 
-  async function resolveAccountId() {
-    const currentAuthId = typeof window !== 'undefined' && window.systemAuth?.account?.account_id
-      ? String(window.systemAuth.account.account_id)
-      : null;
-    if (currentAuthId) {
-      if (activeAccountId && activeAccountId !== currentAuthId) {
-        activeAccountId = currentAuthId;
-        lastResolvedCourseCode = null;
-      } else {
-        activeAccountId = currentAuthId;
+  function applyAuthIdentity(nextAccountId, nextAuthSessionId) {
+    if (!authHydrated) {
+      authHydrated = true;
+      activeAccountId = nextAccountId;
+      activeAuthSessionId = nextAuthSessionId;
+      return false;
+    }
+    const accountChanged = nextAccountId !== activeAccountId;
+    const sessionChanged = Boolean(nextAuthSessionId !== activeAuthSessionId && (nextAuthSessionId || activeAuthSessionId));
+    if (accountChanged || sessionChanged) {
+      accountWriteController?.abort();
+      accountWriteController = null;
+      sessionWriteQueues.clear();
+      clearAllActiveTabSessions();
+      activeAccountId = nextAccountId;
+      activeAuthSessionId = nextAuthSessionId;
+      activeSessionId = null;
+      sessionsList = [];
+      currentConversation = [];
+      lastResolvedCourseCode = null;
+      return true;
+    }
+    return false;
+  }
+
+  async function resolveAccountContext() {
+    if (typeof window !== 'undefined' && window.systemAuth?.ready) {
+      try {
+        await window.systemAuth.ready;
+      } catch {
+        /* Auth refresh failed or guest mode */
       }
+    }
+    const authAccount = typeof window !== 'undefined' ? window.systemAuth?.account : null;
+    if (authAccount?.account_id) {
+      const nextAccountId = String(authAccount.account_id);
+      const nextAuthSessionId = authAccount.session_id ? String(authAccount.session_id) : null;
+      if (window.systemAuth?.csrf) cachedCsrfToken = window.systemAuth.csrf;
+      applyAuthIdentity(nextAccountId, nextAuthSessionId);
       return activeAccountId;
     }
-    if (activeAccountId) return activeAccountId;
+    if (typeof window !== 'undefined' && window.systemAuth && window.systemAuth.account === null) {
+      applyAuthIdentity(null, null);
+      return null;
+    }
     try {
       const res = await fetch('/auth/session', {credentials: 'same-origin', cache: 'no-store'});
       if (res.ok) {
         const data = await res.json();
+        if (data.csrf_token) cachedCsrfToken = data.csrf_token;
         if (data.authenticated && data.account?.account_id) {
-          activeAccountId = String(data.account.account_id);
+          const nextAccountId = String(data.account.account_id);
+          const nextAuthSessionId = data.account.session_id ? String(data.account.session_id) : null;
+          applyAuthIdentity(nextAccountId, nextAuthSessionId);
+        } else {
+          applyAuthIdentity(null, null);
         }
       }
     } catch {
@@ -600,134 +1121,385 @@
     return activeAccountId;
   }
 
-  async function syncHistoryWithServer(majorId) {
-    if (!activeAccountId || syncingHistory) return;
-    syncingHistory = true;
+  async function fetchSessionsForMajor(majorId, epoch) {
+    if (!activeAccountId) {
+      const local = loadLocalSessions(majorId);
+      if (epoch !== scopeGeneration) return;
+      sessionsList = local.map(({messages: _msgs, ...summary}) => summary);
+      renderSessionList();
+      return;
+    }
     try {
-      const res = await fetch(`/hus/chat/history?major=${encodeURIComponent(majorId)}`, {
+      const res = await fetch(`/hus/chat/sessions?major=${encodeURIComponent(majorId)}`, {
         credentials: 'same-origin',
         cache: 'no-store',
       });
-      if (!res.ok) return;
+      if (!res.ok) throw new Error('sessions_unavailable');
       const data = await res.json();
-      if (Array.isArray(data.messages) && data.messages.length) {
-        const selected = currentMajor();
-        if (selected && selected.id === majorId) {
-          currentConversation = data.messages;
-          saveCachedMessages(majorId, currentConversation);
-          renderConversation(currentConversation, selected);
-          updateLastResolvedCourseFromConversation(currentConversation);
-        }
-      }
+      if (epoch !== scopeGeneration) return;
+      const serverSessions = Array.isArray(data.sessions) ? data.sessions : [];
+      sessionsList = serverSessions;
+      // Keep localStorage cache metadata aligned for offline fallback
+      const localById = new Map(loadLocalSessions(majorId).map(s => [s.session_id, s]));
+      const mergedLocal = serverSessions.map(s => ({
+        ...s,
+        messages: localById.get(s.session_id)?.messages || [],
+      }));
+      saveLocalSessions(majorId, mergedLocal);
+      renderSessionList();
     } catch {
-      /* Fallback to localStorage */
-    } finally {
-      syncingHistory = false;
+      if (epoch !== scopeGeneration) return;
+      const local = loadLocalSessions(majorId);
+      sessionsList = local.map(({messages: _msgs, ...summary}) => summary);
+      renderSessionList();
     }
   }
 
-  function recordTurn(role, reply, citations = [], generationMode = null) {
+  async function openSession(sessionId, {fromRestore = false} = {}) {
     const selected = currentMajor();
-    if (!selected) return;
-    const entry = {
-      role,
-      reply,
-      citations: citations || [],
-      generation_mode: generationMode,
-      timestamp: new Date().toISOString(),
-    };
-    currentConversation.push(entry);
-    saveCachedMessages(selected.id, currentConversation);
+    if (!selected || !sessionId) return;
+    requestController?.abort();
+    requestController = null;
+    busy = false;
+    const epoch = scopeGeneration;
+    const loadEpoch = ++sessionLoadGeneration;
+    const majorId = selected.id;
+
+    let loadedMessages = null;
+    if (activeAccountId) {
+      try {
+        const res = await fetch(
+          `/hus/chat/sessions/${encodeURIComponent(sessionId)}?major=${encodeURIComponent(majorId)}`,
+          {credentials: 'same-origin', cache: 'no-store'},
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (epoch !== scopeGeneration || loadEpoch !== sessionLoadGeneration) return;
+          loadedMessages = Array.isArray(data.messages)
+            ? data.messages.map(normalizeStoredMessage).filter(Boolean)
+            : [];
+          upsertLocalSession(majorId, {
+            session_id: data.session_id || sessionId,
+            title: data.title,
+            created_at: data.created_at,
+            updated_at: data.updated_at,
+            message_count: loadedMessages.length,
+          }, loadedMessages);
+        } else if (res.status === 404) {
+          if (epoch !== scopeGeneration || loadEpoch !== sessionLoadGeneration) return;
+          writeActiveTabSessionId(majorId, null);
+          if (fromRestore) {
+            activeSessionId = null;
+            currentConversation = [];
+            lastResolvedCourseCode = null;
+            renderConversation([], selected);
+            renderSessionList();
+          }
+          return;
+        }
+      } catch {
+        /* Fallback to localStorage below */
+      }
+    }
+
+    if (epoch !== scopeGeneration || loadEpoch !== sessionLoadGeneration) return;
+
+    if (loadedMessages === null) {
+      const localSession = loadLocalSessions(majorId).find(s => s.session_id === sessionId);
+      if (!localSession) {
+        writeActiveTabSessionId(majorId, null);
+        if (fromRestore) {
+          activeSessionId = null;
+          currentConversation = [];
+          lastResolvedCourseCode = null;
+          renderConversation([], selected);
+          renderSessionList();
+        }
+        return;
+      }
+      loadedMessages = (localSession.messages || []).map(normalizeStoredMessage).filter(Boolean);
+    }
+
+    activeSessionId = sessionId;
+    writeActiveTabSessionId(majorId, sessionId);
+    currentConversation = loadedMessages;
+    renderConversation(currentConversation, selected);
+    updateLastResolvedCourseFromConversation(currentConversation);
+    renderSessionList();
+    updateControls();
+    if (isDrawerViewport() && historyOpen) {
+      setHistoryOpen(false, {persist: false});
+    }
+    setStatus('Đã mở lại phiên trò chuyện đã lưu.');
+  }
+
+  function startNewBlankSession({announce = true} = {}) {
+    const selected = currentMajor();
+    requestController?.abort();
+    requestController = null;
+    busy = false;
+    sessionLoadGeneration += 1;
+    activeSessionId = null;
+    currentConversation = [];
+    lastResolvedCourseCode = null;
+    if (generated) generated.checked = true;
+    if (question) {
+      question.value = '';
+      question.style.height = '36px';
+    }
+    if (selected) {
+      writeActiveTabSessionId(selected.id, null);
+      renderConversation([], selected);
+      if (announce) {
+        setStatus('Đã mở đoạn chat mới cho ngành ' + selected.label + '.');
+      }
+    }
+    renderSessionList();
+    updateControls();
+    if (isDrawerViewport() && historyOpen) {
+      setHistoryOpen(false, {persist: false});
+    }
+  }
+
+  async function deleteSession(sessionId) {
+    const selected = currentMajor();
+    if (!selected || !sessionId) return;
+    const majorId = selected.id;
+    const deletingActive = activeSessionId === sessionId;
+
+    sessionsList = sessionsList.filter(item => item.session_id !== sessionId);
+    removeLocalSession(majorId, sessionId);
+    if (deletingActive) {
+      startNewBlankSession({announce: false});
+    } else {
+      renderSessionList();
+    }
+    setStatus('Đã xóa phiên trò chuyện.');
 
     if (activeAccountId) {
-      fetch('/hus/chat/history', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': window.systemAuth?.csrf || ''},
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          major: selected.id,
-          role,
-          reply,
-          citations: citations || [],
-          generation_mode: generationMode,
-          timestamp: entry.timestamp,
-        }),
-      }).catch(() => {});
+      try {
+        await fetch(
+          `/hus/chat/sessions/${encodeURIComponent(sessionId)}?major=${encodeURIComponent(majorId)}`,
+          {
+            method: 'DELETE',
+            headers: {'X-CSRF-Token': getCsrfToken()},
+            credentials: 'same-origin',
+          },
+        );
+      } catch {
+        /* Best-effort sync */
+      }
     }
   }
 
-  async function restoreScopeHistory(clearActive = false) {
+  async function clearAllSessions() {
+    const selected = currentMajor();
+    if (!selected) return;
+    const majorId = selected.id;
+    resetClearAllConfirm();
+    sessionsList = [];
+    clearLocalSessions(majorId);
+    startNewBlankSession({announce: false});
+    setStatus('Đã xóa toàn bộ lịch sử phiên chat của ngành ' + selected.label + '.');
+
+    if (activeAccountId) {
+      try {
+        await fetch(`/hus/chat/sessions?major=${encodeURIComponent(majorId)}`, {
+          method: 'DELETE',
+          headers: {'X-CSRF-Token': getCsrfToken()},
+          credentials: 'same-origin',
+        });
+      } catch {
+        /* Best-effort sync */
+      }
+    }
+  }
+
+  function recordTurn(role, text, citations = [], generationMode = null, context = null) {
+    const selected = currentMajor();
+    if (!selected) return;
+    const majorId = selected.id;
+    const now = new Date().toISOString();
+
+    if (!activeSessionId) {
+      activeSessionId = generateSessionId();
+      writeActiveTabSessionId(majorId, activeSessionId);
+    }
+    const targetSessionId = activeSessionId;
+    const targetAccountId = activeAccountId;
+    const normalizedContext = role === 'assistant' ? normalizeTurnContext(context) : null;
+
+    const entry = {
+      role,
+      text,
+      citations: citations || [],
+      generation_mode: generationMode || null,
+      timestamp: now,
+    };
+    if (normalizedContext) {
+      entry.context = normalizedContext;
+    }
+    currentConversation.push(entry);
+
+    // Optimistic session summary update in sidebar & localStorage
+    const existingIdx = sessionsList.findIndex(item => item.session_id === targetSessionId);
+    const existing = existingIdx >= 0 ? sessionsList[existingIdx] : null;
+    const needsAutoTitle = !existing || !existing.title || existing.title === 'Đoạn chat mới';
+    const nextTitle = (role === 'user' && needsAutoTitle)
+      ? deriveSessionTitle(text)
+      : (existing?.title || 'Đoạn chat mới');
+    const summary = {
+      session_id: targetSessionId,
+      major: majorId,
+      title: nextTitle,
+      created_at: existing?.created_at || now,
+      updated_at: now,
+      message_count: currentConversation.length,
+      preview: deriveSessionTitle(text),
+    };
+    if (existingIdx >= 0) sessionsList.splice(existingIdx, 1);
+    sessionsList.unshift(summary);
+    upsertLocalSession(majorId, summary, currentConversation);
+    renderSessionList();
+
+    if (targetAccountId) {
+      if (!accountWriteController) accountWriteController = new AbortController();
+      const writeSignal = accountWriteController.signal;
+      const prevQueue = sessionWriteQueues.get(targetSessionId) || Promise.resolve();
+      const nextPromise = prevQueue.then(async () => {
+        if (activeAccountId !== targetAccountId || writeSignal.aborted) return;
+        try {
+          const res = await fetch(
+            `/hus/chat/sessions/${encodeURIComponent(targetSessionId)}/messages`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': getCsrfToken(),
+              },
+              credentials: 'same-origin',
+              signal: writeSignal,
+              body: JSON.stringify(normalizedContext
+                ? {
+                  major: majorId,
+                  role,
+                  text,
+                  citations: citations || [],
+                  generation_mode: generationMode || null,
+                  timestamp: entry.timestamp,
+                  context: normalizedContext,
+                }
+                : {
+                  major: majorId,
+                  role,
+                  text,
+                  citations: citations || [],
+                  generation_mode: generationMode || null,
+                  timestamp: entry.timestamp,
+                }),
+            },
+          );
+          if (!res.ok) return;
+          const data = await res.json();
+          if (activeAccountId !== targetAccountId || writeSignal.aborted) return;
+          const curMajor = currentMajor();
+          if (!curMajor || curMajor.id !== majorId) return;
+          const idx = sessionsList.findIndex(item => item.session_id === targetSessionId);
+          if (idx >= 0) {
+            if (typeof data.title === 'string' && data.title.trim()) {
+              sessionsList[idx].title = data.title.trim();
+            }
+            if (typeof data.count === 'number') {
+              sessionsList[idx].message_count = data.count;
+            }
+            upsertLocalSession(majorId, sessionsList[idx]);
+            renderSessionList();
+          }
+        } catch {
+          /* Local cache preserves session while offline or aborted */
+        }
+      });
+      sessionWriteQueues.set(targetSessionId, nextPromise);
+    }
+  }
+
+  async function restoreScopeHistory(forceBlank = false) {
     scopeGeneration += 1;
+    sessionLoadGeneration += 1;
+    const epoch = scopeGeneration;
     requestController?.abort();
     requestController = null;
     busy = false;
     if (generated) generated.checked = true;
-    if (rewrite) rewrite.checked = false;
-    if (catalogSearch) catalogSearch.value = '';
-    if (question) question.value = '';
+    if (question) {
+      question.value = '';
+      question.style.height = '36px';
+    }
     const selected = currentMajor();
     if (version) version.textContent = selected?.version || 'Chưa có dữ liệu';
     if (!selected) {
       if (messages) messages.replaceChildren();
+      sessionsList = [];
+      renderSessionList();
       updateControls();
       return;
     }
 
-    await resolveAccountId();
+    await resolveAccountContext();
+    if (epoch !== scopeGeneration) return;
 
-    if (clearActive) {
-      currentConversation = [];
-      lastResolvedCourseCode = null;
-      clearCachedMessages(selected.id);
-      renderConversation([], selected);
-      if (activeAccountId) {
-        fetch(`/hus/chat/history?major=${encodeURIComponent(selected.id)}`, {
-          method: 'DELETE',
-          headers: {'X-CSRF-Token': window.systemAuth?.csrf || ''},
-          credentials: 'same-origin',
-        }).catch(() => {});
-      }
-      setStatus('Đã bắt đầu đoạn chat mới cho ngành ' + selected.label + '.');
-    } else {
-      const cached = loadCachedMessages(selected.id);
-      if (cached && cached.length) {
-        currentConversation = cached;
-        renderConversation(currentConversation, selected);
-        updateLastResolvedCourseFromConversation(currentConversation);
-        setStatus('Đã tải lịch sử hội thoại ' + selected.label + '.');
-      } else {
-        currentConversation = [];
-        lastResolvedCourseCode = null;
-        renderConversation([], selected);
-        setStatus('Đã chọn ' + selected.label + '. Đổi ngành sẽ bắt đầu hội thoại mới.');
-      }
-      syncHistoryWithServer(selected.id);
+    const majorId = selected.id;
+    const savedTabSessionId = forceBlank ? null : readActiveTabSessionId(majorId);
+
+    if (forceBlank) {
+      writeActiveTabSessionId(majorId, null);
     }
 
+    // Start fresh blank chat immediately by default (and ALWAYS on fresh login / re-login)
+    activeSessionId = null;
+    currentConversation = [];
+    lastResolvedCourseCode = null;
+    renderConversation([], selected);
+
+    // Load session list for Session History panel
+    const sessionsPromise = fetchSessionsForMajor(majorId, epoch);
+
+    if (savedTabSessionId) {
+      // Same browser tab & same login session reloaded (F5) -> restore the active tab's session
+      await openSession(savedTabSessionId, {fromRestore: true});
+    } else {
+      setStatus(forceBlank
+        ? 'Đã mở đoạn chat mới cho ngành ' + selected.label + '.'
+        : 'Đoạn chat mới · ngành ' + selected.label + '.');
+    }
+
+    await sessionsPromise;
+    if (epoch !== scopeGeneration) return;
+    renderSessionList();
     updateControls();
-    loadCatalog();
   }
 
   function resetScope() {
     restoreScopeHistory(false);
   }
 
-  async function submit(event, catalogRequest = null) {
-    event?.preventDefault();
+  async function submit(event) {
+    event.preventDefault();
     if (!question) return;
     const text = question.value.trim();
     const selected = currentMajor();
     if (!selected || !text || busy) return;
     const epoch = scopeGeneration;
+    const loadEpoch = sessionLoadGeneration;
     const controller = new AbortController();
     requestController = controller;
-    const payload = {...(catalogRequest || {}), question: text, major: selected.id,
-      version: catalogRequest?.version || selected.version,
-      allow_generated_reference: true,
-      allow_llm_rewrite: config?.llm_rewrite_available === true && rewrite?.checked === true};
-    if (isFollowUpCourseQuery(text) && lastResolvedCourseCode) {
-      payload.course_code = lastResolvedCourseCode;
-    }
+    const payload = buildChatPayload({
+      question: text,
+      selected,
+      config,
+      conversation: currentConversation,
+      lastResolvedCourseCode,
+    });
     appendMessage('user', text);
     recordTurn('user', text);
     question.value = '';
@@ -739,16 +1511,34 @@
       const response = await fetch('/hus/chat', {method: 'POST',
         headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload),
         signal: controller.signal, cache: 'no-store'});
+      const resetCourse = response.headers.get('X-HUS-Reset-Course-Context') === '1';
+      if (epoch === scopeGeneration && loadEpoch === sessionLoadGeneration && requestController === controller && resetCourse) {
+        lastResolvedCourseCode = null;
+      }
       if (!response.ok) throw new Error('http_' + response.status);
       const result = await response.json();
-      if (epoch !== scopeGeneration || requestController !== controller) return;
+      if (epoch !== scopeGeneration || loadEpoch !== sessionLoadGeneration || requestController !== controller) return;
       if (!['basic_chat', 'hus_rag'].includes(result.mode) || typeof result.reply !== 'string'
           || !result.reply.trim()) throw new Error('invalid_response');
       const citations = result.mode === 'hus_rag' ? result.hus_answer?.citations : [];
-      const generationMode = result.generation_mode || 'extractive';
+      const generationUsed = result.generation?.used === true || result.interpretation?.used === true;
+      const generationMode = (generationUsed || result.generation_mode === 'grounded_llm')
+        ? 'grounded_llm'
+        : 'extractive';
+      const turnContext = buildTurnContextFromResponse(
+        result,
+        {
+          major: selected.id,
+          version: selected.version,
+          release_id: config?.release_id || null,
+        },
+        {resetCourse},
+      );
       appendMessage('assistant', result.reply, citations, generationMode);
-      recordTurn('assistant', result.reply, citations, generationMode);
-      if (result.hus_answer?.status === 'answered') {
+      recordTurn('assistant', result.reply, citations, generationMode, turnContext);
+      if (resetCourse) {
+        lastResolvedCourseCode = null;
+      } else if (result.hus_answer?.status === 'answered') {
         const found = result.hus_answer.facts?.course_code || citedCourseCode(citations) || extractCourseCode(result.reply);
         if (found) lastResolvedCourseCode = found;
       }
@@ -759,26 +1549,22 @@
       } else if (result.hus_answer?.status === 'no_information') {
         setStatus('Chưa có thông tin đủ căn cứ trong phạm vi đã chọn.');
       } else if (result.hus_answer?.status === 'answered') {
-        if (result.hus_answer.facts?.field === 'prerequisites'
+        if (['prerequisites', 'credits_and_prerequisites'].includes(result.hus_answer.facts?.field)
             && result.hus_answer.facts?.prerequisite_status === 'unknown') {
           setStatus('Đã đối chiếu nguồn. Điều kiện tiên quyết vẫn chưa rõ.');
-        } else if (result.generation_mode === 'grounded_llm') {
-          setStatus('Gemini đã diễn đạt câu trả lời dựa trên nguồn đã chọn.');
-        } else if (payload.allow_llm_rewrite) {
-          setStatus('Gemini không khả dụng cho lượt này. Đã trả lời từ nguồn đã chọn.');
         } else {
-          setStatus('Đã trả lời theo phạm vi dữ liệu đã chọn.');
+          setStatus('');
         }
       } else {
         throw new Error('invalid_response');
       }
     } catch (error) {
-      if (epoch !== scopeGeneration || requestController !== controller || error.name === 'AbortError') return;
+      if (epoch !== scopeGeneration || loadEpoch !== sessionLoadGeneration || requestController !== controller || error.name === 'AbortError') return;
       const unavailable = error.message === 'http_503';
       setStatus(unavailable ? 'Dữ liệu HUS chưa sẵn sàng. Hãy kiểm tra máy chủ trước khi hỏi lại.'
         : 'Không nhận được câu trả lời. Bạn có thể nhập và gửi lại câu hỏi.', true);
     } finally {
-      if (epoch === scopeGeneration && requestController === controller) {
+      if (epoch === scopeGeneration && loadEpoch === sessionLoadGeneration && requestController === controller) {
         requestController = null;
         busy = false;
         updateControls();
@@ -786,6 +1572,8 @@
       }
     }
   }
+
+  /* ── Event Bindings ── */
 
   if (form) form.addEventListener('submit', submit);
   if (question) {
@@ -808,25 +1596,81 @@
     });
   }
   if (generated) generated.addEventListener('change', updateControls);
-  if (catalogSearch) catalogSearch.addEventListener('input', filterCatalog);
-  if (catalogRetry) catalogRetry.addEventListener('click', loadCatalog);
+
+  if (historyToggle) {
+    historyToggle.addEventListener('click', () => {
+      setHistoryOpen(!historyOpen, {persist: true, focus: !historyOpen});
+    });
+  }
+  if (historyClose) {
+    historyClose.addEventListener('click', () => {
+      setHistoryOpen(false, {persist: true});
+      historyToggle?.focus();
+    });
+  }
+  if (drawerBackdrop) {
+    drawerBackdrop.addEventListener('click', () => {
+      closeOpenDrawers({restoreFocus: true});
+    });
+  }
+  if (tabLookup) {
+    tabLookup.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && historyOpen) {
+        const insidePanel = historyPanel?.contains(document.activeElement);
+        if (isDrawerViewport() || insidePanel) {
+          event.preventDefault();
+          closeOpenDrawers({restoreFocus: true});
+        }
+      }
+    });
+  }
+  window.addEventListener('resize', () => {
+    updateDrawerBackdrop();
+  });
+
   if (newChatBtn) {
     newChatBtn.addEventListener('click', () => {
-      restoreScopeHistory(true);
+      startNewBlankSession({announce: true});
       question?.focus();
     });
   }
+  if (historyNewBtn) {
+    historyNewBtn.addEventListener('click', () => {
+      startNewBlankSession({announce: true});
+      question?.focus();
+    });
+  }
+  if (historyClearAllBtn) {
+    historyClearAllBtn.addEventListener('click', () => {
+      if (historyClearAllBtn.dataset.confirm === 'true') {
+        clearAllSessions();
+        return;
+      }
+      historyClearAllBtn.dataset.confirm = 'true';
+      historyClearAllBtn.textContent = 'Xác nhận xóa?';
+      clearAllConfirmTimer = setTimeout(resetClearAllConfirm, 4000);
+    });
+  }
+
+  document.addEventListener('workspace:vnu-login', () => {
+    clearAllActiveTabSessions();
+    activeSessionId = null;
+    currentConversation = [];
+    lastResolvedCourseCode = null;
+    if (config) restoreScopeHistory(true);
+  });
 
   document.addEventListener('workspace:account-change', event => {
-    const newAccountId = event.detail?.account_id
-      ? String(event.detail.account_id)
-      : (typeof window !== 'undefined' && window.systemAuth?.account?.account_id
-        ? String(window.systemAuth.account.account_id)
-        : null);
-    if (newAccountId !== activeAccountId) {
-      activeAccountId = newAccountId;
-      lastResolvedCourseCode = null;
-      if (config) resetScope();
+    const detail = event.detail;
+    const authAccount = detail?.account_id ? detail : (typeof window !== 'undefined' ? window.systemAuth?.account : null);
+    const newAccountId = authAccount?.account_id ? String(authAccount.account_id) : null;
+    const newAuthSessionId = authAccount?.session_id ? String(authAccount.session_id) : null;
+    if (typeof window !== 'undefined' && window.systemAuth?.csrf) {
+      cachedCsrfToken = window.systemAuth.csrf;
+    }
+    const changed = applyAuthIdentity(newAccountId, newAuthSessionId);
+    if (changed && config) {
+      restoreScopeHistory(true);
     }
   });
 
@@ -840,9 +1684,11 @@
         resetScope();
       }
     }
+    if (tabLookup) startInitialize();
   });
 
   async function initialize() {
+    applyInitialPanelPreferences();
     try {
       const response = await fetch('/hus/config', {cache: 'no-store'});
       if (!response.ok) throw new Error('config_unavailable');
@@ -894,41 +1740,35 @@
     }
   }
 
+  function startInitialize() {
+    if (initialized || initializing) return;
+    initializing = true;
+    initialize().finally(() => {
+      initializing = false;
+      initialized = true;
+    });
+  }
+
   function ensureInitialized() {
     if (initialized || initializing) return;
-    const tabLookup = document.getElementById('tab-lookup');
     if (!tabLookup) return;
     const isActive = tabLookup.classList.contains('active')
       || (typeof location !== 'undefined' && location.hash === '#lookup');
     if (isActive) {
-      initializing = true;
-      initialize().finally(() => {
-        initializing = false;
-        initialized = true;
-      });
+      startInitialize();
     }
   }
 
   document.addEventListener('workspace:navigate', event => {
-    if (event.detail === 'tab-lookup' && !initialized && !initializing) {
-      initializing = true;
-      initialize().finally(() => {
-        initializing = false;
-        initialized = true;
-      });
+    if (event.detail === 'tab-lookup') {
+      startInitialize();
     }
   });
 
   const tabBtn = document.getElementById('tab-btn-lookup');
   if (tabBtn) {
     tabBtn.addEventListener('click', () => {
-      if (!initialized && !initializing) {
-        initializing = true;
-        initialize().finally(() => {
-          initializing = false;
-          initialized = true;
-        });
-      }
+      startInitialize();
     });
   }
 

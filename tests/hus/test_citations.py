@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.hus import router as hus_router_mod
+from app.hus import demo
 from app.hus.answering import HUSAnswerer
 from app.hus.citation_assets import DOCX_TYPE, PDF_TYPE, CitationAssetError, CitationAssets
 from app.hus.citations import CitationResolver
@@ -18,7 +18,6 @@ from app.hus.data_release import encoded
 from app.hus.rag_loader import HUSRAGData
 from app.hus.retrieval import _body
 from app.schemas.hus import HUSCitation, HUSQuestion
-from tests.hus.conftest import hus_test_app
 
 
 def _pdf():
@@ -145,9 +144,9 @@ def test_invalid_pdf_missing_and_unknown_assets(tmp_path):
 
 
 def _client(assets, monkeypatch):
-    monkeypatch.setattr(hus_router_mod, "get_hus_answerer", lambda: SimpleNamespace(
+    monkeypatch.setattr(demo, "get_hus_answerer", lambda: SimpleNamespace(
         citation_resolver=SimpleNamespace(assets=assets)))
-    return TestClient(hus_test_app())
+    return TestClient(demo.app)
 
 
 def test_http_pdf_binary_ranges_head_and_integrity_failure(tmp_path, monkeypatch):
