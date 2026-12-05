@@ -85,3 +85,22 @@ def test_resolve_f2_citations_and_extractive_answers(
     )
     assert count_ans.status == "answered"
     assert count_ans.facts["value"]["catalog_course_count"] > 0
+
+
+def test_group_course_list_with_group_key_and_khoi_kien_thuc_phrase(
+    rag_data: HUSRAGData, resolver: CitationResolver
+):
+    from app.hus.text_utils import extract_group_keys
+
+    assert extract_group_keys("Khối kiến thức V.1 ngành Toán học gồm những môn nào?") == {"V.1"}
+    req = HUSQuestion(
+        question="Khối kiến thức V.1 ngành Toán học gồm những môn nào?",
+        major="mathematics",
+        version="QD3565-2023",
+    )
+    ans = build_f2_extractive_answer(
+        rag_data, resolver, req, course_code=None, field="program_course_list", group_key="V.1"
+    )
+    assert ans.status == "answered"
+    assert ans.facts["value"]["group_key"] == "V.1"
+    assert ans.facts["value"].get("courses")

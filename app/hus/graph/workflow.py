@@ -125,11 +125,11 @@ def invoke_chat(
     raw_diag = state.get("diagnostic")
     diagnostic = HUSDiagnostic.model_validate(raw_diag) if isinstance(raw_diag, dict) else None
     citations = [HUSCitation.model_validate(c) for c in (state.get("citations") or [])]
-    facts: dict[str, Any] = {}
+    facts: dict[str, Any] = dict(state.get("response_facts") or {})
     if state.get("course_code"):
-        facts["course_code"] = state["course_code"]
+        facts.setdefault("course_code", state["course_code"])
     if state.get("field"):
-        facts["field"] = state["field"]
+        facts.setdefault("field", state["field"])
     identity = release_identity or {}
     hus_answer = HUSAnswer(
         reply=str(state.get("reply") or ""),

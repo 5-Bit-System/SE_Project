@@ -189,3 +189,82 @@ def test_grade_rewrite_and_finalize_citations_clean_ephemeral(
     assert isinstance(fin["messages"][0], HumanMessage)
     assert isinstance(fin["messages"][1], AIMessage)
     assert fin["messages"][1].additional_kwargs["generation_mode"] == "grounded_llm"
+
+
+def test_generate_answer_extracts_list_content_blocks(rag_data: HUSRAGData, resolver: CitationResolver):
+    f1_chunk = rag_data.chunks("f1", major="data_science")[0]
+    doc = Document(page_content=f1_chunk.text, metadata={"chunk_id": f1_chunk.chunk_id, "dataset": "f1", "major": "data_science"})
+    model = _ScriptedModel(
+        replies=[[{"type": "thinking", "thinking": "internal"}, {"type": "text", "text": "Ngành KHDL đào tạo về dữ liệu [1]."}]]
+    )
+    nodes = HUSGraphNodes(rag_data, resolver, chat_model=model)
+    req = HUSQuestion(question="Giới thiệu KHDL", major="data_science", version="QD3569-2023")
+    gen = nodes.generate_answer(
+        {
+            "request": req.model_dump(),
+            "standalone_query": "Giới thiệu KHDL",
+            "route": "f1",
+            "field": "introduction",
+            "graded_docs": [doc],
+            "structured_facts": {},
+            "messages": [],
+        }
+    )
+    assert gen["reply"] == "Ngành KHDL đào tạo về dữ liệu [1]."
+    assert "type" not in gen["reply"]
+
+
+def test_f2_prerequisite_fidelity_catalog_citations_and_response_facts(
+    rag_data: HUSRAGData, resolver: CitationResolver
+):
+    from langgraph.checkpoint.memory import MemorySaver
+
+    from app.hus.graph.workflow import build_hus_rag_graph, invoke_chat
+
+    nodes = HUSGraphNodes(rag_data, resolver, chat_model=_ScriptedModel())
+
+    # 1. Unknown prerequisite (CME1000) must NOT claim "không yêu cầu môn tiên quyết"
+    req_unknown = HUSQuestion(question="Tiên quyết CME1000?", major="mathematics", version="QD3565-2023")
+    f2_u = nodes.f2_lookup(
+        {"request": req_unknown.model_dump(), "version": "QD3565-2023", "field": "prerequisites", "course_code": "CME1000"}
+    )
+    _, ctx_u, _ = nodes._build_citations_and_context({**f2_u, "request": req_unknown.model_dump(), "version": "QD3565-2023", "field": "prerequisites", "course_code": "CME1000"})
+    assert "Chưa rõ từ nguồn" in ctx_u
+    assert "không yêu cầu môn tiên quyết" not in ctx_u
+
+    # 2. Unresolved OR/AND groups (MAT2308) must preserve OR ('/') vs AND structure & raw text
+    req_or = HUSQuestion(question="Tiên quyết MAT2308?", major="mathematics", version="QD3565-2023")
+    f2_or = nodes.f2_lookup(
+        {"request": req_or.model_dump(), "version": "QD3565-2023", "field": "prerequisites", "course_code": "MAT2308"}
+    )
+    _, ctx_or, _ = nodes._build_citations_and_context({**f2_or, "request": req_or.model_dump(), "version": "QD3565-2023", "field": "prerequisites", "course_code": "MAT2308"})
+    assert "unresolved" in ctx_or
+    assert "MAT2300" in ctx_or and "MAT2320" in ctx_or and "/" in ctx_or
+
+    # 3. Conflicting prerequisite rows (MAT3325) must surface conflict & both source variants
+    req_cf = HUSQuestion(question="Tiên quyết MAT3325?", major="mathematics", version="QD3565-2023")
+    f2_cf = nodes.f2_lookup(
+        {"request": req_cf.model_dump(), "version": "QD3565-2023", "field": "prerequisites", "course_code": "MAT3325"}
+    )
+    _, ctx_cf, _ = nodes._build_citations_and_context({**f2_cf, "request": req_cf.model_dump(), "version": "QD3565-2023", "field": "prerequisites", "course_code": "MAT3325"})
+    assert "conflict" in ctx_cf
+    assert "MAT2322" in ctx_cf
+
+    # 4. Catalog count citation must preserve calculation metadata & json_pointers
+    req_cnt = HUSQuestion(question="Ngành Khoa học dữ liệu có bao nhiêu môn học?", major="data_science", version="QD3569-2023")
+    f2_cnt = nodes.f2_lookup(
+        {"request": req_cnt.model_dump(), "version": "QD3569-2023", "field": "program_course_count", "course_code": None}
+    )
+    cits_cnt, _, _ = nodes._build_citations_and_context({**f2_cnt, "request": req_cnt.model_dump(), "version": "QD3569-2023", "field": "program_course_count", "course_code": None})
+    assert cits_cnt and "calculation" in cits_cnt[0].metadata
+    assert "json_pointers" in cits_cnt[0].locator
+
+    # 5. End-to-end invoke_chat must preserve prerequisite_status='unknown' in HUSAnswer.facts
+    model = _ScriptedModel(
+        routes=[RouteDecision(route="f2", field="prerequisites", course_code="CME1000", standalone_query="Tiên quyết CME1000?")],
+        replies=["Nguồn chưa ghi rõ điều kiện tiên quyết của CME1000 [1]."],
+    )
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=model), checkpointer=MemorySaver())
+    out = invoke_chat(graph, req_unknown, account_id="u-f2", release_identity=rag_data.release_identity)
+    assert out.hus_answer is not None
+    assert out.hus_answer.facts.get("prerequisite_status") == "unknown"

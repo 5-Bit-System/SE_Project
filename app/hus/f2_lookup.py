@@ -251,13 +251,15 @@ def build_f2_extractive_answer(
         program = data.get_f2_program(major=scoped_req.major, version=version)
         if program is None:
             return _missing(data, scoped_req, "Chưa có dữ liệu chương trình cho ngành và phiên bản đã chọn.")
+        key = group_key or next(iter(extract_group_keys(scoped_req.question)), None)
+        if key and field in CATALOG_FIELDS:
+            field = "group_rules"
         if field in CATALOG_FIELDS:
             return _with_release(
                 data,
                 scoped_req,
                 catalog_answer(_CatalogAdapter(data, resolver), scoped_req, program, field, DEFAULT_MAJOR_ALIASES),
             )
-        key = group_key or next(iter(extract_group_keys(scoped_req.question)), None)
         warnings = [
             f"Trạng thái review: {program['catalog_review']['status']}; chưa xác minh hiệu lực hiện tại hoặc áp dụng cho từng sinh viên.",
             "Chỉ mô tả theo nguồn; không kết luận đủ điều kiện tốt nghiệp hoặc đăng ký học phần.",

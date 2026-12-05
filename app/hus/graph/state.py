@@ -36,6 +36,7 @@ class HUSRAGState(TypedDict, total=False):
     course_code: str | None
     group_key: str | None
     structured_facts: dict[str, Any]
+    response_facts: dict[str, Any]
     extractive_fallback: dict[str, Any] | None
     retrieved_docs: list[Document]
     graded_docs: list[Document]

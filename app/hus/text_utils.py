@@ -6,7 +6,7 @@ import re
 import unicodedata
 
 COURSE_CODE = re.compile(r"[a-z]{3}\d{4}[a-z]?")
-GROUP_KEY = re.compile(r"\b(?:nhom|khoi|muc)\s+([ivx]+(?:\.[0-9]+)*)\b", re.IGNORECASE)
+GROUP_KEY = re.compile(r"\b(?:(?:nhom|khoi)(?:\s+kien\s+thuc)?|muc)\s+([ivx]+(?:\.[0-9]+)*)\b", re.IGNORECASE)
 
 COURSE_FIELD_TERMS: dict[str, tuple[str, ...]] = {
     "credits": (

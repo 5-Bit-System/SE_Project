@@ -14,6 +14,7 @@ from app.hus.citations import CitationResolver
 from app.hus.course_aliases import DEFAULT_MAJOR_ALIASES, resolve_course_details
 from app.hus.diagnostics import MAJOR_LABELS
 from app.hus.f2_lookup import (
+    CATALOG_FIELDS,
     PROGRAM_FIELDS,
     build_f2_extractive_answer,
     lookup_f2_course_facts,
@@ -80,6 +81,22 @@ def basic_reply(question: str) -> str | None:
     return None
 
 
+def _extract_message_text(msg: Any) -> str:
+    """Extract plain text from LangChain AIMessage/str/content-block lists (Gemini v4 blocks)."""
+    content = getattr(msg, "content", msg)
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and block.get("type", "text") == "text" and block.get("text"):
+                parts.append(str(block["text"]))
+        return "\n".join(parts).strip()
+    return str(content or "").strip()
+
+
 def _format_history(messages: list[AnyMessage]) -> str:
     recent = messages[-PROMPT_HISTORY_WINDOW:] if messages else []
     if not recent:
@@ -87,7 +104,7 @@ def _format_history(messages: list[AnyMessage]) -> str:
     lines = []
     for msg in recent:
         role = "Sinh viên" if isinstance(msg, HumanMessage) else "Trợ lý"
-        snippet = " ".join(str(msg.content).split())[:350]
+        snippet = " ".join(_extract_message_text(msg).split())[:350]
         lines.append(f"- {role}: {snippet}")
     return "\n".join(lines)
 
@@ -178,6 +195,7 @@ class HUSGraphNodes:
             "course_code": req.course_code,
             "group_key": req.group_key,
             "structured_facts": {},
+            "response_facts": {},
             "extractive_fallback": None,
             "retrieved_docs": [],
             "graded_docs": [],
@@ -386,6 +404,9 @@ class HUSGraphNodes:
                     "reply": f"Không có học phần {detected_code} trong ngành và phiên bản đã chọn.",
                 }
 
+        if route == "f1":
+            detected_code = None
+
         return {
             "route": route,
             "field": field,
@@ -448,9 +469,17 @@ class HUSGraphNodes:
         if extractive.facts:
             structured["extractive_facts"] = extractive.facts
 
+        response_facts: dict[str, Any] = dict(extractive.facts or {})
+        if course_code:
+            response_facts.setdefault("course_code", course_code)
+        response_facts.setdefault("field", field)
+        if "course" in structured and structured["course"].get("prerequisite_status"):
+            response_facts["prerequisite_status"] = structured["course"]["prerequisite_status"]
+
         return {
             "status": "answered",
             "structured_facts": structured,
+            "response_facts": response_facts,
             "extractive_fallback": extractive.model_dump(mode="json"),
             "warnings": list(extractive.warnings),
         }
@@ -459,7 +488,8 @@ class HUSGraphNodes:
         """Run Hybrid BM25 + PGVector (1024d cosine) retrieval with strict scope pre-filtering."""
         req = HUSQuestion.model_validate(state["request"])
         route = state["route"]
-        assert route in {"f1", "f3"}
+        if route not in {"f1", "f3"}:
+            raise ValueError(f"hybrid_retrieve requires route 'f1' or 'f3', got {route!r}")
         version = state.get("version") or self._default_version(req.major)
         default_versions = {v for m, v in self._programs.values() if m == req.major}
         search_version = None if (route == "f1" and version in default_versions) else version
@@ -520,7 +550,7 @@ class HUSGraphNodes:
         if not grade.sufficient:
             return {"graded_docs": [], "grade_reason": grade.reason or "Tài liệu tìm được chưa đủ căn cứ."}
 
-        selected = [docs[i - 1] for i in grade.relevant_indices if 1 <= i <= len(docs)]
+        selected = [docs[i - 1] for i in dict.fromkeys(grade.relevant_indices) if 1 <= i <= len(docs)]
         if not selected:
             selected = docs[:2]
         return {"graded_docs": selected, "grade_reason": grade.reason}
@@ -571,21 +601,32 @@ class HUSGraphNodes:
         structured = state.get("structured_facts") or {}
         graded_docs = list(state.get("graded_docs") or [])
         citations: list[HUSCitation] = []
-        seen_sigs: set[tuple[Any, ...]] = set()
+        sig_to_idx: dict[tuple[Any, ...], int] = {}
         warnings = list(state.get("warnings") or [])
 
         def _add_cit(cit: HUSCitation) -> int:
             sig = (cit.dataset, cit.source_id, cit.open_url)
-            for idx, existing in enumerate(citations, 1):
-                if (existing.dataset, existing.source_id, existing.open_url) == sig:
-                    return idx
-            seen_sigs.add(sig)
+            if sig in sig_to_idx:
+                return sig_to_idx[sig]
             citations.append(cit)
-            return len(citations)
+            idx = len(citations)
+            sig_to_idx[sig] = idx
+            return idx
 
         sections: list[str] = []
         f2_cit_num: int | None = None
-        if ("course" in structured or "program" in structured) and version:
+        fallback = state.get("extractive_fallback")
+        if (
+            state.get("field") in CATALOG_FIELDS
+            and not state.get("group_key")
+            and isinstance(fallback, dict)
+            and fallback.get("citations")
+        ):
+            for raw_cit in fallback["citations"]:
+                num = _add_cit(HUSCitation.model_validate(raw_cit))
+                if f2_cit_num is None:
+                    f2_cit_num = num
+        elif ("course" in structured or "program" in structured) and version:
             f2_cits = resolve_f2_citations(
                 self.data,
                 self.citation_resolver,
@@ -602,24 +643,48 @@ class HUSGraphNodes:
 
         if "course" in structured:
             c = structured["course"]
-            prereqs = c.get("prerequisites_named") or []
-            raw_prereqs = [str(p).strip() for p in (c.get("prerequisites_raw") or []) if p and str(p).strip()]
-            if prereqs:
-                prereq_str = ", ".join(
-                    f"{p['course_code']} ({p['course_name']})" if p.get("course_name") else p["course_code"]
-                    for p in prereqs
-                )
-            elif raw_prereqs:
-                prereq_str = "; ".join(raw_prereqs)
+            prereq_status = c.get("prerequisite_status") or "unknown"
+            name_by_code = {
+                p["course_code"]: p.get("course_name")
+                for p in (c.get("prerequisites_named") or [])
+                if p.get("course_code")
+            }
+            raw_variants = [
+                " ".join(str(p).split()) for p in (c.get("prerequisites_raw") or []) if p and str(p).strip()
+            ]
+            groups_by_no: dict[int, list[str]] = {}
+            for entry in c.get("prerequisite_groups") or []:
+                if isinstance(entry, dict) and entry.get("prerequisite_course_code"):
+                    code = str(entry["prerequisite_course_code"])
+                    label = f"{code} ({name_by_code[code]})" if name_by_code.get(code) else code
+                    gno = int(entry.get("group_no") or 1)
+                    if label not in groups_by_no.setdefault(gno, []):
+                        groups_by_no[gno].append(label)
+
+            if prereq_status == "unknown":
+                prereq_str = "Chưa rõ từ nguồn (dòng nguồn không ghi điều kiện tiên quyết)"
+            elif groups_by_no:
+                group_exprs = [" / ".join(groups_by_no[g]) for g in sorted(groups_by_no)]
+                prereq_str = " VÀ ".join(f"({expr})" if " / " in expr and len(group_exprs) > 1 else expr for expr in group_exprs)
+            elif raw_variants:
+                prereq_str = "; ".join(dict.fromkeys(raw_variants))
             else:
-                prereq_str = "Không (môn học không yêu cầu môn tiên quyết)"
+                prereq_str = "Chưa rõ từ nguồn (dòng nguồn không ghi điều kiện tiên quyết)"
+
             lines = [
                 f"### Dữ kiện học phần chính thức (F2){f' [{f2_cit_num}]' if f2_cit_num else ''}:",
                 f"- Mã học phần: {c.get('course_code')}",
                 f"- Tên học phần: {c.get('course_name')}",
                 f"- Số tín chỉ: {c.get('credits')}",
+                f"- Trạng thái tiên quyết: {prereq_status}",
                 f"- Điều kiện tiên quyết: {prereq_str}",
             ]
+            if raw_variants and prereq_status in {"unresolved", "conflict"}:
+                lines.append(f"- Văn bản gốc cột tiên quyết: {' | '.join(dict.fromkeys(raw_variants))}")
+            if c.get("has_prerequisite_conflict") or prereq_status == "conflict":
+                lines.append("- Cảnh báo mâu thuẫn: Các dòng nguồn ghi điều kiện tiên quyết khác nhau; cần nêu rõ mâu thuẫn.")
+            if c.get("unresolved_prerequisites"):
+                lines.append(f"- Mã tiên quyết chưa chuẩn hóa hết: {', '.join(c['unresolved_prerequisites'])}")
             if c.get("hours"):
                 lines.append(f"- Phân bổ giờ học: {json.dumps(c['hours'], ensure_ascii=False)}")
             deps = c.get("dependent_courses") or []
@@ -696,7 +761,7 @@ class HUSGraphNodes:
                 }
             )
             ai_msg = self.chat_model.invoke(prompt_value)
-            text = str(getattr(ai_msg, "content", ai_msg)).strip()
+            text = _extract_message_text(ai_msg)
             if not text:
                 raise ValueError("Empty LLM response")
             return {
@@ -740,7 +805,7 @@ class HUSGraphNodes:
             raw_cits = [HUSCitation.model_validate(c).model_dump(mode="json") for c in raw_cits]
 
         reply = state.get("reply") or ""
-        gen_mode = state.get("generation_mode") or "extractive"
+        gen_mode = (state.get("generation_mode") or "extractive") if state.get("status") == "answered" else None
         return {
             **_clear_ephemeral(),
             "citations": raw_cits,
