@@ -55,8 +55,10 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     check_storage_ready()
     check_auth_ready()
     from app.integrations.daotao.runtime import startup
+    from app.services.hus_service import shutdown_hus_runtime, startup_hus_runtime
 
     startup()
+    startup_hus_runtime()
     if get_settings().auto_sync_document_reviews and get_settings().storage_backend == "postgres":
         try:
             from app.api.admin import engine as admin_engine
@@ -70,6 +72,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        shutdown_hus_runtime()
         from app.integrations.daotao.runtime import shutdown
 
         await shutdown()
@@ -90,7 +93,11 @@ app.include_router(hus_router)
 async def portal_boundary(request: Request, call_next):
     legacy = request.url.path.startswith('/profiles') or request.url.path in {
         '/recommendations', '/recommendations/what-if', '/eligibility', '/transcript/summary', '/advisor/chat'}
-    protected = legacy or request.url.path.startswith(("/auth/", "/me/", "/admin/"))
+    hus_mutating = (
+        request.url.path in {"/hus/chat", "/hus/chat/history", "/hus/retrieve"}
+        and request.method not in {"GET", "HEAD"}
+    )
+    protected = legacy or hus_mutating or request.url.path.startswith(("/auth/", "/me/", "/admin/"))
     if protected:
         from app.auth.settings import settings as auth_settings
         allowed = set(auth_settings().allowed_origins)

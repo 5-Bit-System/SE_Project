@@ -14,7 +14,7 @@ import sys
 from collections.abc import Sequence
 
 from app.schemas.hus import HUSMajor, HUSQuestion, HUSRetrievalBundle
-from app.services.hus_service import get_hus_answerer
+from app.services.hus_service import get_hus_runtime
 
 SUITE_CASES: tuple[tuple[str, HUSMajor], ...] = (
     ("Môn CSDL bao nhiêu tín?", "computer_science"),
@@ -74,11 +74,10 @@ def _format_bundle(bundle: HUSRetrievalBundle) -> str:
         snippet = " ".join(chunk.body.split())
         if len(snippet) > 120:
             snippet = snippet[:117] + "..."
-        gate_label = "PASS" if chunk.passed_support_gate else "info"
         code_part = f" [{chunk.course_code}]" if chunk.course_code else ""
         lines.append(
             f"  #{chunk.rank} [{chunk.dataset}/{chunk.field}{code_part}] "
-            f"score={chunk.score:.4f} gate={gate_label} id={chunk.chunk_id}"
+            f"score={chunk.score:.4f} id={chunk.chunk_id}"
         )
         lines.append(f"     {snippet}")
     return "\n".join(lines)
@@ -148,7 +147,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
 
-    answerer = get_hus_answerer()
+    runtime = get_hus_runtime()
     if args.suite or not args.question:
         bundles: list[HUSRetrievalBundle] = []
         for q_text, major in SUITE_CASES:
@@ -158,7 +157,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 version=args.version,
                 allow_generated_reference=args.allow_ai,
             )
-            bundles.append(answerer.retrieve_context(req, top_k=args.top_k))
+            bundles.append(runtime.retrieve_context(req, top_k=args.top_k))
         if args.json:
             print(
                 json.dumps(
@@ -179,7 +178,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         version=args.version,
         allow_generated_reference=args.allow_ai,
     )
-    bundle = answerer.retrieve_context(req, top_k=args.top_k)
+    bundle = runtime.retrieve_context(req, top_k=args.top_k)
     if args.json:
         print(json.dumps(bundle.model_dump(mode="json"), ensure_ascii=False, indent=2))
     else:
