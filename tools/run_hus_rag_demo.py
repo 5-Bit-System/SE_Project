@@ -134,9 +134,12 @@ def smoke(page, base, out):
     value = ask("Tiên quyết MAT3325?")
     locators = value["hus_answer"]["citations"]
     assert [c["pdf_page"] for c in locators] == [13, 12]
-    links = page.locator(".rag-message-assistant").last.locator(".rag-citations a")
-    expect(links).to_have_count(2)
-    assert "page=13" in links.nth(0).get_attribute("href") and "page=12" in links.nth(1).get_attribute("href")
+    citations_block = page.locator(".rag-message-assistant").last
+    expect(citations_block.locator(".rag-citation")).to_have_count(2)
+    expect(citations_block.locator(".rag-citations a")).to_have_count(4)
+    pdf_links = citations_block.locator(".rag-citations a[href*='/hus/sources/']")
+    expect(pdf_links).to_have_count(2)
+    assert "page=13" in pdf_links.nth(0).get_attribute("href") and "page=12" in pdf_links.nth(1).get_attribute("href")
 
     # Hold a completed real answer, switch scope, then release it; no old reply may land.
     held = []
