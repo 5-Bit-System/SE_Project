@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from langchain_core.prompts import ChatPromptTemplate
@@ -9,6 +10,7 @@ from langchain_core.runnables import Runnable
 from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
 
 EMBEDDING_DIMENSIONS = 1024
+_DB_CRED_RE = re.compile(r"(://[^:\s/@]+):[^@\s/]+@")
 
 _LITE_FALLBACKS = (
     "gemini-flash-lite-latest",
@@ -29,13 +31,30 @@ class LLMUnavailableError(RuntimeError):
 
 
 def redact_api_key(text: str, api_key: str) -> str:
-    if not api_key or not isinstance(text, str):
+    if not isinstance(text, str):
         return text
-    return text.replace(api_key, "[REDACTED_API_KEY]")
+    out = _DB_CRED_RE.sub(r"\1:***@", text)
+    if api_key:
+        out = out.replace(api_key, "[REDACTED_API_KEY]")
+    return out
 
 
-def _require_google_key(settings: Any) -> str:
-    enabled = getattr(settings, "hus_rag_llm_enabled", True)
+class HUSGeminiEmbeddings(GoogleGenerativeAIEmbeddings):
+    """Direct Google AI Studio embeddings enforcing 1024d and retrieval document/query task types."""
+
+    def embed_documents(self, texts: list[str], **kwargs: Any) -> list[list[float]]:
+        kwargs.setdefault("task_type", "RETRIEVAL_DOCUMENT")
+        kwargs.setdefault("output_dimensionality", EMBEDDING_DIMENSIONS)
+        return super().embed_documents(texts, **kwargs)
+
+    def embed_query(self, text: str, **kwargs: Any) -> list[float]:
+        kwargs.setdefault("task_type", "RETRIEVAL_QUERY")
+        kwargs.setdefault("output_dimensionality", EMBEDDING_DIMENSIONS)
+        return super().embed_query(text, **kwargs)
+
+
+def _require_google_key(settings: Any, *, require_llm_enabled: bool = True) -> str:
+    enabled = getattr(settings, "hus_rag_llm_enabled", True) if require_llm_enabled else True
     api_key = getattr(settings, "gemini_api_key", "").strip()
     if not enabled or not api_key:
         raise LLMUnavailableError("Trợ lý AI HUS chưa được cấu hình khóa API.")
@@ -68,9 +87,9 @@ def build_chat_model(settings: Any, *, temperature: float = 0.3) -> Runnable:
     return models[0].with_fallbacks(models[1:])
 
 
-def build_embeddings(settings: Any) -> GoogleGenerativeAIEmbeddings:
+def build_embeddings(settings: Any) -> HUSGeminiEmbeddings:
     """Build direct Google AI Studio embeddings locked to 1024 dimensions."""
-    api_key = _require_google_key(settings)
+    api_key = _require_google_key(settings, require_llm_enabled=False)
     model_name = (
         getattr(settings, "hus_embedding_model", "models/gemini-embedding-001")
         or "models/gemini-embedding-001"
@@ -78,7 +97,7 @@ def build_embeddings(settings: Any) -> GoogleGenerativeAIEmbeddings:
     dim = int(getattr(settings, "hus_embedding_dimensions", EMBEDDING_DIMENSIONS))
     if dim != EMBEDDING_DIMENSIONS:
         raise ValueError(f"HUS embedding dimensions must be {EMBEDDING_DIMENSIONS}, got {dim}")
-    return GoogleGenerativeAIEmbeddings(
+    return HUSGeminiEmbeddings(
         model=model_name,
         google_api_key=api_key,
         output_dimensionality=EMBEDDING_DIMENSIONS,

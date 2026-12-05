@@ -68,11 +68,32 @@ def test_fallback_chain_switches_when_primary_fails():
     assert "dự phòng" in reply.content
 
 
-def test_redact_api_key_and_embeddings_1024d():
+def test_redact_api_key_and_embeddings_1024d(monkeypatch):
+    from langchain_google_genai import GoogleGenerativeAIEmbeddings
+
     assert "[REDACTED_API_KEY]" in redact_api_key("Error key=secret-xyz failed", "secret-xyz")
-    emb = build_embeddings(_settings())
-    assert type(emb).__name__ == "GoogleGenerativeAIEmbeddings"
+    # Embeddings only need GEMINI_API_KEY, even when chat LLM is disabled
+    emb = build_embeddings(_settings(hus_rag_llm_enabled=False))
+    assert isinstance(emb, GoogleGenerativeAIEmbeddings)
     assert emb.output_dimensionality == 1024
+
+    seen: list[tuple[str, str | None]] = []
+    monkeypatch.setattr(
+        GoogleGenerativeAIEmbeddings,
+        "embed_documents",
+        lambda self, texts, **kw: seen.append(("doc", kw.get("task_type"))) or [[0.0] * 1024],
+    )
+    monkeypatch.setattr(
+        GoogleGenerativeAIEmbeddings,
+        "embed_query",
+        lambda self, text, **kw: seen.append(("query", kw.get("task_type"))) or [0.0] * 1024,
+    )
+    emb.embed_documents(["khoa học dữ liệu"])
+    emb.embed_query("ngành KHDL")
+    assert seen == [("doc", "RETRIEVAL_DOCUMENT"), ("query", "RETRIEVAL_QUERY")]
+
+    det_model = build_chat_model(_settings(), temperature=0.0)
+    assert det_model.runnable.temperature == 0.0
 
 
 def test_structured_schemas_and_prompt_templates():

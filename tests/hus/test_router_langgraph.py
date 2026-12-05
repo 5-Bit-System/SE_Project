@@ -102,12 +102,14 @@ def test_authenticated_chat_persists_and_clears_via_checkpointer(rag_data: HUSRA
 
 def test_hus_chat_503_when_api_key_missing_and_403_on_foreign_origin(rag_data: HUSRAGData, monkeypatch):
     runtime_no_llm = build_hus_runtime(data=rag_data, chat_model=None, checkpointer=MemorySaver())
-    monkeypatch.setattr(hus_router_mod, "get_hus_runtime", lambda: runtime_no_llm)
     app = _test_app_with_runtime(runtime_no_llm)
 
     mock_auth = MagicMock()
     mock_auth.require_account = AsyncMock(return_value={"account_id": "acc-503", "role": "student"})
-    with patch.dict("sys.modules", {"app.auth.dependencies": mock_auth}):
+    with (
+        patch.object(hus_router_mod, "get_hus_runtime", lambda: runtime_no_llm),
+        patch.dict("sys.modules", {"app.auth.dependencies": mock_auth}),
+    ):
         with TestClient(app) as client:
             res = client.post("/hus/chat", json={"question": "MAT3507 mấy tín?", "major": "computer_science"})
             assert res.status_code == 503
@@ -129,3 +131,61 @@ def test_hus_chat_503_when_api_key_missing_and_403_on_foreign_origin(rag_data: H
             assert resp.json()["detail"] == "origin_rejected"
     finally:
         get_settings.cache_clear()
+
+
+def test_router_offloads_blocking_runtime_to_worker_thread_and_closes_engine(
+    rag_data: HUSRAGData, monkeypatch
+):
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.services import hus_service
+
+    offloaded: list[str] = []
+    real_to_thread = asyncio.to_thread
+
+    async def _spy_to_thread(fn, *args, **kwargs):
+        offloaded.append(getattr(fn, "__name__", str(fn)))
+        return await real_to_thread(fn, *args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "to_thread", _spy_to_thread)
+    fake_engine = MagicMock()
+    fake_vs = SimpleNamespace(_engine=fake_engine)
+    runtime = build_hus_runtime(data=rag_data, chat_model=_FakeModel(), checkpointer=MemorySaver(), vector_store=fake_vs)
+    monkeypatch.setattr(hus_router_mod, "get_hus_runtime", lambda: runtime)
+    app = _test_app_with_runtime(runtime)
+
+    mock_auth = MagicMock()
+    mock_auth.require_account = AsyncMock(return_value={"account_id": "acc-thread", "role": "student"})
+    with patch.dict("sys.modules", {"app.auth.dependencies": mock_auth}):
+        with TestClient(app) as client:
+            assert client.post("/hus/chat", json={"question": "MAT3507?", "major": "computer_science"}).status_code == 200
+            assert client.get("/hus/chat/history", params={"major": "computer_science"}).status_code == 200
+            assert client.post("/hus/retrieve", json={"question": "MAT3507?", "major": "computer_science"}).status_code == 200
+            assert client.delete("/hus/chat/history", params={"major": "computer_science"}).status_code == 200
+
+    assert {"chat", "get_history", "retrieve_context", "clear_history"}.issubset(set(offloaded))
+
+    runtime.close()
+    fake_engine.dispose.assert_called_once()
+
+    # Degraded MemorySaver fallback in postgres mode must NOT be cached permanently
+    hus_service.shutdown_hus_runtime()
+    pg_settings = SimpleNamespace(
+        storage_backend="postgres",
+        gemini_api_key="",
+        hus_rag_llm_enabled=False,
+        hus_pgvector_collection="hus_rag_chunks_1024",
+        hus_embedding_dimensions=1024,
+        database_url="postgresql://user:secretpass@127.0.0.1:1/bad",
+    )
+    monkeypatch.setattr(hus_service, "get_settings", lambda: pg_settings)
+    monkeypatch.setattr(
+        hus_service,
+        "_build_postgres_checkpointer",
+        lambda _url: (_ for _ in ()).throw(RuntimeError("db down")),
+    )
+    r1 = hus_service.get_hus_runtime()
+    r2 = hus_service.get_hus_runtime()
+    assert r1 is not r2
+    hus_service.shutdown_hus_runtime()

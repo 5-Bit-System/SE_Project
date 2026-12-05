@@ -160,12 +160,14 @@ class HUSGraphNodes:
         citation_resolver: CitationResolver,
         *,
         chat_model: Any,
+        structured_model: Any = None,
         vector_store: Any = None,
         api_key_for_redaction: str = "",
     ):
         self.data = data
         self.citation_resolver = citation_resolver
         self.chat_model = chat_model
+        self.structured_model = structured_model if structured_model is not None else chat_model
         self.vector_store = vector_store
         self._api_key = api_key_for_redaction
         self._programs = data.program_scopes()
@@ -300,7 +302,7 @@ class HUSGraphNodes:
                 or (detected_code or "Không có")
             )
             try:
-                chain = ROUTER_PROMPT | self.chat_model.with_structured_output(RouteDecision)
+                chain = ROUTER_PROMPT | self.structured_model.with_structured_output(RouteDecision)
                 decision: RouteDecision = chain.invoke(
                     {
                         "major": req.major,
@@ -534,7 +536,7 @@ class HUSGraphNodes:
             for i, d in enumerate(docs, 1)
         )
         try:
-            chain = GRADER_PROMPT | self.chat_model.with_structured_output(GradeDecision)
+            chain = GRADER_PROMPT | self.structured_model.with_structured_output(GradeDecision)
             grade: GradeDecision = chain.invoke(
                 {
                     "query": state.get("standalone_query") or req.question,
@@ -561,7 +563,7 @@ class HUSGraphNodes:
         query = state.get("standalone_query") or req.question
         next_count = int(state.get("rewrite_count") or 0) + 1
         try:
-            chain = REWRITER_PROMPT | self.chat_model.with_structured_output(RewrittenQuery)
+            chain = REWRITER_PROMPT | self.structured_model.with_structured_output(RewrittenQuery)
             rewritten: RewrittenQuery = chain.invoke(
                 {
                     "major_label": MAJOR_LABELS[req.major],

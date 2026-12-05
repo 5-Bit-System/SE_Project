@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
-from functools import lru_cache
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +13,12 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from app.config import get_settings
 from app.hus.citations import CitationResolver
-from app.hus.graph.llm import LLMUnavailableError, build_chat_model, build_embeddings
+from app.hus.graph.llm import (
+    LLMUnavailableError,
+    build_chat_model,
+    build_embeddings,
+    redact_api_key,
+)
 from app.hus.graph.nodes import HUSGraphNodes
 from app.hus.graph.vector_store import (
     build_pgvector_store,
@@ -32,6 +37,8 @@ from app.schemas.hus import HUSChatMessage, HUSChatReply, HUSQuestion, HUSRetrie
 
 LOGGER = logging.getLogger(__name__)
 _UNSET: Any = object()
+_RUNTIME_LOCK = threading.Lock()
+_CACHED_RUNTIME: HUSRAGRuntime | None = None
 
 
 class HUSRAGRuntime:
@@ -42,11 +49,13 @@ class HUSRAGRuntime:
         data: HUSRAGData,
         *,
         chat_model: Any,
+        structured_model: Any = None,
         checkpointer: BaseCheckpointSaver,
         vector_store: Any = None,
         pool: Any = None,
         asset_root: Path | None = None,
         api_key_for_redaction: str = "",
+        degraded_checkpointer: bool = False,
     ):
         self.data = data
         self.programs = data.program_scopes()
@@ -58,28 +67,17 @@ class HUSRAGRuntime:
         self._pool = pool
         self.chat_model = chat_model
         self._api_key = api_key_for_redaction
-        self._graph = (
-            build_hus_rag_graph(
-                HUSGraphNodes(
-                    data,
-                    self.citation_resolver,
-                    chat_model=chat_model,
-                    vector_store=vector_store,
-                    api_key_for_redaction=api_key_for_redaction,
-                ),
-                checkpointer=checkpointer,
-            )
-            if chat_model is not None
-            else build_hus_rag_graph(
-                HUSGraphNodes(
-                    data,
-                    self.citation_resolver,
-                    chat_model=None,
-                    vector_store=vector_store,
-                    api_key_for_redaction=api_key_for_redaction,
-                ),
-                checkpointer=checkpointer,
-            )
+        self._degraded_checkpointer = degraded_checkpointer
+        self._graph = build_hus_rag_graph(
+            HUSGraphNodes(
+                data,
+                self.citation_resolver,
+                chat_model=chat_model,
+                structured_model=structured_model,
+                vector_store=vector_store,
+                api_key_for_redaction=api_key_for_redaction,
+            ),
+            checkpointer=checkpointer,
         )
 
     def chat(self, request: HUSQuestion, *, account_id: str) -> HUSChatReply:
@@ -112,8 +110,14 @@ class HUSRAGRuntime:
             try:
                 self._pool.close()
             except Exception as exc:
-                LOGGER.warning("Failed closing PostgresSaver pool cleanly: %s", exc)
+                LOGGER.warning("Failed closing PostgresSaver pool cleanly: %s", redact_api_key(str(exc), self._api_key))
             self._pool = None
+        engine = getattr(self.vector_store, "_engine", None)
+        if engine is not None and hasattr(engine, "dispose"):
+            try:
+                engine.dispose()
+            except Exception as exc:
+                LOGGER.warning("Failed disposing PGVector engine cleanly: %s", redact_api_key(str(exc), self._api_key))
 
 
 def _build_postgres_checkpointer(conn_url: str) -> tuple[BaseCheckpointSaver, Any]:
@@ -127,8 +131,12 @@ def _build_postgres_checkpointer(conn_url: str) -> tuple[BaseCheckpointSaver, An
         kwargs={"autocommit": True, "prepare_threshold": 0},
         open=True,
     )
-    saver = PostgresSaver(pool)
-    saver.setup()
+    try:
+        saver = PostgresSaver(pool)
+        saver.setup()
+    except Exception:
+        pool.close()
+        raise
     return saver, pool
 
 
@@ -136,6 +144,7 @@ def build_hus_runtime(
     *,
     data: HUSRAGData | None = None,
     chat_model: Any = _UNSET,
+    structured_model: Any = _UNSET,
     checkpointer: BaseCheckpointSaver | None = None,
     vector_store: Any = _UNSET,
     settings: Any = None,
@@ -150,13 +159,21 @@ def build_hus_runtime(
     api_key = getattr(resolved_settings, "gemini_api_key", "").strip()
     if chat_model is _UNSET:
         try:
-            resolved_chat = build_chat_model(resolved_settings)
+            resolved_chat = build_chat_model(resolved_settings, temperature=0.3)
+            resolved_structured = (
+                build_chat_model(resolved_settings, temperature=0.0)
+                if structured_model is _UNSET
+                else structured_model
+            )
         except LLMUnavailableError:
             resolved_chat = None
+            resolved_structured = None
     else:
         resolved_chat = chat_model
+        resolved_structured = chat_model if structured_model is _UNSET else structured_model
 
     pool = None
+    degraded_checkpointer = False
     if checkpointer is not None:
         resolved_cp = checkpointer
     elif getattr(resolved_settings, "storage_backend", "json") == "postgres":
@@ -164,8 +181,12 @@ def build_hus_runtime(
             conn_url = resolve_hus_postgres_url(resolved_settings)
             resolved_cp, pool = _build_postgres_checkpointer(conn_url)
         except Exception as exc:
-            LOGGER.warning("PostgresSaver unavailable (%s); falling back to MemorySaver", exc)
+            LOGGER.warning(
+                "PostgresSaver unavailable (%s); falling back to uncached MemorySaver",
+                redact_api_key(str(exc), api_key),
+            )
             resolved_cp = MemorySaver()
+            degraded_checkpointer = True
     else:
         resolved_cp = MemorySaver()
 
@@ -182,7 +203,10 @@ def build_hus_runtime(
                 embedding_length=resolved_settings.hus_embedding_dimensions,
             )
         except Exception as exc:
-            LOGGER.warning("PGVector store unavailable (%s); continuing with BM25 leg", exc)
+            LOGGER.warning(
+                "PGVector store unavailable (%s); continuing with BM25 leg",
+                redact_api_key(str(exc), api_key),
+            )
             resolved_vs = None
     else:
         resolved_vs = None
@@ -190,17 +214,25 @@ def build_hus_runtime(
     return HUSRAGRuntime(
         data,
         chat_model=resolved_chat,
+        structured_model=resolved_structured,
         checkpointer=resolved_cp,
         vector_store=resolved_vs,
         pool=pool,
         asset_root=asset_root,
         api_key_for_redaction=api_key,
+        degraded_checkpointer=degraded_checkpointer,
     )
 
 
-@lru_cache(maxsize=1)
 def get_hus_runtime() -> HUSRAGRuntime:
-    return build_hus_runtime()
+    global _CACHED_RUNTIME
+    with _RUNTIME_LOCK:
+        if _CACHED_RUNTIME is not None:
+            return _CACHED_RUNTIME
+        runtime = build_hus_runtime()
+        if not runtime._degraded_checkpointer:
+            _CACHED_RUNTIME = runtime
+        return runtime
 
 
 def startup_hus_runtime() -> None:
@@ -209,13 +241,14 @@ def startup_hus_runtime() -> None:
         try:
             get_hus_runtime()
         except Exception as exc:
-            LOGGER.warning("Deferred HUS runtime startup warning: %s", exc)
+            LOGGER.warning("Deferred HUS runtime startup warning: %s", redact_api_key(str(exc), ""))
 
 
 def shutdown_hus_runtime() -> None:
-    """Close any open PostgresSaver pool and clear cached runtime."""
-    if get_hus_runtime.cache_info().currsize > 0:
-        try:
-            get_hus_runtime().close()
-        finally:
-            get_hus_runtime.cache_clear()
+    """Close any open PostgresSaver pool/PGVector engine and clear cached runtime."""
+    global _CACHED_RUNTIME
+    with _RUNTIME_LOCK:
+        runtime = _CACHED_RUNTIME
+        _CACHED_RUNTIME = None
+    if runtime is not None:
+        runtime.close()
