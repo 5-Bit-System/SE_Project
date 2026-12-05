@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import pytest
 
-from app.hus.answering import MAJOR_NAMES
 from app.hus.course_aliases import (
     COURSE_ALIAS_MAP,
     match_scoped_courses,
     resolve_course_details,
 )
-from app.hus.question_routing import COURSE_FIELD_TERMS
+from app.hus.course_aliases import (
+    DEFAULT_MAJOR_ALIASES as MAJOR_NAMES,
+)
 from app.hus.rag_loader import HUSRAGData
+from app.hus.text_utils import COURSE_FIELD_TERMS
 
 SCOPES = {
     "mathematics": "QD3565-2023",
