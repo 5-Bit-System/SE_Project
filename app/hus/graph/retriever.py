@@ -18,6 +18,7 @@ from app.schemas.hus import HUSMajor
 
 LOGGER = logging.getLogger(__name__)
 RRF_K = 60
+F1_VECTOR_WEIGHT = 1.8
 LEG_CANDIDATE_K = 15
 
 
@@ -142,6 +143,8 @@ class HUSHybridRetriever(BaseRetriever):
     data: HUSRAGData
     scope: HUSRetrievalScope
     vector_store: Any = None
+    bm25_weight: float = 1.0
+    vector_weight: float | None = None
 
     def _get_relevant_documents(
         self, query: str, *, run_manager: CallbackManagerForRetrieverRun
@@ -161,18 +164,23 @@ class HUSHybridRetriever(BaseRetriever):
         if not vec_docs:
             return bm25_docs[: self.scope.top_k]
 
+        vec_weight = (
+            self.vector_weight
+            if self.vector_weight is not None
+            else (F1_VECTOR_WEIGHT if self.scope.dataset == "f1" else 1.0)
+        )
         by_id: dict[str, Document] = {}
         scores: dict[str, float] = {}
         terms: dict[str, list[str]] = {}
         for rank, doc in enumerate(bm25_docs, 1):
             cid = doc.metadata["chunk_id"]
             by_id.setdefault(cid, doc)
-            scores[cid] = scores.get(cid, 0.0) + 1.0 / (RRF_K + rank)
+            scores[cid] = scores.get(cid, 0.0) + self.bm25_weight / (RRF_K + rank)
             terms[cid] = list(doc.metadata.get("matched_terms") or [])
         for rank, doc in enumerate(vec_docs, 1):
             cid = doc.metadata["chunk_id"]
             by_id.setdefault(cid, doc)
-            scores[cid] = scores.get(cid, 0.0) + 1.0 / (RRF_K + rank)
+            scores[cid] = scores.get(cid, 0.0) + vec_weight / (RRF_K + rank)
             terms.setdefault(cid, [])
 
         ranked_ids = sorted(scores, key=lambda cid: (-scores[cid], cid))[: self.scope.top_k]

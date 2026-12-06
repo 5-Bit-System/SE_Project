@@ -89,3 +89,25 @@ def test_hybrid_degrades_gracefully_when_vector_store_fails(rag_data: HUSRAGData
     hybrid = HUSHybridRetriever(data=rag_data, scope=scope, vector_store=failing)
     docs = hybrid.invoke("Giới thiệu ngành Khoa học dữ liệu")
     assert len(docs) >= 1
+
+
+def test_hybrid_rrf_prioritizes_semantic_leg_for_f1_over_bm25_only(rag_data: HUSRAGData):
+    f1_chunks = rag_data.chunks("f1", major="computer_science")
+    bm25_only_query = "Giới thiệu ngành Khoa học máy tính"
+    scope = HUSRetrievalScope(dataset="f1", major="computer_science", top_k=5)
+    bm25_docs = HUSBM25Retriever(data=rag_data, scope=scope).invoke(bm25_only_query)
+    bm25_ids = {d.metadata["chunk_id"] for d in bm25_docs}
+    semantic_target = next((c for c in f1_chunks if c.chunk_id not in bm25_ids), f1_chunks[-1])
+    sha = rag_data.release_identity["release_sha256"]
+    fake_store = _FakePGVector(
+        [(Document(page_content="sem", metadata={"chunk_id": semantic_target.chunk_id, "release_sha256": sha}), 0.96)]
+    )
+
+    fused = HUSHybridRetriever(data=rag_data, scope=scope, vector_store=fake_store).invoke(bm25_only_query)
+    assert fused[0].metadata["chunk_id"] == semantic_target.chunk_id
+
+    balanced = HUSHybridRetriever(
+        data=rag_data, scope=scope, vector_store=fake_store, vector_weight=1.0
+    ).invoke(bm25_only_query)
+    assert balanced[0].metadata["chunk_id"] in {bm25_docs[0].metadata["chunk_id"], semantic_target.chunk_id}
+    assert fused[0].metadata["score"] > balanced[0].metadata["score"]
