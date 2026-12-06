@@ -64,44 +64,50 @@
   --chart-8: #aa8467;
   --chart-9: #c07879;
   --chart-10: #87909f;
+  --scrollbar-thumb: #b4b7c4;
+  --scrollbar-track: #eceef4;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg-base: #17171c;
-  --bg-surface: #202026;
-  --bg-card: #202026;
-  --bg-input: #24242c;
-  --text-main: #f1f0f5;
-  --text-muted: #b4b5c1;
-  --text-dim: #a5a7b5;
-  --border-subtle: #373740;
-  --border-medium: #777987;
-  --border-focus: #bba7ff;
-  --accent-primary: #bba7ff;
-  --accent-emerald: #87d5b4;
-  --accent-amber: #e7c177;
-  --accent-purple: #c4b0ff;
-  --accent-rose: #f2a4b4;
-  --soft-surface: #27272f;
-  --hover-surface: #2c2a36;
-  --selected-surface: #302746;
-  --success-bg: #20362e;
-  --warning-bg: #373021;
-  --danger-bg: #3d2730;
-  --info-bg: #2c273b;
-  --row-alt: #23232b;
-  --row-passed: #21342e;
-  --nav-text: #b4b5c1;
-  --nav-muted: #a5a7b5;
-  --nav-line: #373740;
-  --nav-active: #302746;
-  --nav-active-text: #d2c3ff;
-  --action-gradient: #7450d9;
-  --action-hover: #6542c6;
-  --header-bg: #202026;
-  --shadow-panel: 0 2px 8px #0000000d;
-  --shadow-overlay: 0 18px 64px #00000066;
+  --bg-base: #0f1117;
+  --bg-surface: #161923;
+  --bg-card: #161923;
+  --bg-input: #1c202d;
+  --text-main: #f3f4f8;
+  --text-muted: #a8b0c6;
+  --text-dim: #8c95ae;
+  --border-subtle: #2b3145;
+  --border-medium: #4a536e;
+  --border-focus: #9e8fff;
+  --accent-primary: #9e8fff;
+  --accent-emerald: #6ee7b7;
+  --accent-amber: #f0c674;
+  --accent-purple: #c4b5fd;
+  --accent-rose: #fda4af;
+  --soft-surface: #1d2230;
+  --hover-surface: #242a3b;
+  --selected-surface: #252242;
+  --success-bg: #162e26;
+  --warning-bg: #262015;
+  --danger-bg: #321d26;
+  --info-bg: #211f38;
+  --row-alt: #181c27;
+  --row-passed: #172b24;
+  --nav-text: #a8b0c6;
+  --nav-muted: #8c95ae;
+  --nav-line: #272d3f;
+  --nav-active: #252242;
+  --nav-active-text: #d6cdff;
+  --action-gradient: #6c5ce7;
+  --action-hover: #5b4bd8;
+  --header-bg: #141720;
+  --shadow-panel: 0 2px 10px #00000018;
+  --shadow-overlay: 0 18px 64px #0000007a;
+  --scrollbar-thumb: #464e68;
+  --scrollbar-track: #141720;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   --chart-1: #aa90f4;
   --chart-2: #6cc4a9;
   --chart-3: #c2b1e9;
@@ -203,4 +209,12 @@ button, input, textarea, select { color: inherit; }
   .appearance-control { width: 100%; display: flex; align-items: center; justify-content: space-between; }
   .theme-switcher { min-width: 168px; }
   .theme-switcher button { flex: 1; min-height: 38px; }
+}
+@media (forced-colors: active) {
+  .workspace-surface, .workspace-sidebar, .rec-conversation, .rec-roadmap, .rec-choice, .rec-course, .rec-button {
+    border: 1px solid CanvasText;
+  }
+  .rec-primary, .primary-action {
+    border: 2px solid Highlight;
+  }
 }

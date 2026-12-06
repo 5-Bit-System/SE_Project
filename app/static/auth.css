@@ -33,9 +33,11 @@ body[data-auth-state="workspace"] #system-auth, body[data-auth-state="admin"] #s
 .auth-switch button[aria-pressed="true"] { background: var(--selected-surface); border-color: var(--border-focus); }
 #auth-notice:not(:empty) { flex: 0 1 auto; max-width: 60%; padding: 8px 12px; margin: 0 0 0 auto; border-radius: 8px; background: var(--info-bg); text-align: right; }
 #auth-notice.is-error { background: var(--warning-bg); }
-#system-account { max-width: 340px; font-size: 11px; text-align: right; overflow-wrap: anywhere; }
-.system-account-actions { display: flex; justify-content: end; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
-.system-account-actions button { font-size: 10px; padding: 5px 7px; }
+#system-account:not([hidden]) { display: flex; align-items: safe center; gap: 10px; max-width: none; font-size: 12px; color: var(--text-muted); text-align: left; }
+#system-account-name { font-weight: 600; color: var(--text-main); white-space: nowrap; }
+.system-account-actions { display: flex; justify-content: end; flex-wrap: wrap; gap: 6px; margin-top: 0; }
+.system-account-actions button { font-size: 12px; padding: 6px 12px; min-height: 36px; border-radius: 8px; white-space: nowrap; }
+.system-account-actions button:hover { background: var(--hover-surface); border-color: var(--border-medium); }
 .system-header-controls { display: flex; align-items: inherit; gap: inherit; flex-wrap: inherit; max-width: 100%; }
 body:not([data-auth-state="admin"]) .app-header .admin-header { display: none; }
 #system-header-controls[popover]:not(:popover-open) { display: none; }
@@ -877,7 +879,8 @@ body:not([data-auth-state="admin"]) .app-header .admin-header { display: none; }
 @media(max-width: 850px) {
   .system-auth-page { grid-template-columns: 1fr; gap: 24px; padding-block: 24px; }
   .auth-intro { padding-top: 0; }
-  #system-account { text-align: left; }
+  #system-account:not([hidden]) { flex-direction: column; align-items: flex-start; gap: 6px; flex-basis: 100%; }
+  #system-account-name { white-space: normal; overflow-wrap: anywhere; }
   .system-account-actions { justify-content: start; }
 }
 @media(max-width: 768px) {
