@@ -216,6 +216,10 @@ def main():
         assert page.locator("#portal-gpa4").text_content() == "3,25"
         assert scenery.evaluate("n => getComputedStyle(n, '::before').backgroundImage.includes('repeating-linear-gradient')")
         page.wait_for_timeout(260)
+        page.wait_for_function(
+            "() => { const i = document.querySelector('.navigation-indicator'), s = document.querySelector('#tab-btn-profile'); return Boolean(i && s && Math.abs(i.getBoundingClientRect().y - s.getBoundingClientRect().y) < 1); }",
+            timeout=1500,
+        )
         indicator = page.locator(".navigation-indicator").bounding_box()
         selected = page.locator("#tab-btn-profile").bounding_box()
         assert abs(indicator["y"] - selected["y"]) < 1

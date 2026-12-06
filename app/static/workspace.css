@@ -18,7 +18,7 @@
   }
 }
 body[data-auth-state="workspace"] .sub-header-bar { display: none; }
-.main-content { grid-template-columns: 212px minmax(0, 1fr); gap: 18px; padding-top: 12px; padding-bottom: 84px; }
+.main-content { grid-template-columns: 224px minmax(0, 1fr); gap: 18px; padding-top: 12px; padding-bottom: 84px; }
 .workspace-body { min-width: 0; }
 .workspace-sidebar { padding: 12px 10px; border-radius: var(--radius-surface); box-shadow: var(--shadow-panel); }
 .sidebar-caption { font-size: var(--text-xs); font-weight: 600; padding: 0 10px; }
