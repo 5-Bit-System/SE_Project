@@ -1633,6 +1633,7 @@
             <label><span data-gpa-en="Total program credits">Tổng tín chỉ chương trình</span><input id="gpa-total" type="text" inputmode="numeric" maxlength="4" placeholder="VD: 129" data-gpa-placeholder-en="e.g. 129"></label>
           </div>
           <div class="gpa-presets" role="group" aria-label="Mốc GPA tham chiếu" data-gpa-aria-en="Reference GPA targets">
+            <span class="gpa-preset-ring" aria-hidden="true"></span>
             <button type="button" data-gpa-target="2.50" aria-pressed="false" data-gpa-en="Good · 2.50">Khá · 2,50</button>
             <button type="button" data-gpa-target="3.20" aria-pressed="false" data-gpa-en="Very good · 3.20">Giỏi · 3,20</button>
             <button type="button" data-gpa-target="3.60" aria-pressed="true" data-gpa-en="Excellent · 3.60">Xuất sắc · 3,60</button>
@@ -1640,6 +1641,7 @@
           <div id="gpa-progress" class="gpa-progress" hidden>
             <p id="gpa-progress-label"></p>
             <progress id="gpa-progress-bar" aria-labelledby="gpa-progress-label"></progress>
+            <span class="gpa-progress-track" aria-hidden="true"><span id="gpa-progress-fill"></span></span>
           </div>
           <button type="reset" class="text-action gpa-reset" data-gpa-en="Reset entries">Xóa số đã nhập</button>
         </form>

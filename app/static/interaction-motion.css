@@ -33,6 +33,22 @@
 #portal-table tr[data-motion-key]:hover td { background: color-mix(in srgb, var(--bg-surface) 91%, var(--accent-purple)); }
 #portal-table tr[data-motion-key]:hover td:first-child { box-shadow: inset 3px 0 var(--accent-purple); }
 
+.gpa-presets { position: relative; }
+.gpa-preset-ring {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 1;
+  border: 1px solid var(--accent-purple);
+  border-radius: 100px;
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 250ms var(--motion-ease), width 250ms var(--motion-ease), height 250ms var(--motion-ease), opacity 140ms ease;
+}
+.gpa-presets.has-active-preset .gpa-preset-ring { opacity: 1; }
+.gpa-presets.has-active-preset button[aria-pressed="true"] { border-color: transparent; }
+.gpa-progress #gpa-progress-bar { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+.gpa-progress-track { display: block; width: 100%; height: 9px; overflow: hidden; border-radius: 8px; background: var(--border-subtle); }
+#gpa-progress-fill { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--accent-primary); transform-origin: left; }
 @media (prefers-reduced-motion: reduce) {
   :is(.dashboard-actions .portal-button, .chart-point, .chart-point-halo, #portal-table td, .gpa-preset-ring, .gpa-gate-chip,
       .gpa-results, .gpa-warning, .rec-choice-icon, .rec-choice > svg:last-child,

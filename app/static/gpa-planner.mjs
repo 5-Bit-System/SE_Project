@@ -377,6 +377,31 @@ function initPlanner() {
   }).format(number);
 
   let source = null, imported = false, hasVnuValues = false, loadedDigest = null;
+  let previousProjection = '', previousProgress = '';
+  let enteredGpa = false, previousMilestone = 0;
+  const presetGroup = form.querySelector('.gpa-presets');
+  const presetRing = presetGroup.querySelector('.gpa-preset-ring');
+  let progressAnimation;
+
+  function positionPresetRing() {
+    const active = presets.find(preset => preset.getAttribute('aria-pressed') === 'true');
+    presetGroup.classList.toggle('has-active-preset', Boolean(active?.offsetWidth));
+    if (!active?.offsetWidth) return;
+    Object.assign(presetRing.style, {
+      width: `${active.offsetWidth}px`, height: `${active.offsetHeight}px`,
+      transform: `translate(${active.offsetLeft}px, ${active.offsetTop}px)`,
+    });
+  }
+  const presetResize = new ResizeObserver(positionPresetRing);
+  presetResize.observe(presetGroup);
+  presets.forEach(preset => presetResize.observe(preset));
+
+  function animateProgress() {
+    const fill = node('gpa-progress-fill');
+    if (!fill.getClientRects().length) return;
+    progressAnimation?.cancel();
+    progressAnimation = window.workspaceMotion?.animate(fill, [{transform: 'scaleX(0)'}, {transform: 'scaleX(1)'}], {duration: 680});
+  }
   let importRequest = null, sessionKey = null, boundTotal = null, boundProgramName = null;
   let userTouched = false;
   let whatIfAssumptions = {};
@@ -426,6 +451,7 @@ function initPlanner() {
     for (const preset of presets) {
       preset.setAttribute('aria-pressed', String(units(preset.dataset.gpaTarget, 2, 400) === target));
     }
+    positionPresetRing();
     const hasSource = Boolean(currentSource());
     useVnu.disabled = !hasSource || Boolean(importRequest);
     useVnu.classList.toggle('is-ready', hasSource && !importRequest && (!imported || loadedDigest !== source?.snapshot?.digest));
@@ -437,11 +463,15 @@ function initPlanner() {
       const {earned, total, remaining} = progress;
       const bar = node('gpa-progress-bar');
       bar.max = total; bar.value = Math.min(earned, total);
+      node('gpa-progress-fill').style.width = `${bar.position * 100}%`;
       node('gpa-progress-label').textContent = copy(
         'Đã tích lũy ' + earned + '/' + total + ' tín chỉ · còn ' + remaining,
         earned + '/' + total + ' credits earned · ' + remaining + ' remaining',
       );
     }
+    const progressKey = progress ? `${progress.earned}/${progress.total}` : '';
+    if (progressKey && progressKey !== previousProgress) animateProgress();
+    previousProgress = progressKey;
 
     node('gpa-message').closest('.gpa-results').dataset.state = result.state;
     const messages = {
@@ -907,6 +937,8 @@ function initPlanner() {
     inputs.target.value = format(Number(preset.dataset.gpaTarget)); render();
   }));
   document.addEventListener('workspace:gpa-open', () => {
+    positionPresetRing();
+    animateProgress();
     gpaActive = true;
     maybeAutoImport();
   });
