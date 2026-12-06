@@ -321,6 +321,14 @@
   function card(course, state, courseLookup) {
     const node = el('article', undefined, 'course-status-card');
     node.dataset.courseCode = course.code;
+    node.dataset.motionKey = course.code;
+    const prerequisiteCodes = [...new Set((course.prerequisite_clauses || []).flat())];
+    if (state === 'eligible' && prerequisiteCodes.length) {
+      node.dataset.prerequisiteCodes = prerequisiteCodes.join(' ');
+      node.tabIndex = 0;
+      node.setAttribute('role', 'button');
+      node.setAttribute('aria-pressed', 'false');
+    }
     const courseName = window.workspaceI18n.language === 'en' && course.name_en ? course.name_en : course.name;
     node.append(el('span', course.code, 'course-code-name'), el('h4', courseName, 'course-code-name source-course-name'));
     const meta = el('div', undefined, 'course-status-meta');
@@ -411,6 +419,36 @@
       }
       section.append(header, list); columns.append(section);
     });
+    const cards = [...columns.querySelectorAll('.course-status-card')];
+    const allCards = new Map(cards.map(item => [item.dataset.courseCode, item]));
+    let pinned, highlighted = [];
+    const highlight = active => {
+      highlighted.forEach(item => item.classList.remove('is-prerequisite-highlight'));
+      highlighted = (active?.dataset.prerequisiteCodes.split(' ') || [])
+        .map(code => allCards.get(code)).filter(Boolean);
+      highlighted.forEach(item => item.classList.add('is-prerequisite-highlight'));
+    };
+    for (const item of cards) {
+      if (!item.dataset.prerequisiteCodes) continue;
+      item.addEventListener('pointerenter', () => highlight(item));
+      item.addEventListener('pointerleave', () => highlight(pinned));
+      item.addEventListener('focus', () => highlight(item));
+      item.addEventListener('blur', () => highlight(pinned));
+      item.addEventListener('click', () => {
+        pinned?.setAttribute('aria-pressed', 'false');
+        pinned = pinned === item ? null : item;
+        pinned?.setAttribute('aria-pressed', 'true');
+        highlight(pinned);
+        if (!highlighted.some(node => {
+          const box = node.getBoundingClientRect();
+          return box.bottom > 0 && box.top < innerHeight;
+        })) highlighted[0]?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+      });
+      item.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); item.click(); }
+        if (event.key === 'Escape') { pinned?.setAttribute('aria-pressed', 'false'); pinned = null; highlight(null); }
+      });
+    }
     return columns;
   }
 

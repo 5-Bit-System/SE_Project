@@ -53,6 +53,14 @@
 .gpa-results[data-state="unreachable"] { background: color-mix(in srgb, var(--bg-surface) 96%, var(--accent-rose)); }
 .gpa-results[data-state="reachable"] { background: color-mix(in srgb, var(--bg-surface) 96%, var(--accent-emerald)); }
 
+.course-status-card[data-prerequisite-codes] { cursor: pointer; }
+.course-status-card[data-prerequisite-codes]:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -3px; }
+.course-status-card.is-prerequisite-highlight {
+  background: color-mix(in srgb, var(--bg-surface) 83%, var(--accent-purple));
+  box-shadow: inset 3px 0 var(--accent-purple), inset 0 0 0 1px var(--accent-amber);
+  animation: prerequisite-pulse 760ms var(--motion-ease) 2 alternate;
+}
+@keyframes prerequisite-pulse { to { box-shadow: inset 3px 0 var(--accent-purple), inset 0 0 0 2px var(--accent-amber); } }
 @media (prefers-reduced-motion: reduce) {
   :is(.dashboard-actions .portal-button, .chart-point, .chart-point-halo, #portal-table td, .gpa-preset-ring, .gpa-gate-chip,
       .gpa-results, .gpa-warning, .rec-choice-icon, .rec-choice > svg:last-child,
