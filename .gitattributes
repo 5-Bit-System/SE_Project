@@ -114,3 +114,6 @@ tools/run_hus_submission.py -text
 data/hus/qa/20261112/** -text
 data/hus/qa/20261113/** -text
 data/hus/qa/20261114/** -text
+
+# Shell scripts always check out with LF for Linux CD/container compatibility.
+scripts/*.sh text eol=lf
