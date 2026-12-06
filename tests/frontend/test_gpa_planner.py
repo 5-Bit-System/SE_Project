@@ -377,5 +377,14 @@ def test_gpa_improvement_three_states_what_if_and_i18n():
         expect(panel).to_have_attribute("data-state", "reachable")
         expect(page.locator("#gpa-improvement-badge")).to_have_text("Reachable without retakes")
 
+        page.emulate_media(reduced_motion="no-preference")
+        page.get_by_role("button", name="Very good · 3.20").click()
+        expect(page.locator('.ambient-firework')).to_have_count(0)
+        select_m1.select_option('A+')
+        expect(page.locator('.ambient-firework')).to_have_count(0)
+        page.locator('select.gpa-whatif-select[data-course-code="MAT1002"]').select_option('A+')
+        expect(page.locator('.ambient-background')).to_have_attribute('data-celebrating', 'good')
+        expect(page.locator('#gpa-milestone-notice')).to_contain_text('Based on your pinned grades')
+
         assert not errors
         browser.close()
