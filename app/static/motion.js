@@ -297,10 +297,13 @@
           if (length > 0) animate(line, [
             {strokeDasharray: `${length} ${length}`, strokeDashoffset: length},
             {strokeDasharray: `${length} ${length}`, strokeDashoffset: 0}
-          ], {duration: 700});
+          ], {duration: 900});
         });
-        chart.querySelectorAll('.chart-point, .chart-point-label').forEach(point => {
-          animate(point, [{opacity: 0}, {opacity: 1}], {duration: 450, delay: 140, fill: 'backwards'});
+        const points = chart.querySelectorAll('.chart-point'), labels = chart.querySelectorAll('.chart-point-label');
+        points.forEach((point, index) => {
+          const delay = points.length > 1 ? 900 * index / (points.length - 1) : 0;
+          animate(point, [{opacity: 0, scale: '0'}, {opacity: 1, scale: '1.2', offset: .65}, {opacity: 1, scale: '1'}], {duration: 240, delay, fill: 'backwards'});
+          animate(labels[index], [{opacity: 0}, {opacity: 1}], {duration: 220, delay: delay + 240, fill: 'backwards'});
         });
       } else if (id === 'analytics-credits') {
         chart.querySelectorAll('.credit-chart-bar').forEach((bar, index) => {
@@ -312,7 +315,20 @@
       }
     }
   }
-  document.addEventListener('workspace:charts-rendered', animateCharts);
+  let dashboardRevision;
+  function animateDashboard(force = false) {
+    if (document.documentElement.dataset.view !== 'tab-dashboard' || reduced.matches) return;
+    const cards = [...document.querySelectorAll('.analytics-kpi-card')];
+    const revision = JSON.stringify([document.getElementById('analytics-year')?.value, ...cards.map(card => card.textContent)]);
+    if (!force && dashboardRevision === revision) return;
+    dashboardRevision = revision;
+    cards.forEach((card, index) => {
+      const delay = index * 60;
+      reveal(card, 'lift', delay);
+      rollNumber(card.querySelector('.analytics-kpi-value'), {delay, count: index === 3 ? 2 : 1, localized: true});
+    });
+  }
+  document.addEventListener('workspace:charts-rendered', () => { animateCharts(); animateDashboard(); });
   document.addEventListener('workspace:portal-data', event => {
     if (!event.detail) {
       clearTransientFeedback();
