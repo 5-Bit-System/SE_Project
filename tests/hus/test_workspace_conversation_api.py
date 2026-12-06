@@ -626,3 +626,555 @@ def test_program_framework_mismatched_year_returns_no_information_without_llm_ca
     assert "QD3568-2023" in body["reply"]
     assert "2022" in body["reply"]
 
+
+def _cs_mat2400_f3_recent_turns(answerer: HUSAnswerer) -> tuple[list[dict], set[str]]:
+    release_id = answerer.data.release_identity["release_id"]
+    mat2400_f3_chunks = answerer.data.chunks(
+        "f3",
+        major="computer_science",
+        version="QD3568-2023",
+        course_code="MAT2400",
+        allow_generated=True,
+    )
+    assert mat2400_f3_chunks
+    turns = [
+        _turn(
+            question="khung chương trình",
+            reply="Khung chương trình ngành Khoa học máy tính gồm các nhóm kiến thức từ I đến V.",
+            major="computer_science",
+            version="QD3568-2023",
+            release_id=release_id,
+            dataset="f2",
+            course_code=None,
+        ),
+        _turn(
+            question="MAT2400 học những gì?",
+            reply="Học phần MAT2400 giới thiệu kiến thức nền tảng về đại số tuyến tính.",
+            major="computer_science",
+            version="QD3568-2023",
+            release_id=release_id,
+            dataset="f3",
+            course_code="MAT2400",
+            evidence_ids=[mat2400_f3_chunks[0].chunk_id],
+        ),
+    ]
+    return turns, {chunk.chunk_id for chunk in mat2400_f3_chunks}
+
+
+@pytest.mark.parametrize(
+    "followup",
+    [
+        "trả lời chi tiết hơn",
+        "viết thành 3 ý chính cho dễ nhớ",
+        "explain this more simply",
+    ],
+)
+def test_workspace_f2_then_mat2400_f3_continuation_isolates_wire_payload(
+    grounded_workspace, monkeypatch, followup
+):
+    turns, expected_ids = _cs_mat2400_f3_recent_turns(grounded_workspace)
+    captured_wires: list[dict] = []
+
+    def provider(request):
+        wire = json.loads(json.loads(request.content)["messages"][-1]["content"])
+        captured_wires.append(wire)
+        assert wire["active_topic_anchor"] == {
+            "mode": "continue_latest_turn",
+            "dataset": "f3",
+            "course_code": "MAT2400",
+        }
+        history = wire["conversation_history"]
+        assert len(history) == 1
+        assert history[0]["is_latest"] is True
+        assert history[0]["question"] == turns[1]["question"]
+        assert wire["f2_program"] is None
+        assert [row["course_code"] for row in wire["f2_candidate_courses"]] == ["MAT2400"]
+        retrieved = wire["retrieved_chunks"]
+        assert retrieved
+        assert all(c["dataset"] == "f3" and c.get("course_code") == "MAT2400" for c in retrieved)
+        return httpx.Response(200, json=completion({
+            "kind": "grounded_rag_v1",
+            "decision": "answered",
+            "dataset": "f3",
+            "condition_audit": {"has_unverified_condition_or_negation": False, "note": ""},
+            "used_chunk_ids": [retrieved[0]["chunk_id"]],
+            "active_course_code": "MAT2400",
+            "reply_vi": "Học phần MAT2400 được trình bày rõ ràng hơn theo hồ sơ tham khảo đã lưu.",
+        }))
+
+    calls = transport(monkeypatch, provider)
+    with closing(TestClient(app)) as client:
+        resp = client.post(
+            "/hus/chat",
+            json=_base_payload(
+                question=followup,
+                major="computer_science",
+                version="QD3568-2023",
+                allow_generated_reference=True,
+                allow_llm_rewrite=True,
+                recent_turns=turns,
+            ),
+        )
+    assert resp.status_code == 200
+    assert len(calls) == 1 and len(captured_wires) == 1
+    answer = resp.json()["hus_answer"]
+    assert answer["status"] == "answered"
+    assert answer["dataset"] == "f3"
+    assert answer["citations"]
+    assert all(c["dataset"] == "f3" for c in answer["citations"])
+    assert any(c["metadata"].get("chunk_id") in expected_ids for c in answer["citations"])
+
+
+def test_workspace_f2_program_continuation_isolates_program_context(grounded_workspace, monkeypatch):
+    release_id = grounded_workspace.data.release_identity["release_id"]
+    mat2400_f3_chunks = grounded_workspace.data.chunks(
+        "f3",
+        major="computer_science",
+        version="QD3568-2023",
+        course_code="MAT2400",
+        allow_generated=True,
+    )
+    assert mat2400_f3_chunks
+    turns = [
+        _turn(
+            question="MAT2400 học những gì?",
+            reply="Học phần MAT2400 giới thiệu kiến thức nền tảng về đại số tuyến tính.",
+            major="computer_science",
+            version="QD3568-2023",
+            release_id=release_id,
+            dataset="f3",
+            course_code="MAT2400",
+            evidence_ids=[mat2400_f3_chunks[0].chunk_id],
+        ),
+        _turn(
+            question="khung chương trình",
+            reply="Khung chương trình gồm các khối kiến thức bắt buộc và tự chọn.",
+            major="computer_science",
+            version="QD3568-2023",
+            release_id=release_id,
+            dataset="f2",
+            course_code=None,
+        ),
+    ]
+
+    def provider(request):
+        wire = json.loads(json.loads(request.content)["messages"][-1]["content"])
+        assert wire["active_topic_anchor"] == {
+            "mode": "continue_latest_turn",
+            "dataset": "f2",
+            "course_code": None,
+        }
+        assert wire["f2_program"] is not None
+        assert wire["f2_candidate_courses"] == []
+        assert all(c["dataset"] not in {"f1", "f3"} for c in wire["retrieved_chunks"])
+        assert len(wire["conversation_history"]) == 1
+        assert wire["conversation_history"][0]["is_latest"] is True
+        return httpx.Response(200, json=completion({
+            "kind": "grounded_rag_v1",
+            "decision": "answered",
+            "dataset": "f2",
+            "condition_audit": {"has_unverified_condition_or_negation": False, "note": ""},
+            "used_f2_fields": ["program_groups"],
+            "f2_presentation": {"style": "detailed", "group_keys": None},
+            "reply_vi": None,
+        }))
+
+    calls = transport(monkeypatch, provider)
+    with closing(TestClient(app)) as client:
+        resp = client.post(
+            "/hus/chat",
+            json=_base_payload(
+                question="chia theo nhóm bắt buộc và tự chọn dễ nhìn hơn",
+                major="computer_science",
+                version="QD3568-2023",
+                allow_generated_reference=True,
+                allow_llm_rewrite=True,
+                recent_turns=turns,
+            ),
+        )
+    assert resp.status_code == 200
+    assert len(calls) == 1
+    answer = resp.json()["hus_answer"]
+    assert answer["status"] == "answered"
+    assert answer["dataset"] == "f2"
+    assert answer["facts"]["field"] == "program_groups"
+    assert answer["citations"]
+
+
+def test_workspace_f1_continuation_rehydrates_f1_and_isolates_context(grounded_workspace, monkeypatch):
+    release_id = grounded_workspace.data.release_identity["release_id"]
+    f1_careers = next(
+        c
+        for c in grounded_workspace.data.chunks("f1", major="computer_science", field="careers")
+        if c.metadata.get("review_status") in {"include", "include_markdown"}
+    )
+    turns = [
+        _turn(
+            question="khung chương trình",
+            reply="Khung chương trình gồm các khối kiến thức từ nhóm I đến nhóm V.",
+            major="computer_science",
+            version="QD3568-2023",
+            release_id=release_id,
+            dataset="f2",
+            course_code=None,
+        ),
+        _turn(
+            question="Học ngành Khoa học máy tính ra trường làm nghề gì?",
+            reply="Sinh viên tốt nghiệp có nhiều cơ hội việc làm trong lĩnh vực công nghệ thông tin.",
+            major="computer_science",
+            version="QD3568-2023",
+            release_id=release_id,
+            dataset="f1",
+            course_code=None,
+            evidence_ids=[f1_careers.chunk_id],
+        ),
+    ]
+
+    def provider(request):
+        wire = json.loads(json.loads(request.content)["messages"][-1]["content"])
+        assert wire["active_topic_anchor"] == {
+            "mode": "continue_latest_turn",
+            "dataset": "f1",
+            "course_code": None,
+        }
+        assert wire["f2_program"] is None
+        assert wire["f2_candidate_courses"] == []
+        assert all(c["dataset"] != "f3" for c in wire["retrieved_chunks"])
+        f1_entries = [c for c in wire["retrieved_chunks"] if c["dataset"] == "f1"]
+        assert f1_entries
+        assert len(wire["conversation_history"]) == 1
+        assert wire["conversation_history"][0]["is_latest"] is True
+        return httpx.Response(200, json=completion({
+            "kind": "grounded_rag_v1",
+            "decision": "answered",
+            "dataset": "f1",
+            "condition_audit": {"has_unverified_condition_or_negation": False, "note": ""},
+            "used_chunk_ids": [f1_entries[0]["chunk_id"]],
+            "reply_vi": f1_entries[0]["quote"],
+        }))
+
+    calls = transport(monkeypatch, provider)
+    with closing(TestClient(app)) as client:
+        resp = client.post(
+            "/hus/chat",
+            json=_base_payload(
+                question="viết ngắn lại thành 3 gạch đầu dòng",
+                major="computer_science",
+                version="QD3568-2023",
+                allow_generated_reference=True,
+                allow_llm_rewrite=True,
+                recent_turns=turns,
+            ),
+        )
+    assert resp.status_code == 200
+    assert len(calls) == 1
+    answer = resp.json()["hus_answer"]
+    assert answer["status"] == "answered"
+    assert answer["dataset"] == "f1"
+    assert answer["citations"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "quay lại khung chương trình đào tạo",
+        "MAT3507 có mấy tín chỉ?",
+        "ngành Khoa học dữ liệu có gì?",
+        "nội dung môn Giải tích",
+    ],
+)
+def test_workspace_topic_shifts_after_mat2400_f3_do_not_anchor_mat2400(
+    grounded_workspace, monkeypatch, question
+):
+    turns, _ = _cs_mat2400_f3_recent_turns(grounded_workspace)
+
+    def provider(request):
+        wire = json.loads(json.loads(request.content)["messages"][-1]["content"])
+        assert "active_topic_anchor" not in wire
+        return httpx.Response(200, json=completion({
+            "kind": "grounded_rag_v1",
+            "decision": "needs_clarification",
+            "dataset": None,
+            "condition_audit": {"has_unverified_condition_or_negation": False, "note": ""},
+            "reply_vi": "Vui lòng nêu rõ hơn yêu cầu tra cứu của bạn.",
+        }))
+
+    transport(monkeypatch, provider)
+    with closing(TestClient(app)) as client:
+        resp = client.post(
+            "/hus/chat",
+            json=_base_payload(
+                question=question,
+                major="computer_science",
+                version="QD3568-2023",
+                allow_generated_reference=True,
+                allow_llm_rewrite=True,
+                recent_turns=turns,
+            ),
+        )
+    assert resp.status_code == 200
+
+
+def test_workspace_f3_continuation_without_consent_never_leaks_f3_chunks(grounded_workspace, monkeypatch):
+    turns, _ = _cs_mat2400_f3_recent_turns(grounded_workspace)
+
+    def provider(request):
+        wire = json.loads(json.loads(request.content)["messages"][-1]["content"])
+        assert all(c["dataset"] != "f3" for c in wire["retrieved_chunks"])
+        return httpx.Response(200, json=completion({
+            "kind": "grounded_rag_v1",
+            "decision": "permission_required",
+            "dataset": "f3",
+            "condition_audit": {"has_unverified_condition_or_negation": False, "note": ""},
+            "reply_vi": "Vui lòng bật quyền kiến thức AI tham khảo để xem nội dung chi tiết môn học.",
+        }))
+
+    transport(monkeypatch, provider)
+    with closing(TestClient(app)) as client:
+        resp = client.post(
+            "/hus/chat",
+            json=_base_payload(
+                question="trả lời chi tiết hơn",
+                major="computer_science",
+                version="QD3568-2023",
+                allow_generated_reference=False,
+                allow_llm_rewrite=True,
+                recent_turns=turns,
+            ),
+        )
+    assert resp.status_code == 200
+    answer = resp.json()["hus_answer"]
+    assert all(c["dataset"] != "f3" for c in answer["citations"])
+
+
+def test_workspace_progressive_four_turn_program_framework_flow(grounded_workspace, monkeypatch):
+    release_id = grounded_workspace.data.release_identity["release_id"]
+    major = "computer_science"
+    version = "QD3568-2023"
+
+    def provider(request):
+        wire = json.loads(json.loads(request.content)["messages"][-1]["content"])
+        payload = {
+            "kind": "grounded_rag_v1",
+            "decision": "answered",
+            "dataset": "f2",
+            "condition_audit": {"has_unverified_condition_or_negation": False, "note": ""},
+            "used_f2_fields": ["program_groups"],
+            "reply_vi": None,
+        }
+        if wire.get("conversation_history"):
+            payload["f2_presentation"] = {"style": "detailed"}
+        return httpx.Response(200, json=completion(payload))
+
+    calls = transport(monkeypatch, provider)
+    with closing(TestClient(app)) as client:
+        # Turn 1: overview
+        r1 = client.post(
+            "/hus/chat",
+            json=_base_payload(
+                question="tôi muốn biết về khung chương trình",
+                major=major,
+                version=version,
+                allow_llm_rewrite=True,
+            ),
+        )
+        assert r1.status_code == 200
+        body1 = r1.json()
+        assert body1["hus_answer"]["status"] == "answered"
+        assert body1["hus_answer"]["facts"]["field"] == "program_groups"
+        assert "### Khung chương trình —" not in body1["reply"]
+        turn1_calls = len(calls)
+
+        t1 = _turn(
+            question="tôi muốn biết về khung chương trình",
+            reply=body1["reply"][:1000],
+            major=major,
+            version=version,
+            release_id=release_id,
+            dataset="f2",
+            course_code=None,
+        )
+
+        # Turn 2: overview -> detailed
+        r2 = client.post(
+            "/hus/chat",
+            json=_base_payload(
+                question="trả lời chi tiết hơn đi",
+                major=major,
+                version=version,
+                allow_llm_rewrite=True,
+                recent_turns=[t1],
+            ),
+        )
+        assert r2.status_code == 200
+        assert len(calls) == turn1_calls + 1
+        body2 = r2.json()
+        assert "### Khung chương trình —" in body2["reply"]
+        assert "Số học phần trong nhóm:" in body2["reply"]
+        assert body2["hus_answer"]["facts"]["presentation_style"] == "detailed"
+
+        t2 = _turn(
+            question="trả lời chi tiết hơn đi",
+            reply=body2["reply"][:1000],
+            major=major,
+            version=version,
+            release_id=release_id,
+            dataset="f2",
+            course_code=None,
+        )
+
+        # Turn 3: detailed -> promoted to full
+        r3 = client.post(
+            "/hus/chat",
+            json=_base_payload(
+                question="trả lời chi tiết hơn nữa",
+                major=major,
+                version=version,
+                allow_llm_rewrite=True,
+                recent_turns=[t1, t2],
+            ),
+        )
+        assert r3.status_code == 200
+        assert len(calls) == turn1_calls + 2
+        body3 = r3.json()
+        assert "### Khung chương trình (Chi tiết đầy đủ) —" in body3["reply"]
+        assert body3["hus_answer"]["facts"]["presentation_style"] == "full"
+
+        t3 = _turn(
+            question="trả lời chi tiết hơn nữa",
+            reply=body3["reply"][:1000],
+            major=major,
+            version=version,
+            release_id=release_id,
+            dataset="f2",
+            course_code=None,
+        )
+
+        # Turn 4: full -> promoted to ceiling
+        r4 = client.post(
+            "/hus/chat",
+            json=_base_payload(
+                question="chi tiết nữa được không",
+                major=major,
+                version=version,
+                allow_llm_rewrite=True,
+                recent_turns=[t2, t3],
+            ),
+        )
+        assert r4.status_code == 200
+        assert len(calls) == turn1_calls + 3
+        body4 = r4.json()
+        assert "Đã hiển thị toàn bộ dữ kiện chi tiết nhất" in body4["reply"]
+        assert body4["hus_answer"]["facts"]["presentation_style"] == "ceiling"
+        assert body4["hus_answer"]["facts"].get("detail_ceiling_reached") is True
+
+
+def test_workspace_prerequisite_multiturn_resolution_and_followup(grounded_workspace, monkeypatch):
+    release_id = grounded_workspace.data.release_identity["release_id"]
+    major = "computer_science"
+    version = "QD3568-2023"
+    captured_wires: list[dict] = []
+
+    def provider(request):
+        wire = json.loads(json.loads(request.content)["messages"][-1]["content"])
+        captured_wires.append(wire)
+        question = wire["question"].lower()
+        if "giải tích 3" in question:
+            selected = {
+                "f2_course_fields": {"MAT2503": ["prerequisites"]},
+                "active_course_code": "MAT2503",
+            }
+        elif "tiên quyết" in question:
+            assert any(row["course_code"] == "MAT2502" for row in wire["f2_candidate_courses"])
+            assert "MAT2502" in wire.get("related_course_codes", [])
+            selected = {
+                "f2_course_fields": {"MAT2502": ["name"]},
+                "active_course_code": "MAT2502",
+            }
+        else:
+            selected = {
+                "f2_course_fields": {"MAT2502": ["credits"]},
+                "active_course_code": "MAT2502",
+            }
+        return httpx.Response(200, json=completion({
+            "kind": "grounded_rag_v1",
+            "decision": "answered",
+            "dataset": "f2",
+            "condition_audit": {"has_unverified_condition_or_negation": False, "note": ""},
+            "reply_vi": None,
+            **selected,
+        }))
+
+    calls = transport(monkeypatch, provider)
+    with closing(TestClient(app)) as client:
+        # Turn 1: prerequisites for Giải tích 3 (MAT2503) -> resolves MAT2502 with 2 PDF citations.
+        q1 = "cho tôi biết muốn học giải tích 3 thì phải học môn gì"
+        r1 = client.post(
+            "/hus/chat",
+            json=_base_payload(
+                question=q1,
+                major=major,
+                version=version,
+                allow_llm_rewrite=True,
+            ),
+        )
+        assert r1.status_code == 200
+        body1 = r1.json()
+        assert "- MAT2502 — Giải tích 2 [2]" in body1["reply"]
+        assert len(body1["hus_answer"]["citations"]) == 2
+        assert all(c["evidence_kind"] == "pdf" for c in body1["hus_answer"]["citations"])
+        assert body1["hus_answer"]["facts"]["course_code"] == "MAT2503"
+
+        t1 = _turn(
+            question=q1,
+            reply=body1["reply"][:1000],
+            major=major,
+            version=version,
+            release_id=release_id,
+            dataset="f2",
+            course_code="MAT2503",
+        )
+
+        # Turn 2: follow-up asking what the prerequisite code is -> resolves MAT2502 name.
+        q2 = "cái mã tiên quyết đấy là môn gì"
+        r2 = client.post(
+            "/hus/chat",
+            json=_base_payload(
+                question=q2,
+                major=major,
+                version=version,
+                allow_llm_rewrite=True,
+                recent_turns=[t1],
+            ),
+        )
+        assert r2.status_code == 200
+        body2 = r2.json()
+        assert "MAT2502 — Giải tích 2" in body2["reply"]
+        assert "Mỗi lượt hỏi một loại thông tin" not in body2["reply"]
+
+        t2 = _turn(
+            question=q2,
+            reply=body2["reply"][:1000],
+            major=major,
+            version=version,
+            release_id=release_id,
+            dataset="f2",
+            course_code="MAT2502",
+        )
+
+        # Turn 3: follow-up asking credits for that course -> returns MAT2502 credits (4).
+        r3 = client.post(
+            "/hus/chat",
+            json=_base_payload(
+                question="môn đó mấy tín chỉ?",
+                major=major,
+                version=version,
+                allow_llm_rewrite=True,
+                recent_turns=[t1, t2],
+            ),
+        )
+        assert r3.status_code == 200
+        body3 = r3.json()
+        assert "Số tín chỉ: 4" in body3["reply"]
+
+    assert len(calls) == 3 and len(captured_wires) == 3

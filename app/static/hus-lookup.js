@@ -99,7 +99,16 @@
       tagName: tag.toUpperCase(),
       className: className || '',
       innerHTML: '',
+      attributes: {},
       children: [],
+      setAttribute(name, value) {
+        this.attributes[name] = String(value);
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(this.attributes, name)
+          ? this.attributes[name]
+          : null;
+      },
       appendChild(child) {
         this.children.push(child);
         return child;
@@ -120,6 +129,29 @@
     let currentPara = null;
     let activeGroupEl = null;
     let activeGroupDetailsEl = null;
+    let activeOrderedList = null;
+    let activeOrderedItem = null;
+    let activeNestedList = null;
+    let nestedBaseIndent = 0;
+    let olHasChildBullets = false;
+    let pendingBlankLine = false;
+
+    function resetOrderedState() {
+      activeOrderedList = null;
+      activeOrderedItem = null;
+      activeNestedList = null;
+      nestedBaseIndent = 0;
+      olHasChildBullets = false;
+    }
+
+    function hasFollowingOrderedItem(fromIndex) {
+      for (let j = fromIndex + 1; j < lines.length; j++) {
+        const nextTrimmed = lines[j].trim();
+        if (!nextTrimmed || /^[-*]\s+/.test(nextTrimmed)) continue;
+        return /^\d+\.\s+/.test(nextTrimmed);
+      }
+      return false;
+    }
 
     function ensureGroupDetails() {
       if (!activeGroupDetailsEl && activeGroupEl) {
@@ -136,9 +168,11 @@
       if (!trimmed) {
         currentList = null;
         currentPara = null;
+        pendingBlankLine = true;
         if (inCourseCard && cardHasList) {
           inCourseCard = false;
           courseCardEl = null;
+          resetOrderedState();
         }
         continue;
       }
@@ -149,6 +183,8 @@
         currentPara = null;
         activeGroupEl = null;
         activeGroupDetailsEl = null;
+        resetOrderedState();
+        pendingBlankLine = false;
         const level = headingMatch[1].length;
         const headingText = headingMatch[2].trim();
         const isCourseCardHeading = /(?:Phần\s*\d+\s*[:.-]?\s*)?Thông tin (?:học phần|môn học)/i.test(headingText);
@@ -178,6 +214,8 @@
         inCourseCard = false;
         courseCardEl = null;
         cardHasList = false;
+        resetOrderedState();
+        pendingBlankLine = false;
         const key = groupMatch[1].trim();
         const title = groupMatch[2].trim();
         const dotCount = (key.match(/\./g) || []).length;
@@ -199,6 +237,8 @@
         if (/^(?:Tín chỉ tối thiểu nếu chọn|Tín chỉ được liệt kê|Số tín chỉ)\s*:/i.test(trimmed)) {
           currentList = null;
           currentPara = null;
+          resetOrderedState();
+          pendingBlankLine = false;
           const detailsEl = ensureGroupDetails();
           const metaEl = createElement('div', 'rag-group-meta');
           const rawSegments = trimmed.split(/\.\s+(?=[^.:]+:)/);
@@ -231,6 +271,8 @@
         if (/^Ghi chú nguồn\s*:/i.test(trimmed)) {
           currentList = null;
           currentPara = null;
+          resetOrderedState();
+          pendingBlankLine = false;
           const detailsEl = ensureGroupDetails();
           const noteEl = createElement('div', 'rag-group-note');
           noteEl.innerHTML = formatInlineMarkdown(trimmed);
@@ -248,8 +290,31 @@
 
       const listMatch = /^[-*]\s+(.*)$/.exec(trimmed);
       if (listMatch) {
-        currentPara = null;
         const itemContent = listMatch[1].trim();
+        const shouldNestInOrdered = Boolean(
+          activeOrderedList &&
+          activeOrderedItem &&
+          (listLevel > 0 || !pendingBlankLine || olHasChildBullets || hasFollowingOrderedItem(i))
+        );
+        if (shouldNestInOrdered) {
+          currentPara = null;
+          if (!activeNestedList) {
+            activeNestedList = createElement('ul', 'rag-content-list rag-nested-list');
+            nestedBaseIndent = indent;
+            activeOrderedItem.appendChild(activeNestedList);
+          }
+          const relIndent = Math.max(0, indent - nestedBaseIndent);
+          const relLevel = relIndent >= 4 ? 2 : relIndent >= 2 ? 1 : 0;
+          const li = createElement('li', relLevel > 0 ? 'rag-list-indent-' + relLevel : undefined);
+          li.innerHTML = formatInlineMarkdown(itemContent);
+          activeNestedList.appendChild(li);
+          olHasChildBullets = true;
+          pendingBlankLine = false;
+          continue;
+        }
+        resetOrderedState();
+        pendingBlankLine = false;
+        currentPara = null;
         if (inCourseCard && courseCardEl) {
           cardHasList = true;
           if (!currentList || currentList.className !== 'rag-course-card-list') {
@@ -268,21 +333,31 @@
         continue;
       }
 
-      const orderedMatch = /^\d+\.\s+(.*)$/.exec(trimmed);
+      const orderedMatch = /^(\d+)\.\s+(.*)$/.exec(trimmed);
       if (orderedMatch) {
+        const orderedNum = parseInt(orderedMatch[1], 10);
+        const itemContent = orderedMatch[2].trim();
         currentPara = null;
-        const itemContent = orderedMatch[1].trim();
+        pendingBlankLine = false;
         if (inCourseCard && courseCardEl) {
           cardHasList = true;
         }
         const listTarget = (inCourseCard && courseCardEl) ? courseCardEl : container;
-        if (!currentList || currentList.className !== 'rag-ordered-list') {
-          currentList = createElement('ol', 'rag-ordered-list');
-          listTarget.appendChild(currentList);
+        if (!activeOrderedList) {
+          activeOrderedList = createElement('ol', 'rag-ordered-list');
+          if (orderedNum !== 1) {
+            activeOrderedList.setAttribute('start', String(orderedNum));
+          }
+          listTarget.appendChild(activeOrderedList);
+          olHasChildBullets = false;
         }
+        currentList = activeOrderedList;
         const li = createElement('li', listLevel > 0 ? 'rag-list-indent-' + listLevel : undefined);
         li.innerHTML = formatInlineMarkdown(itemContent);
-        currentList.appendChild(li);
+        activeOrderedList.appendChild(li);
+        activeOrderedItem = li;
+        activeNestedList = null;
+        nestedBaseIndent = 0;
         continue;
       }
 
@@ -292,6 +367,8 @@
         courseCardEl = null;
       }
 
+      resetOrderedState();
+      pendingBlankLine = false;
       currentList = null;
       const target = (inCourseCard && courseCardEl) ? courseCardEl : container;
       if (!currentPara) {
@@ -389,7 +466,12 @@
   }
 
   function citedCourseCode(citations) {
-    const codes = new Set((citations || []).map(item => strictCourseCode(item?.metadata?.course_code)).filter(Boolean));
+    const codes = new Set(
+      (citations || [])
+        .filter(item => item?.metadata?.citation_role !== 'prerequisite_reference')
+        .map(item => strictCourseCode(item?.metadata?.course_code))
+        .filter(Boolean)
+    );
     return codes.size === 1 ? codes.values().next().value : null;
   }
 
@@ -417,7 +499,9 @@
       facts.course_code,
       ...(Array.isArray(facts.used_course_codes) ? facts.used_course_codes : []),
       ...Object.keys(facts.course_values || {}),
-      ...(answer.citations || []).map(item => item?.metadata?.course_code),
+      ...(answer.citations || [])
+        .filter(item => item?.metadata?.citation_role !== 'prerequisite_reference')
+        .map(item => item?.metadata?.course_code),
     ].map(strictCourseCode).filter(Boolean));
     return codes.size === 1 ? codes.values().next().value : null;
   }
@@ -633,6 +717,8 @@
       displayReply,
       isFollowUpCourseQuery,
       extractCourseCode,
+      citedCourseCode,
+      confirmedCourse,
       deriveSessionTitle,
       generateSessionId,
       extractEvidenceIds,

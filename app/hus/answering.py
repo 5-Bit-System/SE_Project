@@ -911,6 +911,18 @@ class HUSAnswerer:
                         "not_listed": f"Dòng điều kiện của {code} không ghi {related_code}.",
                         "unknown": f"Chưa đủ căn cứ xác định quan hệ của {related_code} với {code}."}
                 rendered = lead[relation] + "\n" + rendered
+            prereq_codes = list(dict.fromkeys(
+                token.upper() for v in values["prerequisites"] if v
+                for token in _tokens(v) if COURSE_CODE.fullmatch(token) and token.upper() != code
+            ))
+            if prereq_codes:
+                rendered += "\n\nHọc phần tương ứng trong chương trình đang chọn:\n" + "\n".join(
+                    f"- {pcode} — {resolved.course['course_name']}"
+                    if (resolved := self.data.get_f2_course(pcode, major=request.major, version=request.version)) is not None
+                    and resolved.course_code == pcode
+                    else f"- {pcode} — chưa có trong danh mục ngành/phiên bản đang chọn"
+                    for pcode in prereq_codes
+                )
         elif field == "course_info":
             rendered = f"Tên: {value['course_name']}; số tín chỉ: {value['credits']}"
         elif field == "hours":

@@ -715,6 +715,7 @@ def test_recent_turns_cap_and_fresh_f3_hits_rank_ahead(answerer: HUSAnswerer) ->
 
 def test_grounded_rag_system_includes_latest_recency_and_f2_program_framework_guidance() -> None:
     assert '"is_latest": true' in GROUNDED_RAG_SYSTEM
+    assert "active_topic_anchor" in GROUNDED_RAG_SYSTEM
     assert "trả lời dài hơn" in GROUNDED_RAG_SYSTEM
     assert "needs_clarification" in GROUNDED_RAG_SYSTEM
     assert "khung chương trình" in GROUNDED_RAG_SYSTEM
@@ -771,9 +772,15 @@ def test_multi_turn_f2_then_f3_elaboration_defaults_to_latest_f3_course(answerer
     def fake_reply(messages):
         payload = json.loads(messages[1]["content"])
         history = payload["conversation_history"]
-        assert len(history) == 2
-        assert history[0]["is_latest"] is False
-        assert history[1]["is_latest"] is True
+        assert len(history) == 1
+        assert history[0]["is_latest"] is True
+        assert payload["f2_program"] is None
+        assert payload["active_topic_anchor"] == {
+            "mode": "continue_latest_turn",
+            "dataset": "f3",
+            "course_code": gt3_code,
+        }
+        assert [row["course_code"] for row in payload["f2_candidate_courses"]] == [gt3_code]
         retrieved = payload["retrieved_chunks"]
         assert all(chunk["dataset"] != "f1" for chunk in retrieved)
         gt3_entries = [
@@ -805,3 +812,546 @@ def test_multi_turn_f2_then_f3_elaboration_defaults_to_latest_f3_course(answerer
     assert any(citation.metadata.get("chunk_id") in expected_ids for citation in result.hus_answer.citations)
 
 
+def _mat2400_f3_turns(answerer: HUSAnswerer):
+    release_id = answerer.data.release_identity["release_id"]
+    mat2400_f3_chunks = answerer.data.chunks(
+        "f3",
+        major="computer_science",
+        version="QD3568-2023",
+        course_code="MAT2400",
+        allow_generated=True,
+    )
+    assert mat2400_f3_chunks
+    turn1 = _turn(
+        question="khung chương trình",
+        reply="Khung chương trình ngành Khoa học máy tính gồm các khối kiến thức từ nhóm I đến nhóm V.",
+        major="computer_science",
+        version="QD3568-2023",
+        release_id=release_id,
+        dataset="f2",
+    )
+    turn2 = _turn(
+        question="MAT2400 học những gì?",
+        reply="Học phần MAT2400 (Đại số tuyến tính) giới thiệu các kiến thức nền tảng về ma trận và không gian vectơ.",
+        major="computer_science",
+        version="QD3568-2023",
+        release_id=release_id,
+        dataset="f3",
+        course_code="MAT2400",
+        evidence_ids=[mat2400_f3_chunks[0].chunk_id],
+    )
+    return (turn1, turn2), mat2400_f3_chunks
+
+
+def test_f2_program_then_mat2400_f3_then_more_detailed_isolates_mat2400(answerer: HUSAnswerer) -> None:
+    turns, mat2400_f3_chunks = _mat2400_f3_turns(answerer)
+    req = HUSQuestion(
+        question="trả lời chi tiết hơn",
+        major="computer_science",
+        version="QD3568-2023",
+        allow_generated_reference=True,
+    )
+
+    def fake_reply(messages):
+        payload = json.loads(messages[1]["content"])
+        history = payload["conversation_history"]
+        assert len(history) == 1
+        assert history[0]["is_latest"] is True
+        assert history[0]["question"] == turns[1].question
+        assert payload["f2_program"] is None
+        assert [row["course_code"] for row in payload["f2_candidate_courses"]] == ["MAT2400"]
+        assert payload["active_topic_anchor"] == {
+            "mode": "continue_latest_turn",
+            "dataset": "f3",
+            "course_code": "MAT2400",
+        }
+        retrieved = payload["retrieved_chunks"]
+        assert retrieved
+        assert all(chunk["dataset"] == "f3" and chunk.get("course_code") == "MAT2400" for chunk in retrieved)
+        return _wire_json({
+            "decision": "answered",
+            "dataset": "f3",
+            "used_chunk_ids": [retrieved[0]["chunk_id"]],
+            "active_course_code": "MAT2400",
+            "reply_vi": "Học phần MAT2400 trình bày chi tiết hơn các chủ đề trọng tâm theo hồ sơ tham khảo đã lưu.",
+        })
+
+    client = _StubClient(fake_reply)
+    result = grounded_rag_reply(req, answerer, client, recent_turns=turns)
+
+    assert len(client.calls) == 1
+    assert result.hus_answer is not None
+    assert result.hus_answer.status == "answered"
+    assert result.hus_answer.dataset == "f3"
+    assert result.hus_answer.citations
+    expected_ids = {chunk.chunk_id for chunk in mat2400_f3_chunks}
+    assert any(c.metadata.get("chunk_id") in expected_ids for c in result.hus_answer.citations)
+
+
+@pytest.mark.parametrize(
+    "followup",
+    [
+        "viết thành 3 ý chính cho dễ nhớ",
+        "giải thích như cho sinh viên năm nhất",
+        "nói sâu hơn phần ứng dụng",
+        "explain this more simply",
+    ],
+)
+def test_unseen_natural_continuations_preserve_mat2400_f3_topic_isolation(
+    answerer: HUSAnswerer,
+    followup: str,
+) -> None:
+    turns, _ = _mat2400_f3_turns(answerer)
+    req = HUSQuestion(
+        question=followup,
+        major="computer_science",
+        version="QD3568-2023",
+        allow_generated_reference=True,
+    )
+    ctx = build_grounded_context(req, answerer, recent_turns=turns)
+    payload = ctx.wire_payload
+
+    assert payload["active_topic_anchor"] == {
+        "mode": "continue_latest_turn",
+        "dataset": "f3",
+        "course_code": "MAT2400",
+    }
+    history = payload["conversation_history"]
+    assert len(history) == 1
+    assert history[0]["is_latest"] is True
+    assert history[0]["question"] == turns[1].question
+    assert payload["f2_program"] is None
+    assert [row["course_code"] for row in payload["f2_candidate_courses"]] == ["MAT2400"]
+    retrieved = payload["retrieved_chunks"]
+    assert retrieved
+    assert all(chunk["dataset"] == "f3" and chunk.get("course_code") == "MAT2400" for chunk in retrieved)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "quay lại khung chương trình đào tạo",
+        "MAT3507 có mấy tín chỉ?",
+        "ngành Khoa học dữ liệu có gì?",
+        "nội dung môn Giải tích",
+        "học phí ngành này bao nhiêu?",
+    ],
+)
+def test_topic_shift_questions_after_mat2400_f3_do_not_set_active_topic_anchor(
+    answerer: HUSAnswerer,
+    question: str,
+) -> None:
+    turns, _ = _mat2400_f3_turns(answerer)
+    req = HUSQuestion(
+        question=question,
+        major="computer_science",
+        version="QD3568-2023",
+        allow_generated_reference=True,
+    )
+    ctx = build_grounded_context(req, answerer, recent_turns=turns)
+    assert "active_topic_anchor" not in ctx.wire_payload
+
+
+def test_f3_continuation_without_consent_does_not_leak_f3_chunks_and_flags_locked_course(
+    answerer: HUSAnswerer,
+) -> None:
+    turns, _ = _mat2400_f3_turns(answerer)
+    req = HUSQuestion(
+        question="trả lời chi tiết hơn",
+        major="computer_science",
+        version="QD3568-2023",
+        allow_generated_reference=False,
+    )
+    ctx = build_grounded_context(req, answerer, recent_turns=turns)
+    payload = ctx.wire_payload
+
+    assert all(chunk["dataset"] != "f3" for chunk in payload["retrieved_chunks"])
+    assert "active_topic_anchor" not in payload
+    assert "MAT2400" not in payload.get("f3_consent_state", {}).get("locked_courses_with_ai_profile", [])
+
+    req_explicit = HUSQuestion(
+        question="nội dung môn đó",
+        major="computer_science",
+        version="QD3568-2023",
+        allow_generated_reference=False,
+    )
+    ctx_explicit = build_grounded_context(req_explicit, answerer, active_course_code="MAT2400", recent_turns=turns)
+    payload_explicit = ctx_explicit.wire_payload
+    assert all(chunk["dataset"] != "f3" for chunk in payload_explicit["retrieved_chunks"])
+    assert "MAT2400" in payload_explicit.get("f3_consent_state", {}).get("locked_courses_with_ai_profile", [])
+
+
+def test_f2_program_continuation_isolates_program_context(answerer: HUSAnswerer) -> None:
+    release_id = answerer.data.release_identity["release_id"]
+    mat2400_f3_chunks = answerer.data.chunks(
+        "f3",
+        major="computer_science",
+        version="QD3568-2023",
+        course_code="MAT2400",
+        allow_generated=True,
+    )
+    assert mat2400_f3_chunks
+    turn1 = _turn(
+        question="MAT2400 học những gì?",
+        reply="Học phần MAT2400 giới thiệu kiến thức nền tảng về đại số tuyến tính.",
+        major="computer_science",
+        version="QD3568-2023",
+        release_id=release_id,
+        dataset="f3",
+        course_code="MAT2400",
+        evidence_ids=[mat2400_f3_chunks[0].chunk_id],
+    )
+    turn2 = _turn(
+        question="khung chương trình",
+        reply="Khung chương trình gồm các khối kiến thức bắt buộc và tự chọn từ nhóm I đến nhóm V.",
+        major="computer_science",
+        version="QD3568-2023",
+        release_id=release_id,
+        dataset="f2",
+    )
+    req = HUSQuestion(
+        question="chia theo nhóm bắt buộc và tự chọn dễ nhìn hơn",
+        major="computer_science",
+        version="QD3568-2023",
+        allow_generated_reference=True,
+    )
+    ctx = build_grounded_context(req, answerer, recent_turns=(turn1, turn2))
+    payload = ctx.wire_payload
+
+    assert payload["active_topic_anchor"] == {
+        "mode": "continue_latest_turn",
+        "dataset": "f2",
+        "course_code": None,
+    }
+    assert payload["f2_program"] is not None
+    assert payload["f2_candidate_courses"] == []
+    assert all(chunk["dataset"] not in {"f1", "f3"} for chunk in payload["retrieved_chunks"])
+    history = payload["conversation_history"]
+    assert len(history) == 1
+    assert history[0]["is_latest"] is True
+    assert history[0]["question"] == turn2.question
+
+
+def test_f1_continuation_rehydrates_f1_and_isolates_context(answerer: HUSAnswerer) -> None:
+    release_id = answerer.data.release_identity["release_id"]
+    f1_careers = _first_f1_chunk(answerer, "computer_science", field="careers")
+    turn1 = _turn(
+        question="khung chương trình",
+        reply="Khung chương trình gồm các khối kiến thức từ nhóm I đến nhóm V.",
+        major="computer_science",
+        version="QD3568-2023",
+        release_id=release_id,
+        dataset="f2",
+    )
+    turn2 = _turn(
+        question="Học ngành Khoa học máy tính ra trường làm nghề gì?",
+        reply="Sinh viên tốt nghiệp có thể làm kỹ sư phần mềm, phân tích dữ liệu hoặc nghiên cứu.",
+        major="computer_science",
+        version="QD3568-2023",
+        release_id=release_id,
+        dataset="f1",
+        evidence_ids=[f1_careers.chunk_id],
+    )
+    req = HUSQuestion(
+        question="viết ngắn lại thành 3 gạch đầu dòng",
+        major="computer_science",
+        version="QD3568-2023",
+        allow_generated_reference=True,
+    )
+    ctx = build_grounded_context(req, answerer, recent_turns=(turn1, turn2))
+    payload = ctx.wire_payload
+
+    assert payload["active_topic_anchor"] == {
+        "mode": "continue_latest_turn",
+        "dataset": "f1",
+        "course_code": None,
+    }
+    assert payload["f2_program"] is None
+    assert payload["f2_candidate_courses"] == []
+    assert all(chunk["dataset"] != "f3" for chunk in payload["retrieved_chunks"])
+    assert any(item.hit.chunk.chunk_id == f1_careers.chunk_id for item in ctx.chunks.values())
+    history = payload["conversation_history"]
+    assert len(history) == 1
+    assert history[0]["is_latest"] is True
+    assert history[0]["question"] == turn2.question
+
+
+def test_f2_program_groups_progressive_four_turn_flow_and_concise_switch(answerer: HUSAnswerer) -> None:
+    release_id = answerer.data.release_identity["release_id"]
+    major: HUSMajor = "computer_science"
+    version = "QD3568-2023"
+
+    # Turn 1: overview reply (as produced by zero-call program_groups overview)
+    turn1 = _turn(
+        question="tôi muốn biết về khung chương trình",
+        reply="Nhóm I — Kiến thức chung [1]\n\nNhóm II — Kiến thức theo lĩnh vực [2]",
+        major=major,
+        version=version,
+        release_id=release_id,
+        dataset="f2",
+    )
+
+    # Turn 2: overview -> detailed
+    req_t2 = HUSQuestion(question="trả lời chi tiết hơn đi", major=major, version=version)
+    ctx_t2 = build_grounded_context(req_t2, answerer, recent_turns=(turn1,))
+    raw_t2 = _wire_json({
+        "decision": "answered",
+        "dataset": "f2",
+        "used_f2_fields": ["program_groups"],
+        "f2_presentation": {"style": "detailed"},
+        "reply_vi": None,
+    })
+    res_t2 = validate_grounded_output(
+        raw_t2, ctx_t2, answerer, model="gemini-test-offline", prompt_sha256="1" * 64,
+    )
+    ans_t2 = res_t2.hus_answer
+    assert ans_t2 is not None and ans_t2.status == "answered" and ans_t2.dataset == "f2"
+    assert res_t2.reply.startswith("### Khung chương trình —")
+    assert "Tổng tín chỉ yêu cầu:" in res_t2.reply
+    assert "Số học phần trong nhóm:" in res_t2.reply
+    assert "MAT1204 —" in res_t2.reply
+    assert "TC, bắt buộc)" in res_t2.reply or "TC, tự chọn)" in res_t2.reply
+    assert "Ghi chú nguồn: Kiến thức theo lĩnh vực" not in res_t2.reply
+    assert "Tín chỉ được liệt kê: chưa ghi" not in res_t2.reply
+    assert ans_t2.facts["presentation_style"] == "detailed"
+    assert ans_t2.warnings and all(w in res_t2.reply for w in ans_t2.warnings)
+    assert ans_t2.citations and all(c.availability == "available" for c in ans_t2.citations)
+
+    # Turn 3: detailed -> auto-promoted to full (whether wire asks for detailed or full)
+    turn2 = _turn(
+        question=req_t2.question,
+        reply=res_t2.reply[:1000],
+        major=major,
+        version=version,
+        release_id=release_id,
+        dataset="f2",
+    )
+    req_t3 = HUSQuestion(question="trả lời chi tiết hơn nữa", major=major, version=version)
+    ctx_t3 = build_grounded_context(req_t3, answerer, recent_turns=(turn1, turn2))
+    res_t3_full = None
+    for requested_style in ("detailed", "full"):
+        raw_t3 = _wire_json({
+            "decision": "answered",
+            "dataset": "f2",
+            "used_f2_fields": ["program_groups"],
+            "f2_presentation": {"style": requested_style},
+            "reply_vi": None,
+        })
+        res_t3 = validate_grounded_output(
+            raw_t3, ctx_t3, answerer, model="gemini-test-offline", prompt_sha256="2" * 64,
+        )
+        ans_t3 = res_t3.hus_answer
+        assert ans_t3 is not None and ans_t3.status == "answered"
+        assert res_t3.reply.startswith("### Khung chương trình (Chi tiết đầy đủ) —")
+        assert "Tên tiếng Anh:" in res_t3.reply
+        assert "Giờ:" in res_t3.reply
+        assert "Tiên quyết (nguồn):" in res_t3.reply
+        assert "không có tiên quyết" not in res_t3.reply.casefold()
+        assert ans_t3.facts["presentation_style"] == "full"
+        res_t3_full = res_t3
+
+    assert res_t3_full is not None
+
+    # Turn 4: full -> ceiling (whether wire asks for detailed or full)
+    turn3 = _turn(
+        question=req_t3.question,
+        reply=res_t3_full.reply[:1000],
+        major=major,
+        version=version,
+        release_id=release_id,
+        dataset="f2",
+    )
+    req_t4 = HUSQuestion(question="chi tiết nữa được không", major=major, version=version)
+    ctx_t4 = build_grounded_context(req_t4, answerer, recent_turns=(turn2, turn3))
+    sample_t3_course_line = next(
+        line for line in res_t3_full.reply.splitlines() if line.startswith("- MAT")
+    )
+    for requested_style in ("detailed", "full"):
+        raw_t4 = _wire_json({
+            "decision": "answered",
+            "dataset": "f2",
+            "used_f2_fields": ["program_groups"],
+            "f2_presentation": {"style": requested_style},
+            "reply_vi": None,
+        })
+        res_t4 = validate_grounded_output(
+            raw_t4, ctx_t4, answerer, model="gemini-test-offline", prompt_sha256="3" * 64,
+        )
+        ans_t4 = res_t4.hus_answer
+        assert ans_t4 is not None and ans_t4.status == "answered"
+        assert "Đã hiển thị toàn bộ dữ kiện chi tiết nhất" in res_t4.reply
+        assert sample_t3_course_line not in res_t4.reply
+        assert "nhóm " in res_t4.reply
+        assert "F1" in res_t4.reply and "PDF" in res_t4.reply
+        assert any(code in res_t4.reply for code in sorted(ctx_t4.all_courses)[:3])
+        assert ans_t4.citations and len(ans_t4.citations) == 1
+        assert ans_t4.warnings and all(w in res_t4.reply for w in ans_t4.warnings)
+        assert ans_t4.facts["presentation_style"] == "ceiling"
+        assert ans_t4.facts.get("detail_ceiling_reached") is True
+
+    # Switching back to concise after Turn 2 detailed or Turn 3 full renders concise bullets without ceiling.
+    for prior_turn in (turn2, turn3):
+        req_concise = HUSQuestion(question="tóm tắt ngắn gọn lại", major=major, version=version)
+        ctx_concise = build_grounded_context(req_concise, answerer, recent_turns=(prior_turn,))
+        raw_concise = _wire_json({
+            "decision": "answered",
+            "dataset": "f2",
+            "used_f2_fields": ["program_groups"],
+            "f2_presentation": {"style": "concise"},
+            "reply_vi": None,
+        })
+        res_concise = validate_grounded_output(
+            raw_concise, ctx_concise, answerer, model="gemini-test-offline", prompt_sha256="4" * 64,
+        )
+        ans_concise = res_concise.hus_answer
+        assert ans_concise is not None and ans_concise.status == "answered"
+        assert "- Nhóm " in res_concise.reply
+        assert "Đã hiển thị toàn bộ dữ kiện chi tiết nhất" not in res_concise.reply
+        assert ans_concise.facts["presentation_style"] == "concise"
+        assert ans_concise.facts.get("detail_ceiling_reached") is not True
+
+
+def test_f2_prerequisites_resolves_scoped_course_names_with_citations_and_unresolved_guard(
+    answerer: HUSAnswerer,
+) -> None:
+    # (a) MAT2503 prerequisites on computer_science QD3568-2023 resolve MAT2502 with verified PDF citation [2].
+    req_mat2503 = HUSQuestion(
+        question="Cho tôi biết muốn học Giải tích 3 thì phải học môn gì?",
+        major="computer_science",
+        version="QD3568-2023",
+    )
+    ctx_mat2503 = build_grounded_context(req_mat2503, answerer)
+    raw_mat2503 = _wire_json({
+        "decision": "answered",
+        "dataset": "f2",
+        "f2_course_fields": {"MAT2503": ["prerequisites"]},
+        "reply_vi": None,
+    })
+    res_mat2503 = validate_grounded_output(
+        raw_mat2503, ctx_mat2503, answerer, model="gemini-test-offline", prompt_sha256="5" * 64,
+    )
+    ans_mat2503 = res_mat2503.hus_answer
+    assert ans_mat2503 is not None and ans_mat2503.status == "answered" and ans_mat2503.dataset == "f2"
+    assert "MAT2502" in res_mat2503.reply
+    assert "Học phần tương ứng trong chương trình đang chọn:" in res_mat2503.reply
+    assert "- MAT2502 — Giải tích 2 [2]" in res_mat2503.reply
+    assert len(ans_mat2503.citations) == 2
+    assert all(c.evidence_kind == "pdf" for c in ans_mat2503.citations)
+    assert ans_mat2503.citations[0].metadata.get("course_code") == "MAT2503"
+    assert ans_mat2503.citations[1].metadata.get("course_code") == "MAT2502"
+    assert ans_mat2503.citations[1].metadata.get("citation_role") == "prerequisite_reference"
+    expected_warning = "Thông tin theo nguồn không kết luận bạn đủ điều kiện đăng ký học phần."
+    assert expected_warning in ans_mat2503.warnings
+    assert expected_warning in res_mat2503.reply
+
+    # (b) MAT3423 on mathematics QD3565-2023 cites resolved MAT2314 [2] and marks unresolved MAT3402 without citation.
+    req_mat3423 = HUSQuestion(
+        question="Tiên quyết MAT3423?",
+        major="mathematics",
+        version="QD3565-2023",
+    )
+    ctx_mat3423 = build_grounded_context(req_mat3423, answerer)
+    raw_mat3423 = _wire_json({
+        "decision": "answered",
+        "dataset": "f2",
+        "f2_course_fields": {"MAT3423": ["prerequisites"]},
+        "reply_vi": None,
+    })
+    res_mat3423 = validate_grounded_output(
+        raw_mat3423, ctx_mat3423, answerer, model="gemini-test-offline", prompt_sha256="6" * 64,
+    )
+    ans_mat3423 = res_mat3423.hus_answer
+    assert ans_mat3423 is not None and ans_mat3423.status == "answered"
+    assert "MAT2314 — Phương trình vi phân [2]" in res_mat3423.reply
+    assert len(ans_mat3423.citations) == 2
+    assert ans_mat3423.citations[1].evidence_kind == "pdf"
+    assert ans_mat3423.citations[1].metadata.get("course_code") == "MAT2314"
+    assert ans_mat3423.citations[1].metadata.get("citation_role") == "prerequisite_reference"
+    assert "- MAT3402 — chưa có trong danh mục ngành/phiên bản đang chọn" in res_mat3423.reply
+    assert all(c.metadata.get("course_code") != "MAT3402" for c in ans_mat3423.citations)
+    assert "MAT3402 [" not in res_mat3423.reply
+
+    # (c) Concise presentation on MAT2503 still preserves resolved prerequisite name and citation [2].
+    raw_concise = _wire_json({
+        "decision": "answered",
+        "dataset": "f2",
+        "f2_course_fields": {"MAT2503": ["prerequisites"]},
+        "f2_presentation": {"style": "concise"},
+        "reply_vi": None,
+    })
+    res_concise = validate_grounded_output(
+        raw_concise, ctx_mat2503, answerer, model="gemini-test-offline", prompt_sha256="7" * 64,
+    )
+    assert "MAT2502 — Giải tích 2 [2]" in res_concise.reply
+
+
+def test_f2_prerequisite_followup_loads_related_course_for_f2_and_f3(answerer: HUSAnswerer) -> None:
+    release_id = answerer.data.release_identity["release_id"]
+    turn1 = _turn(
+        question="Cho tôi biết muốn học Giải tích 3 thì phải học môn gì?",
+        reply=(
+            "Học phần MAT2503 — Giải tích 3\n"
+            "Tiên quyết theo nguồn: MAT2502 [1]\n"
+            "Học phần tương ứng trong chương trình đang chọn:\n"
+            "- MAT2502 — Giải tích 2 [2]"
+        ),
+        major="computer_science",
+        version="QD3568-2023",
+        release_id=release_id,
+        dataset="f2",
+        course_code="MAT2503",
+    )
+
+    # (a) F2 follow-up loads related prerequisite course MAT2502 into context and validates name lookup.
+    req_t2 = HUSQuestion(
+        question="cái mã tiên quyết đấy là môn gì",
+        major="computer_science",
+        version="QD3568-2023",
+    )
+    ctx_t2 = build_grounded_context(req_t2, answerer, recent_turns=(turn1,))
+    assert "MAT2502" in ctx_t2.candidate_courses
+    assert "MAT2502" in ctx_t2.identified_course_codes
+    assert "MAT2502" in ctx_t2.wire_payload["related_course_codes"]
+    raw_t2 = _wire_json({
+        "decision": "answered",
+        "dataset": "f2",
+        "f2_course_fields": {"MAT2502": ["name"]},
+        "active_course_code": "MAT2502",
+        "reply_vi": None,
+    })
+    res_t2 = validate_grounded_output(
+        raw_t2, ctx_t2, answerer, model="gemini-test-offline", prompt_sha256="8" * 64,
+    )
+    assert res_t2.hus_answer is not None and res_t2.hus_answer.status == "answered"
+    assert "MAT2502 — Giải tích 2" in res_t2.reply
+
+    # (b) Cross-dataset F3 follow-up retrieves F3 chunks for MAT2502 when consent is enabled.
+    req_f3 = HUSQuestion(
+        question="môn tiên quyết đó học nội dung gì?",
+        major="computer_science",
+        version="QD3568-2023",
+        allow_generated_reference=True,
+    )
+    ctx_f3 = build_grounded_context(req_f3, answerer, recent_turns=(turn1,))
+    f3_chunks = [item.hit.chunk for item in ctx_f3.chunks.values() if item.hit.chunk.dataset == "f3"]
+    assert f3_chunks
+    assert any(chunk.metadata.get("course_code") == "MAT2502" for chunk in f3_chunks)
+
+    # (c) Regression check: program_groups follow-up does not populate related_course_codes or candidate courses.
+    turn_program = _turn(
+        question="khung chương trình",
+        reply="Khung chương trình gồm các nhóm kiến thức từ nhóm I đến nhóm V.",
+        major="computer_science",
+        version="QD3568-2023",
+        release_id=release_id,
+        dataset="f2",
+        course_code=None,
+    )
+    req_program = HUSQuestion(
+        question="trả lời chi tiết hơn",
+        major="computer_science",
+        version="QD3568-2023",
+    )
+    ctx_program = build_grounded_context(req_program, answerer, recent_turns=(turn_program,))
+    assert not ctx_program.wire_payload.get("related_course_codes")
+    assert ctx_program.wire_payload["f2_candidate_courses"] == []

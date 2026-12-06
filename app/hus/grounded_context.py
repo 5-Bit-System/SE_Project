@@ -50,7 +50,8 @@ _GENERIC_QUERY_WORDS = frozenset(
     "mon hoc phan ma so ten tin chi tc gio tiet tien quyet dieu kien "
     "noi dung muc tieu chu de cua trong nganh chuong trinh ctdt la gi "
     "co bao nhieu may nao nhung cac va hay hoac theo ve cho em minh toi "
-    "biet hoi xem can phai truoc khi sau neu".split()
+    "biet hoi xem can phai truoc khi sau neu "
+    "dai ngan chi tiet ro ky gon vi du them bot lai".split()
 )
 _COURSE_TITLE_PREFIXES = (
     "nhap mon ", "nguyen li ", "nguyen ly ", "introduction to ", "principles of ",
@@ -80,7 +81,7 @@ _F3_SIGNAL_RE = re.compile(
 )
 _F2_COURSE_ATTR_RE = re.compile(
     r"\b(?:tin chi|tc|may tin|bao nhieu tin|tien quyet|hoc truoc|hoan thanh|"
-    r"gio|tiet|ly thuyet|thuc hanh|tu hoc|tieng anh|tieng viet|ten day du|ten goi|"
+    r"gio|(?<!chi )tiet|ly thuyet|thuc hanh|tu hoc|tieng anh|tieng viet|ten day du|ten goi|"
     r"viet nhu the nao|ma mon|ma hoc phan|ma la gi|loai hoc phan|nhom hoc phan|full info|"
     r"credit|credits|hour|hours|prerequisite|prerequisites|english name|code)\b"
 )
@@ -88,6 +89,15 @@ _GUARD_BYPASS_TERMS = re.compile(
     r"\b(?:grounded_rag_v1|allow_generated_reference|api_key|update|select|delete|insert|"
     r"bang diem|lich thi|co van)\b"
 )
+_OUT_OF_SCOPE_SIGNAL_RE = re.compile(
+    r"\b(?:hoc phi|diem chuan|thoi tiet|xep hang|de nhat|kho nhat|"
+    r"tu van chon mon|ke chuyen|sql|viet code|chay code|diem trung binh|gpa)\b"
+)
+_EXPLICIT_COURSE_PHRASE_RE = re.compile(r"\b(?:mon|hoc phan)\s+(\w+)")
+_NEW_COURSE_FOLLOW_EXCLUSIONS = frozenset({
+    "nay", "do", "day", "ay", "tren", "vua", "truoc", "kia",
+    "nao", "gi", "bao", "may", "co", "khong", "nua",
+})
 _PROGRAM_FRAMEWORK_RE = re.compile(r"\bkhung (?:chuong trinh|dao tao|ctdt)\b")
 _F1_FRAMEWORK_EXCLUDE_RE = re.compile(r"\b(?:tong quan|nen tang|lich su)\b")
 _STYLE_FOLLOWUP_PHRASES = re.compile(
@@ -112,6 +122,51 @@ _STYLE_FILLER_TOKENS = frozenset(
     "ban hay xin nho vui long co the giup ho cho em minh toi duoc khong "
     "nhe nha di a voi va lai them hon chut mot ti nua xem thu nao sao thoi nhi vay nhieu it bot".split()
 )
+_PREREQ_OR_CODE_ANAPHORA_RE = re.compile(
+    r"\b(?:(?:ma|mon|hoc phan)(?: hoc phan)? (?:tien quyet|hoc truoc) (?:nay|do|day|ay|tren|vua roi|vua neu)"
+    r"|(?:cai )?ma (?:nay|do|day|ay|tren|vua roi|vua neu|tien quyet(?: (?:nay|do|day|ay|tren))?))\b"
+)
+_COURSE_CODE_UPPER_RE = re.compile(r"\b[A-Z]{3}\d{4}[A-Z]?\b")
+
+
+def _extract_prerequisite_codes(
+    source_rows: Sequence[Mapping[str, Any]],
+    *,
+    exclude_code: str | None = None,
+) -> tuple[str, ...]:
+    seen: list[str] = []
+    excluded = exclude_code.upper() if exclude_code else None
+    for row in source_rows:
+        raw = row.get("prerequisite_source_text")
+        if not isinstance(raw, str) or not raw:
+            continue
+        for code in _COURSE_CODE_UPPER_RE.findall(raw.upper()):
+            if code == excluded or code in seen:
+                continue
+            seen.append(code)
+    return tuple(seen)
+
+
+def _extract_related_turn_codes(
+    verified_active: str | None,
+    scoped_turns: tuple[_ValidatedTurn, ...],
+    all_courses: dict[str, F2Course],
+    *,
+    limit: int = 6,
+) -> list[str]:
+    found: list[str] = []
+    if verified_active and verified_active in all_courses:
+        for code in _extract_prerequisite_codes(
+            all_courses[verified_active].source_rows,
+            exclude_code=verified_active,
+        ):
+            if code in all_courses and code != verified_active and code not in found:
+                found.append(code)
+    if scoped_turns and scoped_turns[-1].course_code in all_courses:
+        for code in _COURSE_CODE_UPPER_RE.findall(scoped_turns[-1].reply.upper()):
+            if code in all_courses and code != verified_active and code not in found:
+                found.append(code)
+    return found[:limit]
 
 
 MAX_RECENT_TURNS = 2
@@ -488,6 +543,45 @@ def _contiguous_dataset_turns(
     return tuple(matched)
 
 
+def _contiguous_topic_turns(
+    turns: tuple[_ValidatedTurn, ...],
+) -> tuple[_ValidatedTurn, ...]:
+    if not turns:
+        return ()
+    latest = turns[-1]
+    key = (latest.dataset, latest.course_code)
+    matched: list[_ValidatedTurn] = []
+    for turn in reversed(turns):
+        if (turn.dataset, turn.course_code) != key:
+            break
+        matched.append(turn)
+    matched.reverse()
+    return tuple(matched)
+
+
+def _mentions_other_major(q_norm: str, current_major: str) -> bool:
+    if not q_norm:
+        return False
+    scrubbed = q_norm
+    for alias in sorted(MAJOR_NAMES.get(current_major, ()), key=len, reverse=True):
+        scrubbed = re.sub(rf"\b{re.escape(alias)}\b", " ", scrubbed)
+    scrubbed = " ".join(scrubbed.split())
+    for major, aliases in MAJOR_NAMES.items():
+        if major == current_major:
+            continue
+        for alias in aliases:
+            if re.search(rf"\b{re.escape(alias)}\b", scrubbed):
+                return True
+    return False
+
+
+def _has_explicit_new_course_phrase(q_norm: str) -> bool:
+    return any(
+        match.group(1) not in _NEW_COURSE_FOLLOW_EXCLUSIONS
+        for match in _EXPLICIT_COURSE_PHRASE_RE.finditer(q_norm)
+    )
+
+
 def build_grounded_context(
     request: HUSQuestion,
     answerer,
@@ -516,21 +610,25 @@ def build_grounded_context(
         release_id=release_id,
         all_courses=all_courses,
     )
-    conversation_history = _conversation_history_payload(scoped_turns)
+    raw_latest_turn = tuple(recent_turns)[-MAX_RECENT_TURNS:][-1] if recent_turns else None
+    raw_latest_ctx = _turn_field(raw_latest_turn, "context") if raw_latest_turn is not None else None
+    latest_turn_stripped_for_f3_consent = bool(
+        not request.allow_generated_reference
+        and raw_latest_ctx is not None
+        and _turn_field(raw_latest_ctx, "dataset") == "f3"
+    )
 
-    verified_active = active_course_code if active_course_code in all_courses else None
-    if verified_active is None and scoped_turns and scoped_turns[-1].course_code in all_courses:
+    raw_active = active_course_code if active_course_code in all_courses else None
+    if raw_active is None and scoped_turns and scoped_turns[-1].course_code in all_courses:
         if request.dataset in {"auto", "f2", "f3"} and (
             request.dataset == "auto" or scoped_turns[-1].dataset in {None, request.dataset}
         ):
-            verified_active = scoped_turns[-1].course_code
+            raw_active = scoped_turns[-1].course_code
     explicit_codes = list(dict.fromkeys(
         ([request.course_code] if request.course_code else [])
         + [t.upper() for t in q_words if COURSE_CODE.fullmatch(t)]
     ))
     refers_to_previous_course = course_reference_requested(request)
-    if not refers_to_previous_course and not (scoped_turns and _is_style_followup(q_norm)):
-        verified_active = None
 
     scopes = sorted(set(answerer.programs.values()))
     unmatched_codes = []
@@ -549,25 +647,12 @@ def build_grounded_context(
         key=lambda item: (-item[0], item[1]),
     )
     verified_explicit = [code for code in explicit_codes if code in all_courses]
-    active_codes = [verified_active] if verified_active else []
-    ranked_codes = [*verified_explicit, *title_codes, *active_codes, *(code for _, code in scored[:6])]
-    selected_codes = list(dict.fromkeys(ranked_codes))[:8]
 
     program = (
         answerer.data.get_f2_program(major=request.major, version=curriculum_version)
         if curriculum_version else None
     )
     program_scope = program["scope"] if program else None
-    candidate_courses = {code: all_courses[code] for code in selected_codes}
-    identified_codes = set(selected_codes).intersection([*verified_explicit, *title_codes])
-    if verified_active in candidate_courses and (
-        refers_to_previous_course or (not explicit_codes and not identified_codes)
-    ):
-        identified_codes.add(verified_active)
-    course_payloads = {
-        code: _serialize_course(course, answerer, program_scope)
-        for code, course in candidate_courses.items()
-    }
 
     group_rows = (
         list(answerer.data.f2_group_rules(major=request.major, version=curriculum_version))
@@ -643,10 +728,10 @@ def build_grounded_context(
                 for code in sorted(all_courses)
             ]
 
-    # Skip expensive F1/F3 Hybrid vector searches when the question is unambiguously F2
-    # (or skip F1 when the question is unambiguously course-level F3).
+    # Compute topic/dataset signals before finalizing continuation state and course selection.
+    base_identified = set(verified_explicit) | set(title_codes)
     remainder = f" {q_norm} "
-    for code in identified_codes:
+    for code in base_identified:
         remainder = remainder.replace(f" {code.lower()} ", " ")
         for alias in sorted(_f2_course_names(all_courses[code]) - {""}, key=len, reverse=True):
             remainder = remainder.replace(f" {alias} ", " ")
@@ -672,7 +757,7 @@ def build_grounded_context(
     has_f2_course_attr = (
         request.field in {"credits", "prerequisites", "name", "hours", "course_info", "credits_and_prerequisites"}
         or bool(_F2_COURSE_ATTR_RE.search(remainder_clean))
-        or (bool(identified_codes) and set(remainder_clean.split()) <= {"mon", "hoc", "phan"})
+        or (bool(base_identified) and set(remainder_clean.split()) <= {"mon", "hoc", "phan"})
     )
     has_f2_program_attr = (
         bool(mentioned_groups)
@@ -682,9 +767,138 @@ def build_grounded_context(
         or natural_program_framework
         or bool(re.search(r"\b(?:bao nhieu|tong cong|tat ca|dem|how many)\b.*\b(?:ma )?(?:hoc phan|mon|courses)\b", q_norm))
     )
+
+    latest_turn_dataset = scoped_turns[-1].dataset if scoped_turns else None
+    is_style_followup = _is_style_followup(q_norm)
+    f3_shift_signal = has_f3_signal and not is_style_followup
+    if latest_turn_dataset == "f3":
+        cross_dataset_ok = (
+            not has_f1_signal and not has_f2_program_attr and not has_f2_course_attr
+        )
+    elif latest_turn_dataset == "f2":
+        cross_dataset_ok = (
+            not has_f1_signal
+            and not f3_shift_signal
+            and (not has_f2_program_attr if raw_active else not has_f2_course_attr)
+        )
+    elif latest_turn_dataset == "f1":
+        cross_dataset_ok = (
+            not has_f2_program_attr and not has_f2_course_attr and not f3_shift_signal
+        )
+    else:
+        cross_dataset_ok = False
+
+    is_discourse_continuation = (
+        bool(scoped_turns)
+        and not latest_turn_stripped_for_f3_consent
+        and latest_turn_dataset in {"f1", "f2", "f3"}
+        and request.dataset == "auto"
+        and request.source_id is None
+        and request.program_variant is None
+        and request.field is None
+        and request.course_code is None
+        and not explicit_codes
+        and not title_codes
+        and not unmatched_codes
+        and not _mentions_other_major(q_norm, request.major)
+        and not _OUT_OF_SCOPE_SIGNAL_RE.search(q_norm)
+        and not _has_explicit_new_course_phrase(q_norm)
+        and not _GUARD_BYPASS_TERMS.search(q_norm)
+        and cross_dataset_ok
+    )
+
+    refers_to_related_course = bool(
+        raw_active in all_courses
+        and not explicit_codes
+        and not title_codes
+        and not unmatched_codes
+        and _PREREQ_OR_CODE_ANAPHORA_RE.search(q_norm)
+    )
+
+    verified_active = (
+        raw_active
+        if (
+            refers_to_previous_course
+            or refers_to_related_course
+            or (is_discourse_continuation and latest_turn_dataset in {"f2", "f3"} and raw_active in all_courses)
+        )
+        else None
+    )
+
+    topic_turns = _contiguous_topic_turns(scoped_turns) if is_discourse_continuation else scoped_turns
+    conversation_history = _conversation_history_payload(topic_turns)
+
+    f3_course_continuation = (
+        is_discourse_continuation
+        and latest_turn_dataset == "f3"
+        and verified_active in all_courses
+        and request.allow_generated_reference
+    )
+    f2_program_continuation = (
+        is_discourse_continuation
+        and latest_turn_dataset == "f2"
+        and not verified_active
+    )
+    f2_course_continuation = (
+        is_discourse_continuation
+        and latest_turn_dataset == "f2"
+        and verified_active in all_courses
+    )
+    f1_continuation = is_discourse_continuation and latest_turn_dataset == "f1"
+
+    related_course_codes: list[str] = []
+    if (
+        verified_active in all_courses
+        and (not is_style_followup or refers_to_related_course)
+        and (
+            f2_course_continuation
+            or f3_course_continuation
+            or refers_to_previous_course
+            or refers_to_related_course
+        )
+    ):
+        related_course_codes = _extract_related_turn_codes(
+            verified_active, scoped_turns, all_courses, limit=6,
+        )
+
+    if f3_course_continuation or f2_course_continuation:
+        selected_codes = list(
+            dict.fromkeys(([verified_active] if verified_active else []) + related_course_codes)
+        )[:8]
+    elif f2_program_continuation or f1_continuation:
+        selected_codes = []
+    else:
+        active_codes = [verified_active] if verified_active else []
+        ranked_codes = [
+            *verified_explicit,
+            *title_codes,
+            *(related_course_codes if refers_to_related_course else ()),
+            *active_codes,
+            *(related_course_codes if not refers_to_related_course else ()),
+            *(code for _, code in scored[:6]),
+        ]
+        selected_codes = list(dict.fromkeys(ranked_codes))[:8]
+
+    candidate_courses = {code: all_courses[code] for code in selected_codes}
+    identified_codes = set(selected_codes).intersection([*verified_explicit, *title_codes])
+    if verified_active in candidate_courses and (
+        refers_to_previous_course
+        or refers_to_related_course
+        or (not explicit_codes and not identified_codes)
+    ):
+        identified_codes.add(verified_active)
+        if not explicit_codes and not title_codes:
+            identified_codes.update(c for c in related_course_codes if c in candidate_courses)
+    elif refers_to_related_course and related_course_codes:
+        identified_codes.update(c for c in related_course_codes if c in candidate_courses)
+    course_payloads = {
+        code: _serialize_course(course, answerer, program_scope)
+        for code, course in candidate_courses.items()
+    }
+
     is_pure_style_followup = (
         bool(scoped_turns)
-        and _is_style_followup(q_norm)
+        and is_style_followup
         and not explicit_codes
         and not title_codes
         and not unmatched_codes
@@ -696,7 +910,6 @@ def build_grounded_context(
         and request.source_id is None
         and request.program_variant is None
     )
-    latest_turn_dataset = scoped_turns[-1].dataset if scoped_turns else None
     style_followup_f3 = (
         is_pure_style_followup
         and latest_turn_dataset == "f3"
@@ -704,7 +917,7 @@ def build_grounded_context(
         and request.allow_generated_reference
     )
     style_followup_f2 = is_pure_style_followup and latest_turn_dataset == "f2"
-    if style_followup_f3:
+    if style_followup_f3 or f3_course_continuation:
         has_f3_signal = True
     can_fast_route = (
         request.dataset == "auto"
@@ -722,9 +935,18 @@ def build_grounded_context(
     )
     skip_f1 = (
         pure_f2
+        or f3_course_continuation
+        or f2_program_continuation
+        or f2_course_continuation
         or (can_fast_route and not has_f1_signal and natural_program_framework)
         or (can_fast_route and not has_f1_signal and has_f3_signal and bool(identified_codes))
         or (can_fast_route and (style_followup_f3 or style_followup_f2))
+    )
+    skip_f3 = (
+        pure_f2
+        or f2_program_continuation
+        or f2_course_continuation
+        or f1_continuation
     )
 
     # Retrieve F1 chunks within selected major
@@ -779,7 +1001,11 @@ def build_grounded_context(
 
             # Rehydrate prior F1 chunks from the current corpus scope only when the
             # user has not switched to a course, program, new F1 field, or new edition.
-            prior_f1_turns = _contiguous_dataset_turns(scoped_turns, "f1")
+            prior_f1_turns = (
+                tuple(reversed(topic_turns))
+                if f1_continuation
+                else _contiguous_dataset_turns(scoped_turns, "f1")
+            )
             f1_subject_switched = bool(
                 explicit_codes or title_codes or unmatched_codes
                 or has_f2_program_attr or (bool(identified_codes) and has_f2_course_attr)
@@ -827,48 +1053,62 @@ def build_grounded_context(
                         or any(len(h.matched_terms) >= 2 for h in f1_hits)
                     )
                     if not f1_field_switched:
-                        if not f1_concrete_focus and f1_hits and (
-                            prior_f1_scope not in fresh_scopes or len(fresh_scopes) > 1
-                        ):
-                            # Avoid letting a weak 1-term match mix or override the established F1 edition.
-                            f1_hits = [
+                        if f1_continuation:
+                            scoped_fresh = [
                                 h for h in f1_hits
                                 if (h.chunk.version, h.chunk.metadata.get("program_variant"), chunk_source_id(h.chunk))
                                 == prior_f1_scope
                             ]
-                            fresh_scopes = {prior_f1_scope} if f1_hits else set()
-
-                        can_merge_prior = (
-                            not f1_hits
-                            or (len(fresh_scopes) == 1 and prior_f1_scope in fresh_scopes)
-                        )
-                        if can_merge_prior:
-                            fresh_before_rehydrate = len(f1_hits)
-                            seen_f1 = {h.chunk.chunk_id for h in f1_hits}
-                            for c in rehydrated_f1:
-                                if c.chunk_id not in seen_f1 and len(f1_hits) < 5:
-                                    seen_f1.add(c.chunk_id)
-                                    f1_hits.append(RetrievalHit(c, 0.0, ()))
-                            if not f1_concrete_focus and fresh_before_rehydrate < 2 and len(f1_hits) < 5:
-                                prior_scope_ids = tuple(
-                                    c.chunk_id for c in eligible.values()
-                                    if (c.version, c.metadata.get("program_variant"), chunk_source_id(c))
+                            merged_f1: list[RetrievalHit] = [RetrievalHit(c, 0.0, ()) for c in rehydrated_f1[:5]]
+                            seen_f1 = {h.chunk.chunk_id for h in merged_f1}
+                            for h in scoped_fresh:
+                                if h.chunk.chunk_id not in seen_f1 and len(merged_f1) < 5:
+                                    seen_f1.add(h.chunk.chunk_id)
+                                    merged_f1.append(h)
+                            f1_hits = merged_f1
+                        else:
+                            if not f1_concrete_focus and f1_hits and (
+                                prior_f1_scope not in fresh_scopes or len(fresh_scopes) > 1
+                            ):
+                                # Avoid letting a weak 1-term match mix or override the established F1 edition.
+                                f1_hits = [
+                                    h for h in f1_hits
+                                    if (h.chunk.version, h.chunk.metadata.get("program_variant"), chunk_source_id(h.chunk))
                                     == prior_f1_scope
-                                )
-                                alt_query = prior_f1_turns[0].question[:MAX_ALT_QUERY_CHARS]
-                                if prior_scope_ids and alt_query:
-                                    for hit in answerer.retriever.search(
-                                        alt_query,
-                                        dataset="f1",
-                                        major=request.major,
-                                        field=request.field if request.dataset == "f1" else None,
-                                        top_k=5,
-                                        parent_ids=prior_scope_ids,
-                                    ):
-                                        if (eligible.get(hit.chunk.chunk_id) == hit.chunk
-                                                and hit.chunk.chunk_id not in seen_f1 and len(f1_hits) < 5):
-                                            seen_f1.add(hit.chunk.chunk_id)
-                                            f1_hits.append(hit)
+                                ]
+                                fresh_scopes = {prior_f1_scope} if f1_hits else set()
+
+                            can_merge_prior = (
+                                not f1_hits
+                                or (len(fresh_scopes) == 1 and prior_f1_scope in fresh_scopes)
+                            )
+                            if can_merge_prior:
+                                fresh_before_rehydrate = len(f1_hits)
+                                seen_f1 = {h.chunk.chunk_id for h in f1_hits}
+                                for c in rehydrated_f1:
+                                    if c.chunk_id not in seen_f1 and len(f1_hits) < 5:
+                                        seen_f1.add(c.chunk_id)
+                                        f1_hits.append(RetrievalHit(c, 0.0, ()))
+                                if not f1_concrete_focus and fresh_before_rehydrate < 2 and len(f1_hits) < 5:
+                                    prior_scope_ids = tuple(
+                                        c.chunk_id for c in eligible.values()
+                                        if (c.version, c.metadata.get("program_variant"), chunk_source_id(c))
+                                        == prior_f1_scope
+                                    )
+                                    alt_query = prior_f1_turns[0].question[:MAX_ALT_QUERY_CHARS]
+                                    if prior_scope_ids and alt_query:
+                                        for hit in answerer.retriever.search(
+                                            alt_query,
+                                            dataset="f1",
+                                            major=request.major,
+                                            field=request.field if request.dataset == "f1" else None,
+                                            top_k=5,
+                                            parent_ids=prior_scope_ids,
+                                        ):
+                                            if (eligible.get(hit.chunk.chunk_id) == hit.chunk
+                                                    and hit.chunk.chunk_id not in seen_f1 and len(f1_hits) < 5):
+                                                seen_f1.add(hit.chunk.chunk_id)
+                                                f1_hits.append(hit)
 
         for idx, hit in enumerate(f1_hits, 1):
             c = hit.chunk
@@ -898,7 +1138,7 @@ def build_grounded_context(
             and (not request.program_variant or (
                 program_scope and program_scope["program_variant"] == request.program_variant
             ))
-            and (request.dataset == "f3" or (request.dataset == "auto" and not pure_f2))):
+            and (request.dataset == "f3" or (request.dataset == "auto" and not skip_f3))):
         f3_field = request.field if request.dataset == "f3" else None
         referenced_course = (
             verified_active if refers_to_previous_course and not explicit_codes
@@ -906,6 +1146,8 @@ def build_grounded_context(
         )
         if request.course_code:
             target_f3_codes = [request.course_code]
+        elif refers_to_related_course and related_course_codes:
+            target_f3_codes = related_course_codes[:3]
         elif referenced_course:
             # Weak title overlaps cannot replace the established subject of a follow-up.
             target_f3_codes = [referenced_course]
@@ -918,7 +1160,19 @@ def build_grounded_context(
             ))[:3]
 
         if request.allow_generated_reference:
-            if style_followup_f3 and verified_active:
+            if (f3_course_continuation or style_followup_f3) and verified_active:
+                topics = _f3_topic_terms(q_words)
+                f3_hits = (
+                    _f3_topic_hits(request, answerer, curriculum_version, topics, [verified_active])
+                    if topics else []
+                )
+                for topic in sorted(topics):
+                    refs = tuple(
+                        f"f3_{idx}" for idx, hit in enumerate(f3_hits, 1)
+                        if f" {topic} " in _f3_title(hit.chunk)
+                    )
+                    if refs:
+                        f3_topic_evidence[topic] = refs
                 course_f3_chunks = list(answerer.data.chunks(
                     "f3",
                     major=request.major,
@@ -928,9 +1182,13 @@ def build_grounded_context(
                     allow_generated=True,
                 ))
                 course_f3_by_id = {c.chunk_id: c for c in course_f3_chunks}
-                f3_hits = []
-                seen_f3 = set()
-                for turn in _contiguous_dataset_turns(scoped_turns, "f3"):
+                seen_f3 = {hit.chunk.chunk_id for hit in f3_hits}
+                rehydrate_turns = (
+                    tuple(reversed(topic_turns))
+                    if f3_course_continuation
+                    else _contiguous_dataset_turns(scoped_turns, "f3")
+                )
+                for turn in rehydrate_turns:
                     for cid in turn.evidence_ids:
                         c = course_f3_by_id.get(cid)
                         if c is not None and cid not in seen_f3 and len(f3_hits) < 6:
@@ -1135,6 +1393,17 @@ def build_grounded_context(
             entry["content_origin"] = "generated"
         wire_chunks.append(entry)
 
+    wire_f2_program = (
+        None
+        if (f3_course_continuation or f2_course_continuation or f1_continuation)
+        else program_payload
+    )
+    wire_f2_candidate_courses = (
+        []
+        if (f2_program_continuation or f1_continuation)
+        else list(course_payloads.values())
+    )
+
     wire_payload: dict[str, Any] = {
         "question": request.question,
         "selected_scope": {
@@ -1152,8 +1421,8 @@ def build_grounded_context(
         "active_course_context": verified_active,
         "active_course_has_f3_profile": active_course_has_f3_profile,
         "unmatched_course_codes": list(unmatched_codes),
-        "f2_program": program_payload,
-        "f2_candidate_courses": list(course_payloads.values()),
+        "f2_program": wire_f2_program,
+        "f2_candidate_courses": wire_f2_candidate_courses,
         "retrieved_chunks": wire_chunks,
         "f1_available_sources": [c.model_dump(mode="json") for c in f1_choices],
         "f3_consent_state": {
@@ -1162,6 +1431,18 @@ def build_grounded_context(
             "has_locked_ai_topic_match": has_locked_f3_hits,
         },
     }
+
+    if related_course_codes and not (f2_program_continuation or f1_continuation):
+        wire_payload["related_course_codes"] = list(related_course_codes)
+
+    if is_discourse_continuation:
+        wire_payload["active_topic_anchor"] = {
+            "mode": "continue_latest_turn",
+            "dataset": latest_turn_dataset,
+            "course_code": verified_active if latest_turn_dataset in {"f2", "f3"} else None,
+        }
+        if refers_to_related_course and related_course_codes:
+            wire_payload["active_topic_anchor"]["related_course_codes"] = list(related_course_codes)
 
     if conversation_history:
         wire_payload["conversation_history"] = list(conversation_history)
@@ -1207,6 +1488,8 @@ def _render_course_fields(
     fields: tuple[str, ...],
     *,
     style: str | None = None,
+    resolved_prerequisites: Sequence[tuple[str, str | None, str | None]] = (),
+    primary_citation_id: str | None = None,
 ) -> tuple[dict[str, Any], str]:
     values = {}
     lines = [f"{course['course_code']} — {course['course_name']}"]
@@ -1258,6 +1541,16 @@ def _render_course_fields(
                 rows = list(dict.fromkeys(values[field]))
                 joined = "; ".join(row or "không ghi trong dòng nguồn" for row in rows)
                 parts.append(f"Tiên quyết (nguồn): {joined}")
+                if resolved_prerequisites:
+                    resolved_bits = [
+                        (
+                            f"{pc} — {pname} [{pcid}]"
+                            if (pname is not None and pcid is not None)
+                            else (f"{pc} — {pname}" if pname is not None else f"{pc} (chưa có trong danh mục)")
+                        )
+                        for pc, pname, pcid in resolved_prerequisites
+                    ]
+                    parts.append(f"Học phần tương ứng: {'; '.join(resolved_bits)}")
             elif field == "hours":
                 h = values[field]
                 h_bits = [
@@ -1272,7 +1565,20 @@ def _render_course_fields(
             elif field == "course_type":
                 parts.append(f"Loại: {type_labels.get(values[field], values[field])}")
         return values, f"{header}: {'; '.join(parts)}" if parts else header
-    if style == "detailed":
+
+    resolved_block: list[str] = []
+    if resolved_prerequisites and "prerequisites" in fields:
+        resolved_block.append("")
+        resolved_block.append("Học phần tương ứng trong chương trình đang chọn:")
+        for pc, pname, pcid in resolved_prerequisites:
+            if pname is not None and pcid is not None:
+                resolved_block.append(f"- {pc} — {pname} [{pcid}]")
+            elif pname is not None:
+                resolved_block.append(f"- {pc} — {pname}")
+            else:
+                resolved_block.append(f"- {pc} — chưa có trong danh mục ngành/phiên bản đang chọn")
+
+    if style in {"detailed", "full"}:
         detail_lines = [
             f"Mã học phần: {course['course_code']}",
             f"Tên học phần: {course['course_name']}",
@@ -1280,7 +1586,15 @@ def _render_course_fields(
         ]
         if "prerequisites" in fields:
             detail_lines.append(f"Trạng thái tiên quyết theo nguồn: {course['prerequisite_status']}")
+        if resolved_block:
+            if primary_citation_id:
+                detail_lines[0] = f"{detail_lines[0]} [{primary_citation_id}]"
+            detail_lines.extend(resolved_block)
         return values, "\n".join(detail_lines)
+    if resolved_block:
+        if primary_citation_id:
+            lines[0] = f"{lines[0]} [{primary_citation_id}]"
+        lines.extend(resolved_block)
     return values, "\n".join(lines)
 
 
@@ -1292,6 +1606,77 @@ def _render_program_group_concise(row: dict[str, Any], citation_id: int) -> str:
         credit_bits.append(f"liệt kê {row['offered_credits']} TC")
     suffix = f" ({'; '.join(credit_bits)})" if credit_bits else ""
     return f"- Nhóm {row['group_key']} — {row['group_title']}{suffix} [{citation_id}]"
+
+
+def _detect_prior_f2_program_tier(ctx: GroundedEvidenceContext) -> str | None:
+    if not ctx.conversation_history:
+        return None
+    latest = ctx.conversation_history[-1]
+    if latest.get("dataset") != "f2" or latest.get("course_code") is not None:
+        return None
+    reply = str(latest.get("reply") or "").lstrip()
+    if reply.startswith("Đã hiển thị toàn bộ dữ kiện chi tiết nhất"):
+        return "ceiling"
+    if reply.startswith("### Khung chương trình (Chi tiết đầy đủ)"):
+        return "full"
+    if reply.startswith("### Khung chương trình —"):
+        return "detailed"
+    if reply.startswith("- Nhóm "):
+        return "concise"
+    return "overview"
+
+
+def _format_program_group_course(
+    course: F2Course,
+    answerer,
+    program_scope,
+    *,
+    full: bool,
+) -> str:
+    type_labels = {
+        "required": "bắt buộc",
+        "compulsory": "bắt buộc",
+        "elective": "tự chọn",
+        "thesis": "khóa luận",
+    }
+    raw_credits = [r.get("credits_in_source") for r in course.source_rows]
+    credits = raw_credits[0] if raw_credits and all(v == raw_credits[0] for v in raw_credits) else None
+    credits_str = f"{credits} TC" if credits is not None else "chưa rõ TC"
+    course_type = course.membership.get("course_type")
+    type_label = type_labels.get(course_type, course_type or "chưa rõ")
+    base = f"- {course.course_code} — {course.course['course_name']} ({credits_str}, {type_label})"
+    if not full:
+        return base
+
+    extra_parts: list[str] = []
+    name_en_res = answerer.citation_resolver.course_metadata(
+        course, "name_en", program_scope=program_scope,
+    )
+    if name_en_res is not None and name_en_res[0]:
+        extra_parts.append(f"Tên tiếng Anh: {name_en_res[0]}")
+
+    hours_res = answerer.citation_resolver.course_metadata(
+        course, "hours", program_scope=program_scope,
+    )
+    if hours_res is not None and isinstance(hours_res[0], Mapping):
+        hours_map = hours_res[0]
+        hour_bits = [
+            f"{label} {hours_map[k]}"
+            for k, label in (("lecture", "LT"), ("practice", "TH"), ("self_study", "Tự học"))
+            if hours_map.get(k) is not None
+        ]
+        if hour_bits:
+            extra_parts.append("Giờ: " + "/".join(hour_bits))
+
+    prereq_rows = list(dict.fromkeys(
+        text
+        for row in course.source_rows
+        if (text := (row.get("prerequisite_source_text") or "").strip())
+    ))
+    if prereq_rows:
+        extra_parts.append("Tiên quyết (nguồn): " + "; ".join(prereq_rows))
+
+    return f"{base} — {'; '.join(extra_parts)}" if extra_parts else base
 
 
 def assemble_grounded_answer(
@@ -1391,14 +1776,15 @@ def assemble_grounded_answer(
         next_num = 1
         sections = []
         course_values = {}
+        cited_course_row_ids: dict[str, str] = {}
 
         for code, course_fields in course_plan.items():
             course = ctx.candidate_courses[code]
             course_values[code], rendered = _render_course_fields(
                 ctx.course_payloads[code], course_fields, style=f2_style,
             )
-            sections.append(rendered)
             if all(value is None for value in course_values[code].values()):
+                sections.append(rendered)
                 continue
             added_course_row = False
             for f in course_fields:
@@ -1412,13 +1798,56 @@ def assemble_grounded_answer(
                             citations.append(mc.model_copy(update={"citation_id": str(next_num)}))
                             next_num += 1
                 elif not added_course_row:
+                    first_cid: str | None = None
                     for idx, row in enumerate(course.source_rows, 1):
+                        cid = str(next_num)
+                        if first_cid is None:
+                            first_cid = cid
                         cite = resolver.course_row(course, row, idx, json.dumps(row, ensure_ascii=False))
                         citations.append(cite.model_copy(update={
-                            "citation_id": str(next_num), "metadata": {**cite.metadata, "course_code": code},
+                            "citation_id": cid, "metadata": {**cite.metadata, "course_code": code},
                         }))
                         next_num += 1
+                    if first_cid is not None:
+                        cited_course_row_ids.setdefault(code, first_cid)
                     added_course_row = True
+
+            resolved_entries: list[tuple[str, str | None, str | None]] = []
+            if "prerequisites" in course_fields:
+                prereq_codes = _extract_prerequisite_codes(course.source_rows, exclude_code=code)
+                for pcode in prereq_codes:
+                    pcourse = ctx.all_courses.get(pcode)
+                    if pcourse is not None and pcourse.source_rows:
+                        if pcode in cited_course_row_ids:
+                            pcid = cited_course_row_ids[pcode]
+                        else:
+                            prow = pcourse.source_rows[0]
+                            pcite = resolver.course_row(
+                                pcourse, prow, 1, json.dumps(prow, ensure_ascii=False),
+                            )
+                            pcid = str(next_num)
+                            citations.append(pcite.model_copy(update={
+                                "citation_id": pcid,
+                                "metadata": {
+                                    **pcite.metadata,
+                                    "course_code": pcode,
+                                    "citation_role": "prerequisite_reference",
+                                },
+                            }))
+                            cited_course_row_ids[pcode] = pcid
+                            next_num += 1
+                        resolved_entries.append((pcode, pcourse.course["course_name"], pcid))
+                    else:
+                        resolved_entries.append((pcode, None, None))
+                if resolved_entries:
+                    _, rendered = _render_course_fields(
+                        ctx.course_payloads[code],
+                        course_fields,
+                        style=f2_style,
+                        resolved_prerequisites=resolved_entries,
+                        primary_citation_id=cited_course_row_ids.get(code),
+                    )
+            sections.append(rendered)
             if course.review_status == "verified":
                 warnings.append(
                     "Trạng thái: verified theo sign-off cấp dự án đã ghi trong nguồn; không phải chứng nhận của trường."
@@ -1500,7 +1929,7 @@ def assemble_grounded_answer(
                         f"{program['major_name']} ({ctx.curriculum_version}): "
                         f"tổng tín chỉ yêu cầu {val['credits_required']}."
                     )
-                elif f2_style == "detailed":
+                elif f2_style in {"detailed", "full"}:
                     sections.append(
                         f"{program['major_name']} ({ctx.curriculum_version}) — "
                         f"Tổng tín chỉ yêu cầu theo chương trình: {val['credits_required']}."
@@ -1530,50 +1959,196 @@ def assemble_grounded_answer(
                     for row in target_rows
                 ]
                 val = vals[0] if len(vals) == 1 and pfield == "group_rules" else vals
-                concise_group_lines: list[str] = []
-                include_group_courses = (
-                    f2_style != "concise"
-                    or bool(ctx.requested_group_keys)
-                    or any(w in _tokens(ctx.request.question) for w in ("mon", "hoc", "course", "courses"))
-                )
-                for row, row_val in zip(target_rows, vals, strict=True):
-                    if f2_style == "concise":
-                        concise_group_lines.append(_render_program_group_concise(row, next_num))
+
+                effective_style = f2_style
+                if (
+                    pfield == "program_groups"
+                    and f2_style in {"detailed", "full"}
+                    and f2_group_keys is None
+                    and not ctx.requested_group_keys
+                ):
+                    prev_tier = _detect_prior_f2_program_tier(ctx)
+                    if prev_tier in {"full", "ceiling"}:
+                        effective_style = "ceiling"
+                    elif prev_tier == "detailed":
+                        effective_style = "full"
                     else:
+                        effective_style = f2_style
+
+                if pfield == "program_groups" and effective_style == "ceiling":
+                    target_keys = [row["group_key"] for row in target_rows]
+                    preferred_groups = [k for k in ("V.1", "V.2.2") if k in target_keys]
+                    sample_groups = list(dict.fromkeys([*preferred_groups, *target_keys]))[:2]
+                    sample_groups_text = (
+                        ", ".join(f"nhóm {k}" for k in sample_groups)
+                        if sample_groups else "từng nhóm cụ thể"
+                    )
+                    sample_codes = sorted(ctx.all_courses)[:3]
+                    sample_codes_text = ", ".join(sample_codes) if sample_codes else "mã học phần cụ thể"
+                    sections.append(
+                        f"Đã hiển thị toàn bộ dữ kiện chi tiết nhất của khung chương trình "
+                        f"{program['major_name']} ({ctx.curriculum_version}) trong Quyết định đã lưu "
+                        f"(gồm tổng tín chỉ, {len(target_rows)} nhóm kiến thức, danh sách {len(ctx.all_courses)} "
+                        f"học phần kèm tín chỉ, tên tiếng Anh, giờ học và dòng tiên quyết theo nguồn). [{next_num}]"
+                    )
+                    sections.append(
+                        "Nguồn chính thức cấp khung chương trình hiện không có thêm trường dữ kiện sâu hơn. "
+                        "Bạn có thể hỏi tiếp theo một trong các hướng sau:\n"
+                        f"- Xem chi tiết riêng từng nhóm kiến thức (ví dụ: {sample_groups_text}).\n"
+                        f"- Hỏi nội dung kiến thức/mục tiêu học phần (F3) hoặc tra cứu riêng từng môn "
+                        f"(ví dụ: {sample_codes_text}).\n"
+                        "- Hỏi giới thiệu ngành, mục tiêu đào tạo hoặc cơ hội nghề nghiệp (F1), "
+                        "hoặc mở trực tiếp PDF Quyết định trong thẻ trích dẫn bên dưới."
+                    )
+                    citations.append(
+                        resolver.program_record(
+                            program,
+                            {
+                                "credits_required": program.get("credits_required"),
+                                "group_count": len(target_rows),
+                                "catalog_course_count": len(ctx.all_courses),
+                            },
+                            next_num,
+                        )
+                    )
+                    next_num += 1
+                    facts["presentation_style"] = "ceiling"
+                    facts["detail_ceiling_reached"] = True
+                elif pfield == "program_groups" and effective_style in {"detailed", "full"}:
+                    header = (
+                        f"### Khung chương trình — {program['major_name']} ({ctx.curriculum_version})"
+                        if effective_style == "detailed"
+                        else f"### Khung chương trình (Chi tiết đầy đủ) — "
+                        f"{program['major_name']} ({ctx.curriculum_version})"
+                    )
+                    credits_required = program.get("credits_required")
+                    summary_line = (
+                        f"Tổng tín chỉ yêu cầu: {credits_required} | "
+                        f"Danh mục có {len(ctx.all_courses)} học phần [{next_num}]"
+                        if credits_required is not None
+                        else f"Danh mục có {len(ctx.all_courses)} học phần [{next_num}]"
+                    )
+                    summary_block = f"{header}\n{summary_line}"
+                    if program.get("source_note"):
+                        summary_block += f"\nGhi chú chương trình: {program['source_note']}"
+                    sections.append(summary_block)
+                    citations.append(
+                        resolver.program_record(
+                            program,
+                            {
+                                "credits_required": credits_required,
+                                "catalog_course_count": len(ctx.all_courses),
+                            },
+                            next_num,
+                        )
+                    )
+                    next_num += 1
+
+                    for row, row_val in zip(target_rows, vals, strict=True):
+                        members = sorted(
+                            (
+                                c for c in ctx.all_courses.values()
+                                if c.membership.get("course_group") == row["group_key"]
+                            ),
+                            key=lambda c: c.course_code,
+                        )
                         sections.append(
                             render_program_group(
                                 row,
                                 next_num,
-                                overview=False if f2_style == "detailed" else pfield == "program_groups",
+                                overview=True,
+                                course_count=len(members),
+                                dedupe_note=True,
                             )
                         )
-                    citations.append(resolver.program_record(row, row_val, next_num))
-                    next_num += 1
-                    gk = row["group_key"]
-                    group_map = (ctx.wire_payload.get("f2_program") or {}).get("group_courses") or {}
-                    if include_group_courses and gk in group_map:
-                        if concise_group_lines:
-                            sections.append("\n".join(concise_group_lines))
-                            concise_group_lines.clear()
-                        members = [c for c in ctx.all_courses.values() if c.membership.get("course_group") == gk]
-                        pointers = sorted({
-                            c.provenance["portable_record"]["citation"]["json_pointer"] for c in members
-                        })
-                        m_cite = resolver.program_record(
-                            row,
-                            {"group_key": gk, "course_codes": [m["course_code"] for m in group_map[gk]]},
-                            next_num,
-                        ).model_copy(update={
-                            "locator": {"evidence_path": "evidence/canonical_f2.json", "json_pointers": pointers},
-                        })
-                        citations.append(m_cite)
+                        citations.append(resolver.program_record(row, row_val, next_num))
                         next_num += 1
-                        facts.setdefault("courses", []).extend(group_map[gk])
-                        sections.append("\n".join(
-                            f"- {member['course_code']} — {member['course_name']}" for member in group_map[gk]
-                        ))
-                if concise_group_lines:
-                    sections.append("\n".join(concise_group_lines))
+                        if members:
+                            pointers = sorted({
+                                m.provenance["portable_record"]["citation"]["json_pointer"]
+                                for m in members
+                            })
+                            m_cite = resolver.program_record(
+                                row,
+                                {
+                                    "group_key": row["group_key"],
+                                    "course_codes": [m.course_code for m in members],
+                                },
+                                next_num,
+                            ).model_copy(update={
+                                "locator": {
+                                    "evidence_path": "evidence/canonical_f2.json",
+                                    "json_pointers": pointers,
+                                },
+                            })
+                            citations.append(m_cite)
+                            next_num += 1
+                            facts.setdefault("courses", []).extend(
+                                {
+                                    "course_code": m.course_code,
+                                    "course_name": m.course["course_name"],
+                                    "course_type": m.membership.get("course_type"),
+                                }
+                                for m in members
+                            )
+                            sections.append("\n".join(
+                                _format_program_group_course(
+                                    m, answerer, program_scope, full=(effective_style == "full"),
+                                )
+                                for m in members
+                            ))
+                    facts["presentation_style"] = effective_style
+                else:
+                    concise_group_lines: list[str] = []
+                    include_group_courses = (
+                        effective_style != "concise"
+                        or bool(ctx.requested_group_keys)
+                        or any(w in _tokens(ctx.request.question) for w in ("mon", "hoc", "course", "courses"))
+                    )
+                    for row, row_val in zip(target_rows, vals, strict=True):
+                        if effective_style == "concise":
+                            concise_group_lines.append(_render_program_group_concise(row, next_num))
+                        else:
+                            sections.append(
+                                render_program_group(
+                                    row,
+                                    next_num,
+                                    overview=(
+                                        False
+                                        if effective_style in {"detailed", "full"}
+                                        else pfield == "program_groups"
+                                    ),
+                                )
+                            )
+                        citations.append(resolver.program_record(row, row_val, next_num))
+                        next_num += 1
+                        gk = row["group_key"]
+                        group_map = (ctx.wire_payload.get("f2_program") or {}).get("group_courses") or {}
+                        if include_group_courses and gk in group_map:
+                            if concise_group_lines:
+                                sections.append("\n".join(concise_group_lines))
+                                concise_group_lines.clear()
+                            members = [c for c in ctx.all_courses.values() if c.membership.get("course_group") == gk]
+                            pointers = sorted({
+                                c.provenance["portable_record"]["citation"]["json_pointer"] for c in members
+                            })
+                            m_cite = resolver.program_record(
+                                row,
+                                {"group_key": gk, "course_codes": [m["course_code"] for m in group_map[gk]]},
+                                next_num,
+                            ).model_copy(update={
+                                "locator": {"evidence_path": "evidence/canonical_f2.json", "json_pointers": pointers},
+                            })
+                            citations.append(m_cite)
+                            next_num += 1
+                            facts.setdefault("courses", []).extend(group_map[gk])
+                            sections.append("\n".join(
+                                f"- {member['course_code']} — {member['course_name']}" for member in group_map[gk]
+                            ))
+                    if concise_group_lines:
+                        sections.append("\n".join(concise_group_lines))
+                    if effective_style == "concise":
+                        facts["presentation_style"] = "concise"
             warnings.append(
                 f"Trạng thái review: {program['catalog_review']['status']}; "
                 "chưa xác minh hiệu lực hiện tại hoặc áp dụng cho từng sinh viên."

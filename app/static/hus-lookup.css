@@ -689,7 +689,7 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
 }
 
 #tab-lookup .rag-ordered-list {
-  margin: 4px 0 10px 20px;
+  margin: 4px 0 10px 22px;
   padding: 0;
   line-height: 1.65;
 }
@@ -697,6 +697,29 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
 #tab-lookup .rag-content-list li,
 #tab-lookup .rag-ordered-list li {
   margin-bottom: 4px;
+}
+
+#tab-lookup .rag-ordered-list > li {
+  margin-bottom: 8px;
+}
+
+#tab-lookup .rag-ordered-list > li:last-child {
+  margin-bottom: 0;
+}
+
+#tab-lookup .rag-nested-list {
+  margin: 6px 0 2px 0;
+  padding-left: 20px;
+  list-style-type: disc;
+}
+
+#tab-lookup .rag-nested-list > li {
+  margin-bottom: 3px;
+  color: var(--text-main);
+}
+
+#tab-lookup .rag-nested-list > li:last-child {
+  margin-bottom: 0;
 }
 
 #tab-lookup .rag-list-indent-1 {
@@ -1161,6 +1184,10 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
 
   #tab-lookup .rag-group-level-3 {
     margin-left: 22px;
+  }
+
+  #tab-lookup .rag-nested-list {
+    padding-left: 16px;
   }
 }
 

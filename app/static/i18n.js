@@ -81,6 +81,7 @@
     "Danh mục câu hỏi gợi ý": "Suggested questions",
     "Câu hỏi gợi ý": "Suggested questions",
     "Trợ lý HUS": "HUS Assistant",
+    "Nhắn tin cho Trợ lý HUS": "Message HUS Assistant",
     "Hỏi đáp HUS": "HUS Q&A",
     "Trợ lý AI HUS": "HUS AI assistant",
     "Chào bạn! Mình là trợ lý Hỏi đáp HUS. Mình giúp bạn tra cứu thông tin về ngành học, chương trình đào tạo và học phần.": "Hi! I'm the HUS Q&A assistant. I can help you look up information about majors, curricula, and courses.",

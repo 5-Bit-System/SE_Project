@@ -18,6 +18,8 @@ const {
   citationSourcePageURL: lookupCitationSourcePageURL,
   isFollowUpCourseQuery,
   extractCourseCode,
+  citedCourseCode,
+  confirmedCourse,
   displayReply: displayLookupReply,
   groupCitations: groupLookupCitations,
   renderSafeMarkdown: renderLookupMarkdown,
@@ -995,4 +997,237 @@ test('hus-lookup pre-warms /hus/config once on workspace:portal-data and dedupli
     fn({detail: {profile: {program: 'Khoa học dữ liệu'}}});
   }
   assert.equal(fetchCalls.filter(c => c.url === '/hus/config').length, 1);
+});
+
+test('hus-lookup renderSafeMarkdown keeps single ordered list with nested child bullets (tight and loose)', () => {
+  const makeContainer = () => ({
+    children: [],
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+  });
+
+  const tightText = [
+    '1. Lập trình hướng đối tượng (MAT1202): Giới thiệu OOP',
+    '- Khái niệm thành phần: Lớp, đối tượng, kế thừa',
+    '2. Kiến trúc máy tính (MAT3500): Tổ chức phần cứng',
+    '- Khái niệm thành phần: CPU, bộ nhớ, tập lệnh',
+    '3. Hệ điều hành (MAT3501): Quản lý tài nguyên',
+    '- Khái niệm thành phần: Tiến trình, luồng, lập lịch',
+    '4. Cơ sở dữ liệu (MAT3507): Mô hình quan hệ',
+    '- Khái niệm thành phần: SQL, chuẩn hóa, giao tác',
+    '5. Cấu trúc dữ liệu và thuật toán (MAT3514): Phân tích thuật toán',
+    '- Khái niệm thành phần: Cây, đồ thị, sắp xếp',
+  ].join('\n');
+
+  const looseText = [
+    '1. Lập trình hướng đối tượng (MAT1202): Giới thiệu OOP',
+    '',
+    '- Khái niệm thành phần: Lớp, đối tượng, kế thừa',
+    '',
+    '2. Kiến trúc máy tính (MAT3500): Tổ chức phần cứng',
+    '',
+    '- Khái niệm thành phần: CPU, bộ nhớ, tập lệnh',
+    '',
+    '3. Hệ điều hành (MAT3501): Quản lý tài nguyên',
+    '',
+    '- Khái niệm thành phần: Tiến trình, luồng, lập lịch',
+    '',
+    '4. Cơ sở dữ liệu (MAT3507): Mô hình quan hệ',
+    '',
+    '- Khái niệm thành phần: SQL, chuẩn hóa, giao tác',
+    '',
+    '5. Cấu trúc dữ liệu và thuật toán (MAT3514): Phân tích thuật toán',
+    '',
+    '- Khái niệm thành phần: Cây, đồ thị, sắp xếp',
+  ].join('\n');
+
+  for (const sample of [tightText, looseText]) {
+    const container = makeContainer();
+    renderLookupMarkdown(sample, container);
+    assert.equal(container.children.length, 1);
+    const ol = container.children[0];
+    assert.equal(ol.tagName, 'OL');
+    assert.equal(ol.className, 'rag-ordered-list');
+    assert.equal(ol.children.length, 5);
+    for (const li of ol.children) {
+      assert.equal(li.tagName, 'LI');
+      assert.equal(li.children.length, 1);
+      const nestedUl = li.children[0];
+      assert.equal(nestedUl.tagName, 'UL');
+      assert.equal(nestedUl.className, 'rag-content-list rag-nested-list');
+      assert.equal(nestedUl.children.length, 1);
+      assert.equal(nestedUl.children[0].tagName, 'LI');
+      assert.match(nestedUl.children[0].innerHTML, /^Khái niệm thành phần:/);
+    }
+  }
+});
+
+test('hus-lookup renderSafeMarkdown normalizes relative indent for nested sub-bullets under ordered items', () => {
+  const container = {
+    children: [],
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+  };
+  renderLookupMarkdown([
+    '1. Môn A',
+    '  - Khái niệm',
+    '    - Chi tiết sâu',
+    '2. Môn B',
+  ].join('\n'), container);
+
+  assert.equal(container.children.length, 1);
+  const ol = container.children[0];
+  assert.equal(ol.tagName, 'OL');
+  assert.equal(ol.children.length, 2);
+  const nestedUl = ol.children[0].children[0];
+  assert.equal(nestedUl.tagName, 'UL');
+  assert.equal(nestedUl.className, 'rag-content-list rag-nested-list');
+  assert.equal(nestedUl.children.length, 2);
+  assert.equal(nestedUl.children[0].className, '');
+  assert.equal(nestedUl.children[0].innerHTML, 'Khái niệm');
+  assert.equal(nestedUl.children[1].className, 'rag-list-indent-1');
+  assert.equal(nestedUl.children[1].innerHTML, 'Chi tiết sâu');
+});
+
+test('hus-lookup renderSafeMarkdown keeps loose ordered list continuous across blank lines', () => {
+  const container = {
+    children: [],
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+  };
+  renderLookupMarkdown('1. A\n\n2. B\n\n3. C', container);
+
+  assert.equal(container.children.length, 1);
+  const ol = container.children[0];
+  assert.equal(ol.tagName, 'OL');
+  assert.equal(ol.children.length, 3);
+  assert.equal(ol.children[0].innerHTML, 'A');
+  assert.equal(ol.children[1].innerHTML, 'B');
+  assert.equal(ol.children[2].innerHTML, 'C');
+});
+
+test('hus-lookup renderSafeMarkdown renders standalone top-level ul after blank-line separated ol', () => {
+  const container = {
+    children: [],
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+  };
+  renderLookupMarkdown([
+    '1. Bước 1',
+    '2. Bước 2',
+    '',
+    '- Ghi chú độc lập A',
+    '- Ghi chú độc lập B',
+  ].join('\n'), container);
+
+  assert.equal(container.children.length, 2);
+  assert.equal(container.children[0].tagName, 'OL');
+  assert.equal(container.children[0].children.length, 2);
+  assert.equal(container.children[1].tagName, 'UL');
+  assert.equal(container.children[1].className, 'rag-content-list');
+  assert.equal(container.children[1].children.length, 2);
+  assert.equal(container.children[1].children[0].innerHTML, 'Ghi chú độc lập A');
+  assert.equal(container.children[1].children[1].innerHTML, 'Ghi chú độc lập B');
+});
+
+test('hus-lookup renderSafeMarkdown preserves start attribute when ordered list resumes after paragraph', () => {
+  const container = {
+    children: [],
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+  };
+  renderLookupMarkdown([
+    '1. A',
+    '2. B',
+    '',
+    'Đoạn xen giữa.',
+    '',
+    '3. C',
+    '4. D',
+  ].join('\n'), container);
+
+  assert.equal(container.children.length, 3);
+  assert.equal(container.children[0].tagName, 'OL');
+  assert.equal(container.children[0].getAttribute('start'), null);
+  assert.equal(container.children[1].tagName, 'P');
+  assert.equal(container.children[2].tagName, 'OL');
+  assert.equal(container.children[2].getAttribute('start'), '3');
+  assert.equal(container.children[2].children.length, 2);
+});
+
+test('hus-lookup renderSafeMarkdown escapes XSS inside nested bullets under ordered items', () => {
+  const container = {
+    children: [],
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+  };
+  renderLookupMarkdown([
+    '1. <b>A</b>',
+    '- <script>alert(1)</script>',
+    '2. <img src=x onerror=alert(2)>',
+  ].join('\n'), container);
+
+  const serialize = (node) => [node.innerHTML || '', ...(node.children || []).map(serialize)].join('\n');
+  const html = serialize(container);
+
+  assert.doesNotMatch(html, /<(?:b|script|img)\b/i);
+  assert.match(html, /&lt;b&gt;A&lt;\/b&gt;/);
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(html, /&lt;img src=x onerror=alert\(2\)&gt;/);
+});
+
+test('confirmedCourse and citedCourseCode exclude prerequisite_reference citations while keeping multi-course null', () => {
+  const prereqRefCitations = [
+    {citation_id: '1', metadata: {course_code: 'MAT2503'}},
+    {citation_id: '2', metadata: {course_code: 'MAT2502', citation_role: 'prerequisite_reference'}},
+  ];
+  assert.equal(citedCourseCode(prereqRefCitations), 'MAT2503');
+  assert.equal(
+    confirmedCourse({
+      status: 'answered',
+      dataset: 'f2',
+      facts: {course_code: 'MAT2503'},
+      citations: prereqRefCitations,
+    }),
+    'MAT2503'
+  );
+
+  // Genuine multi-course F2 via used_course_codes -> null
+  assert.equal(
+    confirmedCourse({
+      status: 'answered',
+      dataset: 'f2',
+      facts: {course_code: 'MAT2503', used_course_codes: ['MAT2503', 'MAT2502']},
+      citations: [{citation_id: '1', metadata: {course_code: 'MAT2503'}}],
+    }),
+    null
+  );
+
+  // Genuine multi-course F2 via two non-reference citations -> null
+  const multiCitations = [
+    {citation_id: '1', metadata: {course_code: 'MAT2503'}},
+    {citation_id: '2', metadata: {course_code: 'MAT2502'}},
+  ];
+  assert.equal(citedCourseCode(multiCitations), null);
+  assert.equal(
+    confirmedCourse({
+      status: 'answered',
+      dataset: 'f2',
+      facts: {course_code: 'MAT2503'},
+      citations: multiCitations,
+    }),
+    null
+  );
 });
