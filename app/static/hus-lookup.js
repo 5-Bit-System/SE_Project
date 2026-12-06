@@ -1627,6 +1627,12 @@
     question.style.height = '36px';
     busy = true;
     updateControls();
+    const typing = document.createElement('div');
+    typing.className = 'lookup-typing';
+    typing.setAttribute('aria-hidden', 'true');
+    for (let index = 0; index < 3; index++) typing.append(document.createElement('i'));
+    messages.append(typing);
+    messages.scrollTop = messages.scrollHeight;
     setStatus('Đang tìm thông tin trong dữ liệu của ngành đã chọn…');
     try {
       const response = await fetch('/hus/chat', {method: 'POST',
@@ -1655,7 +1661,8 @@
         },
         {resetCourse},
       );
-      appendMessage('assistant', result.reply, citations, generationMode);
+      typing.remove();
+      appendMessage('assistant', result.reply, citations, generationMode, true);
       recordTurn('assistant', result.reply, citations, generationMode, turnContext);
       if (resetCourse) {
         lastResolvedCourseCode = null;
@@ -1684,6 +1691,7 @@
       setStatus(unavailable ? 'Dữ liệu HUS chưa sẵn sàng. Hãy kiểm tra máy chủ trước khi hỏi lại.'
         : 'Không nhận được câu trả lời. Bạn có thể nhập và gửi lại câu hỏi.', true);
     } finally {
+      typing.remove();
       if (epoch === scopeGeneration && loadEpoch === sessionLoadGeneration && requestController === controller) {
         requestController = null;
         busy = false;

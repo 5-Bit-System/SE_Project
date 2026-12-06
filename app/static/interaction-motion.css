@@ -77,11 +77,17 @@
 
 #tab-lookup .lookup-send-btn { transition: transform 170ms var(--motion-ease), opacity 170ms ease, background 170ms ease; }
 #tab-lookup .lookup-send-btn:not(:disabled) { transform: scale(1.05); }
+.lookup-typing { display: flex; gap: 4px; align-self: flex-start; align-items: center; padding: 12px 15px; border: 1px solid var(--border-subtle); border-radius: 13px; background: var(--bg-surface); }
+.lookup-typing i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent-primary); animation: lookup-typing 900ms ease-in-out infinite; }
+.lookup-typing i:nth-child(2) { animation-delay: 115ms; }
+.lookup-typing i:nth-child(3) { animation-delay: 230ms; }
+@keyframes lookup-typing { 0%, 60%, 100% { translate: 0 0; opacity: .6; } 30% { translate: 0 -4px; opacity: 1; } }
 #tab-lookup summary.rag-citation-title { cursor: pointer; }
 #tab-lookup summary.rag-citation-title::after { content: '⌄'; color: var(--accent-primary); margin-inline-start: auto; }
 #tab-lookup .rag-citation[open] summary::after { rotate: 180deg; }
 #tab-lookup .rag-citation::details-content { transition: block-size 250ms var(--motion-ease), opacity 200ms ease, content-visibility 250ms allow-discrete; }
 
+:root[data-motion-paused="true"] .lookup-typing i { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
   :is(.dashboard-actions .portal-button, .chart-point, .chart-point-halo, #portal-table td, .gpa-preset-ring, .gpa-gate-chip,
       .gpa-results, .gpa-warning, .rec-choice-icon, .rec-choice > svg:last-child,
