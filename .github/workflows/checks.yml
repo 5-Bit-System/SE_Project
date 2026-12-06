@@ -9,17 +9,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "requirements*.txt"
       - run: |
           python -m pip install -r requirements-dev.txt -c requirements-lock.txt
           python -m pip check
-      - run: python -m playwright install chromium
       - run: python -m ruff check .
       - name: Validate independent synthetic fixtures
         run: python -X utf8 tools/build_catalogs.py --check --root tests/support/fixtures/catalogs
       - name: Validate the retained metadata sample
         run: python -X utf8 tools/build_catalogs.py --check
       - name: Offline unit and metadata tests
-        run: python -m pytest -q -m "not postgres and not hus_postgres and not full_catalog_acceptance" --junitxml=reports/pytest-offline.xml
+        run: python -X utf8 tools/run_offline_tests.py -m "not postgres and not hus_postgres and not full_catalog_acceptance and not ui and not historical_eval" --junitxml=reports/pytest-offline.xml
       - name: Prerequisite tests use stable hash ordering
         run: |
           env PYTHONHASHSEED=1 python -m pytest -q tests/database/source/test_reviewed_prerequisites.py::test_optimization_requires_every_own_major_prerequisite
@@ -63,6 +64,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "requirements*.txt"
       - run: |
           python -m pip install -r requirements-dev.txt -c requirements-lock.txt
           python -m pip check
@@ -97,6 +100,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "requirements*.txt"
       - run: |
           python -m pip install -r requirements-dev.txt -c requirements-lock.txt
           python -m pip check
@@ -127,15 +132,40 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "requirements*.txt"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - run: |
           python -m pip install -r requirements-dev.txt -c requirements-lock.txt
           python -m pip check
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('requirements-lock.txt') }}
       - run: python -m playwright install chromium
       - run: node --test tests/frontend/chat.test.cjs
-      - run: python -m pytest -q tests/hus/test_workspace_llm_integration.py tests/integrations/test_rag_merge_boundaries.py tests/frontend/test_follow_up_ui.py tests/frontend/test_lookup_persistence.py
+      - run: node --test tests/frontend/gpa-planner.test.mjs
+      - name: Playwright browser UI tests
+        run: python -m pytest -q -m ui --junitxml=reports/pytest-ui.xml
+      - name: Upload UI test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-ui
+          path: reports/pytest-ui.xml
+          if-no-files-found: warn
+      - run: python -X utf8 -m tools.run_hus_rag_demo --smoke
+      - name: Keep standalone RAG browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rag-demo-${{ github.sha }}
+          path: backups/hus_rag_demo/
+          if-no-files-found: warn
+          retention-days: 14
   admin_console:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -162,6 +192,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "requirements*.txt"
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('requirements-lock.txt') }}
       - run: |
           python -m pip install -r requirements-dev.txt -c requirements-lock.txt
           python -m pip check

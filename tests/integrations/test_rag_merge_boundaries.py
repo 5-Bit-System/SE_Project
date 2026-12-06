@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from app.hus import router as hus_router_mod
+from app.hus.demo import app as demo_app
 from app.hus.rag_loader import HUSRAGData
 from app.main import app as main_app
 from tests.hus.conftest import auth_patch, make_test_runtime
@@ -43,6 +44,13 @@ def test_hus_chat_and_retrieve_require_authentication():
     headers = {"Origin": "http://127.0.0.1:8000"}
     assert client.post("/hus/chat", headers=headers, json={"question": "Xin chào", "major": "data_science"}).status_code == 401
     assert client.post("/hus/retrieve", headers=headers, json={"question": "CSDL", "major": "computer_science"}).status_code == 401
+
+
+def test_demo_app_is_isolated_from_main_auth_and_recommendations():
+    demo = TestClient(demo_app)
+    res = demo.post("/hus/chat", json={"question": "Xin chào", "major": "data_science"})
+    assert res.status_code == 200 and res.json()["mode"] == "basic_chat"
+    assert demo.post("/me/recommendations", json={}).status_code == 404
 
 
 def test_main_app_exposes_all_hus_rag_endpoints_with_cache_control_no_store(monkeypatch):

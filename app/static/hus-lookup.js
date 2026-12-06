@@ -2,9 +2,22 @@
 (function () {
   'use strict';
 
+  function searchable(text) {
+    return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+  }
+
   function isAI(citation) {
     return citation.evidence_kind === 'ai' || citation.content_origin === 'generated';
   }
+
+  const OFFICIAL_PROGRAM_PAGE_HOST = 'mim.hus.vnu.edu.vn';
+  const OFFICIAL_PROGRAM_PAGE_PATHS = new Set([
+    '/vi/toanhoc',
+    '/vi/toantin',
+    '/vi/khmt-tt',
+    '/vi/khoa-hoc-du-lieu',
+  ]);
+  const OFFICIAL_PROGRAM_PAGE_LABEL = 'Trang chương trình trên website Khoa';
 
   function citationURL(citation, origin) {
     if (!citation || isAI(citation) || typeof citation.open_url !== 'string') return null;
@@ -13,6 +26,8 @@
     try {
       const url = new URL(raw, origin);
       if (citation.evidence_kind === 'web') {
+        if (citation.dataset === 'f2' && citation.source_id === 'canonical_f2'
+            && url.hostname === 'github.com') return null;
         return raw === citation.source_url && /^https?:\/\//i.test(raw)
           && ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
           ? url.href : null;
@@ -23,6 +38,27 @@
       if (!match || (citation.document_sha256 && match[1] !== citation.document_sha256)
           || (match[2] && match[3] && match[2] !== match[3])) return null;
       if (citation.pdf_page != null && String(citation.pdf_page) !== (match[2] || match[3])) return null;
+      return url.href;
+    } catch {
+      return null;
+    }
+  }
+
+  function citationSourcePageURL(citation, origin) {
+    if (!citation || isAI(citation)) return null;
+    const raw = citation.metadata?.source_page_url;
+    if (typeof raw !== 'string' || !raw || /\s|[\u0000-\u001f\u007f]/u.test(raw)) return null;
+    if (!/^https?:\/\//i.test(raw) || /[?#]/.test(raw) || raw.includes('@')
+        || raw.includes('..') || raw.includes('\\')) return null;
+    try {
+      const url = new URL(raw);
+      if (!['http:', 'https:'].includes(url.protocol)) return null;
+      if (url.hostname !== OFFICIAL_PROGRAM_PAGE_HOST) return null;
+      if (url.username || url.password || url.port) return null;
+      if (!OFFICIAL_PROGRAM_PAGE_PATHS.has(url.pathname)) return null;
+      if (url.search || url.hash) return null;
+      const primary = citationURL(citation, origin);
+      if (primary && url.href === primary) return null;
       return url.href;
     } catch {
       return null;
@@ -63,7 +99,16 @@
       tagName: tag.toUpperCase(),
       className: className || '',
       innerHTML: '',
+      attributes: {},
       children: [],
+      setAttribute(name, value) {
+        this.attributes[name] = String(value);
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(this.attributes, name)
+          ? this.attributes[name]
+          : null;
+      },
       appendChild(child) {
         this.children.push(child);
         return child;
@@ -82,6 +127,39 @@
     let cardHasList = false;
     let currentList = null;
     let currentPara = null;
+    let activeGroupEl = null;
+    let activeGroupDetailsEl = null;
+    let activeOrderedList = null;
+    let activeOrderedItem = null;
+    let activeNestedList = null;
+    let nestedBaseIndent = 0;
+    let olHasChildBullets = false;
+    let pendingBlankLine = false;
+
+    function resetOrderedState() {
+      activeOrderedList = null;
+      activeOrderedItem = null;
+      activeNestedList = null;
+      nestedBaseIndent = 0;
+      olHasChildBullets = false;
+    }
+
+    function hasFollowingOrderedItem(fromIndex) {
+      for (let j = fromIndex + 1; j < lines.length; j++) {
+        const nextTrimmed = lines[j].trim();
+        if (!nextTrimmed || /^[-*]\s+/.test(nextTrimmed)) continue;
+        return /^\d+\.\s+/.test(nextTrimmed);
+      }
+      return false;
+    }
+
+    function ensureGroupDetails() {
+      if (!activeGroupDetailsEl && activeGroupEl) {
+        activeGroupDetailsEl = createElement('div', 'rag-group-details');
+        activeGroupEl.appendChild(activeGroupDetailsEl);
+      }
+      return activeGroupDetailsEl;
+    }
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
@@ -90,9 +168,11 @@
       if (!trimmed) {
         currentList = null;
         currentPara = null;
+        pendingBlankLine = true;
         if (inCourseCard && cardHasList) {
           inCourseCard = false;
           courseCardEl = null;
+          resetOrderedState();
         }
         continue;
       }
@@ -101,6 +181,11 @@
       if (headingMatch) {
         currentList = null;
         currentPara = null;
+        activeGroupEl = null;
+        activeGroupDetailsEl = null;
+        resetOrderedState();
+        pendingBlankLine = false;
+        const level = headingMatch[1].length;
         const headingText = headingMatch[2].trim();
         const isCourseCardHeading = /(?:Phần\s*\d+\s*[:.-]?\s*)?Thông tin (?:học phần|môn học)/i.test(headingText);
 
@@ -115,17 +200,121 @@
         } else {
           inCourseCard = false;
           courseCardEl = null;
-          const h = createElement('h4', 'rag-heading');
+          const h = createElement('h' + (level + 1), 'rag-heading rag-heading-' + level);
           h.innerHTML = formatInlineMarkdown(headingText);
           container.appendChild(h);
         }
         continue;
       }
 
+      const groupMatch = /^Nhóm\s+([IVX]+(?:\.\d+)*)\s*[—–-]\s*(.+)$/i.exec(trimmed);
+      if (groupMatch) {
+        currentList = null;
+        currentPara = null;
+        inCourseCard = false;
+        courseCardEl = null;
+        cardHasList = false;
+        resetOrderedState();
+        pendingBlankLine = false;
+        const key = groupMatch[1].trim();
+        const title = groupMatch[2].trim();
+        const dotCount = (key.match(/\./g) || []).length;
+        const depth = dotCount === 0 ? 1 : dotCount === 1 ? 2 : 3;
+        const groupEl = createElement('div', 'rag-group-item rag-group-level-' + depth);
+        const titleEl = createElement('div', 'rag-group-title');
+        titleEl.innerHTML =
+          '<span class="rag-group-key">Nhóm ' + escapeHtml(key) + '</span> ' +
+          '<span class="rag-group-sep">—</span> ' +
+          '<span class="rag-group-name">' + formatInlineMarkdown(title) + '</span>';
+        groupEl.appendChild(titleEl);
+        container.appendChild(groupEl);
+        activeGroupEl = groupEl;
+        activeGroupDetailsEl = null;
+        continue;
+      }
+
+      if (activeGroupEl) {
+        if (/^(?:Tín chỉ tối thiểu nếu chọn|Tín chỉ được liệt kê|Số tín chỉ)\s*:/i.test(trimmed)) {
+          currentList = null;
+          currentPara = null;
+          resetOrderedState();
+          pendingBlankLine = false;
+          const detailsEl = ensureGroupDetails();
+          const metaEl = createElement('div', 'rag-group-meta');
+          const rawSegments = trimmed.split(/\.\s+(?=[^.:]+:)/);
+          const parsedChips = [];
+          let allValid = rawSegments.length > 0;
+          for (const seg of rawSegments) {
+            const cleaned = seg.trim().replace(/\.$/, '').trim();
+            const m = /^([^:]+):\s*(.+)$/.exec(cleaned);
+            if (!m) {
+              allValid = false;
+              break;
+            }
+            parsedChips.push({ label: m[1].trim(), val: m[2].trim() });
+          }
+          if (allValid && parsedChips.length > 0) {
+            for (const chipData of parsedChips) {
+              const chipEl = createElement('span', 'rag-group-chip');
+              chipEl.innerHTML =
+                '<span class="rag-group-chip-label">' + escapeHtml(chipData.label) + ':</span> ' +
+                '<strong class="rag-group-chip-value">' + formatInlineMarkdown(chipData.val) + '</strong>';
+              metaEl.appendChild(chipEl);
+            }
+          } else {
+            metaEl.innerHTML = formatInlineMarkdown(trimmed);
+          }
+          detailsEl.appendChild(metaEl);
+          continue;
+        }
+
+        if (/^Ghi chú nguồn\s*:/i.test(trimmed)) {
+          currentList = null;
+          currentPara = null;
+          resetOrderedState();
+          pendingBlankLine = false;
+          const detailsEl = ensureGroupDetails();
+          const noteEl = createElement('div', 'rag-group-note');
+          noteEl.innerHTML = formatInlineMarkdown(trimmed);
+          detailsEl.appendChild(noteEl);
+          continue;
+        }
+
+        // Any non-detail line closes activeGroupEl
+        activeGroupEl = null;
+        activeGroupDetailsEl = null;
+      }
+
+      const indent = line.replace(/\t/g, '  ').match(/^\s*/)[0].length;
+      const listLevel = indent >= 4 ? 2 : indent >= 2 ? 1 : 0;
+
       const listMatch = /^[-*]\s+(.*)$/.exec(trimmed);
       if (listMatch) {
-        currentPara = null;
         const itemContent = listMatch[1].trim();
+        const shouldNestInOrdered = Boolean(
+          activeOrderedList &&
+          activeOrderedItem &&
+          (listLevel > 0 || !pendingBlankLine || olHasChildBullets || hasFollowingOrderedItem(i))
+        );
+        if (shouldNestInOrdered) {
+          currentPara = null;
+          if (!activeNestedList) {
+            activeNestedList = createElement('ul', 'rag-content-list rag-nested-list');
+            nestedBaseIndent = indent;
+            activeOrderedItem.appendChild(activeNestedList);
+          }
+          const relIndent = Math.max(0, indent - nestedBaseIndent);
+          const relLevel = relIndent >= 4 ? 2 : relIndent >= 2 ? 1 : 0;
+          const li = createElement('li', relLevel > 0 ? 'rag-list-indent-' + relLevel : undefined);
+          li.innerHTML = formatInlineMarkdown(itemContent);
+          activeNestedList.appendChild(li);
+          olHasChildBullets = true;
+          pendingBlankLine = false;
+          continue;
+        }
+        resetOrderedState();
+        pendingBlankLine = false;
+        currentPara = null;
         if (inCourseCard && courseCardEl) {
           cardHasList = true;
           if (!currentList || currentList.className !== 'rag-course-card-list') {
@@ -138,9 +327,37 @@
             container.appendChild(currentList);
           }
         }
-        const li = createElement('li');
+        const li = createElement('li', listLevel > 0 ? 'rag-list-indent-' + listLevel : undefined);
         li.innerHTML = formatInlineMarkdown(itemContent);
         currentList.appendChild(li);
+        continue;
+      }
+
+      const orderedMatch = /^(\d+)\.\s+(.*)$/.exec(trimmed);
+      if (orderedMatch) {
+        const orderedNum = parseInt(orderedMatch[1], 10);
+        const itemContent = orderedMatch[2].trim();
+        currentPara = null;
+        pendingBlankLine = false;
+        if (inCourseCard && courseCardEl) {
+          cardHasList = true;
+        }
+        const listTarget = (inCourseCard && courseCardEl) ? courseCardEl : container;
+        if (!activeOrderedList) {
+          activeOrderedList = createElement('ol', 'rag-ordered-list');
+          if (orderedNum !== 1) {
+            activeOrderedList.setAttribute('start', String(orderedNum));
+          }
+          listTarget.appendChild(activeOrderedList);
+          olHasChildBullets = false;
+        }
+        currentList = activeOrderedList;
+        const li = createElement('li', listLevel > 0 ? 'rag-list-indent-' + listLevel : undefined);
+        li.innerHTML = formatInlineMarkdown(itemContent);
+        activeOrderedList.appendChild(li);
+        activeOrderedItem = li;
+        activeNestedList = null;
+        nestedBaseIndent = 0;
         continue;
       }
 
@@ -150,6 +367,8 @@
         courseCardEl = null;
       }
 
+      resetOrderedState();
+      pendingBlankLine = false;
       currentList = null;
       const target = (inCourseCard && courseCardEl) ? courseCardEl : container;
       if (!currentPara) {
@@ -157,7 +376,7 @@
         currentPara.innerHTML = formatInlineMarkdown(trimmed);
         target.appendChild(currentPara);
       } else {
-        currentPara.innerHTML += ' ' + formatInlineMarkdown(trimmed);
+        currentPara.innerHTML += '<br>' + formatInlineMarkdown(trimmed);
       }
     }
   }
@@ -168,11 +387,15 @@
     for (const citation of citations) {
       if (!citation || typeof citation !== 'object') continue;
       const url = citationURL(citation, origin);
-      const scope = citation.metadata?.scope || {};
-      const editionKey = `${citation.review_status || ''}:${scope.curriculum_version || ''}:${scope.program_variant || ''}`;
-      const key = url
-        ? `url:${url}:${editionKey}`
-        : `meta:${citation.evidence_kind || ''}:${citation.source_id || ''}:${citationLabel(citation)}:${citation.pdf_page || ''}:${editionKey}`;
+      const sourcePageUrl = citationSourcePageURL(citation, origin);
+      const scope = citation.metadata?.scope;
+      const key = JSON.stringify([
+        url, sourcePageUrl, citation.evidence_kind, citation.source_id, citationLabel(citation),
+        citation.document_sha256, citation.pdf_page, citation.pdf_pages,
+        citation.availability, citation.availability_note, citation.review_status,
+        scope?.curriculum_version || citation.metadata?.program_version, scope?.program_variant,
+        citation.metadata?.course_code,
+      ]);
 
       const existing = groups.get(key);
       if (existing) {
@@ -189,6 +412,37 @@
       citation_ids: g.ids,
       citation_id: g.ids.join(', '),
     }));
+  }
+
+  const VERIFIED_AUDIT_BOILERPLATE = new Set([
+    'Nguồn được duyệt trên Markdown; chưa đối chiếu PDF/DOCX gốc.',
+    'Chỉ mô tả theo nguồn đã lưu; chưa xác minh hiệu lực hiện tại.',
+    'Trạng thái: verified theo sign-off cấp dự án đã ghi trong nguồn; không phải chứng nhận của trường.',
+    'Chỉ mô tả theo nguồn; không kết luận đủ điều kiện tốt nghiệp hoặc đăng ký học phần.',
+    'Các nhóm cha/con và số liệu khác nhau được giữ riêng; không cộng hoặc tự sửa số liệu.',
+    'Các nhóm cha/con và số liệu mâu thuẫn được giữ riêng; không cộng hoặc tự sửa số liệu.',
+  ]);
+  const VERIFIED_STATUS_LINE_PATTERN = /^Trạng thái (?:xác minh|review):\s*verified\b/i;
+
+  function displayReply(reply, citations) {
+    if (typeof reply !== 'string' || !reply) return reply;
+    const lines = reply.trimEnd().split(/\r?\n/);
+    if (Array.isArray(citations) && citations.length) {
+      const ids = new Set(citations.map(citation => String(citation?.citation_id)));
+      while (lines.length) {
+        const line = lines.at(-1).trim();
+        const footer = /^Nguồn \[(\d+)\]:/.exec(line);
+        if (line && (!footer || !ids.has(footer[1]))) break;
+        lines.pop();
+      }
+    }
+    const filtered = lines.filter(line => {
+      const trimmed = line.trim();
+      if (!trimmed) return true;
+      return !VERIFIED_AUDIT_BOILERPLATE.has(trimmed) && !VERIFIED_STATUS_LINE_PATTERN.test(trimmed);
+    });
+    const cleaned = filtered.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    return cleaned || reply;
   }
 
   const FOLLOW_UP_PRONOUN_PATTERN = /(?:^|[^\p{L}\p{N}_])(?:môn|mon|học phần|hoc phan)\s+(?:đó|do|này|nay|đấy|day)(?:[^\p{L}\p{N}_]|$)/iu;
@@ -212,20 +466,51 @@
   }
 
   function citedCourseCode(citations) {
-    const codes = new Set((citations || []).map(item => extractCourseCode(item?.metadata?.course_code)).filter(Boolean));
+    const codes = new Set(
+      (citations || [])
+        .filter(item => item?.metadata?.citation_role !== 'prerequisite_reference')
+        .map(item => strictCourseCode(item?.metadata?.course_code))
+        .filter(Boolean)
+    );
+    return codes.size === 1 ? codes.values().next().value : null;
+  }
+
+  const COURSE_CODE_EXACT_PATTERN = /^[A-Z]{3}\d{4}[A-Z]?$/;
+
+  function strictCourseCode(value) {
+    if (typeof value !== 'string') return null;
+    const clean = value.trim().toUpperCase();
+    return COURSE_CODE_EXACT_PATTERN.test(clean) ? clean : null;
+  }
+
+  function confirmedCourse(answer) {
+    if (answer?.status !== 'answered' || answer.dataset === 'f1' || answer.facts?.program_id) return null;
+    const facts = answer.facts || {};
+    const codes = new Set([
+      facts.course_code,
+      ...(Array.isArray(facts.used_course_codes) ? facts.used_course_codes : []),
+      ...Object.keys(facts.course_values || {}),
+      ...(answer.citations || [])
+        .filter(item => item?.metadata?.citation_role !== 'prerequisite_reference')
+        .map(item => item?.metadata?.course_code),
+    ].map(strictCourseCode).filter(Boolean));
     return codes.size === 1 ? codes.values().next().value : null;
   }
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       citationURL,
+      citationSourcePageURL,
       citationLabel,
       escapeHtml,
       formatInlineMarkdown,
       renderSafeMarkdown,
       groupCitations,
+      displayReply,
       isFollowUpCourseQuery,
       extractCourseCode,
+      citedCourseCode,
+      confirmedCourse,
     };
   }
   if (typeof document === 'undefined') return;
@@ -330,10 +615,6 @@
     }
   }
 
-  function searchable(text) {
-    return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
-  }
-
   function filterCatalog() {
     if (!catalogSearch || !catalogStatus || !catalogGroups) return;
     const terms = searchable(catalogSearch.value).trim().split(/\s+/).filter(Boolean);
@@ -408,9 +689,9 @@
   async function loadCatalog() {
     catalogController?.abort();
     const selected = currentMajor();
-    if (!selected) return;
+    if (!selected || (!catalog && !catalogGroups)) return;
     const epoch = scopeGeneration;
-    const controller = new AbortController();
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
     catalogController = controller;
     catalogEntries = [];
     if (catalogGroups) catalogGroups.replaceChildren();
@@ -420,7 +701,7 @@
     if (catalogStatus) catalogStatus.textContent = 'Đang tải danh mục theo ngành đã chọn…';
     try {
       const params = new URLSearchParams({major: selected.id, version: selected.version});
-      const response = await fetch('/hus/questions?' + params, {cache: 'no-store', signal: controller.signal});
+      const response = await fetch('/hus/questions?' + params, {cache: 'no-store', signal: controller?.signal});
       if (!response.ok) throw new Error('catalog_unavailable');
       const value = await response.json();
       if (epoch !== scopeGeneration || catalogController !== controller) return;
@@ -479,6 +760,18 @@
       detail.textContent = details.join(' · ');
       card.appendChild(detail);
     }
+    const sourcePageUrl = citationSourcePageURL(citation, window.location.origin);
+    if (sourcePageUrl) {
+      const pageRow = document.createElement('p');
+      pageRow.className = 'rag-citation-detail rag-citation-source-page';
+      const pageLink = document.createElement('a');
+      pageLink.href = sourcePageUrl;
+      pageLink.target = '_blank';
+      pageLink.rel = 'noopener noreferrer';
+      pageLink.textContent = OFFICIAL_PROGRAM_PAGE_LABEL;
+      pageRow.appendChild(pageLink);
+      card.appendChild(pageRow);
+    }
     container.appendChild(card);
   }
 
@@ -506,7 +799,7 @@
     const text = document.createElement(isAssistant ? 'div' : 'p');
     text.className = 'rag-message-text';
     if (isAssistant) {
-      renderSafeMarkdown(reply, text);
+      renderSafeMarkdown(displayReply(reply, citations), text);
     } else {
       text.textContent = reply;
     }
@@ -741,8 +1034,13 @@
       appendMessage('assistant', result.reply, citations, generationMode);
       recordTurn('assistant', result.reply, citations, generationMode);
       if (result.hus_answer?.status === 'answered') {
-        const found = result.hus_answer.facts?.course_code || citedCourseCode(citations) || extractCourseCode(result.reply);
+        const found = confirmedCourse(result.hus_answer);
         if (found) lastResolvedCourseCode = found;
+        else if (result.hus_answer.dataset === 'f1' || result.hus_answer.facts?.program_id
+            || (Array.isArray(result.hus_answer.facts?.used_course_codes)
+                && result.hus_answer.facts.used_course_codes.length > 1)) {
+          lastResolvedCourseCode = null;
+        }
       }
       if (result.mode === 'basic_chat') {
         setStatus('Đã phản hồi hội thoại.');
@@ -830,6 +1128,14 @@
   document.addEventListener('workspace:portal-data', event => {
     const program = event.detail?.profile?.program || document.getElementById('workspace-program')?.textContent;
     if (program) latestPortalProgram = program;
+    if (!initialized && !initializing && document.getElementById('tab-lookup')) {
+      initializing = true;
+      initialize().finally(() => {
+        initializing = false;
+        initialized = true;
+      });
+      return;
+    }
     if (config && !userChangedMajor && program && major) {
       const target = resolveProgramMajor(program);
       if (target && config.majors.some(item => item.id === target) && major.value !== target) {

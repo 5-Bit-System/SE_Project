@@ -13,6 +13,8 @@ from playwright.sync_api import expect, sync_playwright
 from tests.frontend.auth_fixture import session_payload
 from tests.frontend.presentation_fixture import common_route
 
+pytestmark = pytest.mark.ui
+
 PAYLOAD = '<img src=x onerror="window.previewInjection=true">'
 QUOTED = '\" autofocus onfocus="window.previewInjection=true" data-injected="yes'
 

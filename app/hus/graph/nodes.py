@@ -264,6 +264,27 @@ class HUSGraphNodes:
                 "reply": "Cần một mã học phần thống nhất cho mỗi câu hỏi.",
             }
 
+        if req.field is None and (codes or req.course_code):
+            padded = f" {norm} "
+            asked_fields = sum(
+                1
+                for terms in (
+                    (" ten gi ", " ten la gi ", " ten hoc phan ", " ten mon "),
+                    (" tin chi ", " may tin ", " bao nhieu tin "),
+                    (" tien quyet ", " hoc truoc "),
+                    (" so tiet ", " so gio "),
+                )
+                if any(t in padded for t in terms)
+            )
+            if asked_fields >= 2:
+                return {
+                    **base,
+                    "route": "clarify",
+                    "status": "needs_clarification",
+                    "diagnostic": {"code": "unsupported_operation"},
+                    "reply": "Hãy hỏi từng thuộc tính học phần một lượt (ví dụ: chỉ hỏi số tín chỉ hoặc chỉ hỏi điều kiện tiên quyết).",
+                }
+
         scoped_courses = self.data.f2_courses(major=req.major, version=version) if version else ()
         resolved = resolve_course_details(
             req.question,
@@ -386,7 +407,7 @@ class HUSGraphNodes:
                 return {
                     "route": "out_of_scope",
                     "status": "no_information",
-                    "diagnostic": {"code": "retrieval_empty"},
+                    "diagnostic": {"code": "evidence_unavailable"},
                     "reply": f"Không có học phần {detected_code} trong ngành và phiên bản đã chọn.",
                 }
             if not req.allow_generated_reference:
@@ -402,7 +423,7 @@ class HUSGraphNodes:
                 return {
                     "route": "out_of_scope",
                     "status": "no_information",
-                    "diagnostic": {"code": "retrieval_empty"},
+                    "diagnostic": {"code": "evidence_unavailable"},
                     "reply": f"Không có học phần {detected_code} trong ngành và phiên bản đã chọn.",
                 }
 
@@ -784,13 +805,19 @@ class HUSGraphNodes:
                     "citations": fallback.get("citations") or [c.model_dump(mode="json") for c in citations],
                     "warnings": fallback.get("warnings") or warnings,
                 }
-            docs = state.get("graded_docs") or []
-            snippet = "\n\n".join(f"[{i}] {d.page_content.strip()}" for i, d in enumerate(docs[:3], 1))
+            docs = (state.get("graded_docs") or [])[:3]
+            ext_cits: list[HUSCitation] = []
+            for idx, d in enumerate(docs, 1):
+                cid = d.metadata.get("chunk_id")
+                chunk = self._chunk_by_id.get(cid) if isinstance(cid, str) else None
+                if chunk is not None:
+                    ext_cits.append(self.citation_resolver.chunk(chunk, _body(chunk), idx))
+            snippet = "\n\n".join(f"[{i}] {d.page_content.strip()}" for i, d in enumerate(docs, 1))
             return {
                 "status": "answered",
                 "reply": snippet or "Chưa thể diễn đạt câu trả lời lúc này.",
                 "generation_mode": "extractive",
-                "citations": [c.model_dump(mode="json") for c in citations],
+                "citations": [c.model_dump(mode="json") for c in (ext_cits or citations)],
                 "warnings": warnings,
             }
 

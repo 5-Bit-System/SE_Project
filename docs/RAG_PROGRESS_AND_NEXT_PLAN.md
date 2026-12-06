@@ -253,6 +253,29 @@ tự biết chính xác chỉ từ kiến thức huấn luyện.
 
 ## 5. Các bước tiếp theo
 
+**Kiểm HUS Lookup ngày 06/12/2026.** F1 giữ đúng ấn bản và định dạng
+PDF/DOCX. F3 giữ đúng ngành, môn và phiên bản. Nhận định về thi, đánh giá
+và tiên quyết cần đoạn nguồn trực tiếp. Bộ F2 hỏi gộp đạt **29/29**, gồm sáu
+ca từng lỗi. MAT3533 trả 3 tín chỉ và giữ nguyên dòng tiên quyết từ PDF
+QĐ3569 trang 11. Bộ kiểm phạm vi đạt **112 test**.
+
+**Kiểm hội thoại nối tiếp.** Chuỗi “MAT3533 → môn này → giới thiệu ngành →
+môn này” trả đúng dữ kiện học phần ở lượt hỏi tiếp và hỏi lại mã hoặc tên
+môn sau lượt cấp ngành. Backend ưu tiên mã của câu mới, xóa ngữ cảnh sau câu
+cấp ngành, chương trình hoặc nhiều môn. Đạt **88 test backend, 8 ca Chromium
+và 32 test JavaScript**, gồm AI bật, tắt, giả lập 503 và 429.
+
+**Kiểm cách hỏi tự nhiên.** Trên snapshot v4 với BM25 và Gemini tắt, bộ 40
+câu gốc có **35/35 câu trong phạm vi được trả lời** ở cả `legacy` và
+`grounded_rag`, tăng từ 33 và 31. Cả hai từ chối đúng 5 câu ngoài phạm vi.
+Đã đối chiếu mã môn, trường, dữ kiện và nguồn. [Kết quả 40 câu](../reports/hus_lookup_bo_40_cau_20261206.csv).
+
+Bộ 14 biến thể có 11 đáp án, 2 câu hỏi thi báo thiếu dữ liệu và 1 câu gộp
+cần làm rõ. Thị giác máy tính trả 3 tín chỉ theo đúng mã từng ngành, MAT3533
+trả tên tiếng Anh **Machine learning**, và chương trình Toán học trả đủ
+12 nhóm theo QĐ3565. Đạt **272 test hồi quy** và Ruff. Các lượt kiểm trên dùng
+0 lời gọi Gemini thật. [Kết quả biến thể](../reports/hus_lookup_bien_the_20261206.csv).
+
 Các bước bàn giao tập trung vào chạy thử trên máy thành viên, nhận xét nội dung
 và diễn tập theo kịch bản demo.
 

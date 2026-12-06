@@ -151,3 +151,19 @@ def historical_v3_data(historical_v3_root):
     from app.hus.rag_loader import HUSRAGData
 
     return HUSRAGData.load_current(historical_v3_root)
+
+
+@pytest.fixture(scope="session")
+def browser_app():
+    from playwright.sync_api import Error as PlaywrightError
+    from playwright.sync_api import sync_playwright
+
+    from tools.run_hus_rag_demo import demo_server
+
+    with demo_server() as base, sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.launch(headless=True, channel="chromium")
+        except PlaywrightError:
+            browser = playwright.chromium.launch(headless=True)
+        yield browser, base
+        browser.close()

@@ -10,6 +10,13 @@ from app.integrations.daotao.snapshot import PortalFailure, source_profile
 
 LOGIN_URL = "https://daotao.vnu.edu.vn/dkmh/login.asp"
 PROFILE_URL = "https://daotao.vnu.edu.vn/dkmh/default.asp"
+STUDENT_TRANSCRIPT_MENU = (
+    '[id^="PortalModule_"][title="Xem điểm sinh viên"], '
+    '[id^="PortalModule_"]:text-is("Xem điểm sinh viên"), '
+    '[id^="PortalModule_"][title="Kết quả học tập"], '
+    '[id^="PortalModule_"]:text-is("Kết quả học tập"), '
+    '[id^="PortalModule_"]:has-text("Kết quả học tập")'
+)
 # The header repeats the same title; only divList3 contains actual course rows.
 TRANSCRIPT_CELL = '#divList3 td[title="Mã môn học"]'
 PROFILE_MENU = ('[id^="PortalModule_"][title="Hồ sơ sinh viên"], '
@@ -44,6 +51,7 @@ class DaotaoClient:
             context.on("requestfailed", lambda request: self._pending_reads.discard(request))
         self.page = context.new_page()
         self.resuming = False
+        self.login_stage = "login_open_form"
 
     def resume(self, subject: str, cookies: list[dict], timeout_ms: int = 30000) -> str:
         """Restore only the authenticated state supplied by the owning server session.
@@ -57,22 +65,25 @@ class DaotaoClient:
         self.context.add_cookies(cookies)
         self.resuming = True
         self.page.goto(PROFILE_URL, wait_until="domcontentloaded")
-        self._wait_for_element('#PortalModule_374[title="Xem điểm sinh viên"]', timeout_ms)
+        self._wait_for_element(STUDENT_TRANSCRIPT_MENU, timeout_ms)
         return subject
 
-    def login(self, username: str, password: str, timeout_ms: int = 30000) -> str:
+    def login(self, username: str, password: str, timeout_ms: int = 45000) -> str:
         """Bind the submitted account to a fresh, accepted portal login transaction.
 
         A grade table alone is never authentication evidence. Existing cookies,
         pre-authenticated menus, missing/mismatched form POSTs and a remaining
         login form all fail closed.
         """
+        from playwright.sync_api import TimeoutError
+
+        self.login_stage = "login_open_form"
         if self.context.cookies(LOGIN_URL):
             raise PortalFailure("identity_unverified")
-        self.page.goto(LOGIN_URL, wait_until="domcontentloaded")
+        self.page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=timeout_ms)
+        self.login_stage = "login_prepare_form"
         self._check_interaction()
-        menu_selector = '#PortalModule_374[title="Xem điểm sinh viên"]'
-        if self.page.locator(menu_selector).is_visible():
+        if any(menu.is_visible() for menu in self.page.locator(STUDENT_TRANSCRIPT_MENU).all()):
             raise PortalFailure("identity_unverified")
         form = self.page.locator("#frmLogin")
         target = form.evaluate("form => ({action: form.action, method: form.method})")
@@ -89,18 +100,33 @@ class DaotaoClient:
         def is_login_response(response):
             url = urlsplit(response.url)
             return (response.request.method == "POST" and url.scheme == "https"
-                    and url.hostname == action.hostname and url.path == action.path)
+                    and url.hostname == action.hostname
+                    and url.path.casefold() == action.path.casefold())
 
+        self.login_stage = "login_submit"
         with self.page.expect_response(is_login_response, timeout=timeout_ms) as accepted:
-            self.page.locator('#frmLogin input[type="submit"]').click()
+            form.locator('input[type="submit"]').click(timeout=timeout_ms)
         response = accepted.value
         submitted = parse_qs(response.request.post_data or "")
+        if response.status == 429 or response.status >= 500:
+            raise PortalFailure("portal_unavailable")
         if (not 200 <= response.status < 400
                 or submitted.get(field_name) != [username]):
             raise PortalFailure("identity_unverified")
-        self.page.wait_for_load_state("domcontentloaded")
-        self._wait_for_element(menu_selector, timeout_ms)
-        form.wait_for(state="hidden", timeout=timeout_ms)
+        self.login_stage = "login_wait_for_workspace"
+        self.page.wait_for_load_state("domcontentloaded", timeout=timeout_ms)
+        try:
+            self._wait_for_element(STUDENT_TRANSCRIPT_MENU, timeout_ms)
+            form.wait_for(state="hidden", timeout=timeout_ms)
+        except TimeoutError:
+            # The portal can reject a POST by rendering the login form again with HTTP 200.
+            self._check_interaction()
+            landing = urlsplit(self.page.url)
+            if (landing.scheme == "https" and landing.netloc == action.netloc
+                    and landing.path.casefold() == action.path.casefold()
+                    and form.is_visible()):
+                raise PortalFailure("identity_unverified") from None
+            raise
         return username.strip().casefold()
 
     def _wait_for_element(self, selector: str, timeout_ms: int):
@@ -140,9 +166,7 @@ class DaotaoClient:
 
     def open_transcript(self, timeout_ms: int = 30000) -> None:
         """Wait for the authenticated menu and invoke its existing showApp handler."""
-        menu = self._wait_for_element(
-            '#PortalModule_374[title="Xem điểm sinh viên"]', timeout_ms
-        )
+        menu = self._wait_for_element(STUDENT_TRANSCRIPT_MENU, timeout_ms)
         # Follow the literal route of the existing source menu, whose shell may
         # load the module under a deeper directory. Never invoke a guessed URL.
         target = menu.evaluate("node => ({handler: node.getAttribute('onclick') || '', base: node.ownerDocument.baseURI})")
@@ -172,7 +196,7 @@ class DaotaoClient:
                     raise
                 # The accepted login may still be redirecting. Wait for its
                 # authenticated menu below, without submitting credentials again.
-        self._wait_for_element('#PortalModule_374[title="Xem điểm sinh viên"]', timeout_ms)
+        self._wait_for_element(STUDENT_TRANSCRIPT_MENU, timeout_ms)
         texts = self.frame_texts(timeout_ms)
         # default.asp is a shell: its existing menu handler loads the profile.
         # Use the observed menu label, never guess a module ID or frame URL.

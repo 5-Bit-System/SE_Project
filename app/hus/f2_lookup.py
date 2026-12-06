@@ -280,7 +280,12 @@ def build_f2_extractive_answer(
                     return _missing(data, scoped_req, "Cần mã nhóm, ví dụ II hoặc V.2.1; có thể hỏi danh sách các nhóm trước.", clarify=True)
                 records = [row for row in records if row["group_key"] == key]
             if not records:
-                return _missing(data, scoped_req, "Không có nhóm này trong ngành và phiên bản đã chọn.")
+                return _missing(
+                    data,
+                    scoped_req,
+                    "Không có nhóm này trong ngành và phiên bản đã chọn.",
+                    diagnostic_code="evidence_unavailable",
+                )
             values = [
                 {k: row.get(k) for k in ("group_key", "group_title", "source_heading", "group_note", "min_credits_if_selected", "offered_credits")}
                 for row in records
@@ -343,7 +348,12 @@ def build_f2_extractive_answer(
         return _missing(data, scoped_req, "Cần mã học phần và phiên bản chương trình.", clarify=True)
     course = data.get_f2_course(course_code, major=scoped_req.major, version=version)
     if course is None:
-        return _missing(data, scoped_req, "Không có môn này trong ngành và phiên bản đã chọn.")
+        return _missing(
+            data,
+            scoped_req,
+            "Không có môn này trong ngành và phiên bản đã chọn.",
+            diagnostic_code="evidence_unavailable",
+        )
     p_status = prerequisite_status(course)
     raw_credits = [r.get("credits_in_source") for r in course.source_rows]
     credits_val = raw_credits[0] if raw_credits and all(v is not None for v in raw_credits) and len(set(raw_credits)) == 1 else course.course.get("credits")
@@ -357,13 +367,18 @@ def build_f2_extractive_answer(
     target_field = field if field in values_map else "course_info"
     val = values_map[target_field]
     if val is None:
-        return _missing(data, scoped_req, "Trường dữ liệu được hỏi chưa có thông tin nguồn.")
+        return _missing(
+            data,
+            scoped_req,
+            "Trường dữ liệu được hỏi chưa có thông tin nguồn.",
+            diagnostic_code="evidence_unavailable",
+        )
     citations = resolve_f2_citations(data, resolver, major=scoped_req.major, version=version, course_code=course_code)
     if target_field == "credits":
         rendered = f"{val} tín chỉ"
     elif target_field == "prerequisites":
         state_label = {
-            "unknown": "Chưa rõ từ nguồn",
+            "unknown": "Chưa rõ từ nguồn (ô tiên quyết trống, chưa kết luận là không có tiên quyết)",
             "present": "Có ghi điều kiện trong nguồn",
             "conflict": "Mâu thuẫn giữa các dòng nguồn",
             "unresolved": "Chưa giải quyết mã hoặc cách đọc điều kiện",

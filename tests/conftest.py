@@ -9,6 +9,7 @@ os.environ["DATABASE_URL"] = ""
 os.environ["GEMINI_API_KEY"] = ""
 os.environ["RECOMMENDATION_LLM_ENABLED"] = "false"
 os.environ["HUS_RAG_LLM_ENABLED"] = "false"
+os.environ["HUS_WARMUP_ON_STARTUP"] = "false"
 os.environ['APP_ENV'] = 'test'
 os.environ['AUTH_TOKEN_PEPPER'] = 'synthetic-offline-server-secret-at-least-32-characters'
 os.environ['EMAIL_BACKEND'] = 'fake'
@@ -82,12 +83,23 @@ def admin_database_isolation(request, monkeypatch, tmp_path):
 def isolated_runtime(monkeypatch, catalog_root, profiles_path):
     monkeypatch.setattr("app.catalog.DATA_ROOT", catalog_root)
     monkeypatch.setattr("app.profiles.PROFILES_PATH", profiles_path)
+    monkeypatch.setattr("app.config.load_dotenv", lambda *_args, **_kwargs: False)
     monkeypatch.setenv("STORAGE_BACKEND", "json")
     monkeypatch.setenv("DATABASE_MODEL", "hus")
     monkeypatch.setenv("DATABASE_URL", "")
     monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setenv("RECOMMENDATION_LLM_ENABLED", "false")
     monkeypatch.setenv("HUS_RAG_LLM_ENABLED", "false")
+    monkeypatch.setenv("HUS_WARMUP_ON_STARTUP", "false")
+    for env_key in (
+        "HUS_LLM_ENABLED",
+        "HUS_LLM_AUTO",
+        "HUS_LLM_INTENT_ENABLED",
+        "HUS_LLM_API_KEY",
+        "HUS_LLM_BASE_URL",
+        "HUS_LLM_MODEL",
+    ):
+        monkeypatch.delenv(env_key, raising=False)
     get_settings.cache_clear()
     from app.auth.settings import settings as get_auth_settings
     get_auth_settings.cache_clear()
