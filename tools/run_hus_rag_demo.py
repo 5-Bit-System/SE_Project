@@ -26,8 +26,9 @@ PROGRAMS = {
 def demo_server():
     import uvicorn
 
-    from app.hus.demo import app
+    from app.hus.demo import app, get_demo_runtime
 
+    get_demo_runtime()
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     base = f"http://127.0.0.1:{sock.getsockname()[1]}"

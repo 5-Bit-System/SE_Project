@@ -20,7 +20,6 @@ from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import MemorySaver
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.config import get_settings
 from app.hus.diagnostics import log_block
 from app.hus.graph.llm import LLMUnavailableError
 from app.hus.graph.schemas import GradeDecision, RewrittenQuery, RouteDecision
@@ -128,13 +127,12 @@ class _OfflineDemoChatModel:
 
 
 def _demo_llm_enabled() -> bool:
+    # Standalone demo never requires DATABASE_URL or the product DB settings stack.
     if os.environ.get("HUS_RAG_LLM_ENABLED", "").strip().lower() in {"0", "false", "no", "off"}:
         return False
     if os.environ.get("HUS_LLM_ENABLED", "").strip().lower() in {"0", "false", "no", "off"}:
         return False
-    get_settings.cache_clear()
-    settings = get_settings()
-    return bool(settings.hus_rag_llm_enabled and settings.gemini_api_key)
+    return bool(os.environ.get("GEMINI_API_KEY", "").strip())
 
 
 @lru_cache(maxsize=1)

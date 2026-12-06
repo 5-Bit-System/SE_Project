@@ -1,0 +1,259 @@
+name: CD — Standalone HUS RAG Sandbox
+
+on:
+  workflow_dispatch:
+    inputs:
+      git_ref:
+        description: 'Git branch, tag, or commit SHA to deploy'
+        required: true
+        default: 'main'
+        type: string
+      port:
+        description: 'Loopback port for tools.run_hus_rag'
+        required: true
+        default: '8011'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-rag-sandbox
+  cancel-in-progress: false
+
+jobs:
+  deploy-sandbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Validate sandbox deploy configuration
+        id: config
+        shell: bash
+        env:
+          GIT_REF: ${{ github.event.inputs.git_ref }}
+          APP_PORT: ${{ github.event.inputs.port }}
+          SANDBOX_HOST: ${{ secrets.SANDBOX_HOST }}
+          SANDBOX_USER: ${{ secrets.SANDBOX_USER }}
+          SANDBOX_SSH_KEY: ${{ secrets.SANDBOX_SSH_KEY }}
+          SANDBOX_SSH_PORT: ${{ secrets.SANDBOX_SSH_PORT }}
+          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$GIT_REF" || ! "$GIT_REF" =~ ^[A-Za-z0-9._/-]+$ || "$GIT_REF" == -* || "$GIT_REF" == *".."* ]]; then
+            echo "::error::Invalid git_ref '$GIT_REF'. Allowed pattern: ^[A-Za-z0-9._/-]+$ (no leading '-' or '..')."
+            exit 1
+          fi
+
+          if [[ ! "$APP_PORT" =~ ^[0-9]+$ ]] || (( APP_PORT < 1024 || APP_PORT > 65535 )); then
+            echo "::error::Invalid port '$APP_PORT'. Must be an integer between 1024 and 65535."
+            exit 1
+          fi
+
+          if [[ -n "$SANDBOX_SSH_PORT" ]]; then
+            if [[ ! "$SANDBOX_SSH_PORT" =~ ^[0-9]+$ ]] || (( SANDBOX_SSH_PORT < 1 || SANDBOX_SSH_PORT > 65535 )); then
+              echo "::error::Invalid SANDBOX_SSH_PORT '$SANDBOX_SSH_PORT'. Must be an integer between 1 and 65535."
+              exit 1
+            fi
+          fi
+
+          missing=()
+          [[ -z "$SANDBOX_HOST" ]] && missing+=("SANDBOX_HOST")
+          [[ -z "$SANDBOX_USER" ]] && missing+=("SANDBOX_USER")
+          [[ -z "$SANDBOX_SSH_KEY" ]] && missing+=("SANDBOX_SSH_KEY")
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Missing required GitHub Secrets: ${missing[*]}."
+            echo "Thiếu GitHub Repository Secrets bắt buộc (${missing[*]})."
+            echo "Vui lòng cấu hình theo hướng dẫn tại docs/CD_SANDBOX_GUIDE.md rồi chạy lại workflow."
+            echo "Please configure the required secrets as documented in docs/CD_SANDBOX_GUIDE.md."
+            exit 1
+          fi
+
+          if [[ -n "$TS_OAUTH_CLIENT_ID" && -n "$TS_OAUTH_SECRET" ]]; then
+            echo "has_tailscale=true" >> "$GITHUB_OUTPUT"
+          elif [[ -z "$TS_OAUTH_CLIENT_ID" && -z "$TS_OAUTH_SECRET" ]]; then
+            echo "has_tailscale=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Both TS_OAUTH_CLIENT_ID and TS_OAUTH_SECRET must be set together (or both omitted)."
+            exit 1
+          fi
+
+      - name: Connect Tailscale (optional)
+        if: steps.config.outputs.has_tailscale == 'true'
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Deploy standalone HUS RAG over SSH with healthcheck & auto-rollback
+        shell: bash
+        env:
+          GIT_REF: ${{ github.event.inputs.git_ref }}
+          APP_PORT: ${{ github.event.inputs.port }}
+          SANDBOX_HOST: ${{ secrets.SANDBOX_HOST }}
+          SANDBOX_USER: ${{ secrets.SANDBOX_USER }}
+          SANDBOX_SSH_KEY: ${{ secrets.SANDBOX_SSH_KEY }}
+          SANDBOX_SSH_PORT: ${{ secrets.SANDBOX_SSH_PORT }}
+          SANDBOX_KNOWN_HOSTS: ${{ secrets.SANDBOX_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+
+          KEY_FILE="$RUNNER_TEMP/sandbox_ssh_key"
+          KNOWN_HOSTS_FILE="$RUNNER_TEMP/sandbox_known_hosts"
+          SSH_PORT="${SANDBOX_SSH_PORT:-22}"
+
+          printf '%s\n' "$SANDBOX_SSH_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+
+          SSH_OPTS=(
+            -i "$KEY_FILE"
+            -p "$SSH_PORT"
+            -o BatchMode=yes
+            -o ConnectTimeout=20
+            -o ServerAliveInterval=15
+            -o ServerAliveCountMax=3
+          )
+
+          if [[ -n "$SANDBOX_KNOWN_HOSTS" ]]; then
+            printf '%s\n' "$SANDBOX_KNOWN_HOSTS" > "$KNOWN_HOSTS_FILE"
+            chmod 600 "$KNOWN_HOSTS_FILE"
+            SSH_OPTS+=(
+              -o StrictHostKeyChecking=yes
+              -o "UserKnownHostsFile=$KNOWN_HOSTS_FILE"
+            )
+          else
+            SSH_OPTS+=(-o StrictHostKeyChecking=accept-new)
+          fi
+
+          ssh "${SSH_OPTS[@]}" "${SANDBOX_USER}@${SANDBOX_HOST}" bash -s -- "$GIT_REF" "$APP_PORT" << 'REMOTE_EOF'
+          set -euo pipefail
+          export PYTHON_DOTENV_DISABLED=1
+          export PYTHONUTF8=1
+
+          GIT_REF="$1"
+          APP_PORT="$2"
+          APP_DIR="$HOME/se-project-rag"
+          PID_FILE="$APP_DIR/.rag.pid"
+          LOG_FILE="$APP_DIR/rag.log"
+          REPO_URL="https://github.com/5-Bit-System/SE_Project.git"
+
+          for cmd in git curl; do
+            if ! command -v "$cmd" >/dev/null 2>&1; then
+              echo "ERROR: Required command '$cmd' is not installed on sandbox." >&2
+              exit 1
+            fi
+          done
+
+          PYTHON_BIN=""
+          if command -v python3.11 >/dev/null 2>&1; then
+            PYTHON_BIN="$(command -v python3.11)"
+          elif command -v python3 >/dev/null 2>&1; then
+            if python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'; then
+              PYTHON_BIN="$(command -v python3)"
+            fi
+          fi
+          if [[ -z "$PYTHON_BIN" ]]; then
+            echo "ERROR: Python >= 3.11 (python3.11 or python3) is required on sandbox." >&2
+            exit 1
+          fi
+
+          PREV_SHA=""
+          if [[ ! -d "$APP_DIR/.git" ]]; then
+            git clone "$REPO_URL" "$APP_DIR"
+          else
+            PREV_SHA="$(git -C "$APP_DIR" rev-parse HEAD || true)"
+          fi
+
+          git -C "$APP_DIR" fetch --tags --prune origin
+          if TARGET_SHA="$(git -C "$APP_DIR" rev-parse --verify "origin/${GIT_REF}^{commit}" 2>/dev/null)"; then
+            :
+          elif TARGET_SHA="$(git -C "$APP_DIR" rev-parse --verify "${GIT_REF}^{commit}" 2>/dev/null)"; then
+            :
+          else
+            echo "ERROR: Unable to resolve git_ref '$GIT_REF' to a commit." >&2
+            exit 1
+          fi
+
+          echo "Deploying commit $TARGET_SHA (previous: ${PREV_SHA:-none}) on port $APP_PORT"
+          git -C "$APP_DIR" checkout --detach "$TARGET_SHA"
+
+          if [[ ! -x "$APP_DIR/.venv/bin/python" ]]; then
+            "$PYTHON_BIN" -m venv "$APP_DIR/.venv"
+          fi
+
+          "$APP_DIR/.venv/bin/python" -m pip install --upgrade pip
+          "$APP_DIR/.venv/bin/python" -m pip install -r "$APP_DIR/requirements.txt" -c "$APP_DIR/requirements-lock.txt"
+          "$APP_DIR/.venv/bin/python" -m pip check
+
+          echo "Running pre-restart gate: tools.run_hus_rag --check"
+          if ! (cd "$APP_DIR" && "$APP_DIR/.venv/bin/python" -X utf8 -m tools.run_hus_rag --check); then
+            echo "ERROR: Pre-restart check failed. Keeping running service untouched." >&2
+            if [[ -n "$PREV_SHA" ]]; then
+              git -C "$APP_DIR" checkout --detach "$PREV_SHA" || true
+            fi
+            exit 1
+          fi
+
+          stop_service() {
+            if [[ -f "$PID_FILE" ]]; then
+              local old_pid
+              old_pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+              if [[ -n "$old_pid" ]] && kill -0 "$old_pid" 2>/dev/null; then
+                echo "Stopping existing service PID $old_pid"
+                kill "$old_pid" 2>/dev/null || true
+                for _ in $(seq 1 10); do
+                  if ! kill -0 "$old_pid" 2>/dev/null; then
+                    break
+                  fi
+                  sleep 1
+                done
+                if kill -0 "$old_pid" 2>/dev/null; then
+                  echo "Force killing PID $old_pid"
+                  kill -9 "$old_pid" 2>/dev/null || true
+                fi
+              fi
+              rm -f "$PID_FILE"
+            fi
+          }
+
+          start_service() {
+            cd "$APP_DIR"
+            nohup "$APP_DIR/.venv/bin/python" -X utf8 -m tools.run_hus_rag --port "$APP_PORT" > "$LOG_FILE" 2>&1 < /dev/null &
+            echo $! > "$PID_FILE"
+            echo "Started service PID $(cat "$PID_FILE") on 127.0.0.1:${APP_PORT}"
+          }
+
+          stop_service
+          start_service
+
+          HEALTHY=0
+          for attempt in $(seq 1 15); do
+            if curl -fsS "http://127.0.0.1:${APP_PORT}/hus/config" | grep -q '"release_id"' \
+              && curl -fsS "http://127.0.0.1:${APP_PORT}/" > /dev/null; then
+              HEALTHY=1
+              echo "Healthcheck passed on attempt ${attempt}/15."
+              break
+            fi
+            sleep 3
+          done
+
+          if [[ "$HEALTHY" -ne 1 ]]; then
+            echo "ERROR: Healthcheck failed after 45s. Last 50 lines of $LOG_FILE:" >&2
+            tail -n 50 "$LOG_FILE" >&2 || true
+            stop_service
+            if [[ -n "$PREV_SHA" ]]; then
+              echo "Rolling back to previous commit $PREV_SHA..." >&2
+              git -C "$APP_DIR" checkout --detach "$PREV_SHA" || true
+              start_service
+            fi
+            exit 1
+          fi
+          REMOTE_EOF
+
+      - name: Cleanup temporary SSH credentials
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/sandbox_ssh_key" "$RUNNER_TEMP/sandbox_known_hosts"
