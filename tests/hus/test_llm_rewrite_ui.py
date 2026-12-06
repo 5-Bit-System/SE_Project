@@ -10,12 +10,13 @@ from playwright.sync_api import expect
 
 from app.hus.llm.capacity import llm_call_slot
 from tests.hus.llm.test_pipeline import completion, transport
-from tests.hus.test_question_catalog_ui import browser_app  # noqa: F401
 from tools.run_hus_rag_demo import check_displayed_reply
+
+pytestmark = pytest.mark.ui
 
 
 @pytest.fixture
-def llm_ui(monkeypatch, browser_app):  # noqa: F811 - imported pytest fixture
+def llm_ui(monkeypatch, browser_app):
     monkeypatch.setenv('HUS_LLM_AUTO', 'false')
     monkeypatch.setenv('HUS_LLM_ENABLED', 'true')
     monkeypatch.setenv('HUS_LLM_API_KEY', 'synthetic-ui-key')

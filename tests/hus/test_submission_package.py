@@ -10,6 +10,8 @@ from tools import check_hus_submission_target as target_check
 from tools import package_hus_demo as package
 from tools import run_hus_submission as launcher
 
+pytestmark = pytest.mark.historical_eval
+
 
 @pytest.mark.parametrize('name', ['.env', '.env.example', 'app/.env.key', '../key',
                                 '/absolute', 'C:/key', 'a\\b', 'a/../b',

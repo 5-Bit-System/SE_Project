@@ -8,6 +8,8 @@ import pytest
 
 from tests.hus.test_rag_evaluation import sample
 
+pytestmark = pytest.mark.historical_eval
+
 
 def metrics():
     assert importlib.util.find_spec('tools.hus_rag_metrics_v2') is not None, 'V2 scorer is not implemented'

@@ -1,10 +1,12 @@
 """Browser checks of answer versus clarification/missing-source feedback."""
 
+import pytest
 from playwright.sync_api import expect
 
-from tests.hus.test_question_catalog_ui import browser_app as browser_app
 from tests.hus.test_question_catalog_ui import page as page
 from tools.run_hus_rag_demo import check_displayed_reply
+
+pytestmark = pytest.mark.ui
 
 
 def send(page, question):

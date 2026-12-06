@@ -11,6 +11,8 @@ import pytest
 
 from tools import evaluate_hus_a7 as evaluator
 
+pytestmark = pytest.mark.historical_eval
+
 
 def builder():
     assert importlib.util.find_spec('tools.hus_a7_postfix_cases') is not None, 'Fresh A7 builder missing'

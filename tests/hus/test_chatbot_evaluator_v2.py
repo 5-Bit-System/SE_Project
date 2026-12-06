@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.historical_eval
+
 
 def runner():
     assert importlib.util.find_spec('tools.evaluate_hus_chatbot') is not None, 'A2 runner is not implemented'

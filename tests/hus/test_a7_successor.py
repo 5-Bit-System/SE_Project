@@ -6,6 +6,8 @@ import pytest
 
 from tools import evaluate_hus_a7 as evaluator
 
+pytestmark = pytest.mark.historical_eval
+
 COHORT = 'request-role-20261113'
 
 

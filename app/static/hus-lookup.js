@@ -118,6 +118,16 @@
     let cardHasList = false;
     let currentList = null;
     let currentPara = null;
+    let activeGroupEl = null;
+    let activeGroupDetailsEl = null;
+
+    function ensureGroupDetails() {
+      if (!activeGroupDetailsEl && activeGroupEl) {
+        activeGroupDetailsEl = createElement('div', 'rag-group-details');
+        activeGroupEl.appendChild(activeGroupDetailsEl);
+      }
+      return activeGroupDetailsEl;
+    }
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
@@ -137,6 +147,9 @@
       if (headingMatch) {
         currentList = null;
         currentPara = null;
+        activeGroupEl = null;
+        activeGroupDetailsEl = null;
+        const level = headingMatch[1].length;
         const headingText = headingMatch[2].trim();
         const isCourseCardHeading = /(?:Phần\s*\d+\s*[:.-]?\s*)?Thông tin (?:học phần|môn học)/i.test(headingText);
 
@@ -151,12 +164,87 @@
         } else {
           inCourseCard = false;
           courseCardEl = null;
-          const h = createElement('h4', 'rag-heading');
+          const h = createElement('h' + (level + 1), 'rag-heading rag-heading-' + level);
           h.innerHTML = formatInlineMarkdown(headingText);
           container.appendChild(h);
         }
         continue;
       }
+
+      const groupMatch = /^Nhóm\s+([IVX]+(?:\.\d+)*)\s*[—–-]\s*(.+)$/i.exec(trimmed);
+      if (groupMatch) {
+        currentList = null;
+        currentPara = null;
+        inCourseCard = false;
+        courseCardEl = null;
+        cardHasList = false;
+        const key = groupMatch[1].trim();
+        const title = groupMatch[2].trim();
+        const dotCount = (key.match(/\./g) || []).length;
+        const depth = dotCount === 0 ? 1 : dotCount === 1 ? 2 : 3;
+        const groupEl = createElement('div', 'rag-group-item rag-group-level-' + depth);
+        const titleEl = createElement('div', 'rag-group-title');
+        titleEl.innerHTML =
+          '<span class="rag-group-key">Nhóm ' + escapeHtml(key) + '</span> ' +
+          '<span class="rag-group-sep">—</span> ' +
+          '<span class="rag-group-name">' + formatInlineMarkdown(title) + '</span>';
+        groupEl.appendChild(titleEl);
+        container.appendChild(groupEl);
+        activeGroupEl = groupEl;
+        activeGroupDetailsEl = null;
+        continue;
+      }
+
+      if (activeGroupEl) {
+        if (/^(?:Tín chỉ tối thiểu nếu chọn|Tín chỉ được liệt kê|Số tín chỉ)\s*:/i.test(trimmed)) {
+          currentList = null;
+          currentPara = null;
+          const detailsEl = ensureGroupDetails();
+          const metaEl = createElement('div', 'rag-group-meta');
+          const rawSegments = trimmed.split(/\.\s+(?=[^.:]+:)/);
+          const parsedChips = [];
+          let allValid = rawSegments.length > 0;
+          for (const seg of rawSegments) {
+            const cleaned = seg.trim().replace(/\.$/, '').trim();
+            const m = /^([^:]+):\s*(.+)$/.exec(cleaned);
+            if (!m) {
+              allValid = false;
+              break;
+            }
+            parsedChips.push({ label: m[1].trim(), val: m[2].trim() });
+          }
+          if (allValid && parsedChips.length > 0) {
+            for (const chipData of parsedChips) {
+              const chipEl = createElement('span', 'rag-group-chip');
+              chipEl.innerHTML =
+                '<span class="rag-group-chip-label">' + escapeHtml(chipData.label) + ':</span> ' +
+                '<strong class="rag-group-chip-value">' + formatInlineMarkdown(chipData.val) + '</strong>';
+              metaEl.appendChild(chipEl);
+            }
+          } else {
+            metaEl.innerHTML = formatInlineMarkdown(trimmed);
+          }
+          detailsEl.appendChild(metaEl);
+          continue;
+        }
+
+        if (/^Ghi chú nguồn\s*:/i.test(trimmed)) {
+          currentList = null;
+          currentPara = null;
+          const detailsEl = ensureGroupDetails();
+          const noteEl = createElement('div', 'rag-group-note');
+          noteEl.innerHTML = formatInlineMarkdown(trimmed);
+          detailsEl.appendChild(noteEl);
+          continue;
+        }
+
+        // Any non-detail line closes activeGroupEl
+        activeGroupEl = null;
+        activeGroupDetailsEl = null;
+      }
+
+      const indent = line.replace(/\t/g, '  ').match(/^\s*/)[0].length;
+      const listLevel = indent >= 4 ? 2 : indent >= 2 ? 1 : 0;
 
       const listMatch = /^[-*]\s+(.*)$/.exec(trimmed);
       if (listMatch) {
@@ -174,7 +262,25 @@
             container.appendChild(currentList);
           }
         }
-        const li = createElement('li');
+        const li = createElement('li', listLevel > 0 ? 'rag-list-indent-' + listLevel : undefined);
+        li.innerHTML = formatInlineMarkdown(itemContent);
+        currentList.appendChild(li);
+        continue;
+      }
+
+      const orderedMatch = /^\d+\.\s+(.*)$/.exec(trimmed);
+      if (orderedMatch) {
+        currentPara = null;
+        const itemContent = orderedMatch[1].trim();
+        if (inCourseCard && courseCardEl) {
+          cardHasList = true;
+        }
+        const listTarget = (inCourseCard && courseCardEl) ? courseCardEl : container;
+        if (!currentList || currentList.className !== 'rag-ordered-list') {
+          currentList = createElement('ol', 'rag-ordered-list');
+          listTarget.appendChild(currentList);
+        }
+        const li = createElement('li', listLevel > 0 ? 'rag-list-indent-' + listLevel : undefined);
         li.innerHTML = formatInlineMarkdown(itemContent);
         currentList.appendChild(li);
         continue;

@@ -17,6 +17,8 @@ from tests.hus.llm.fixtures import (
 )
 from tests.hus.llm.test_pipeline import completion
 
+pytestmark = pytest.mark.historical_eval
+
 
 def evaluator():
     from tools import evaluate_hus_llm

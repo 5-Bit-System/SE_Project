@@ -69,6 +69,7 @@ def test_startup_sync_executes_when_flag_enabled(monkeypatch):
         gemini_model=base_settings.gemini_model,
         recommendation_llm_enabled=base_settings.recommendation_llm_enabled,
         auto_sync_document_reviews=True,
+        hus_warmup_on_startup=False,
     )
     monkeypatch.setattr("app.main.get_settings", lambda: enabled_settings)
 
@@ -99,6 +100,7 @@ def test_startup_sync_skipped_when_not_postgres(monkeypatch):
         gemini_model=base_settings.gemini_model,
         recommendation_llm_enabled=base_settings.recommendation_llm_enabled,
         auto_sync_document_reviews=True,
+        hus_warmup_on_startup=False,
     )
     monkeypatch.setattr("app.main.get_settings", lambda: json_settings)
 
@@ -133,6 +135,7 @@ def test_startup_sync_handles_exception_gracefully(monkeypatch, caplog):
         gemini_model=base_settings.gemini_model,
         recommendation_llm_enabled=base_settings.recommendation_llm_enabled,
         auto_sync_document_reviews=True,
+        hus_warmup_on_startup=False,
     )
     monkeypatch.setattr("app.main.get_settings", lambda: enabled_settings)
 

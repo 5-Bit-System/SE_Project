@@ -1,10 +1,12 @@
 """Keep real reference markers and render sources once for the compact reply."""
 from pathlib import Path
 
-from tests.hus.test_question_catalog_ui import browser_app  # noqa: F401
+import pytest
+
+pytestmark = pytest.mark.ui
 
 
-def test_ai_and_real_references_are_separated_without_changing_evidence(browser_app):  # noqa: F811
+def test_ai_and_real_references_are_separated_without_changing_evidence(browser_app):
     browser, _ = browser_app
     page = browser.new_page()
     source = (Path(__file__).resolve().parents[2] / 'app/static/hus-rag-demo.js').read_text(encoding='utf-8')

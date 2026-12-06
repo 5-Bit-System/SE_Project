@@ -9,6 +9,8 @@ import pytest
 
 from tools import evaluate_hus_a7 as evaluator
 
+pytestmark = pytest.mark.historical_eval
+
 COHORT = 'bounded-request-20261113'
 
 

@@ -7,6 +7,8 @@ import pytest
 
 from tools import check_hus_llm_readiness as checker
 
+pytestmark = pytest.mark.historical_eval
+
 RUN = Path('data/hus/evaluation/runs/llm_l5_v4_ai_review_20261111_r1')
 
 

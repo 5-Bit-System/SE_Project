@@ -8,6 +8,8 @@ import pytest
 
 from app.schemas.hus import HUSQuestion
 
+pytestmark = pytest.mark.historical_eval
+
 
 def evaluator():
     assert importlib.util.find_spec('tools.evaluate_hus_a7') is not None, 'A7 evaluator is missing'
