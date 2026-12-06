@@ -75,6 +75,11 @@
 .rec-milestone-next:not(.has-courses) { border-left-style: dashed; }
 .rec-milestone-next.has-courses { border-left-style: solid; border-left-color: var(--accent-primary); transform-origin: top; }
 
+#tab-lookup summary.rag-citation-title { cursor: pointer; }
+#tab-lookup summary.rag-citation-title::after { content: '⌄'; color: var(--accent-primary); margin-inline-start: auto; }
+#tab-lookup .rag-citation[open] summary::after { rotate: 180deg; }
+#tab-lookup .rag-citation::details-content { transition: block-size 250ms var(--motion-ease), opacity 200ms ease, content-visibility 250ms allow-discrete; }
+
 @media (prefers-reduced-motion: reduce) {
   :is(.dashboard-actions .portal-button, .chart-point, .chart-point-halo, #portal-table td, .gpa-preset-ring, .gpa-gate-chip,
       .gpa-results, .gpa-warning, .rec-choice-icon, .rec-choice > svg:last-child,

@@ -829,9 +829,10 @@
   function appendCitation(container, citation) {
     if (!citation || typeof citation !== 'object') return;
     const ai = isAI(citation);
-    const card = document.createElement('div');
+    const card = document.createElement('details');
+    card.open = true;
     card.className = 'rag-citation' + (ai ? ' rag-citation-ai' : '');
-    const heading = document.createElement('p');
+    const heading = document.createElement('summary');
     heading.className = 'rag-citation-title';
     const numText = citation.citation_id || (Array.isArray(citation.citation_ids) ? citation.citation_ids.join(', ') : '');
     if (numText) {
@@ -855,6 +856,7 @@
     }
     heading.appendChild(label);
     card.appendChild(heading);
+    const content = document.createElement('div');
     const details = [];
     if (citation.pdf_page) details.push('Trang ' + citation.pdf_page);
     if (ai) details.push('Nội dung tham khảo do AI sinh; không phải nguồn chính thức.');
@@ -866,7 +868,7 @@
       const detail = document.createElement('p');
       detail.className = 'rag-citation-detail';
       detail.textContent = details.join(' · ');
-      card.appendChild(detail);
+      content.appendChild(detail);
     }
     if (sourcePageUrl) {
       const pageRow = document.createElement('p');
@@ -877,8 +879,9 @@
       pageLink.rel = 'noopener noreferrer';
       pageLink.textContent = OFFICIAL_PROGRAM_PAGE_LABEL;
       pageRow.appendChild(pageLink);
-      card.appendChild(pageRow);
+      content.appendChild(pageRow);
     }
+    card.appendChild(content);
     container.appendChild(card);
   }
 
