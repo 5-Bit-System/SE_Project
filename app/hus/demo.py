@@ -20,6 +20,7 @@ from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import MemorySaver
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.config import Settings
 from app.hus.diagnostics import log_block
 from app.hus.graph.llm import LLMUnavailableError
 from app.hus.graph.schemas import GradeDecision, RewrittenQuery, RouteDecision
@@ -139,10 +140,29 @@ def _demo_llm_enabled() -> bool:
 def get_demo_runtime() -> HUSRAGRuntime:
     root = os.environ.get("HUS_RAG_ROOT")
     data = HUSRAGData.load_current(Path(root)) if root else HUSRAGData.load_current()
-    if _demo_llm_enabled():
-        return build_hus_runtime(data=data, checkpointer=MemorySaver(), vector_store=None)
+    llm_on = _demo_llm_enabled()
+    demo_settings = Settings(
+        storage_backend="json",
+        database_model="hus",
+        database_url="",
+        gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip(),
+        gemini_base_url="",
+        gemini_model="",
+        recommendation_llm_enabled=False,
+        hus_rag_llm_enabled=llm_on,
+        hus_rag_llm_model=os.environ.get("HUS_RAG_LLM_MODEL", "gemini-3.5-flash-lite").strip()
+        or "gemini-3.5-flash-lite",
+    )
+    if llm_on:
+        return build_hus_runtime(
+            data=data,
+            settings=demo_settings,
+            checkpointer=MemorySaver(),
+            vector_store=None,
+        )
     return build_hus_runtime(
         data=data,
+        settings=demo_settings,
         chat_model=_OfflineDemoChatModel(),
         checkpointer=MemorySaver(),
         vector_store=None,
