@@ -239,7 +239,20 @@ def fallback_route_decision(
 
     if any(
         p in norm
-        for p in ("nen hoc", "thoi khoa bieu", "de tinh", "goi y mon", "hoc phi", "diem chuan")
+        for p in (
+            "nen hoc",
+            "thoi khoa bieu",
+            "lich hoc",
+            "lop dang mo",
+            "so lop",
+            "de tinh",
+            "goi y mon",
+            "hoc phi",
+            "diem chuan",
+            "dang ky giup",
+            "dang ky hoc phan",
+            "thoi tiet",
+        )
     ):
         return RouteDecision(route="out_of_scope", standalone_query=question)
     if not code and any(p in norm for p in ("mon do", "hoc phan do", "mon nay")):
@@ -248,10 +261,10 @@ def fallback_route_decision(
             standalone_query=question,
             clarification_reason="Hãy nêu rõ mã hoặc tên học phần cần hỏi.",
         )
-    if "phan tram" in norm or ("thi cuoi ky" in norm and "bao nhieu" in norm):
-        return RouteDecision(route="f3", field="official_assessment", course_code=code, standalone_query=question)
     if "goi y danh gia" in norm:
         return RouteDecision(route="f3", field="suggested_assessment", course_code=code, standalone_query=question)
+    if any(p in norm for p in ("phan tram", "ty le diem", "ty le cham", "quy dinh danh gia", "giua ky", "cuoi ky")):
+        return RouteDecision(route="f3", field="official_assessment", course_code=code, standalone_query=question)
     if any(p in norm for p in ("noi dung", "hoc gi")):
         return RouteDecision(route="f3", field="content", course_code=code, standalone_query=question)
     if "muc tieu" in norm and code:
@@ -273,10 +286,14 @@ def fallback_route_decision(
         return RouteDecision(route="f2", field=fld, standalone_query=question)
     if any(p in norm for p in ("nghe nghiep", "viec lam", "ra truong")):
         return RouteDecision(route="f1", field="careers", standalone_query=question)
+    if any(p in norm for p in ("hoc len", "sau dai hoc", "thac si", "tien si")):
+        return RouteDecision(route="f1", field="further_study", standalone_query=question)
     if any(p in norm for p in ("gioi thieu", "tong quan")):
         return RouteDecision(route="f1", field="introduction", standalone_query=question)
     if "muc tieu" in norm:
         return RouteDecision(route="f1", field="objectives", standalone_query=question)
+    if not code and any(p in norm for p in ("chuong trinh", "nganh", "dao tao", "huong toi")):
+        return RouteDecision(route="f1", field=None, standalone_query=question)
     if code:
         return RouteDecision(route="f2", field="course_info", course_code=code, standalone_query=question)
     return RouteDecision(

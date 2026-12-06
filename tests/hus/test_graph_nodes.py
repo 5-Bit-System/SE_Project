@@ -320,3 +320,16 @@ def test_generate_answer_isolates_f1_prompt_from_f2_course_header(rag_data: HUSR
     )
     assert "Mở đầu bằng mục ngắn '### Thông tin học phần'" in model.prompts[1]
     assert "số liệu F2" in model.prompts[1]
+
+
+def test_fallback_route_decision_handles_429_oos_grading_and_f1_prose():
+    from app.hus.graph.nodes import fallback_route_decision
+
+    assert fallback_route_decision("Lịch học và số lớp đang mở của MAT3397 kỳ tới?", detected_code="MAT3397").route == "out_of_scope"
+    assert fallback_route_decision("Hãy đăng ký giúp tôi học phần MAT3533.", detected_code="MAT3533").route == "out_of_scope"
+    assert fallback_route_decision("Thời tiết Đà Nẵng ngày mai thế nào?").route == "out_of_scope"
+    grading = fallback_route_decision("Tỷ lệ chấm giữa kỳ và cuối kỳ chính thức của MAT3531?", detected_code="MAT3531")
+    assert grading.field == "official_assessment"
+    assert fallback_route_decision("Gợi ý đánh giá môn MAT3531", detected_code="MAT3531").field == "suggested_assessment"
+    assert fallback_route_decision("Chương trình Khoa học máy tính hướng tới giải quyết bài toán nào?").route == "f1"
+    assert fallback_route_decision("Học lên thạc sĩ sau khi tốt nghiệp ngành này ra sao?").field == "further_study"
