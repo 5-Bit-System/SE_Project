@@ -195,18 +195,12 @@ function render(transition = false) {
   const heading = node('header', undefined, 'rec-heading workspace-page-header');
   const intro = node('div', undefined, 'workspace-page-intro');
   intro.append(node('h2', copy('Gợi ý kỳ tới', 'Next-term suggestions')),
-    node('p', copy('Nói về mục tiêu. Cùng tìm những môn đưa bạn đến gần hơn.', 'Share your goals. Find the courses that move you forward.')));
+    node('p', copy('Chọn định hướng, tải học và mốc tốt nghiệp để nhận 3 phương án phù hợp.', 'Set your direction, study load, and milestone to get three tailored options.')));
   const history = button(copy('Phương án đã lưu', 'Saved alternatives'), openTools, 'rec-button rec-secondary');
   history.prepend(icon('layers')); heading.append(intro, history); root.append(heading);
   const shell = node('div', undefined, 'rec-shell');
   const conversation = node('section', undefined, 'rec-conversation');
   conversation.setAttribute('aria-label', copy('Tư vấn môn học', 'Course consultation'));
-  const top = node('div', undefined, 'rec-conversation-top');
-  const mark = node('span', undefined, 'rec-advisor-mark'); mark.append(icon('spark'));
-  const identity = node('div'); identity.append(node('strong', copy('Cố vấn học tập', 'Study companion')),
-    node('span', live.profile?.program || copy('Từ mục tiêu đến lộ trình', 'From goals to a study path')));
-  top.append(mark, identity, node('span', copy('Dành riêng cho bạn', 'Made for you'), 'rec-live-label'));
-  conversation.append(top);
   const notice = readiness();
   if (notice) {
     const status = node('div', undefined, 'rec-source-status'); status.setAttribute('role', 'status');
@@ -215,10 +209,6 @@ function render(transition = false) {
   }
   conversation.append(renderTranscript(), renderQuestion());
   if (readyToGenerate() && reviewMode) conversation.append(renderComposer());
-  const footer = node('div', undefined, 'rec-conversation-foot');
-  footer.append(node('span', copy('Bảng điểm của bạn là điểm bắt đầu.', 'Your transcript is the starting point.')),
-    button(copy('Làm lại', 'Start over'), () => { clearResults(); deadlineTouched = false; answers = initialAnswers(); step = 0; draftText = ''; reviewMode = false; customDirectionOpen = false; render(); }, 'rec-text-button'));
-  conversation.append(footer);
   shell.append(conversation, renderRoadmap()); root.append(shell);
   const resultsArea = node('section', undefined, 'rec-results'); resultsArea.id = 'rec-results'; root.append(resultsArea);
   renderResults();
@@ -269,13 +259,20 @@ function renderTranscript() {
 
 function renderQuestion() {
   const section = node('div', undefined, 'rec-question'); section.dataset.step = currentStep();
+  const bar = node('div', undefined, 'rec-question-bar');
   const progress = node('div', undefined, 'rec-step-progress');
-  steps().forEach((key, index) => {
+  const stepList = steps();
+  stepList.forEach((key, index) => {
     const part = button('', () => { step = index; reviewMode = false; render(true); }, 'rec-step-dot');
     part.classList.toggle('is-done', answered(key)); part.classList.toggle('is-current', index === step);
     part.setAttribute('aria-label', `${copy('Bước', 'Step')} ${index + 1}`);
     part.setAttribute('aria-current', index === step ? 'step' : 'false'); progress.append(part);
   });
+  const stepMeta = node('span', copy(`Bước ${Math.min(step + 1, stepList.length)}/${stepList.length}`, `Step ${Math.min(step + 1, stepList.length)}/${stepList.length}`), 'rec-step-counter');
+  const reset = button(copy('Làm lại', 'Start over'), () => {
+    clearResults(); deadlineTouched = false; answers = initialAnswers(); step = 0; draftText = ''; reviewMode = false; customDirectionOpen = false; render();
+  }, 'rec-text-button rec-reset-btn');
+  bar.append(progress, stepMeta, reset);
   const key = currentStep();
   const titles = {direction: copy('Bạn muốn đi theo hướng nào?', 'Where would you like to go?'),
     workload: copy('Một học kỳ như thế nào là vừa?', 'What pace feels right for you?'),
@@ -283,7 +280,7 @@ function renderQuestion() {
     graduation: copy('Bạn chọn hướng tốt nghiệp nào?', 'Which graduation path suits you?')};
   const reviewing = readyToGenerate() && reviewMode;
   const title = node('h3', reviewing ? copy('Mong muốn của bạn đã rõ hơn rồi.', 'Your goals are coming into focus.') : titles[key]); title.tabIndex = -1; title.id = 'rec-question-title';
-  section.append(progress, title);
+  section.append(bar, title);
   if (reviewing) {
     section.classList.add('rec-review');
     section.append(node('p', copy('Cùng đối chiếu các lựa chọn này với quá trình học và khám phá ba cách sắp xếp học kỳ tới.', 'Let’s check these preferences against your academic data and explore three approaches to next semester.'), 'rec-question-hint'));
@@ -360,7 +357,8 @@ function renderQuestion() {
     paths.forEach(path => {
       const option = button('', event => choose('graduation', path.id, event.currentTarget), 'rec-choice');
       option.dataset.recPath = path.id; option.setAttribute('aria-pressed', String(answers.path === path.id));
-      option.append(icon('branch'), node('strong', path.name), node('span', copy('Xem môn phù hợp với nhánh này', 'Find courses for this path'))); grid.append(option);
+      const mark = node('span', undefined, 'rec-choice-icon'); mark.append(icon('branch'));
+      option.append(mark, node('strong', path.name), node('span', copy('Xem môn phù hợp với nhánh này', 'Find courses for this path')), icon('arrow')); grid.append(option);
     }); section.append(grid);
     if (!paths.length) section.append(button(copy('Kiểm tra hướng chuyên ngành', 'Review study track'), openTools));
   }
@@ -449,7 +447,7 @@ function renderRoadmap(mobile = false) {
   aside.setAttribute('aria-label', copy('Lộ trình của bạn', 'Your study path'));
   const header = node('div', undefined, 'rec-roadmap-heading');
   header.append(icon('branch'), node('h3', copy('Lộ trình của bạn', 'Your study path')));
-  aside.append(header, node('p', copy('Từng lựa chọn, một hướng đi rõ hơn.', 'Each choice brings your path into focus.'), 'rec-roadmap-caption'));
+  aside.append(header);
   const summary = node('div', undefined, 'rec-profile-summary');
   const definitions = [
     ['direction', copy('Định hướng', 'Direction'), answers.directionLabel || copy('Cùng khám phá', 'Let’s explore')],
@@ -467,8 +465,16 @@ function renderRoadmap(mobile = false) {
   const start = node('div', undefined, 'rec-milestone rec-milestone-start');
   start.append(node('span', '', 'rec-milestone-dot'), node('span', copy('Từ quá trình học của bạn', 'From your studies so far')));
   const total = live.board?.progress?.total;
-  if (total) start.append(node('strong', `${total.earned_credits}/${total.required_credits} ${copy('TC', 'credits')}`),
-    node('small', live.board.preview_only ? copy('Tạm tính, chờ xác minh', 'Estimate awaiting verification') : copy('Theo dữ liệu đã đối chiếu', 'From reviewed academic data')));
+  if (total) {
+    const reqCredits = Number(total.required_credits) || 0;
+    const pct = reqCredits > 0 ? Math.min(100, Math.round((Number(total.earned_credits || 0) / reqCredits) * 100)) : 0;
+    const statRow = node('div', undefined, 'rec-credit-stat');
+    statRow.append(node('strong', `${total.earned_credits}/${total.required_credits} ${copy('TC', 'credits')}`), node('span', `${pct}%`, 'rec-credit-pct'));
+    const bar = node('div', undefined, 'rec-credit-bar'); bar.setAttribute('aria-hidden', 'true');
+    const fill = node('span'); fill.style.width = `${pct}%`; bar.append(fill);
+    start.append(statRow, bar,
+      node('small', live.board.preview_only ? copy('Tạm tính, chờ xác minh', 'Estimate awaiting verification') : copy('Theo dữ liệu đã đối chiếu', 'From reviewed academic data')));
+  }
   timeline.append(start);
   const upcoming = node('div', undefined, 'rec-milestone rec-milestone-next');
   upcoming.append(node('span', '', 'rec-milestone-dot'), node('span', copy('Học kỳ sắp tới', 'Your next semester')));
@@ -481,22 +487,20 @@ function renderRoadmap(mobile = false) {
     });
     if (plan.rows.length > 3) upcoming.append(node('small', copy(`Và ${plan.rows.length - 3} môn khác`, `And ${plan.rows.length - 3} more courses`)));
   } else {
-    const sketch = node('div', undefined, 'rec-paper-sketch'); sketch.setAttribute('aria-hidden', 'true');
-    for (let index = 0; index < 3; index++) sketch.append(node('i'));
-    upcoming.append(sketch, node('small', busy
+    upcoming.append(node('small', busy
       ? copy('Đang tìm các lựa chọn phù hợp…', 'Finding suitable choices…')
       : plan?.status === 'error'
         ? copy('Cần xem thông báo bên dưới để hoàn tất lựa chọn.', 'Review the notice below to complete your choices.')
-        : copy('Phương án của bạn sẽ hiện ở đây', 'Your course plan will appear here')));
+        : copy('Phương án sẽ hiển thị sau khi hoàn tất các bước.', 'Your plan will appear once you complete the steps.'), 'rec-roadmap-empty-status'));
   }
   timeline.append(upcoming);
   const end = node('div', undefined, 'rec-milestone rec-milestone-goal');
-  end.append(node('span', '', 'rec-milestone-dot'), icon('spark'),
+  end.append(node('span', '', 'rec-milestone-dot'),
     node('strong', copy('Mốc tốt nghiệp mong muốn', 'Your graduation goal')),
     node('small', answers.confirmedDeadline ? `${copy('HK', 'Sem ')}${answers.targetSemester} · ${answers.targetYear}–${answers.targetYear + 1}`
       : copy('Cùng đặt một mục tiêu', 'Set a milestone together')));
   timeline.append(end); aside.append(timeline);
-  aside.append(node('p', copy('Mốc tương lai là mong muốn của bạn. Lịch mở lớp và tiến độ tốt nghiệp cần được đối chiếu với nhà trường.', 'Future milestones reflect your goals. Confirm course offerings and graduation progress with the university.'), 'rec-roadmap-note'));
+  aside.append(node('p', copy('Mốc tương lai chỉ mang tính tham khảo; đối chiếu lịch mở lớp với nhà trường.', 'Future milestones are advisory; confirm offerings with the university.'), 'rec-roadmap-note'));
   return aside;
 }
 function renderAlgorithmGuide() {
