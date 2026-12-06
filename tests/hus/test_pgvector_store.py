@@ -130,6 +130,12 @@ def test_pgvector_filters_by_active_release_and_enforces_1024d():
     assert res2["skipped"] is True
     assert good_emb.calls == calls_after_first
 
+    # Named collections namespace primary keys so multiple collections coexist in langchain_pg_embedding
+    named_store = _FakeStore(_FakeEmbeddings(dim=1024))
+    named_store.collection_name = "hus_canary_1024"
+    sync_release_to_pgvector(data, named_store, embedding_model="models/gemini-embedding-001", batch_size=500)
+    assert named_store.docs and all(doc_id.startswith("hus_canary_1024:") for doc_id in named_store.docs)
+
 
 def test_sync_release_preserves_stale_on_batch_failure_and_recovers_partial_index():
     data = HUSRAGData.load_current()

@@ -152,19 +152,29 @@ def _existing_marker_counts(store: Any) -> dict[tuple[str, str, int], int]:
     return {(str(r[0] or ""), str(r[1] or ""), int(r[2] or 0)): int(r[3] or 0) for r in rows}
 
 
-def _purge_stale_releases(store: Any, release_sha256: str) -> int:
+def _purge_stale_releases(store: Any, release_sha256: str, *, keep_ids: list[str] | None = None) -> int:
     if hasattr(store, "delete_non_matching_release"):
         return int(store.delete_non_matching_release(release_sha256))
     if not hasattr(store, "session_maker"):
         return 0
-    sql = text(
-        "DELETE FROM langchain_pg_embedding e "
-        "USING langchain_pg_collection c "
-        "WHERE c.uuid = e.collection_id AND c.name = :name "
-        "AND COALESCE(e.cmetadata->>'release_sha256', '') <> :sha"
-    )
+    if keep_ids:
+        sql = text(
+            "DELETE FROM langchain_pg_embedding e "
+            "USING langchain_pg_collection c "
+            "WHERE c.uuid = e.collection_id AND c.name = :name "
+            "AND (COALESCE(e.cmetadata->>'release_sha256', '') <> :sha OR NOT (e.id = ANY(:keep_ids)))"
+        )
+        params: dict[str, Any] = {"name": store.collection_name, "sha": release_sha256, "keep_ids": keep_ids}
+    else:
+        sql = text(
+            "DELETE FROM langchain_pg_embedding e "
+            "USING langchain_pg_collection c "
+            "WHERE c.uuid = e.collection_id AND c.name = :name "
+            "AND COALESCE(e.cmetadata->>'release_sha256', '') <> :sha"
+        )
+        params = {"name": store.collection_name, "sha": release_sha256}
     with store.session_maker() as session:
-        res = session.execute(sql, {"name": store.collection_name, "sha": release_sha256})
+        res = session.execute(sql, params)
         session.commit()
         return int(res.rowcount or 0)
 
@@ -259,7 +269,8 @@ def sync_release_to_pgvector(
         chunk_to_document(c, embedding_model=embedding_model, embedding_dimensions=EMBEDDING_DIMENSIONS)
         for c in chunks
     ]
-    ids = [c.chunk_id for c in chunks]
+    collection_prefix = str(getattr(store, "collection_name", "") or "").strip()
+    ids = [f"{collection_prefix}:{c.chunk_id}" if collection_prefix else c.chunk_id for c in chunks]
     for start in range(0, len(docs), batch_size):
         batch_docs = docs[start : start + batch_size]
         batch_ids = ids[start : start + batch_size]
@@ -267,7 +278,7 @@ def sync_release_to_pgvector(
             lambda bd=batch_docs, bi=batch_ids: store.add_documents(bd, ids=bi),
             count=len(batch_docs),
         )
-    purged = _purge_stale_releases(store, release_sha)
+    purged = _purge_stale_releases(store, release_sha, keep_ids=ids)
     hnsw_ready = ensure_hnsw_cosine_index(store, m=hnsw_m, ef_construction=hnsw_ef_construction)
 
     LOGGER.info(
