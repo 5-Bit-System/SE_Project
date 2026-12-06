@@ -124,6 +124,7 @@ class AcademicOperation(AcademicQuery):
     reset_intent: bool = Field(default=False, strict=True)
     include_narrative: bool = Field(default=False, strict=True)
     thesis_min_gpa4: float | None = Field(default=None, ge=0.01, le=4.0)
+    allow_co_enrollment: bool = Field(default=True, strict=True)
 
 
 def parse_query(request: Request) -> AcademicQuery:
@@ -719,7 +720,7 @@ async def recommendations(request: Request):
         "goal", "max_credits", "credit_tolerance", "target_remaining_terms",
         "limit", "selected_track_id", "selected_graduation_path_id",
         "preference", "ranking_weights", "form_input", "include_narrative",
-        "thesis_min_gpa4"}),
+        "thesis_min_gpa4", "allow_co_enrollment"}),
         program_id=catalog.program.program_id,
         passed_course_codes=sorted(passed), failed_course_codes=failed_codes)
     extractor, _ = configured_adapters(catalog)

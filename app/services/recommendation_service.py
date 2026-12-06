@@ -159,6 +159,8 @@ def _expand_co_prerequisite_candidates(
     upper_credits: int,
     max_courses: int,
     course_type_only: str | None,
+    allow_co_enrollment: bool = True,
+    max_co_depth: int = 1,
 ) -> tuple[list[Course], dict[str, tuple[tuple[str, ...], ...]], dict[str, int], dict[str, str]]:
     """Mở rộng tập ứng viên theo đồ thị DAG cho phép học cùng kỳ với môn tiên quyết."""
     course_by_code = {c.code: c for c in catalog.courses}
@@ -178,35 +180,36 @@ def _expand_co_prerequisite_candidates(
 
     active_codes = {c.code for c in active}
     available = effective_passed | active_codes
-    layer = 1
-    while True:
-        promoted: list[tuple[Course, list[list[str]]]] = []
-        for blocked in eligibility.blocked_courses:
-            if blocked.code in active_codes:
-                continue
-            course = course_by_code.get(blocked.code)
-            if course is None or not counts_toward_total(catalog, course):
-                continue
-            if course_type_only and course.requirement_type != course_type_only:
-                continue
-            if not blocked.reasons or any(r.kind != "missing_prerequisites" for r in blocked.reasons):
-                continue
-            thesis_reason = early_thesis_reason(course, transcript_ctx)
-            if thesis_reason is not None:
-                early_thesis_reasons[course.code] = thesis_reason
-                continue
-            clauses = [clause for r in blocked.reasons for clause in r.missing_prerequisites]
-            if clauses and all(any(req in available for req in clause) for clause in clauses):
-                promoted.append((course, clauses))
-        if not promoted:
-            break
-        for course, clauses in promoted:
-            active.append(course)
-            active_codes.add(course.code)
-            dag_layers[course.code] = layer
-            raw_missing_clauses[course.code] = clauses
-        available.update(course.code for course, _ in promoted)
-        layer += 1
+    if allow_co_enrollment and max_co_depth > 0:
+        layer = 1
+        while layer <= max_co_depth:
+            promoted: list[tuple[Course, list[list[str]]]] = []
+            for blocked in eligibility.blocked_courses:
+                if blocked.code in active_codes:
+                    continue
+                course = course_by_code.get(blocked.code)
+                if course is None or not counts_toward_total(catalog, course):
+                    continue
+                if course_type_only and course.requirement_type != course_type_only:
+                    continue
+                if not blocked.reasons or any(r.kind != "missing_prerequisites" for r in blocked.reasons):
+                    continue
+                thesis_reason = early_thesis_reason(course, transcript_ctx)
+                if thesis_reason is not None:
+                    early_thesis_reasons[course.code] = thesis_reason
+                    continue
+                clauses = [clause for r in blocked.reasons for clause in r.missing_prerequisites]
+                if clauses and all(any(req in available for req in clause) for clause in clauses):
+                    promoted.append((course, clauses))
+            if not promoted:
+                break
+            for course, clauses in promoted:
+                active.append(course)
+                active_codes.add(course.code)
+                dag_layers[course.code] = layer
+                raw_missing_clauses[course.code] = clauses
+            available.update(course.code for course, _ in promoted)
+            layer += 1
 
     co_clauses: dict[str, tuple[tuple[str, ...], ...]] = {
         code: tuple(
@@ -530,6 +533,8 @@ def recommend(
             upper_credits=upper_credits,
             max_courses=intent.max_courses,
             course_type_only=course_type_only,
+            allow_co_enrollment=request.allow_co_enrollment,
+            max_co_depth=1,
         )
     )
     active_by_code = {c.code: c for c in active_candidates}
@@ -563,6 +568,7 @@ def recommend(
             n_score,
             ranking_weights,
             early_thesis_penalty=False,
+            is_retake=course.code in failed,
         )
         eval_by_code[course.code] = _CandidateEval(
             course=course,
@@ -692,7 +698,25 @@ def recommend(
         )
         total += course.credits
 
-    if any(is_thesis_course(ev.course) for ev in chosen_evals):
+    if co_enrolled_prereqs:
+        warnings.append(
+            f"Tổ hợp có học phần gợi ý học song hành cùng môn tiên quyết ({', '.join(sorted(co_enrolled_prereqs))}); "
+            "hãy kiểm tra quy định đăng ký song hành của Khoa và Cổng ĐKMH trước khi đăng ký."
+        )
+
+    selected_path_has_thesis = bool(
+        request.selected_graduation_path_id
+        and any(
+            p.id == request.selected_graduation_path_id
+            and any(is_thesis_course(c) for c in catalog.courses if c.code in set(p.course_codes))
+            for p in catalog.program.graduation_selection.paths
+        )
+    )
+    if (
+        early_thesis_reasons
+        or any(is_thesis_course(ev.course) for ev in chosen_evals)
+        or selected_path_has_thesis
+    ):
         gpa_advisory = gpa_thesis_advisory(transcript_ctx, thesis_min_gpa4=thesis_min_gpa4)
         if gpa_advisory and gpa_advisory not in warnings:
             warnings.append(gpa_advisory)

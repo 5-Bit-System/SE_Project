@@ -31,6 +31,13 @@ _ORIENTATION_MATRIX = {
     ("practice", "theory"): 0.15,
 }
 _SIGMA = 0.85
+_BLOCK_STAGE: dict[str, float] = {
+    "general": 0.10,
+    "field": 0.25,
+    "group": 0.45,
+    "discipline": 0.65,
+    "major": 0.90,
+}
 
 
 @dataclass
@@ -403,6 +410,34 @@ def is_early_thesis(
     )
 
 
+def course_progression_stage(course: Course) -> float | None:
+    """Ước lượng giai đoạn tiến trình học phần trên thang [0, 1]."""
+    if course.suggested_term is not None:
+        return min(1.0, max(0.0, (course.suggested_term - 1) / 7.0))
+    if course.year is not None:
+        return min(1.0, max(0.0, (course.year - 1) / 3.0))
+    return _BLOCK_STAGE.get((course.block or "").strip().lower())
+
+
+def stage_alignment_factor(course: Course, ctx: TranscriptContext) -> float:
+    """Hệ số giảm nhẹ điểm nhu cầu khi học phần vượt quá xa tiến độ tích lũy hiện tại."""
+    c_stage = course_progression_stage(course)
+    if (
+        c_stage is None
+        or course.code in ctx.failed_codes
+        or course.requirement_type == "graduation"
+    ):
+        return 1.0
+    required_credits = ctx.progress.total.required_credits
+    if required_credits is None or required_credits <= 0:
+        return 1.0
+    earned_ratio = min(1.0, max(0.0, ctx.progress.total.earned_credits / required_credits))
+    ahead = c_stage - (earned_ratio + 0.15)
+    if ahead <= 0.25:
+        return 1.0
+    return round(max(0.72, 1.0 - 0.55 * (ahead - 0.25)), 4)
+
+
 def transcript_need_score(
     course: Course,
     ctx: TranscriptContext,
@@ -464,6 +499,10 @@ def transcript_need_score(
     )
     if early_thesis:
         total *= 0.05
+    else:
+        total *= stage_alignment_factor(course, ctx)
+        if is_retake:
+            total = max(total, 0.72)
     return round(min(1.0, max(0.0, total)), 4), signals
 
 
@@ -487,11 +526,14 @@ def combine_scores(
     weights: RankingWeights | None = None,
     *,
     early_thesis_penalty: bool = False,
+    is_retake: bool = False,
 ) -> float:
     alpha = preference_blend_alpha(weights)
     blended = alpha * pref_score + (1.0 - alpha) * need_score
     if early_thesis_penalty:
         blended *= 0.04
+    elif is_retake:
+        blended = min(1.0, max(blended + 0.20, 0.65))
     return round(min(1.0, max(0.0, blended)), 4)
 
 

@@ -64,12 +64,13 @@ def run_synthetic_recommendation_preview(req: SyntheticPreviewRequest) -> dict[s
     rec_req = RecommendationRequest(
         program_id=req.program_id,
         passed_course_codes=req.passed_course_codes,
+        failed_course_codes=req.failed_course_codes,
         goal=req.goal,
         max_credits=req.max_credits,
         selected_track_id=req.selected_track_id,
         selected_graduation_path_id=req.selected_graduation_path_id,
     )
-    pref_extractor, llm_ranker = configured_adapters()
+    pref_extractor, llm_ranker = configured_adapters(catalog)
     rec_response = recommend(
         catalog,
         rec_req,
