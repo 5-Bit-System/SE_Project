@@ -473,6 +473,185 @@ test('hus-lookup renderSafeMarkdown preserves soft line breaks with <br> and esc
   );
 });
 
+test('hus-lookup renderSafeMarkdown renders heading levels #..#### as H2..H5 and preserves course cards', () => {
+  const container = {
+    children: [],
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+  };
+  renderLookupMarkdown([
+    '# Tổng quan chương trình',
+    '## Khối kiến thức',
+    '### Chi tiết nhóm',
+    '#### Ghi chú bổ sung',
+    '### Phần 1: Thông tin học phần',
+    '- Mã học phần: MAT2400',
+  ].join('\n'), container);
+
+  assert.equal(container.children.length, 5);
+  assert.equal(container.children[0].tagName, 'H2');
+  assert.equal(container.children[0].className, 'rag-heading rag-heading-1');
+  assert.equal(container.children[0].innerHTML, 'Tổng quan chương trình');
+
+  assert.equal(container.children[1].tagName, 'H3');
+  assert.equal(container.children[1].className, 'rag-heading rag-heading-2');
+
+  assert.equal(container.children[2].tagName, 'H4');
+  assert.equal(container.children[2].className, 'rag-heading rag-heading-3');
+
+  assert.equal(container.children[3].tagName, 'H5');
+  assert.equal(container.children[3].className, 'rag-heading rag-heading-4');
+
+  const card = container.children[4];
+  assert.equal(card.className, 'rag-course-card');
+  assert.equal(card.children[0].className, 'rag-course-card-header');
+  assert.equal(card.children[1].className, 'rag-course-card-list');
+  assert.equal(card.children[1].children.length, 1);
+});
+
+test('hus-lookup renderSafeMarkdown renders curriculum group hierarchy, credit chips, source notes, and closes on unrelated paragraph', () => {
+  const container = {
+    children: [],
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+  };
+  renderLookupMarkdown([
+    'Nhóm II — Khối kiến thức theo lĩnh vực',
+    'Số tín chỉ: 15.',
+    '',
+    'Nhóm V.1 — Kiến thức cơ sở ngành',
+    '',
+    'Tín chỉ tối thiểu nếu chọn: 5. Tín chỉ được liệt kê: 13.',
+    'Ghi chú nguồn: Trích từ QĐ3569 [1]',
+    '',
+    'Nhóm V.2.1 — Tự chọn định hướng ứng dụng',
+    'Tín chỉ được liệt kê: 9.',
+    '',
+    'Đoạn văn không liên quan đóng nhóm hiện tại.',
+    'Số tín chỉ: 120',
+  ].join('\n'), container);
+
+  assert.equal(container.children.length, 4);
+
+  const g1 = container.children[0];
+  assert.equal(g1.className, 'rag-group-item rag-group-level-1');
+  assert.equal(g1.children[0].className, 'rag-group-title');
+  assert.equal(
+    g1.children[0].innerHTML,
+    '<span class="rag-group-key">Nhóm II</span> <span class="rag-group-sep">—</span> <span class="rag-group-name">Khối kiến thức theo lĩnh vực</span>'
+  );
+  assert.equal(g1.children[1].className, 'rag-group-details');
+  assert.equal(g1.children[1].children[0].className, 'rag-group-meta');
+  assert.equal(g1.children[1].children[0].children.length, 1);
+  assert.equal(g1.children[1].children[0].children[0].className, 'rag-group-chip');
+  assert.equal(
+    g1.children[1].children[0].children[0].innerHTML,
+    '<span class="rag-group-chip-label">Số tín chỉ:</span> <strong class="rag-group-chip-value">15</strong>'
+  );
+
+  const g2 = container.children[1];
+  assert.equal(g2.className, 'rag-group-item rag-group-level-2');
+  assert.equal(g2.children[1].className, 'rag-group-details');
+  const g2Meta = g2.children[1].children[0];
+  assert.equal(g2Meta.className, 'rag-group-meta');
+  assert.equal(g2Meta.children.length, 2);
+  assert.equal(
+    g2Meta.children[0].innerHTML,
+    '<span class="rag-group-chip-label">Tín chỉ tối thiểu nếu chọn:</span> <strong class="rag-group-chip-value">5</strong>'
+  );
+  assert.equal(
+    g2Meta.children[1].innerHTML,
+    '<span class="rag-group-chip-label">Tín chỉ được liệt kê:</span> <strong class="rag-group-chip-value">13</strong>'
+  );
+  const g2Note = g2.children[1].children[1];
+  assert.equal(g2Note.className, 'rag-group-note');
+  assert.match(g2Note.innerHTML, /^Ghi chú nguồn: Trích từ QĐ3569 <span class="rag-inline-cite"/);
+
+  const g3 = container.children[2];
+  assert.equal(g3.className, 'rag-group-item rag-group-level-3');
+  assert.equal(g3.children[1].children[0].children.length, 1);
+
+  const para = container.children[3];
+  assert.equal(para.tagName, 'P');
+  assert.equal(para.className, 'rag-para');
+  assert.equal(para.innerHTML, 'Đoạn văn không liên quan đóng nhóm hiện tại.<br>Số tín chỉ: 120');
+});
+
+test('hus-lookup renderSafeMarkdown renders nested unordered bullets and ordered lists', () => {
+  const container = {
+    children: [],
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+  };
+  renderLookupMarkdown([
+    '- Mục cấp 0',
+    '  - Mục cấp 1',
+    '    - Mục cấp 2',
+    '1. Bước một',
+    '2. Bước hai',
+    '  3. Bước lồng cấp 1',
+  ].join('\n'), container);
+
+  assert.equal(container.children.length, 2);
+
+  const ul = container.children[0];
+  assert.equal(ul.tagName, 'UL');
+  assert.equal(ul.className, 'rag-content-list');
+  assert.equal(ul.children.length, 3);
+  assert.equal(ul.children[0].className, '');
+  assert.equal(ul.children[0].innerHTML, 'Mục cấp 0');
+  assert.equal(ul.children[1].className, 'rag-list-indent-1');
+  assert.equal(ul.children[1].innerHTML, 'Mục cấp 1');
+  assert.equal(ul.children[2].className, 'rag-list-indent-2');
+  assert.equal(ul.children[2].innerHTML, 'Mục cấp 2');
+
+  const ol = container.children[1];
+  assert.equal(ol.tagName, 'OL');
+  assert.equal(ol.className, 'rag-ordered-list');
+  assert.equal(ol.children.length, 3);
+  assert.equal(ol.children[0].className, '');
+  assert.equal(ol.children[0].innerHTML, 'Bước một');
+  assert.equal(ol.children[1].className, '');
+  assert.equal(ol.children[1].innerHTML, 'Bước hai');
+  assert.equal(ol.children[2].className, 'rag-list-indent-1');
+  assert.equal(ol.children[2].innerHTML, 'Bước lồng cấp 1');
+});
+
+test('hus-lookup renderSafeMarkdown escapes XSS in headings, groups, credit metadata, notes, and lists', () => {
+  const container = {
+    children: [],
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+  };
+  renderLookupMarkdown([
+    '## <img src=x onerror=alert(1)>',
+    'Nhóm V.1 — <script>alert("title")</script>',
+    'Số tín chỉ: <svg onload=alert(2)>.',
+    'Ghi chú nguồn: <a href="javascript:alert(3)">x</a>',
+    '- <b onmouseover=alert(4)>item</b>',
+    '1. <iframe src="evil"></iframe>',
+  ].join('\n'), container);
+
+  const serialize = (node) => [node.innerHTML || '', ...(node.children || []).map(serialize)].join('\n');
+  const html = serialize(container);
+
+  assert.doesNotMatch(html, /<(?:img|script|svg|a|b|iframe)\b/i);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(html, /&lt;script&gt;alert\(&quot;title&quot;\)&lt;\/script&gt;/);
+  assert.match(html, /&lt;svg onload=alert\(2\)&gt;/);
+  assert.match(html, /&lt;a href=&quot;javascript:alert\(3\)&quot;&gt;x&lt;\/a&gt;/);
+  assert.match(html, /&lt;b onmouseover=alert\(4\)&gt;item&lt;\/b&gt;/);
+  assert.match(html, /&lt;iframe src=&quot;evil&quot;&gt;&lt;\/iframe&gt;/);
+});
+
 test('extractEvidenceIds keeps only stable metadata.chunk_id, deduplicates, and caps at 6', () => {
   const citations = [
     {citation_id: '1', source_id: 'src1', quote: 'secret quote', open_url: '/hus/sources/' + sha,
