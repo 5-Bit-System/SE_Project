@@ -34,14 +34,77 @@
   <script src="/static/login-scene.js" defer></script>
   <link rel="stylesheet" href="/static/admin-dashboard.css">
   <link rel="stylesheet" href="/static/hus-lookup.css">
+  <link rel="stylesheet" href="/static/scene-backgrounds.css">
+  <link rel="stylesheet" href="/static/interaction-motion.css">
+  <link rel="stylesheet" href="/static/ambient-flight.css">
+  <script src="/static/ambient-flight.js" defer></script>
   <script src="/static/hus-lookup.js" defer></script>
 </head>
 <body data-auth-state="loading">
   <div class="ambient-background" aria-hidden="true" inert>
+    <span class="ambient-dust"></span>
     <span class="ambient-orb ambient-violet"></span>
     <span class="ambient-orb ambient-cyan"></span>
     <span class="ambient-orb ambient-rose"></span>
-    <span class="ambient-texture"></span>
+    <span class="ambient-grid"></span>
+    <span class="ambient-scenery"></span>
+    <canvas class="ambient-constellation"></canvas>
+    <svg class="study-symbols" width="0" height="0" focusable="false">
+      <defs>
+        <symbol id="ambient-book" viewBox="0 0 24 24"><path d="M2 5.5h6.5A3.5 3.5 0 0 1 12 9a3.5 3.5 0 0 1 3.5-3.5H22v13h-6.5A3.5 3.5 0 0 0 12 22a3.5 3.5 0 0 0-3.5-3.5H2zM12 9v13M5 10h3m-3 4h3m8-4h3m-3 4h3"/></symbol>
+        <symbol id="ambient-cap" viewBox="0 0 24 24"><path d="m1.5 9 10.5-5 10.5 5L12 14 1.5 9zm4 2v5c3.5 3 9.5 3 13 0v-5m4-2v7"/></symbol>
+        <symbol id="ambient-chart" viewBox="0 0 24 24"><path d="M3 3v18h18m-15-5 4-5 4 2 6-7"/><circle cx="10" cy="11" r="1.2"/><circle cx="20" cy="6" r="1.2"/></symbol>
+        <symbol id="ambient-sum" viewBox="0 0 24 24"><path d="M18 4H6l7 8-7 8h12"/></symbol>
+        <symbol id="ambient-integral" viewBox="0 0 24 24"><path d="M17 4c-1.5-2-4.8-1.2-5 2l-1 12c-.3 3.4-3.7 4.2-5 2"/></symbol>
+        <symbol id="ambient-braces" viewBox="0 0 24 24"><path d="M9 4H7a2 2 0 0 0-2 2v2c0 2-1 3-2.5 4C4 13 5 14 5 16v2a2 2 0 0 0 2 2h2m6-16h2a2 2 0 0 1 2 2v2c0 2 1 3 2.5 4-1.5 1-2.5 2-2.5 4v2a2 2 0 0 1-2 2h-2"/></symbol>
+        <symbol id="ambient-network" viewBox="0 0 24 24"><path d="m7.5 6 4.6 4.6m1.3 3.1 2.2 4.3M15 11l4-3M7 17l4-4"/><circle cx="5.5" cy="4.5" r="2"/><circle cx="13" cy="12" r="2"/><circle cx="17" cy="20" r="2"/><circle cx="21" cy="7" r="2"/><circle cx="5" cy="18.5" r="2"/></symbol>
+        <symbol id="ambient-diploma" viewBox="0 0 24 24"><path d="M5 4h14v14h-6m-5 0H5V4Zm0 4h8m-8 4h4"/><circle cx="13" cy="16" r="2.5"/><path d="m11 18-1 4 3-1 3 1-1-4"/></symbol>
+        <symbol id="ambient-trophy" viewBox="0 0 24 24"><path d="M7 3h10v5a5 5 0 0 1-10 0Zm0 2H3v2a4 4 0 0 0 4 4m10-6h4v2a4 4 0 0 1-4 4m-5 2v6m-5 2h10M10 9l2-4 2 4m-3.2-1.5h2.4"/></symbol>
+        <symbol id="ambient-pen" viewBox="0 0 24 24"><path d="m5 15 11-11 4 4L9 19 3 21zm9-9 4 4M5 15l4 4"/></symbol>
+        <symbol id="ambient-credits" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M6 9h12M6 15h4m4-1 2 2 3-3"/></symbol>
+        <symbol id="ambient-tree" viewBox="0 0 24 24"><path d="m11 6-5 7m7-7 5 7m-13 4-2 3m4-3 2 3m10-3 2 3"/><circle cx="12" cy="4" r="2"/><circle cx="6" cy="15" r="2"/><circle cx="18" cy="15" r="2"/></symbol>
+        <symbol id="ambient-cube" viewBox="0 0 24 24"><path d="m12 2.5 8.5 5v9l-8.5 5-8.5-5v-9Zm0 10 8.5-5m-8.5 5-8.5-5m8.5 5v9"/></symbol>
+        <symbol id="ambient-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16"/></symbol>
+        <symbol id="ambient-matrix" viewBox="0 0 24 24"><path d="M7 4H4v16h3m10-16h3v16h-3M9 8h1m4 0h1m-6 4h1m4 0h1m-6 4h1m4 0h1"/></symbol>
+        <symbol id="ambient-atom" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9.5" ry="3.8"/><ellipse cx="12" cy="12" rx="9.5" ry="3.8" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9.5" ry="3.8" transform="rotate(120 12 12)"/><circle cx="12" cy="12" r=".7"/></symbol>
+        <symbol id="ambient-spark" viewBox="0 0 24 24"><path d="m11 2 2.3 6.7L20 11l-6.7 2.3L11 20l-2.3-6.7L2 11l6.7-2.3ZM20 2v5m-2.5-2.5h5"/></symbol>
+        <symbol id="ambient-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="m12 12 8-8m0 0h-4m4 0v4"/></symbol>
+      </defs>
+    </svg>
+    <div class="ambient-icons">
+      <svg class="ambient-icon" viewBox="0 0 24 24" focusable="false"><use href="#ambient-book"/></svg>
+      <svg class="ambient-icon" viewBox="0 0 24 24" focusable="false"><use href="#ambient-integral"/></svg>
+      <svg class="ambient-icon" viewBox="0 0 24 24" focusable="false"><use href="#ambient-cap"/></svg>
+      <svg class="ambient-icon" viewBox="0 0 24 24" focusable="false"><use href="#ambient-braces"/></svg>
+      <svg class="ambient-icon" viewBox="0 0 24 24" focusable="false"><use href="#ambient-network"/></svg>
+      <svg class="ambient-icon" viewBox="0 0 24 24" focusable="false"><use href="#ambient-chart"/></svg>
+      <svg class="ambient-icon" viewBox="0 0 24 24" focusable="false"><use href="#ambient-sum"/></svg>
+      <svg class="ambient-icon" viewBox="0 0 24 24" focusable="false"><use href="#ambient-diploma"/></svg>
+      <svg class="ambient-icon" viewBox="0 0 24 24" focusable="false"><use href="#ambient-tree"/></svg>
+      <svg class="ambient-icon" viewBox="0 0 24 24" focusable="false"><use href="#ambient-matrix"/></svg>
+    </div>
+    <div class="ambient-flight">
+      <svg class="ambient-flyer ambient-rise flight-left" viewBox="0 0 24 24" focusable="false"><use href="#ambient-pen"/></svg>
+      <svg class="ambient-flyer ambient-rise flight-right" viewBox="0 0 24 24" focusable="false"><use href="#ambient-credits"/></svg>
+      <svg class="ambient-flyer ambient-rise flight-gutter" viewBox="0 0 24 24" focusable="false"><use href="#ambient-cube"/></svg>
+      <svg class="ambient-flyer ambient-rise flight-far-right" viewBox="0 0 24 24" focusable="false"><use href="#ambient-code"/></svg>
+      <svg class="ambient-flyer ambient-rise flight-far-left" viewBox="0 0 24 24" focusable="false"><use href="#ambient-atom"/></svg>
+      <svg class="ambient-flyer ambient-glide glide-book" viewBox="0 0 24 24" focusable="false"><use href="#ambient-book"/></svg>
+      <svg class="ambient-flyer ambient-glide glide-chart" viewBox="0 0 24 24" focusable="false"><use href="#ambient-chart"/></svg>
+      <svg class="ambient-flyer ambient-glide glide-network" viewBox="0 0 24 24" focusable="false"><use href="#ambient-network"/></svg>
+      <svg class="ambient-flyer ambient-rise flight-target" data-ambient-view="gpa" viewBox="0 0 24 24" focusable="false"><use href="#ambient-target"/></svg>
+      <svg class="ambient-flyer ambient-rise flight-trophy" data-ambient-view="gpa" viewBox="0 0 24 24" focusable="false"><use href="#ambient-trophy"/></svg>
+      <svg class="ambient-flyer ambient-rise flight-spark" data-ambient-view="gpa ai" viewBox="0 0 24 24" focusable="false"><use href="#ambient-spark"/></svg>
+      <svg class="ambient-flyer ambient-rise flight-ai" data-ambient-view="ai" viewBox="0 0 24 24" focusable="false"><use href="#ambient-network"/></svg>
+      <svg class="ambient-flyer ambient-rise flight-ai-spark" data-ambient-view="ai" viewBox="0 0 24 24" focusable="false"><use href="#ambient-spark"/></svg>
+    </div>
+    <div class="ambient-celebration"></div>
+  </div>
+  <div id="gpa-milestone-notice" class="gpa-milestone-notice" hidden>
+    <svg class="gpa-milestone-cap" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ambient-cap"/></svg>
+    <div class="gpa-milestone-copy" role="status" aria-atomic="true"><strong></strong><span></span></div>
+    <svg class="gpa-milestone-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ambient-spark"/></svg>
+    <svg class="gpa-milestone-star gpa-milestone-star-small" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ambient-spark"/></svg>
   </div>
   <div class="study-desk-decoration" aria-hidden="true" inert>
   <div class="study-book" aria-hidden="true" inert hidden>
@@ -1498,7 +1561,13 @@
     <section id="tab-dashboard" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-dashboard">
       <div id="dashboard-content" class="dashboard-heading workspace-page-header">
         <div class="workspace-page-intro"><h2>Dashboard học tập</h2><p>Kết quả đã ghi nhận, những lựa chọn phía trước.</p></div>
-        <button type="button" class="portal-button primary-action" data-navigate="portal-dialog">Xem bảng điểm VNU</button>
+        <div class="dashboard-actions">
+          <button type="button" class="portal-button dashboard-gpa-action" data-navigate="tab-gpa">
+            <span class="gpa-motion-mark" data-motion-shared="gpa" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>Lập kế hoạch GPA</span>
+          </button>
+          <button type="button" class="portal-button primary-action" data-navigate="portal-dialog">Xem bảng điểm VNU</button>
+        </div>
       </div>
       <section id="dashboard-analytics" aria-label="Thống kê bảng điểm VNU">
         <div class="analytics-topbar">
@@ -1591,9 +1660,12 @@
   <section id="tab-gpa" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-gpa">
     <section id="gpa-planner" class="workspace-surface gpa-planner" aria-labelledby="gpa-heading">
       <header class="gpa-heading">
-        <div>
-          <h3 id="gpa-heading" tabindex="-1" data-gpa-en="GPA target">GPA mục tiêu</h3>
-          <p data-gpa-en="Estimate the grades you need on your remaining credits.">Dự tính điểm cần đạt trên phần tín chỉ còn lại.</p>
+        <div class="gpa-title-group">
+          <span class="gpa-motion-mark" data-motion-shared="gpa" aria-hidden="true"><i></i><i></i><i></i></span>
+          <div>
+            <h3 id="gpa-heading" tabindex="-1" data-gpa-en="GPA target">GPA mục tiêu</h3>
+            <p data-gpa-en="Estimate the grades you need on your remaining credits.">Dự tính điểm cần đạt trên phần tín chỉ còn lại.</p>
+          </div>
         </div>
         <button type="button" id="gpa-import" class="portal-button" disabled data-gpa-en="Use VNU transcript">Dùng bảng điểm VNU</button>
       </header>
@@ -1623,6 +1695,7 @@
             <label><span data-gpa-en="Total program credits">Tổng tín chỉ chương trình</span><input id="gpa-total" type="text" inputmode="numeric" maxlength="4" placeholder="VD: 129" data-gpa-placeholder-en="e.g. 129"></label>
           </div>
           <div class="gpa-presets" role="group" aria-label="Mốc GPA tham chiếu" data-gpa-aria-en="Reference GPA targets">
+            <span class="gpa-preset-ring" aria-hidden="true"></span>
             <button type="button" data-gpa-target="2.50" aria-pressed="false" data-gpa-en="Good · 2.50">Khá · 2,50</button>
             <button type="button" data-gpa-target="3.20" aria-pressed="false" data-gpa-en="Very good · 3.20">Giỏi · 3,20</button>
             <button type="button" data-gpa-target="3.60" aria-pressed="true" data-gpa-en="Excellent · 3.60">Xuất sắc · 3,60</button>
@@ -1630,6 +1703,7 @@
           <div id="gpa-progress" class="gpa-progress" hidden>
             <p id="gpa-progress-label"></p>
             <progress id="gpa-progress-bar" aria-labelledby="gpa-progress-label"></progress>
+            <span class="gpa-progress-track" aria-hidden="true"><span id="gpa-progress-fill"></span></span>
           </div>
           <button type="reset" class="text-action gpa-reset" data-gpa-en="Reset entries">Xóa số đã nhập</button>
         </form>

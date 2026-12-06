@@ -151,6 +151,14 @@ def main():
         assert 'Tiên quyết nằm trong nhóm Có thể học: (TEST-E1: <img src=x onerror=alert(1)>)' in root.locator('[data-course-code="TEST-F"]').inner_text()
         assert root.locator('[data-course-code="TEST-F"] .course-status-reasons strong').inner_text() == '<img src=x onerror=alert(1)>'
         assert 'Cần hoàn thành các môn tiên quyết trước' in root.locator('[data-course-code="TEST-F"]').inner_text()
+        dependent = root.locator('[data-course-code="TEST-F"]')
+        prerequisite = root.locator('[data-course-code="TEST-E1"]')
+        dependent.hover()
+        assert 'is-prerequisite-highlight' in prerequisite.get_attribute('class')
+        dependent.press('Enter')
+        assert dependent.get_attribute('aria-pressed') == 'true'
+        dependent.press('Escape')
+        assert 'is-prerequisite-highlight' not in prerequisite.get_attribute('class')
         assert root.locator('#semester-plans, select, input[type=number], .course-status-summary, .course-status-progress-breakdown, .course-status-notice').count() == 0
         assert 'Xem bảng điểm VNU' not in root.inner_text()
         page.locator('#tab-btn-recommend').click()
