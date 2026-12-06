@@ -1,0 +1,233 @@
+name: CD — Azure Production Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      git_ref:
+        description: 'Git branch, tag, or commit SHA to deploy'
+        required: true
+        default: 'main'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-azure-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy-azure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Validate Azure deploy configuration
+        id: config
+        shell: bash
+        env:
+          GIT_REF: ${{ github.event.inputs.git_ref }}
+          AZURE_VM_HOST: ${{ secrets.AZURE_VM_HOST }}
+          AZURE_VM_USER: ${{ secrets.AZURE_VM_USER }}
+          AZURE_VM_SSH_KEY: ${{ secrets.AZURE_VM_SSH_KEY }}
+          AZURE_VM_SSH_PORT: ${{ secrets.AZURE_VM_SSH_PORT }}
+          AZURE_VM_KNOWN_HOSTS: ${{ secrets.AZURE_VM_KNOWN_HOSTS }}
+          AZURE_PUBLIC_DOMAIN: ${{ secrets.AZURE_PUBLIC_DOMAIN }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$GIT_REF" || ! "$GIT_REF" =~ ^[A-Za-z0-9._/-]+$ || "$GIT_REF" == -* || "$GIT_REF" == *".."* ]]; then
+            echo "::error::Invalid git_ref '$GIT_REF'. Allowed pattern: ^[A-Za-z0-9._/-]+$ (no leading '-' or '..')."
+            exit 1
+          fi
+
+          PUBLIC_DOMAIN="${AZURE_PUBLIC_DOMAIN:-se-project-hus.eastasia.cloudapp.azure.com}"
+          if [[ ! "$PUBLIC_DOMAIN" =~ ^[A-Za-z0-9.-]+$ || "$PUBLIC_DOMAIN" == -* || "$PUBLIC_DOMAIN" == *".."* ]]; then
+            echo "::error::Invalid AZURE_PUBLIC_DOMAIN '$PUBLIC_DOMAIN'. Allowed pattern: ^[A-Za-z0-9.-]+$."
+            exit 1
+          fi
+
+          if [[ -n "$AZURE_VM_SSH_PORT" ]]; then
+            if [[ ! "$AZURE_VM_SSH_PORT" =~ ^[0-9]+$ ]] || (( AZURE_VM_SSH_PORT < 1 || AZURE_VM_SSH_PORT > 65535 )); then
+              echo "::error::Invalid AZURE_VM_SSH_PORT '$AZURE_VM_SSH_PORT'. Must be an integer between 1 and 65535."
+              exit 1
+            fi
+          fi
+
+          missing=()
+          [[ -z "$AZURE_VM_HOST" ]] && missing+=("AZURE_VM_HOST")
+          [[ -z "$AZURE_VM_USER" ]] && missing+=("AZURE_VM_USER")
+          [[ -z "$AZURE_VM_SSH_KEY" ]] && missing+=("AZURE_VM_SSH_KEY")
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Missing required GitHub Secrets: ${missing[*]}."
+            echo "Thiếu GitHub Repository Secrets bắt buộc (${missing[*]})."
+            echo "Vui lòng cấu hình theo hướng dẫn tại docs/CD_AZURE_GUIDE.md rồi chạy lại workflow."
+            echo "Please configure the required secrets as documented in docs/CD_AZURE_GUIDE.md."
+            exit 1
+          fi
+
+          echo "public_domain=$PUBLIC_DOMAIN" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to Azure VM over SSH with migration, healthcheck & auto-rollback
+        shell: bash
+        env:
+          GIT_REF: ${{ github.event.inputs.git_ref }}
+          AZURE_VM_HOST: ${{ secrets.AZURE_VM_HOST }}
+          AZURE_VM_USER: ${{ secrets.AZURE_VM_USER }}
+          AZURE_VM_SSH_KEY: ${{ secrets.AZURE_VM_SSH_KEY }}
+          AZURE_VM_SSH_PORT: ${{ secrets.AZURE_VM_SSH_PORT }}
+          AZURE_VM_KNOWN_HOSTS: ${{ secrets.AZURE_VM_KNOWN_HOSTS }}
+          AZURE_PUBLIC_DOMAIN: ${{ steps.config.outputs.public_domain }}
+        run: |
+          set -euo pipefail
+
+          KEY_FILE="$RUNNER_TEMP/azure_ssh_key"
+          KNOWN_HOSTS_FILE="$RUNNER_TEMP/azure_known_hosts"
+          SSH_PORT="${AZURE_VM_SSH_PORT:-22}"
+
+          printf '%s\n' "$AZURE_VM_SSH_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+
+          SSH_OPTS=(
+            -i "$KEY_FILE"
+            -p "$SSH_PORT"
+            -o BatchMode=yes
+            -o ConnectTimeout=20
+            -o ServerAliveInterval=15
+            -o ServerAliveCountMax=3
+          )
+
+          if [[ -n "$AZURE_VM_KNOWN_HOSTS" ]]; then
+            printf '%s\n' "$AZURE_VM_KNOWN_HOSTS" > "$KNOWN_HOSTS_FILE"
+            chmod 600 "$KNOWN_HOSTS_FILE"
+            SSH_OPTS+=(
+              -o StrictHostKeyChecking=yes
+              -o "UserKnownHostsFile=$KNOWN_HOSTS_FILE"
+            )
+          else
+            SSH_OPTS+=(-o StrictHostKeyChecking=accept-new)
+          fi
+
+          ssh "${SSH_OPTS[@]}" "${AZURE_VM_USER}@${AZURE_VM_HOST}" bash -s -- "$GIT_REF" "$AZURE_PUBLIC_DOMAIN" << 'REMOTE_EOF'
+          set -euo pipefail
+
+          GIT_REF="$1"
+          AZURE_PUBLIC_DOMAIN="$2"
+          APP_DIR="$HOME/se-project"
+          CONFIG_DIR="$HOME/se-project-config"
+          REPO_URL="https://github.com/5-Bit-System/SE_Project.git"
+
+          for cmd in docker git curl; do
+            if ! command -v "$cmd" >/dev/null 2>&1; then
+              echo "ERROR: Required command '$cmd' is not installed on Azure VM." >&2
+              exit 1
+            fi
+          done
+
+          if ! docker compose version >/dev/null 2>&1; then
+            echo "ERROR: 'docker compose' plugin is not available on Azure VM." >&2
+            exit 1
+          fi
+
+          for cfg in "$CONFIG_DIR/.env" "$CONFIG_DIR/.env.auth"; do
+            if [[ ! -f "$cfg" ]]; then
+              echo "ERROR: Required config file '$cfg' is missing on Azure VM." >&2
+              exit 1
+            fi
+          done
+
+          PREV_SHA=""
+          HAS_ROLLBACK_IMAGE=0
+          if [[ ! -d "$APP_DIR/.git" ]]; then
+            git clone "$REPO_URL" "$APP_DIR"
+          else
+            PREV_SHA="$(git -C "$APP_DIR" rev-parse HEAD || true)"
+            if docker image inspect se-project-app:latest >/dev/null 2>&1; then
+              docker tag se-project-app:latest se-project-app:rollback
+              HAS_ROLLBACK_IMAGE=1
+            fi
+          fi
+
+          git -C "$APP_DIR" fetch --tags --prune origin
+          if TARGET_SHA="$(git -C "$APP_DIR" rev-parse --verify "origin/${GIT_REF}^{commit}" 2>/dev/null)"; then
+            :
+          elif TARGET_SHA="$(git -C "$APP_DIR" rev-parse --verify "${GIT_REF}^{commit}" 2>/dev/null)"; then
+            :
+          else
+            echo "ERROR: Unable to resolve git_ref '$GIT_REF' to a commit." >&2
+            exit 1
+          fi
+
+          echo "Deploying commit $TARGET_SHA (previous: ${PREV_SHA:-none}) for domain $AZURE_PUBLIC_DOMAIN"
+          git -C "$APP_DIR" checkout --detach "$TARGET_SHA"
+
+          export SE_ENV_FILE="$CONFIG_DIR/.env"
+          export SE_AUTH_ENV_FILE="$CONFIG_DIR/.env.auth"
+          export PUBLIC_DOMAIN="$AZURE_PUBLIC_DOMAIN"
+
+          cd "$APP_DIR"
+
+          docker compose -f docker-compose.prod.yml build app
+          docker compose -f docker-compose.prod.yml up -d --wait db
+          docker compose -f docker-compose.prod.yml run --rm --no-deps app python -m database.tools.migrate upgrade
+          docker compose -f docker-compose.prod.yml run --rm --no-deps app python -m database.tools.publish_catalogs
+          docker compose -f docker-compose.prod.yml up -d --remove-orphans app caddy
+
+          rollback_deploy() {
+            echo "Last 80 lines of app and caddy logs:" >&2
+            docker compose -f docker-compose.prod.yml logs --tail=80 app caddy >&2 || true
+
+            if [[ "$HAS_ROLLBACK_IMAGE" -eq 1 ]] && docker image inspect se-project-app:rollback >/dev/null 2>&1; then
+              echo "Restoring rollback image se-project-app:rollback -> se-project-app:latest..." >&2
+              docker tag se-project-app:rollback se-project-app:latest
+            fi
+
+            if [[ -n "$PREV_SHA" ]]; then
+              echo "Checking out previous commit $PREV_SHA..." >&2
+              git -C "$APP_DIR" checkout --detach "$PREV_SHA" || true
+            fi
+
+            echo "Restarting app and caddy with rolled-back release..." >&2
+            docker compose -f docker-compose.prod.yml up -d --remove-orphans app caddy || true
+            exit 1
+          }
+
+          LOCAL_HEALTHY=0
+          for attempt in $(seq 1 40); do
+            if curl -fsS "http://127.0.0.1:8000/health" > /dev/null \
+              && curl -fsS "http://127.0.0.1:8000/ready/details" | grep -Eq '"ready"[[:space:]]*:[[:space:]]*true'; then
+              LOCAL_HEALTHY=1
+              echo "Local health & readiness checks passed on attempt ${attempt}/40."
+              break
+            fi
+            sleep 3
+          done
+
+          if [[ "$LOCAL_HEALTHY" -ne 1 ]]; then
+            echo "ERROR: Local health/readiness check failed after 120s." >&2
+            rollback_deploy
+          fi
+
+          HTTPS_HEALTHY=0
+          for attempt in $(seq 1 20); do
+            if curl -fsS "https://${AZURE_PUBLIC_DOMAIN}/health" > /dev/null; then
+              HTTPS_HEALTHY=1
+              echo "Caddy HTTPS healthcheck passed on attempt ${attempt}/20 (https://${AZURE_PUBLIC_DOMAIN}/health)."
+              break
+            fi
+            sleep 3
+          done
+
+          if [[ "$HTTPS_HEALTHY" -ne 1 ]]; then
+            echo "ERROR: Caddy HTTPS healthcheck failed after 60s for https://${AZURE_PUBLIC_DOMAIN}/health." >&2
+            rollback_deploy
+          fi
+
+          echo "Deployment succeeded. Pruning dangling Docker images..."
+          docker image prune -f || true
+          REMOTE_EOF
+
+      - name: Cleanup temporary SSH credentials
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/azure_ssh_key" "$RUNNER_TEMP/azure_known_hosts"

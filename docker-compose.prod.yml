@@ -1,0 +1,56 @@
+services:
+  db:
+    image: postgres:16-alpine
+    env_file:
+      - "${SE_ENV_FILE:-.env}"
+    volumes:
+      - se_prod_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  app:
+    image: se-project-app:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - "${SE_ENV_FILE:-.env}"
+      - "${SE_AUTH_ENV_FILE:-.env.auth}"
+    ports:
+      - "127.0.0.1:8000:8000"
+    shm_size: "512m"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      PUBLIC_DOMAIN: "${PUBLIC_DOMAIN:-se-project-hus.eastasia.cloudapp.azure.com}"
+    volumes:
+      - "./deploy/Caddyfile:/etc/caddy/Caddyfile:ro"
+      - "caddy_data:/data"
+      - "caddy_config:/config"
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  se_prod_pgdata:
+  caddy_data:
+  caddy_config:
