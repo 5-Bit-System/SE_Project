@@ -84,11 +84,32 @@ def test_basic_chat_bypasses_llm_and_persists_turn(rag_data: HUSRAGData, resolve
     assert history[1].role == "assistant"
 
 
+def test_f2_fast_path_uses_zero_llm_calls_and_persists_history(rag_data: HUSRAGData, resolver: CitationResolver):
+    llm = _ScriptedLLM()
+    saver = MemorySaver()
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=llm), checkpointer=saver)
+
+    res = invoke_chat(
+        graph,
+        HUSQuestion(question="MAT3507 có bao nhiêu tín chỉ?", major="computer_science", version="QD3568-2023"),
+        account_id="acc-fast",
+    )
+    assert res.mode == "hus_rag" and res.generation_mode == "extractive"
+    assert llm.calls == []
+    assert "4 tín chỉ" in res.reply
+    assert res.hus_answer and res.hus_answer.facts["value"] == 4
+    assert res.hus_answer.citations
+
+    history = get_thread_history(graph, account_id="acc-fast", major="computer_science")
+    assert len(history) == 2
+    assert "MAT3507" in history[0].reply
+
+
 def test_f2_course_lookup_grounded_generation_and_fallback(rag_data: HUSRAGData, resolver: CitationResolver):
     llm = _ScriptedLLM(
         routes=[
-            RouteDecision(route="f2", field="credits", course_code="MAT3507", standalone_query="MAT3507 mấy tín?"),
-            RouteDecision(route="f2", field="credits", course_code="MAT3507", standalone_query="MAT3507 mấy tín?"),
+            RouteDecision(route="f2", field="course_info", course_code="MAT3507", standalone_query="Thông tin MAT3507"),
+            RouteDecision(route="f2", field="course_info", course_code="MAT3507", standalone_query="Thông tin MAT3507"),
         ],
         replies=[
             "Học phần MAT3507 (Cơ sở dữ liệu) có 4 tín chỉ [1].",
@@ -96,7 +117,7 @@ def test_f2_course_lookup_grounded_generation_and_fallback(rag_data: HUSRAGData,
         ],
     )
     graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=llm), checkpointer=MemorySaver())
-    req = HUSQuestion(question="MAT3507 có bao nhiêu tín chỉ?", major="computer_science", version="QD3568-2023")
+    req = HUSQuestion(question="Cho mình thông tin về học phần MAT3507?", major="computer_science", version="QD3568-2023")
 
     res1 = invoke_chat(graph, req, account_id="acc-f2")
     assert res1.mode == "hus_rag" and res1.generation_mode == "grounded_llm"
@@ -201,12 +222,10 @@ def test_ephemeral_state_resets_between_turns_and_isolates_threads(
 ):
     llm = _ScriptedLLM(
         routes=[
-            RouteDecision(route="f2", field="credits", course_code="MAT3533", standalone_query="MAT3533 mấy tín?"),
             RouteDecision(route="f1", field="introduction", standalone_query="Giới thiệu ngành Khoa học máy tính"),
         ],
         grades=[GradeDecision(relevant_indices=[1], sufficient=True, reason="khớp")],
         replies=[
-            "MAT3533 có 3 tín chỉ [1].",
             "Ngành Khoa học máy tính và thông tin đào tạo kiến thức nền tảng [1].",
         ],
     )
@@ -219,6 +238,7 @@ def test_ephemeral_state_resets_between_turns_and_isolates_threads(
         account_id="user-A",
     )
     assert t1.hus_answer and t1.hus_answer.dataset == "f2"
+    assert t1.generation_mode == "extractive"  # 0-LLM F2 fast-path
 
     t2 = invoke_chat(
         graph,
@@ -226,8 +246,8 @@ def test_ephemeral_state_resets_between_turns_and_isolates_threads(
         account_id="user-A",
     )
     assert t2.hus_answer and t2.hus_answer.dataset == "f1"
-    # Turn 2 router saw Turn 1 history, yet Turn 2 did NOT bleed MAT3533 into F1 state
-    assert "MAT3533" in llm.router_histories[1]
+    # Turn 2 router saw Turn 1 history (persisted by fast-path), yet Turn 2 did NOT bleed MAT3533 into F1 state
+    assert "MAT3533" in llm.router_histories[0]
     assert all(c.dataset == "f1" for c in t2.hus_answer.citations)
 
     # Cross-account & cross-major isolation

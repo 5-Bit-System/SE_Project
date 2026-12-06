@@ -22,7 +22,8 @@ def test_workspace_authenticated_langgraph_chat_and_fallback(monkeypatch):
     monkeypatch.setattr(hus_router_mod, "get_hus_runtime", lambda: rt)
 
     headers = {"Origin": "http://127.0.0.1:8000"}
-    payload = {"question": "MAT3533 có bao nhiêu tín chỉ?", "major": "data_science", "version": "QD3569-2023"}
+    fast_payload = {"question": "MAT3533 có bao nhiêu tín chỉ?", "major": "data_science", "version": "QD3569-2023"}
+    llm_payload = {"question": "Cho mình thông tin về học phần MAT3533?", "major": "data_science", "version": "QD3569-2023"}
     try:
         with auth_patch("ws-user"), closing(TestClient(app, base_url="http://127.0.0.1:8000")) as client:
             cfg = client.get("/hus/config")
@@ -31,9 +32,14 @@ def test_workspace_authenticated_langgraph_chat_and_fallback(monkeypatch):
             assert cfg.json()["release_id"] == "hus-data-20261111-v4"
 
             # Removed allow_llm_rewrite field is strictly rejected
-            assert client.post("/hus/chat", headers=headers, json={**payload, "allow_llm_rewrite": True}).status_code == 422
+            assert client.post("/hus/chat", headers=headers, json={**fast_payload, "allow_llm_rewrite": True}).status_code == 422
 
-            res = client.post("/hus/chat", headers=headers, json=payload)
+            fast = client.post("/hus/chat", headers=headers, json=fast_payload)
+            assert fast.status_code == 200
+            assert fast.json()["generation_mode"] == "extractive"
+            assert "3 tín chỉ" in fast.json()["reply"] and fast.json()["hus_answer"]["citations"]
+
+            res = client.post("/hus/chat", headers=headers, json=llm_payload)
             assert res.status_code == 200
             body = res.json()
             assert body["generation_mode"] == "grounded_llm"
@@ -42,7 +48,7 @@ def test_workspace_authenticated_langgraph_chat_and_fallback(monkeypatch):
             # Transient LLM error falls back gracefully to extractive F2 answer
             rt_fail = make_test_runtime(data, chat_model=FakeHUSChatModel(reply_override=RuntimeError("503")))
             monkeypatch.setattr(hus_router_mod, "get_hus_runtime", lambda: rt_fail)
-            fb = client.post("/hus/chat", headers=headers, json=payload).json()
+            fb = client.post("/hus/chat", headers=headers, json=llm_payload).json()
             assert fb["generation_mode"] == "extractive"
             assert "3 tín chỉ" in fb["reply"] and fb["hus_answer"]["citations"]
     finally:

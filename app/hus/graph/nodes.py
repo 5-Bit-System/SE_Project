@@ -46,6 +46,48 @@ LOGGER = logging.getLogger(__name__)
 
 _F1_FIELDS = frozenset({"introduction", "careers", "further_study", "objectives"})
 _F3_FIELDS = frozenset({"content", "objectives", "suggested_assessment"})
+_FAST_PATH_F2_FIELDS = frozenset({"credits", "prerequisites", "hours", "name", "program_credits", "group_rules"})
+_FAST_PATH_BLOCK_TERMS = (
+    " noi dung ", " hoc gi ", " muc tieu ", " de cuong ", " thi cuoi ky ",
+    " phan tram ", " goi y danh gia ", " nen hoc ", " thoi khoa bieu ",
+    " de tinh ", " goi y mon ", " hoc phi ", " diem chuan ",
+    " mon do ", " hoc phan do ", " mon nay ", " hoc phan nay ", " mon ay ",
+    " nghe nghiep ", " viec lam ", " ra truong ", " gioi thieu ", " tong quan ",
+    " so sanh ", " giai thich ", " tai sao ", " vi sao ",
+)
+
+
+def _detect_unambiguous_f2_fast_path(
+    req: HUSQuestion,
+    norm: str,
+    *,
+    detected_code: str | None,
+    group_key: str | None,
+    ambiguous_course: bool,
+) -> str | None:
+    """Return F2 field for 0-LLM deterministic fast-path when query intent is unambiguous."""
+    if req.dataset not in {"auto", "f2"}:
+        return None
+    if req.field is not None:
+        return req.field if (req.dataset == "f2" and req.field in _FAST_PATH_F2_FIELDS) else None
+    padded = f" {norm} "
+    if any(term in padded for term in _FAST_PATH_BLOCK_TERMS):
+        return None
+    if detected_code is not None:
+        if any(t in padded for t in (" tin chi ", " may tin ", " bao nhieu tin ")):
+            return "credits"
+        if any(t in padded for t in (" tien quyet ", " hoc truoc ")):
+            return "prerequisites"
+        if any(t in padded for t in (" so tiet ", " so gio ", " bao nhieu gio ", " bao nhieu tiet ")):
+            return "hours"
+        return None
+    if ambiguous_course:
+        return None
+    if group_key is not None:
+        return "group_rules"
+    if any(t in padded for t in (" tong tin chi ", " tong so tin chi ", " tong cong bao nhieu tin ")):
+        return "program_credits"
+    return None
 _GREETING_RE = re.compile(
     r"(?:xin )?chao(?: ban)? chuc (?:ban )?(?:mot )?ngay (?:tot lanh|vui ve)"
 )
@@ -253,6 +295,7 @@ class HUSGraphNodes:
             "detected_courses": [],
             "mode": "hus_rag",
             "route": None,
+            "fast_path": False,
             "field": req.field,
             "course_code": req.course_code,
             "group_key": req.group_key,
@@ -356,6 +399,23 @@ class HUSGraphNodes:
         if detected_code is None and len(resolved) == 1:
             detected_code = resolved[0]["course_code"]
         group_key = req.group_key or next(iter(extract_group_keys(req.question)), None)
+        fast_field = _detect_unambiguous_f2_fast_path(
+            req,
+            norm,
+            detected_code=detected_code,
+            group_key=group_key,
+            ambiguous_course=len(resolved) > 1,
+        )
+        if fast_field is not None:
+            return {
+                **base,
+                "route": "f2",
+                "fast_path": True,
+                "field": fast_field,
+                "course_code": detected_code,
+                "group_key": group_key,
+                "detected_courses": resolved,
+            }
         return {
             **base,
             "course_code": detected_code,
@@ -564,6 +624,17 @@ class HUSGraphNodes:
         if "course" in structured and structured["course"].get("prerequisite_status"):
             response_facts["prerequisite_status"] = structured["course"]["prerequisite_status"]
 
+        if state.get("fast_path"):
+            return {
+                "status": "answered",
+                "structured_facts": structured,
+                "response_facts": response_facts,
+                "extractive_fallback": extractive.model_dump(mode="json"),
+                "reply": extractive.reply,
+                "generation_mode": "extractive",
+                "citations": [c.model_dump(mode="json") for c in extractive.citations],
+                "warnings": list(extractive.warnings),
+            }
         return {
             "status": "answered",
             "structured_facts": structured,

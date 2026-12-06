@@ -65,9 +65,13 @@ def build_hus_rag_graph(
             return END
         if route in {"out_of_scope", "clarify"}:
             return "blocked_or_clarify"
+        if state.get("fast_path") and route == "f2":
+            return "f2_lookup"
         return "llm_router"
 
-    builder.add_conditional_edges("input_guard", _after_guard, [END, "blocked_or_clarify", "llm_router"])
+    builder.add_conditional_edges(
+        "input_guard", _after_guard, [END, "blocked_or_clarify", "f2_lookup", "llm_router"]
+    )
 
     def _after_router(state: HUSRAGState) -> str:
         route = state.get("route")
@@ -82,9 +86,13 @@ def build_hus_rag_graph(
     )
 
     def _after_f2(state: HUSRAGState) -> str:
-        return "generate_answer" if state.get("status") == "answered" else "blocked_or_clarify"
+        if state.get("status") != "answered":
+            return "blocked_or_clarify"
+        return "finalize_citations" if state.get("fast_path") else "generate_answer"
 
-    builder.add_conditional_edges("f2_lookup", _after_f2, ["generate_answer", "blocked_or_clarify"])
+    builder.add_conditional_edges(
+        "f2_lookup", _after_f2, ["generate_answer", "finalize_citations", "blocked_or_clarify"]
+    )
     builder.add_edge("hybrid_retrieve", "grade_documents")
 
     def _after_grade(state: HUSRAGState) -> str:

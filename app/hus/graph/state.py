@@ -32,6 +32,7 @@ class HUSRAGState(TypedDict, total=False):
     detected_courses: list[dict[str, str]]
     mode: Literal["basic_chat", "hus_rag"]
     route: Literal["basic", "f1", "f2", "f3", "out_of_scope", "clarify"] | None
+    fast_path: bool
     field: str | None
     course_code: str | None
     group_key: str | None

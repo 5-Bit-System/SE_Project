@@ -81,12 +81,19 @@ def test_authenticated_chat_persists_and_clears_via_checkpointer(rag_data: HUSRA
             )
             assert res.status_code == 200
             body = res.json()
-            assert body["generation_mode"] == "grounded_llm"
+            assert body["generation_mode"] == "extractive"
             assert "4 tín chỉ" in body["reply"]
+
+            res_llm = client.post(
+                "/hus/chat",
+                json={"question": "Cho mình thông tin về môn MAT3507?", "major": "computer_science", "version": "QD3568-2023"},
+            )
+            assert res_llm.status_code == 200
+            assert res_llm.json()["generation_mode"] == "grounded_llm"
 
             hist = client.get("/hus/chat/history", params={"major": "computer_science"})
             assert hist.status_code == 200
-            assert len(hist.json()["messages"]) == 2
+            assert len(hist.json()["messages"]) == 4
 
             ret = client.post(
                 "/hus/retrieve",
