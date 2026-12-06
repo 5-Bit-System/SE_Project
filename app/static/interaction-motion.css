@@ -29,6 +29,10 @@
   animation: vnu-source-sweep 950ms var(--motion-ease) 180ms both;
 }
 @keyframes vnu-source-sweep { from { transform: translateX(-105%); } to { transform: translateX(105%); } }
+#portal-table tr[data-motion-key] td { transition: background-color 180ms ease, box-shadow 180ms ease; }
+#portal-table tr[data-motion-key]:hover td { background: color-mix(in srgb, var(--bg-surface) 91%, var(--accent-purple)); }
+#portal-table tr[data-motion-key]:hover td:first-child { box-shadow: inset 3px 0 var(--accent-purple); }
+
 @media (prefers-reduced-motion: reduce) {
   :is(.dashboard-actions .portal-button, .chart-point, .chart-point-halo, #portal-table td, .gpa-preset-ring, .gpa-gate-chip,
       .gpa-results, .gpa-warning, .rec-choice-icon, .rec-choice > svg:last-child,

@@ -198,7 +198,13 @@
     $('summary').textContent = (snap?.source_summary || []).map(row => window.workspaceI18n.formatSourceSummary(row)).join('\n');
     $('source-details').hidden = !$('summary').textContent.trim();
     const groups = new Map();
-    (snap?.attempts || []).forEach(row => { const key = row.term || '—'; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(row); });
+    const sourceOrder = new Map();
+    (snap?.attempts || []).forEach((row, index) => {
+      const key = row.term || '—';
+      sourceOrder.set(row, index);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
+    });
     function termOrder(term) {
       const year = term.match(/\d{4}\s*[-–]\s*\d{4}/)?.[0].slice(0, 4) || '0';
       const semester = term.match(/(?:KỲ|KÌ)\s*(\d+)/i)?.[1] || '0';
@@ -221,7 +227,11 @@
       shown += rows.length;
       const body = $('table').createTBody();
       const heading = body.insertRow(); heading.className = 'portal-term'; cell(heading, term, 'th').scope = 'rowgroup'; heading.firstElementChild.colSpan = 6;
-      rows.forEach(attempt => { const row = body.insertRow(); ['code', 'name', 'credits', 'grade10', 'letter', 'grade4'].forEach(key => cell(row, key === 'name' ? courseName(attempt) : attempt[key])); });
+      rows.forEach(attempt => {
+        const row = body.insertRow();
+        row.dataset.motionKey = String(sourceOrder.get(attempt));
+        ['code', 'name', 'credits', 'grade10', 'letter', 'grade4'].forEach(key => cell(row, key === 'name' ? courseName(attempt) : attempt[key]));
+      });
     });
     $('row-count').textContent = `${shown} / ${snap?.attempts?.length || 0} ${t.rows}`;
     if (!shown) cell($('table').createTBody().insertRow(), t.noResults).colSpan = 6;
@@ -338,8 +348,13 @@
     if (id !== accountId) { accountId = id; reset(); if (id) { signedOut = false; openProfile(); } }
     if (!id) reset();
   });
-  $('search').addEventListener('input', render);
-  $('term').addEventListener('change', render);
+  const filterTranscript = () => {
+    const animateRows = window.workspaceMotion?.captureList($('table'), 'tr[data-motion-key]', {enter: true});
+    render();
+    animateRows?.();
+  };
+  $('search').addEventListener('input', filterTranscript);
+  $('term').addEventListener('change', filterTranscript);
   $('show').onclick = () => { const visible = $('password').type === 'password'; $('password').type = visible ? 'text' : 'password'; $('show').setAttribute('aria-pressed', String(visible)); render(); };
   $('login').onsubmit = async event => {
     event.preventDefault(); if (busy || profile || window.systemAuth?.account?.role === 'admin') return;
