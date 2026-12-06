@@ -1498,7 +1498,13 @@
     <section id="tab-dashboard" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-dashboard">
       <div id="dashboard-content" class="dashboard-heading workspace-page-header">
         <div class="workspace-page-intro"><h2>Dashboard học tập</h2><p>Kết quả đã ghi nhận, những lựa chọn phía trước.</p></div>
-        <button type="button" class="portal-button primary-action" data-navigate="portal-dialog">Xem bảng điểm VNU</button>
+        <div class="dashboard-actions">
+          <button type="button" class="portal-button dashboard-gpa-action" data-navigate="tab-gpa">
+            <span class="gpa-motion-mark" data-motion-shared="gpa" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>Lập kế hoạch GPA</span>
+          </button>
+          <button type="button" class="portal-button primary-action" data-navigate="portal-dialog">Xem bảng điểm VNU</button>
+        </div>
       </div>
       <section id="dashboard-analytics" aria-label="Thống kê bảng điểm VNU">
         <div class="analytics-topbar">
@@ -1591,9 +1597,12 @@
   <section id="tab-gpa" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-gpa">
     <section id="gpa-planner" class="workspace-surface gpa-planner" aria-labelledby="gpa-heading">
       <header class="gpa-heading">
-        <div>
-          <h3 id="gpa-heading" tabindex="-1" data-gpa-en="GPA target">GPA mục tiêu</h3>
-          <p data-gpa-en="Estimate the grades you need on your remaining credits.">Dự tính điểm cần đạt trên phần tín chỉ còn lại.</p>
+        <div class="gpa-title-group">
+          <span class="gpa-motion-mark" data-motion-shared="gpa" aria-hidden="true"><i></i><i></i><i></i></span>
+          <div>
+            <h3 id="gpa-heading" tabindex="-1" data-gpa-en="GPA target">GPA mục tiêu</h3>
+            <p data-gpa-en="Estimate the grades you need on your remaining credits.">Dự tính điểm cần đạt trên phần tín chỉ còn lại.</p>
+          </div>
         </div>
         <button type="button" id="gpa-import" class="portal-button" disabled data-gpa-en="Use VNU transcript">Dùng bảng điểm VNU</button>
       </header>

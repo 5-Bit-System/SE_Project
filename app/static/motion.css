@@ -141,6 +141,92 @@ button { position: relative; }
   details::details-content { interpolate-size: allow-keywords; block-size: 0; opacity: 0; overflow: clip; transition: block-size 220ms var(--motion-ease), opacity 180ms ease, content-visibility 220ms allow-discrete; }
   details[open]::details-content { block-size: auto; opacity: 1; }
 }
+
+.tab-panel { --scene-accent: var(--accent-primary); }
+#tab-dashboard { --scene-accent: var(--accent-purple); }
+#portal-dialog { --scene-accent: var(--accent-emerald); }
+#tab-gpa, #tab-recommend { --scene-accent: #7452c7; }
+#tab-rules { --scene-accent: var(--accent-amber); }
+:root[data-theme="dark"] :is(#tab-gpa, #tab-recommend) { --scene-accent: #b9a1ff; }
+
+.dashboard-heading.workspace-page-header {
+  align-items: center;
+  padding: clamp(16px, 2.4vw, 29px);
+  border: 1px solid color-mix(in srgb, var(--scene-accent) 19%, var(--border-subtle));
+  border-radius: 18px;
+  background: linear-gradient(115deg, var(--bg-surface) 24%, color-mix(in srgb, var(--bg-surface) 86%, var(--scene-accent)));
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--scene-accent) 8%, transparent);
+}
+.dashboard-heading.workspace-page-header h2 { font-size: clamp(24px, 2.5vw, 34px); letter-spacing: -.035em; }
+.dashboard-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dashboard-actions .portal-button { margin: 0; }
+.dashboard-gpa-action { display: inline-flex; align-items: center; justify-content: center; gap: 9px; }
+.gpa-title-group { display: flex; gap: 14px; align-items: center; }
+.gpa-motion-mark {
+  display: inline-flex;
+  flex: none;
+  width: 28px;
+  aspect-ratio: 1;
+  align-items: end;
+  justify-content: center;
+  gap: 8%;
+  color: #fff;
+  background: linear-gradient(140deg, #8459d5, #513497);
+  border-radius: 30%;
+  box-shadow: inset 0 1px 0 #ffffff45, 0 3px 9px #51349735;
+}
+.gpa-title-group .gpa-motion-mark { width: 46px; }
+.gpa-motion-mark i {
+  display: block;
+  width: 11%;
+  height: 27%;
+  margin-bottom: 22%;
+  background: currentColor;
+  border-radius: 2px;
+  transform-origin: bottom;
+  transition: transform 230ms var(--motion-ease);
+}
+.gpa-motion-mark i:nth-child(2) { height: 42%; opacity: .82; }
+.gpa-motion-mark i:nth-child(3) { height: 56%; }
+.dashboard-gpa-action:is(:hover, :focus-visible) .gpa-motion-mark i:first-child { transform: scaleY(1.42); }
+.dashboard-gpa-action:is(:hover, :focus-visible) .gpa-motion-mark i:nth-child(2) { transform: scaleY(.75); }
+.gpa-motion-ghost { position: fixed; z-index: 30; margin: 0; pointer-events: none; transform-origin: top left; }
+
+:is(.workspace-page-header:not(.dashboard-heading) h2, .course-status-heading h3, .rec-question h3, .gpa-heading h3)::after {
+  content: '';
+  display: block;
+  width: 34px;
+  height: 3px;
+  margin-top: 6px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--scene-accent), transparent);
+  transform-origin: left;
+}
+.tab-panel.active :is(.workspace-page-header:not(.dashboard-heading) h2, .course-status-heading h3, .rec-question h3, .gpa-heading h3)::after {
+  animation: section-accent 430ms var(--motion-ease) both;
+}
+@keyframes section-accent { from { transform: scaleX(.2); opacity: .2; } to { transform: scaleX(1); opacity: 1; } }
+
+:is(.analytics-kpi-card, .profile-facts > div, .course-status-summary > div, .gpa-results, .admin-dashboard-stat, .rec-choice, .rec-load-choice) {
+  transition: translate 210ms var(--motion-ease), border-color 220ms ease, background-color 220ms ease, box-shadow 240ms ease;
+}
+.analytics-kpi-card { background: linear-gradient(145deg, color-mix(in srgb, var(--bg-card) 94%, var(--scene-accent)), var(--bg-card) 72%); }
+.lookup-composer-box:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--scene-accent) 14%, transparent); }
+.lookup-composer-box { transition: box-shadow 220ms var(--motion-ease); }
+@media (hover: hover) {
+  :is(.analytics-kpi-card, .profile-facts > div, .course-status-summary > div, .admin-dashboard-stat, .rec-load-choice):hover {
+    translate: 0 -3px;
+    box-shadow: 0 8px 22px color-mix(in srgb, var(--scene-accent, var(--accent-primary)) 15%, transparent);
+  }
+  .rec-choice:hover .rec-choice-icon svg { transform: translateY(-2px) rotate(-7deg); }
+  .rec-choice-icon svg { transition: transform 230ms var(--motion-ease); }
+}
+@media (max-width: 700px) {
+  .dashboard-heading.workspace-page-header { gap: 14px; }
+  .dashboard-actions .portal-button { min-height: 44px; }
+  .gpa-title-group { gap: 10px; }
+  .gpa-title-group .gpa-motion-mark { width: 36px; }
+}
 @media (max-width: 650px) {
   .ambient-violet { width: 126vw; height: 82vh; right: -52vw; top: -15vh; }
   .ambient-cyan { width: 118vw; height: 82vh; left: -66vw; top: 32vh; opacity: .8; }
@@ -158,4 +244,8 @@ button { position: relative; }
   .study-book *, .book-loader *, .success-check-path { animation: none !important; }
   .tab-icon svg { transition: none; }
   .tab-btn:hover .tab-icon svg, .tab-btn:active:enabled .tab-icon svg, .reference-program-card.portal-button:focus-visible, .reference-program-card.portal-button:active:enabled { transform: none; }
+  .tab-panel.active :is(.workspace-page-header h2, .course-status-heading h3, .rec-question h3, .gpa-heading h3)::after { animation: none; }
+  :is(.gpa-motion-mark i, .lookup-composer-box, .analytics-kpi-card, .profile-facts > div, .course-status-summary > div, .gpa-results, .admin-dashboard-stat, .rec-choice, .rec-load-choice, .rec-choice-icon svg) { transition: none; }
+  :is(.analytics-kpi-card, .profile-facts > div, .course-status-summary > div, .admin-dashboard-stat, .rec-load-choice):hover { translate: none; }
+  .dashboard-gpa-action:is(:hover, :focus-visible) .gpa-motion-mark i, .rec-choice:hover .rec-choice-icon svg { transform: none; }
 }
