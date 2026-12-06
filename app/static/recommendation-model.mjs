@@ -86,6 +86,43 @@ export function defaultGraduationGoal(cohort, remainingCredits = null, budget = 
   return {targetYear, targetSemester};
 }
 
+function cleanStringList(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.map(item => (typeof item === 'string' ? item.trim() : '')).filter(Boolean))];
+}
+
+function optionalRecommendationFields(answers, options = {}) {
+  const extra = {};
+  for (const [snake, camel] of [
+    ['in_progress_course_codes', 'inProgressCourseCodes'],
+    ['improvement_course_codes', 'improvementCourseCodes'],
+    ['pinned_course_codes', 'pinnedCourseCodes'],
+    ['excluded_course_codes', 'excludedCourseCodes'],
+    ['base_plan_ids', 'basePlanIds'],
+  ]) {
+    const list = cleanStringList(options?.[camel] ?? options?.[snake] ?? answers?.[camel] ?? answers?.[snake]);
+    if (list.length) extra[snake] = list;
+  }
+  if (options?.includeImprovements ?? options?.include_improvements ?? answers?.includeImprovements ?? answers?.include_improvements) {
+    extra.include_improvements = true;
+  }
+  if (options?.useSharedIntent ?? options?.use_shared_intent ?? answers?.useSharedIntent ?? answers?.use_shared_intent) {
+    extra.use_shared_intent = true;
+  }
+  const rawThesis = options?.thesisMinGpa4 ?? options?.thesis_min_gpa4 ?? answers?.thesisMinGpa4 ?? answers?.thesis_min_gpa4;
+  if (rawThesis !== null && rawThesis !== undefined && rawThesis !== '') {
+    const thesisValue = Number(rawThesis);
+    if (Number.isFinite(thesisValue) && thesisValue > 0 && thesisValue <= 4) {
+      extra.thesis_min_gpa4 = thesisValue;
+    }
+  }
+  const language = options?.language ?? answers?.language;
+  if (typeof language === 'string' && language.trim()) {
+    extra.language = language.trim();
+  }
+  return extra;
+}
+
 export function recommendationPayload(board, answers, variant, revision, options = {}) {
   const credits = Number(answers.credits);
   const limits = creditLimits(answers.workload);
@@ -119,6 +156,33 @@ export function recommendationPayload(board, answers, variant, revision, options
       interest_topics: topics, orientation: answers.direction === 'research' ? 'research' : null},
       explicit_fields: answers.direction === 'research' ? [...explicit, 'orientation'] : explicit},
     ranking_weights: {...weights, orientation: .1, difficulty: .1, career: .1},
+    ...optionalRecommendationFields(answers, options),
+  };
+}
+
+export function variantsPayload(board, answers, revision, options = {}) {
+  const primaryVariant = VARIANTS.includes(options?.primaryVariant) ? options.primaryVariant : 'balanced';
+  const {ranking_weights: _ignored, ...baseWithoutRankingWeights} = recommendationPayload(
+    board, answers, primaryVariant, revision, options,
+  );
+  const variants = Object.fromEntries(
+    VARIANTS.map(id => [id, recommendationPayload(board, answers, id, revision, options).ranking_weights]),
+  );
+  return {
+    ...baseWithoutRankingWeights,
+    primary_variant: primaryVariant,
+    variants,
+  };
+}
+
+export function explainPayload(board, answers, variant, revision, courseCodes, options = {}) {
+  const base = recommendationPayload(board, answers, variant, revision, {
+    ...options,
+    includeNarrative: options?.includeNarrative ?? true,
+  });
+  return {
+    ...base,
+    course_codes: cleanStringList(courseCodes),
   };
 }
 
@@ -176,6 +240,10 @@ export function constrainRecommendations(response, board, budget) {
     }
     available.set(course.code, course);
   }
+  const completed = new Map();
+  for (const course of board?.courses?.completed || []) {
+    if (course?.code && course.counted_in_total !== false) completed.set(course.code, course);
+  }
   const tolerance = Number.isInteger(response?.credit_tolerance) ? response.credit_tolerance : 2;
   const maxBudget = Math.min(30, budget + tolerance);
   const recommendations = response?.recommendations || [];
@@ -187,22 +255,33 @@ export function constrainRecommendations(response, board, budget) {
     const seen = new Set(), used = new Map(), picked = [];
     let credits = 0;
     for (const recommendation of recommendations) {
-      const course = available.get(recommendation.code);
+      const isImprovement = recommendation?.is_improvement === true;
+      const course = available.get(recommendation.code) || (isImprovement ? completed.get(recommendation.code) : undefined);
       if (!course || seen.has(course.code) || rejectedCo.has(course.code)) continue;
       seen.add(course.code);
-      const groups = (course.groups || []).filter(group => Number.isFinite(group.required_credits));
+      const groups = isImprovement ? [] : (course.groups || []).filter(group => Number.isFinite(group.required_credits));
       if (credits + course.credits > maxBudget || (groups.length && groups.every(group =>
         group.earned_credits + (used.get(group.id) || 0) >= group.required_credits))) {
         continue;
       }
-      picked.push({...recommendation, name: course.name, name_en: course.name_en,
-        credits: course.credits, requirement_type: course.requirement_type});
+      picked.push({
+        ...recommendation,
+        name: course.name,
+        name_en: course.name_en,
+        credits: course.credits,
+        requirement_type: course.requirement_type,
+        ...(Object.hasOwn(recommendation, 'match_score_pct') ? {match_score_pct: recommendation.match_score_pct} : {}),
+        ...(Object.hasOwn(recommendation, 'is_improvement') ? {is_improvement: Boolean(recommendation.is_improvement)} : {}),
+        ...(Object.hasOwn(recommendation, 'is_pinned') ? {is_pinned: Boolean(recommendation.is_pinned)} : {}),
+      });
       credits += course.credits;
       groups.forEach(group => used.set(group.id, (used.get(group.id) || 0) + course.credits));
     }
 
     const pickedCodes = new Set(picked.map(row => row.code));
-    const reached = new Set([...pickedCodes].filter(code => baseEligible.has(code) && !available.get(code)?.result_pending));
+    const improvementPicked = new Set(picked.filter(row => row.is_improvement === true).map(row => row.code));
+    const reached = new Set([...pickedCodes].filter(code =>
+      improvementPicked.has(code) || (baseEligible.has(code) && !available.get(code)?.result_pending)));
     let changed = true;
     while (changed) {
       changed = false;
@@ -218,7 +297,7 @@ export function constrainRecommendations(response, board, budget) {
       }
     }
     for (const code of pickedCodes) {
-      if (baseEligible.has(code)) reached.add(code);
+      if (baseEligible.has(code) || improvementPicked.has(code)) reached.add(code);
     }
 
     const invalid = picked.filter(row => !reached.has(row.code)).map(row => row.code);

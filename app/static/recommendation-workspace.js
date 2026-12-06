@@ -1,6 +1,6 @@
 import {VARIANTS, comparePlans, constrainRecommendations, creditLimits, creditsForWorkload,
-  defaultGraduationGoal, defaultTerm, estimateRemainingTerms, graduationWindow, recommendationPayload,
-  validGraduationGoal} from './recommendation-model.mjs';
+  defaultGraduationGoal, defaultTerm, estimateRemainingTerms, explainPayload, graduationWindow,
+  normalizePlanExplanation, recommendationPayload, validGraduationGoal, variantsPayload} from './recommendation-model.mjs';
 
 const root = document.getElementById('recommendation-workspace');
 const tools = document.getElementById('academic-plan-tools');
@@ -58,7 +58,66 @@ let catalogProgram = '', catalogSequence = 0, saved = new Set(), draftText = '';
 const uncertainSaves = new Set();
 let generationPassed = new Set();
 let pendingSave = false, introShown = false, reviewMode = false, customDirectionOpen = false, guideOpen = false, deadlineTouched = false;
+let advancedOpen = false;
 let planningStateKey = '';
+const DEFAULT_THESIS_MIN_GPA4 = 2.7;
+const isThesisPath = path => /thesis|kltn|khóa luận/i.test(`${path?.id || ''} ${path?.name || ''}`);
+function parseGpa4(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw >= 0 && raw <= 4 ? raw : null;
+  const text = String(raw).trim().replace(',', '.');
+  if (!text || !/^\d+(?:\.\d+)?$/.test(text)) return null;
+  const value = Number(text);
+  return Number.isFinite(value) && value >= 0 && value <= 4 ? value : null;
+}
+function formatGpa4(value) {
+  if (!Number.isFinite(value)) return '';
+  const fixed = value.toFixed(2);
+  return window.workspaceI18n?.language === 'en' ? fixed : fixed.replace('.', ',');
+}
+let gpaState = (() => {
+  const snap = window.workspaceGpa?.snapshot?.();
+  return {
+    thesisMinGpa4: parseGpa4(snap?.thesisMinGpa4) ?? DEFAULT_THESIS_MIN_GPA4,
+    topImprovableCodes: Array.isArray(snap?.topImprovableCodes) ? [...snap.topImprovableCodes] : [],
+    currentGpa4: parseGpa4(snap?.currentGpa4),
+  };
+})();
+let gpaStateKey = JSON.stringify(gpaState);
+const currentGpa4 = () => parseGpa4(gpaState?.currentGpa4) ?? parseGpa4(live.summary?.gpa4);
+const thesisThreshold = () => {
+  const parsed = parseGpa4(gpaState?.thesisMinGpa4);
+  return parsed && parsed > 0 ? parsed : DEFAULT_THESIS_MIN_GPA4;
+};
+let inProgressCodes = [];
+let includeImprovements = false;
+let improvementCodes = [...gpaState.topImprovableCodes];
+let improvementCodesTouched = false;
+let pinnedCodes = [];
+let excludedCodes = [];
+let basePlanIds = [];
+let useSharedIntent = false;
+let resultsStale = false;
+let sharedIntent = null;
+let sharedIntentRevision = '';
+let sharedIntentLoading = false;
+function seedImprovementCodesFromGpa() {
+  if (!improvementCodesTouched) improvementCodes = [...(gpaState.topImprovableCodes || [])];
+}
+function resetAdvancedOptions() {
+  inProgressCodes = [];
+  includeImprovements = false;
+  improvementCodesTouched = false;
+  improvementCodes = [...(gpaState.topImprovableCodes || [])];
+  pinnedCodes = [];
+  excludedCodes = [];
+  basePlanIds = [];
+  useSharedIntent = false;
+  resultsStale = false;
+  sharedIntent = null;
+  sharedIntentRevision = '';
+  sharedIntentLoading = false;
+}
 const animations = new Set();
 const dialog = node('dialog', undefined, 'rec-dialog');
 document.body.append(dialog);
@@ -91,7 +150,11 @@ function clearResults() {
   requestEpoch++; requestController?.abort(); enhanceController?.abort(); enhanceController = null;
   busy = false; generationRevision = ''; generationBoard = null;
   results = {}; saved.clear(); uncertainSaves.clear(); error = '';
+  resultsStale = false;
   generationPassed.clear();
+}
+function markCriteriaStale() {
+  if (Object.keys(results).length > 0) resultsStale = true;
 }
 function steps() {
   const result = ['direction', 'workload', 'deadline'];
@@ -183,8 +246,7 @@ function readiness() {
   }
   if (live.board.status === 'partial') {
     const blockers = live.board.blocking_reasons || [];
-    if (blockers.length && blockers.every(reason => reason === 'track_selection_required' ? answers.track
-      : reason === 'graduation_selection_required' ? answers.path : false)) return '';
+    if (blockers.length && blockers.every(reason => reason === 'track_selection_required' || reason === 'graduation_selection_required')) return '';
     return copy('Một phần dữ liệu hoặc hướng học cần đối chiếu. Các lựa chọn dưới đây được giữ để bạn hoàn tất sau.', 'Some data or selections need review. Your choices below remain available to complete later.');
   }
   return '';
@@ -208,7 +270,10 @@ function render(transition = false) {
     conversation.append(status);
   }
   conversation.append(renderTranscript(), renderQuestion());
-  if (readyToGenerate() && reviewMode) conversation.append(renderComposer());
+  if (readyToGenerate() && reviewMode) {
+    maybeFetchSharedIntent();
+    conversation.append(renderAdvancedPanel(), renderComposer());
+  }
   shell.append(conversation, renderRoadmap()); root.append(shell);
   const resultsArea = node('section', undefined, 'rec-results'); resultsArea.id = 'rec-results'; root.append(resultsArea);
   renderResults();
@@ -270,7 +335,7 @@ function renderQuestion() {
   });
   const stepMeta = node('span', copy(`Bước ${Math.min(step + 1, stepList.length)}/${stepList.length}`, `Step ${Math.min(step + 1, stepList.length)}/${stepList.length}`), 'rec-step-counter');
   const reset = button(copy('Làm lại', 'Start over'), () => {
-    clearResults(); deadlineTouched = false; answers = initialAnswers(); step = 0; draftText = ''; reviewMode = false; customDirectionOpen = false; render();
+    clearResults(); resetAdvancedOptions(); deadlineTouched = false; answers = initialAnswers(); step = 0; draftText = ''; reviewMode = false; customDirectionOpen = false; render();
   }, 'rec-text-button rec-reset-btn');
   bar.append(progress, stepMeta, reset);
   const key = currentStep();
@@ -301,12 +366,13 @@ function renderQuestion() {
   } else if (key === 'workload') {
     const loads = node('div', undefined, 'rec-load-options');
     for (const [value, vi, en, image] of [['light', 'Nhẹ nhàng', 'Light', 'leaf'], ['moderate', 'Cân bằng', 'Moderate', 'waves'], ['heavy', 'Tập trung', 'Intensive', 'spark']]) {
+      const {min: loadMin, max: loadMax} = creditLimits(value);
       const option = button('', () => {
         answers.workload = value; answers.credits = creditsForWorkload(value, answers.credits);
         answers.confirmedWorkload = false; clearResults(); render();
       }, 'rec-load-choice');
       option.setAttribute('aria-pressed', String(answers.workload === value)); option.dataset.recLoad = value;
-      option.append(icon(image), node('span', copy(vi, en))); loads.append(option);
+      option.append(icon(image), node('span', copy(vi, en)), node('small', `${loadMin}–${loadMax} ${copy('TC', 'cr')}`, 'rec-load-range')); loads.append(option);
     }
     const budget = node('div', undefined, `rec-budget rec-load-${answers.workload}`);
     const {min, max} = creditLimits(answers.workload);
@@ -317,22 +383,21 @@ function renderQuestion() {
     slider.setAttribute('aria-label', copy('Điều chỉnh tín chỉ kỳ tới', 'Adjust next-term credits'));
     function update(value) {
       const next = Number(value); if (!Number.isInteger(next) || next < min || next > max) return;
-      answers.credits = next; answers.creditsExplicit = true; number.value = next; slider.value = next; clearResults(); updateRoadmap(); renderResults();
+      answers.credits = next; answers.creditsExplicit = true; number.value = next; slider.value = next; markCriteriaStale(); updateRoadmap(); renderResults();
     }
     number.addEventListener('input', () => update(number.value)); slider.addEventListener('input', () => update(slider.value));
     const bounds = node('div', undefined, 'rec-budget-bounds'); bounds.append(node('span', `${min} ${copy('tín chỉ', 'credits')}`), node('span', `${max} ${copy('tín chỉ', 'credits')}`));
     budget.append(label, number, node('span', copy('tín chỉ', 'credits')), slider, bounds);
-    section.append(loads, budget, node('p', copy(`${workloadLabel()}: ${min}–${max} tín chỉ. Mặc định là Cân bằng, 20 tín chỉ; đổi mức sẽ điều chỉnh tín chỉ về khoảng tương ứng.`, `${workloadLabel()}: ${min}–${max} credits. Default: Moderate, 20 credits. Switching pace adjusts the budget to its range.`), 'rec-question-hint'),
+    section.append(loads, budget, node('p', copy(`Khoảng gợi ý: ${min}–${max} tín chỉ (mặc định Cân bằng 20 TC).`, `Suggested range: ${min}–${max} credits (default Moderate 20 cr).`), 'rec-question-hint'),
       button(copy('Đúng nhịp của mình', 'This pace works for me'), event => {
         if (!number.reportValidity()) return; choose('workload', answers.workload, event.currentTarget);
       }, 'rec-button rec-primary'));
   } else if (key === 'deadline') {
-    section.append(node('p', copy('Đây là mục tiêu để tham khảo, chưa phải thời điểm tốt nghiệp được xác nhận.', 'This is a planning goal, not a confirmed graduation date.'), 'rec-question-hint'));
     const window = graduationWindow(live.profile?.cohort);
     if (!window.admissionYear) section.append(node('p', copy('Chưa đọc được khóa tuyển sinh. Kiểm tra hồ sơ VNU để hiển thị các năm tốt nghiệp phù hợp.', 'Your admission cohort is unavailable. Review your VNU profile to see suitable graduation years.'), 'rec-source-status'));
     else section.append(node('p', window.years.length
-      ? copy(`K${window.cohort} vào học năm ${window.admissionYear}. Giao diện cho chọn mục tiêu trong khoảng 6 năm, đến năm học ${window.lastYear}–${window.lastYear + 1}; thời hạn học thực tế cần xác nhận với nhà trường.`, `K${window.cohort} entered in ${window.admissionYear}. This goal selector covers six years, through academic year ${window.lastYear}–${window.lastYear + 1}; confirm your actual study deadline with the university.`)
-      : copy(`Khóa K${window.cohort} đã ngoài khoảng mục tiêu 6 năm của giao diện tính từ ${window.admissionYear}. Kiểm tra hồ sơ và xác nhận thời hạn học thực tế với nhà trường.`, `K${window.cohort} is outside this selector's six-year goal window from ${window.admissionYear}. Review your profile and confirm your actual study deadline with the university.`), 'rec-question-hint'));
+      ? copy(`K${window.cohort} vào học năm ${window.admissionYear} (mục tiêu tham khảo đến ${window.lastYear}–${window.lastYear + 1}) — giúp ưu tiên môn mở đường và xếp khóa luận vào kỳ cuối.`, `K${window.cohort} entered in ${window.admissionYear} (advisory target through ${window.lastYear}–${window.lastYear + 1}) — helps prioritize prerequisite unlockers and place the thesis in your final term.`)
+      : copy(`Khóa K${window.cohort} vào học năm ${window.admissionYear} đã ngoài khung 6 năm của bộ chọn tham khảo; hãy xác nhận thời hạn thực tế với nhà trường.`, `K${window.cohort} (entered ${window.admissionYear}) is outside this advisory six-year selector; confirm your actual deadline with the university.`), 'rec-question-hint'));
     const form = node('form', undefined, 'rec-deadline-form');
     const termsHint = node('p', '', 'rec-question-hint'); termsHint.id = 'rec-deadline-terms-hint';
     const syncTermsHint = () => {
@@ -353,12 +418,45 @@ function renderQuestion() {
   } else {
     const paths = (live.board?.selections?.paths || []).filter(path => !answers.track || !path.allowed_track_ids?.length || path.allowed_track_ids.includes(answers.track));
     section.append(node('p', copy('Các lựa chọn dưới đây lấy từ đúng chương trình áp dụng cho bạn.', 'These options come from your applicable curriculum.'), 'rec-question-hint'));
+    const gpa4 = currentGpa4();
+    const threshold = thesisThreshold();
+    const gpaStr = gpa4 !== null ? formatGpa4(gpa4) : '';
+    const threshStr = formatGpa4(threshold);
     const grid = node('div', undefined, 'rec-choices');
     paths.forEach(path => {
+      const thesis = isThesisPath(path);
       const option = button('', event => choose('graduation', path.id, event.currentTarget), 'rec-choice');
       option.dataset.recPath = path.id; option.setAttribute('aria-pressed', String(answers.path === path.id));
       const mark = node('span', undefined, 'rec-choice-icon'); mark.append(icon('branch'));
-      option.append(mark, node('strong', path.name), node('span', copy('Xem môn phù hợp với nhánh này', 'Find courses for this path')), icon('arrow')); grid.append(option);
+      let headerEl = node('strong', path.name);
+      let hintText = copy('Xem môn phù hợp với nhánh này', 'Find courses for this path');
+      if (gpa4 !== null) {
+        if (thesis && gpa4 >= threshold) {
+          option.classList.add('is-recommended');
+          headerEl = node('div', undefined, 'rec-choice-title-row');
+          headerEl.append(
+            node('strong', path.name),
+            node('span', copy(`Đề xuất · GPA ${gpaStr} ≥ ${threshStr}`, `Recommended · GPA ${gpaStr} ≥ ${threshStr}`), 'rec-choice-badge is-recommended'),
+          );
+          hintText = copy('Đủ ngưỡng GPA tham khảo — đề xuất chọn làm khóa luận tốt nghiệp.', 'Meets the reference GPA threshold — thesis track is recommended.');
+        } else if (thesis && gpa4 < threshold) {
+          headerEl = node('div', undefined, 'rec-choice-title-row');
+          headerEl.append(
+            node('strong', path.name),
+            node('span', copy(`GPA ${gpaStr} < ${threshStr} (tham khảo)`, `GPA ${gpaStr} < ${threshStr} (reference)`), 'rec-choice-badge is-muted'),
+          );
+          hintText = copy('Dưới ngưỡng GPA tham khảo — kiểm tra quy định Khoa hoặc cân nhắc học phần thay thế.', 'Below the reference GPA threshold — check Faculty rules or consider alternative courses.');
+        } else if (!thesis && gpa4 < threshold) {
+          option.classList.add('is-recommended');
+          headerEl = node('div', undefined, 'rec-choice-title-row');
+          headerEl.append(
+            node('strong', path.name),
+            node('span', copy('Phù hợp GPA hiện tại', 'Matches current GPA'), 'rec-choice-badge is-recommended'),
+          );
+          hintText = copy('Lựa chọn an toàn phù hợp với mức GPA hiện tại của bạn.', 'A solid fit for your current cumulative GPA.');
+        }
+      }
+      option.append(mark, headerEl, node('span', hintText), icon('arrow')); grid.append(option);
     }); section.append(grid);
     if (!paths.length) section.append(button(copy('Kiểm tra hướng chuyên ngành', 'Review study track'), openTools));
   }
@@ -368,7 +466,7 @@ function renderQuestion() {
     const checkbox = node('input'); checkbox.id = 'rec-include-narrative'; checkbox.type = 'checkbox';
     checkbox.checked = Boolean(answers.includeNarrative); checkbox.disabled = busy;
     checkbox.addEventListener('change', () => {
-      answers.includeNarrative = checkbox.checked; clearResults(); renderResults();
+      answers.includeNarrative = checkbox.checked; markCriteriaStale(); renderResults();
     });
     toggle.append(checkbox, node('span', copy(
       'Tự động viết nhận xét tổng thể bằng AI cho phương án chính (giữ nguyên môn đã chọn)',
@@ -412,15 +510,200 @@ function renderCustomDirection() {
   return form;
 }
 
+function hasNonEmptySharedIntent(intent) {
+  const state = intent?.shared_intent?.state ?? intent?.state;
+  if (!state || typeof state !== 'object') return false;
+  const values = state.values && typeof state.values === 'object' ? state.values : state;
+  const hasValues = Object.values(values).some(val =>
+    Array.isArray(val) ? val.length > 0 : (val !== null && val !== undefined && val !== '')
+  );
+  const hasExcluded = Array.isArray(state.excluded_topics) && state.excluded_topics.length > 0;
+  return hasValues || hasExcluded;
+}
+
+async function maybeFetchSharedIntent() {
+  const programId = live.board?.program_id;
+  const revision = live.board?.context_revision;
+  if (!live.sourceAvailable || !programId || !revision || sharedIntentLoading || sharedIntentRevision === revision) return;
+  const owner = live.identity;
+  sharedIntentLoading = true;
+  try {
+    const response = await fetch(`/me/study-intent?${new URLSearchParams({program_id: programId})}`, {
+      method: 'GET', credentials: 'same-origin', cache: 'no-store',
+    });
+    if (owner !== live.identity || live.board?.context_revision !== revision) return;
+    sharedIntentRevision = revision;
+    if (!response.ok) { sharedIntent = null; return; }
+    const data = await response.json();
+    if (owner !== live.identity || live.board?.context_revision !== revision) return;
+    sharedIntent = data?.shared_intent ?? data;
+    if (hasNonEmptySharedIntent(sharedIntent)) render();
+  } catch {
+    if (owner === live.identity && live.board?.context_revision === revision) {
+      sharedIntentRevision = revision;
+      sharedIntent = null;
+    }
+  } finally {
+    sharedIntentLoading = false;
+  }
+}
+
+function renderAdvancedPanel() {
+  const details = node('details', undefined, 'rec-advanced-panel');
+  details.open = advancedOpen;
+  details.addEventListener('toggle', () => { advancedOpen = details.open; });
+  const summary = node('summary');
+  summary.append(node('strong', copy(
+    'Tùy chọn nâng cao: môn đang học, cải thiện GPA & kế hoạch nối tiếp',
+    'Advanced options: in-progress courses, GPA improvement & follow-up plans',
+  )));
+  const body = node('div', undefined, 'rec-advanced-panel-body');
+
+  const inProgressGroup = node('div', undefined, 'rec-advanced-group');
+  inProgressGroup.append(node('span', copy(
+    'Môn đang học kỳ hiện tại (giả định sẽ đạt)',
+    'In-progress courses this semester (assumed passed)',
+  ), 'rec-advanced-group-label'));
+  const candidateCourses = [];
+  const seenCodes = new Set();
+  for (const groupName of ['eligible', 'blocked']) {
+    for (const course of live.board?.courses?.[groupName] || []) {
+      if (!course?.code || seenCodes.has(course.code) || course.counted_in_total === false) continue;
+      seenCodes.add(course.code);
+      candidateCourses.push(course);
+    }
+  }
+  if (candidateCourses.length) {
+    const list = node('div', undefined, 'rec-chip-toggle-group');
+    candidateCourses.forEach(course => {
+      const item = node('label');
+      const box = node('input'); box.type = 'checkbox'; box.value = course.code;
+      box.checked = inProgressCodes.includes(course.code);
+      box.disabled = busy;
+      box.addEventListener('change', () => {
+        if (box.checked) {
+          if (!inProgressCodes.includes(course.code)) inProgressCodes = [...inProgressCodes, course.code];
+        } else {
+          inProgressCodes = inProgressCodes.filter(code => code !== course.code);
+        }
+        markCriteriaStale(); renderResults();
+      });
+      item.append(box, node('span', `${course.code} · ${courseName(course)} (${course.credits} ${copy('TC', 'cr')})`));
+      list.append(item);
+    });
+    inProgressGroup.append(list);
+  } else {
+    inProgressGroup.append(node('p', copy('Không có môn khả dụng để đánh dấu đang học.', 'No available courses to mark as in-progress.'), 'rec-question-hint'));
+  }
+  body.append(inProgressGroup);
+
+  const improveGroup = node('div', undefined, 'rec-advanced-group');
+  const thresholdStr = formatGpa4(thesisThreshold());
+  const gpaImprovable = gpaState.topImprovableCodes || [];
+  const boardImprovable = (live.board?.courses?.completed || []).filter(c => c.is_improvable === true).map(c => c.code);
+  const ddCount = gpaImprovable.length || boardImprovable.length;
+  const improveWrap = node('div', undefined, 'rec-chip-toggle-group');
+  const improveLabel = node('label');
+  const improveBox = node('input'); improveBox.type = 'checkbox'; improveBox.id = 'rec-include-improvements';
+  improveBox.checked = includeImprovements; improveBox.disabled = busy;
+  improveBox.addEventListener('change', () => {
+    includeImprovements = improveBox.checked;
+    markCriteriaStale(); render();
+  });
+  improveLabel.append(improveBox, node('span', copy(
+    `Gợi ý học cải thiện D/D+ (ngưỡng KLTN ${thresholdStr} · ${ddCount} môn D/D+ từ tab GPA)`,
+    `Include D/D+ grade improvements (thesis threshold ${thresholdStr} · ${ddCount} D/D+ courses from GPA tab)`,
+  )));
+  improveWrap.append(improveLabel);
+  improveGroup.append(improveWrap);
+  const selectableImprovementCodes = gpaImprovable.length ? gpaImprovable : boardImprovable;
+  if (includeImprovements && selectableImprovementCodes.length) {
+    const ddList = node('div', undefined, 'rec-chip-toggle-group');
+    selectableImprovementCodes.forEach(code => {
+      const item = node('label');
+      const box = node('input'); box.type = 'checkbox'; box.value = code;
+      box.checked = improvementCodes.includes(code); box.disabled = busy;
+      box.addEventListener('change', () => {
+        improvementCodesTouched = true;
+        if (box.checked) {
+          if (!improvementCodes.includes(code)) improvementCodes = [...improvementCodes, code];
+        } else {
+          improvementCodes = improvementCodes.filter(itemCode => itemCode !== code);
+        }
+        markCriteriaStale(); renderResults();
+      });
+      item.append(box, node('span', code));
+      ddList.append(item);
+    });
+    improveGroup.append(ddList);
+  }
+  body.append(improveGroup);
+
+  const plansGroup = node('div', undefined, 'rec-advanced-group');
+  plansGroup.append(node('span', copy(
+    'Nối tiếp kế hoạch học kỳ đã lưu (giả định đã học)',
+    'Continue from saved semester plans (assumed completed)',
+  ), 'rec-advanced-group-label'));
+  const savedPlans = live.savedPlans || [];
+  if (savedPlans.length) {
+    const planList = node('div', undefined, 'rec-chip-toggle-group');
+    savedPlans.forEach(plan => {
+      const item = node('label');
+      const box = node('input'); box.type = 'checkbox'; box.value = plan.id;
+      box.checked = basePlanIds.includes(plan.id); box.disabled = busy;
+      box.addEventListener('change', () => {
+        if (box.checked) {
+          if (!basePlanIds.includes(plan.id)) basePlanIds = [...basePlanIds, plan.id];
+        } else {
+          basePlanIds = basePlanIds.filter(id => id !== plan.id);
+        }
+        markCriteriaStale(); renderResults();
+      });
+      const labelText = `${plan.title} · ${copy('HK', 'Sem ')}${plan.semester} ${plan.academic_year_start}–${plan.academic_year_start + 1} (${(plan.course_codes || []).length} ${copy('môn', 'courses')} · ${plan.total_credits || 0} ${copy('TC', 'cr')})${plan.needs_review ? ' ⚠' : ''}`;
+      item.append(box, node('span', labelText));
+      planList.append(item);
+    });
+    plansGroup.append(planList);
+  } else {
+    plansGroup.append(node('p', copy('Chưa có kế hoạch học kỳ nào được lưu.', 'No saved semester plans yet.'), 'rec-question-hint'));
+  }
+  body.append(plansGroup);
+
+  if (hasNonEmptySharedIntent(sharedIntent)) {
+    const intentGroup = node('div', undefined, 'rec-advanced-group');
+    const intentWrap = node('div', undefined, 'rec-chip-toggle-group');
+    const intentLabel = node('label');
+    const intentBox = node('input'); intentBox.type = 'checkbox'; intentBox.id = 'rec-use-shared-intent';
+    intentBox.checked = useSharedIntent; intentBox.disabled = busy;
+    intentBox.addEventListener('change', () => {
+      useSharedIntent = intentBox.checked;
+      markCriteriaStale(); renderResults();
+    });
+    intentLabel.append(intentBox, node('span', copy(
+      'Áp dụng định hướng đã trao đổi với AI Advisor cho ngành này',
+      'Apply shared study intent from your AI Advisor conversation',
+    )));
+    intentWrap.append(intentLabel);
+    intentGroup.append(intentWrap);
+    body.append(intentGroup);
+  }
+
+  details.append(summary, body);
+  return details;
+}
+
 function renderComposer() {
   const form = node('form', undefined, 'rec-composer');
   const label = node('label', copy('Chia sẻ thêm mong muốn', 'Tell us more')); label.htmlFor = 'rec-goal'; label.className = 'sr-only';
   const input = node('textarea'); input.id = 'rec-goal'; input.rows = 1; input.maxLength = 400;
   input.value = draftText; input.placeholder = copy('Ví dụ: mình muốn có thời gian thực tập, ưu tiên học máy…', 'For example: leave time for an internship, focus on machine learning…');
-  input.addEventListener('input', () => { draftText = input.value; input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 140)}px`; });
+  input.addEventListener('input', () => {
+    draftText = input.value; input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 140)}px`;
+    if (Object.keys(results).length > 0) { markCriteriaStale(); syncStaleBanner(); }
+  });
   const send = node('button', undefined, 'rec-send'); send.type = 'submit'; send.append(icon('send')); send.setAttribute('aria-label', copy('Ghi nhận mong muốn', 'Add my preferences'));
   form.append(label, input, send); form.onsubmit = event => {
-    event.preventDefault(); answers.goal = draftText.trim(); draftText = ''; clearResults();
+    event.preventDefault(); answers.goal = draftText.trim(); draftText = ''; markCriteriaStale();
     render(true);
   };
   input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); form.requestSubmit(); } });
@@ -455,6 +738,18 @@ function renderRoadmap(mobile = false) {
     ['deadline', copy('Mục tiêu', 'Goal'), answers.confirmedDeadline
       ? `${copy('HK', 'Sem ')}${answers.targetSemester} · ${answers.targetYear}–${answers.targetYear + 1}` : copy('Chọn mốc của bạn', 'Choose your milestone')],
   ];
+  const roadmapPaths = live.board?.selections?.paths || [];
+  if (roadmapPaths.length) {
+    const gpa4 = currentGpa4();
+    const threshold = thesisThreshold();
+    const chosenPath = roadmapPaths.find(item => item.id === answers.path);
+    const hasThesisPath = roadmapPaths.some(isThesisPath);
+    const gradValue = chosenPath?.name || answers.path
+      || (!answers.path && gpa4 !== null && gpa4 >= threshold && hasThesisPath
+        ? copy('Đề xuất: Khóa luận', 'Suggested: Thesis')
+        : copy('Chưa chọn', 'Not selected'));
+    definitions.push(['graduation', copy('Hướng tốt nghiệp', 'Graduation path'), gradValue]);
+  }
   definitions.forEach(([key, label, value]) => {
     const row = button('', () => {
       if (dialog.open) dialog.close(); step = Math.max(0, steps().indexOf(key)); reviewMode = false; clearResults(); render(true);
@@ -565,7 +860,12 @@ function openMobileRoadmap() {
 }
 function openCourse(course) {
   const content = modal(`${course.code} · ${courseName(course)}`, 'rec-course-dialog');
-  const prob = Number.isFinite(course.fit_probability) ? ` · ${copy('Độ ưu tiên tương đối', 'Relative priority')}: ~${Math.round(course.fit_probability * 100)}%` : '';
+  const hasMatch = Number.isFinite(course.match_score_pct);
+  const prob = hasMatch
+    ? ` · ${copy('Độ phù hợp', 'Fit')}: ${Math.round(course.match_score_pct)}%`
+    : Number.isFinite(course.fit_probability)
+      ? ` · ${copy('Độ ưu tiên tương đối', 'Relative priority')}: ~${Math.round(course.fit_probability * 100)}%`
+      : '';
   content.append(node('p', `${course.credits} ${copy('tín chỉ', 'credits')} · ${copy('Phương án', 'Alternative')} ${titleFor(selected)}${prob}`, 'rec-dialog-meta'));
   const why = node('section'); why.append(node('h3', copy('Vì sao gợi ý môn này?', 'Why this course?')));
   const hasStructured = Boolean(course.fit_reason) && (
@@ -655,7 +955,7 @@ function renderPlanExplanation(plan) {
   const top = node('div', undefined, 'rec-plan-explanation-top');
   const badge = node('span', undefined, `rec-plan-source-badge${isLlm ? ' is-llm' : ''}`);
   badge.append(icon(isLlm ? 'spark' : 'layers'), node('span', isLlm
-    ? copy('Tổng hợp AI · bám sát dữ liệu', 'AI summary · data-grounded (VI)')
+    ? copy('Tổng hợp AI · bám sát dữ liệu (VI)', 'AI summary · data-grounded (EN)')
     : copy('Tổng hợp từ dữ liệu chương trình', 'Curriculum & transcript summary')));
   top.append(badge);
 
@@ -697,6 +997,74 @@ function renderPlanExplanation(plan) {
   return card;
 }
 
+function togglePinCourse(code) {
+  if (!code) return;
+  if (pinnedCodes.includes(code)) {
+    pinnedCodes = pinnedCodes.filter(item => item !== code);
+  } else {
+    pinnedCodes = [...pinnedCodes, code];
+    excludedCodes = excludedCodes.filter(item => item !== code);
+  }
+  markCriteriaStale();
+  renderResults();
+}
+
+function toggleExcludeCourse(code) {
+  if (!code) return;
+  if (excludedCodes.includes(code)) {
+    excludedCodes = excludedCodes.filter(item => item !== code);
+  } else {
+    excludedCodes = [...excludedCodes, code];
+    pinnedCodes = pinnedCodes.filter(item => item !== code);
+  }
+  markCriteriaStale();
+  renderResults();
+}
+
+function renderConstraintBar() {
+  const bar = node('div', undefined, 'rec-constraint-bar');
+  bar.append(node('span', copy('Ràng buộc:', 'Constraints:')));
+  pinnedCodes.forEach(code => {
+    const chip = button(`${copy('Ghim', 'Pinned')}: ${code} ×`, () => {
+      pinnedCodes = pinnedCodes.filter(item => item !== code);
+      markCriteriaStale(); renderResults();
+    }, 'rec-constraint-chip is-pin');
+    chip.dataset.kind = 'pin';
+    chip.setAttribute('aria-label', `${copy('Bỏ ghim', 'Unpin')} ${code}`);
+    bar.append(chip);
+  });
+  excludedCodes.forEach(code => {
+    const chip = button(`${copy('Bỏ', 'Excluded')}: ${code} ×`, () => {
+      excludedCodes = excludedCodes.filter(item => item !== code);
+      markCriteriaStale(); renderResults();
+    }, 'rec-constraint-chip is-exclude');
+    chip.dataset.kind = 'exclude';
+    chip.setAttribute('aria-label', `${copy('Bỏ loại trừ', 'Remove exclusion')} ${code}`);
+    bar.append(chip);
+  });
+  const rerunBtn = button(copy('Xếp lại ngay', 'Re-run now'), generate, 'rec-button rec-secondary rec-constraint-rerun');
+  rerunBtn.disabled = busy || live.loading || !live.sourceAvailable;
+  bar.append(rerunBtn);
+  return bar;
+}
+
+function syncStaleBanner() {
+  const area = root.querySelector('#rec-results');
+  if (!area) return;
+  root.querySelectorAll('.rec-stale-banner').forEach(element => element.remove());
+  if (!resultsStale || !Object.keys(results).length) return;
+  const banner = node('div', undefined, 'rec-stale-banner');
+  banner.setAttribute('role', 'status');
+  banner.append(node('p', copy(
+    'Tùy chọn vừa thay đổi — kết quả bên dưới đang giữ bản trước đó để đối chiếu.',
+    'Preferences changed — the results below are kept from your previous run for comparison.',
+  )));
+  const updateBtn = button(copy('Cập nhật gợi ý', 'Update suggestions'), generate, 'rec-button rec-primary rec-stale-update');
+  updateBtn.disabled = busy || live.loading || !live.sourceAvailable || !readyToGenerate();
+  banner.append(updateBtn);
+  root.insertBefore(banner, area);
+}
+
 function renderResults() {
   const area = root.querySelector('#rec-results'); if (!area) return;
   area.replaceChildren();
@@ -704,7 +1072,7 @@ function renderResults() {
     const notice = node('div', undefined, 'rec-error'); notice.setAttribute('role', 'alert');
     notice.append(node('p', error), button(copy('Kiểm tra dữ liệu học vụ', 'Review academic data'), openTools)); area.append(notice);
   }
-  if (!Object.keys(results).length) return;
+  if (!Object.keys(results).length) { syncStaleBanner(); return; }
   const header = node('div', undefined, 'rec-results-heading');
   const intro = node('div'); intro.append(node('h3', copy('Ba phương án gợi ý cho học kỳ tới', 'Three study plans for next semester')),
     node('p', copy('Cùng lọc từ các môn bạn đủ điều kiện học, khác nhau ở mức ưu tiên giữa định hướng cá nhân và tiến độ tốt nghiệp.', 'All filtered by your prerequisite eligibility, differing in how they balance personal interests and graduation progress.')));
@@ -742,6 +1110,7 @@ function renderResults() {
     panel.append(loading);
   } else if (plan.status === 'error') panel.append(node('p', plan.error, 'rec-error'));
   else if (!plan.rows.length) {
+    if (pinnedCodes.length || excludedCodes.length) panel.append(renderConstraintBar());
     const explanationCard = renderPlanExplanation(plan);
     if (explanationCard) panel.append(explanationCard);
     else panel.append(node('div', copy('Chưa tìm được môn phù hợp với điều kiện hiện tại. Kiểm tra dữ liệu hoặc điều chỉnh lựa chọn rồi tạo lại.', 'No suitable courses were found under the current requirements. Review your data or preferences and try again.'), 'rec-empty'));
@@ -754,6 +1123,7 @@ function renderResults() {
     caption.append(node('p', hintFor(selected)), node('strong', `${plan.credits} / ${answers.credits} ${copy('tín chỉ', 'credits')}${deltaText}`)); panel.append(caption);
     const explanationCard = renderPlanExplanation(plan);
     if (explanationCard) panel.append(explanationCard);
+    if (pinnedCodes.length || excludedCodes.length) panel.append(renderConstraintBar());
     const grid = node('div', undefined, 'rec-course-grid');
     plan.rows.forEach(course => {
       const card = node('article', undefined, 'rec-course'); card.dataset.recCourse = course.code;
@@ -761,21 +1131,51 @@ function renderResults() {
       const badges = node('div', undefined, 'rec-course-badges');
       badges.append(node('span', course.code));
       if (course.is_retake) badges.append(node('span', copy('Học lại (F)', 'Retake (F)'), 'rec-badge-retake'));
-      const pct = Number.isFinite(course.fit_probability) && course.fit_probability > 0 ? Math.round(course.fit_probability * 100) : null;
-      const rightTag = pct !== null
-        ? `${course.credits} ${copy('TC', 'cr')} · ${copy('Ưu tiên', 'Match')} ~${pct}%`
-        : `${course.credits} ${copy('TC', 'credits')}`;
+      if (course.is_improvement) badges.append(node('span', copy('Cải thiện D/D+', 'Improve D/D+'), 'rec-badge-improvement'));
+      const isPinned = Boolean(course.is_pinned) || pinnedCodes.includes(course.code);
+      if (isPinned) {
+        card.classList.add('is-pinned');
+        badges.append(node('span', copy('Đã ghim', 'Pinned'), 'rec-badge-pinned'));
+      }
+      const hasMatchScore = Number.isFinite(course.match_score_pct);
+      const pct = hasMatchScore
+        ? Math.round(course.match_score_pct)
+        : (Number.isFinite(course.fit_probability) && course.fit_probability > 0 ? Math.round(course.fit_probability * 100) : null);
+      const rightTag = hasMatchScore
+        ? `${course.credits} ${copy('TC', 'cr')} · ${copy(`Phù hợp ${pct}%`, `Fit ${pct}%`)}`
+        : pct !== null
+          ? `${course.credits} ${copy('TC', 'cr')} · ${copy('Ưu tiên', 'Match')} ~${pct}%`
+          : `${course.credits} ${copy('TC', 'credits')}`;
       const rightSpan = node('span', rightTag);
       if (pct !== null) {
-        rightSpan.title = copy('Mức ưu tiên tương đối so với các môn đủ điều kiện khác trong lần chạy này', 'Relative priority among currently eligible courses');
+        rightSpan.title = hasMatchScore
+          ? copy('Mức độ phù hợp của môn với mục tiêu và bảng điểm trong lần chạy này', 'Course fit score for your goals and transcript in this run')
+          : copy('Mức ưu tiên tương đối so với các môn đủ điều kiện khác trong lần chạy này', 'Relative priority among currently eligible courses');
       }
       meta.append(badges, rightSpan);
       const title = button(courseName(course), () => openCourse(course), 'rec-course-title');
       const cardSummary = translateText(course.fit_reason || course.reason || '');
       const reason = node('p', cardSummary, 'rec-course-reason');
       const footer = node('div', undefined, 'rec-course-footer');
+      const footerActions = node('div', undefined, 'rec-course-actions');
+      const pinBtn = button(
+        isPinned ? copy('Bỏ ghim', 'Unpin') : copy('Ghim', 'Pin'),
+        () => togglePinCourse(course.code),
+        'rec-course-action',
+      );
+      pinBtn.dataset.recPin = course.code;
+      pinBtn.setAttribute('aria-pressed', String(isPinned));
+      const excludeBtn = button(
+        copy('Bỏ môn', 'Exclude'),
+        () => toggleExcludeCourse(course.code),
+        'rec-course-action is-exclude',
+      );
+      excludeBtn.dataset.recExclude = course.code;
+      excludeBtn.dataset.action = 'exclude';
+      const whyBtn = button(copy('Vì sao môn này?', 'Why this course?'), () => openCourse(course), 'rec-text-button');
+      footerActions.append(pinBtn, excludeBtn, whyBtn);
       footer.append(node('span', course.requirement_type === 'elective' ? copy('Tự chọn', 'Elective') : copy('Bắt buộc', 'Required')),
-        button(copy('Vì sao môn này?', 'Why this course?'), () => openCourse(course), 'rec-text-button'));
+        footerActions);
       card.append(meta, title, reason, footer); grid.append(card);
     }); panel.append(grid);
     const actions = node('div', undefined, 'rec-plan-actions');
@@ -802,6 +1202,7 @@ function renderResults() {
     })) panel.append(node('p', copy('Các cách ưu tiên hiện cho cùng một tập môn. Hệ thống giữ nguyên kết quả, không tạo khác biệt giả.', 'These priorities currently produce the same course set. The results are kept as returned.'), 'rec-identical-note'));
   }
   area.append(panel);
+  syncStaleBanner();
 }
 function selectVariant(id) {
   const previous = new Map([...root.querySelectorAll('[data-rec-course]')].map(element => [element.dataset.recCourse, element.getBoundingClientRect()]));
@@ -907,12 +1308,28 @@ async function request(url, {method = 'GET', body, signal} = {}) {
   }
   return result;
 }
+function requestOptions(extra = {}) {
+  return {
+    language: window.workspaceI18n?.language === 'en' ? 'en' : 'vi',
+    thesisMinGpa4: thesisThreshold(),
+    inProgressCourseCodes: inProgressCodes,
+    includeImprovements,
+    improvementCourseCodes: includeImprovements ? improvementCodes : [],
+    pinnedCourseCodes: pinnedCodes,
+    excludedCourseCodes: excludedCodes,
+    basePlanIds,
+    useSharedIntent,
+    ...extra,
+  };
+}
+
 async function generate() {
   if (busy || !readyToGenerate() || !live.sourceAvailable) return;
   clearResults(); const current = requestEpoch, owner = live.identity;
   busy = true; requestController = new AbortController(); const signal = requestController.signal;
   const timeout = setTimeout(() => { if (current === requestEpoch) requestController.abort(); }, 60000);
   render();
+  let variantsStarted = false;
   try {
     const configured = await window.workspacePlanning.configure({credits: Number(answers.credits), trackId: answers.track, pathId: answers.path});
     if (current !== requestEpoch || owner !== live.identity) return;
@@ -932,27 +1349,66 @@ async function generate() {
     generationBoard = board;
     generationPassed = new Set(context.completed_course_codes || []);
     results = Object.fromEntries(VARIANTS.map(id => [id, {status: 'loading'}])); renderResults();
-    await Promise.allSettled(VARIANTS.map(async id => {
-      try {
-        const response = await request('/me/recommendations', {method: 'POST', signal,
-          body: recommendationPayload(board, answers, id, context.revision, {
-            includeNarrative: Boolean(answers.includeNarrative) && id === selected,
-          })});
-        if (current !== requestEpoch || owner !== live.identity) return;
-        if (response.context_revision !== context.revision) throw Object.assign(new Error('context_changed'), {status: 409});
-        if (response.intent?.status === 'needs_clarification') {
-          throw Object.assign(new Error('study_intent_needs_clarification'), {
-            clarification: formatClarification(response.intent.questions)});
-        }
-        results[id] = {...constrainRecommendations(response, board, Number(answers.credits)), status: 'done', enhancing: false, enhanceNotice: ''};
-      } catch (failure) {
-        if (current !== requestEpoch || owner !== live.identity) return;
-        results[id] = {status: 'error', error: errorMessage(failure)};
+    variantsStarted = true;
+    const response = await request('/me/recommendations/variants', {
+      method: 'POST',
+      signal,
+      body: variantsPayload(board, answers, context.revision, requestOptions({
+        primaryVariant: selected,
+        includeNarrative: Boolean(answers.includeNarrative),
+      })),
+    });
+    if (current !== requestEpoch || owner !== live.identity) return;
+    if (response.context_revision && response.context_revision !== context.revision) {
+      throw Object.assign(new Error('context_changed'), {status: 409});
+    }
+    if (response.intent?.status === 'needs_clarification') {
+      throw Object.assign(new Error('study_intent_needs_clarification'), {
+        clarification: formatClarification(response.intent.questions),
+      });
+    }
+    const variantMap = response.variants || response.results || {};
+    for (const id of VARIANTS) {
+      const variantRes = variantMap[id];
+      if (!variantRes) {
+        results[id] = {status: 'error', error: errorMessage(new Error('recommendation_failed'))};
+        continue;
       }
-      if (current === requestEpoch) { renderResults(); updateRoadmap(); if (id === selected) selectVariant(id); }
-    }));
+      if (variantRes.context_revision && variantRes.context_revision !== context.revision) {
+        throw Object.assign(new Error('context_changed'), {status: 409});
+      }
+      if (variantRes.status === 'error' || variantRes.error) {
+        results[id] = {
+          status: 'error',
+          error: errorMessage({message: variantRes.error || 'recommendation_failed', status: variantRes.status_code}),
+        };
+        continue;
+      }
+      if (variantRes.intent?.status === 'needs_clarification') {
+        results[id] = {
+          status: 'error',
+          error: errorMessage({clarification: formatClarification(variantRes.intent.questions)}),
+        };
+        continue;
+      }
+      results[id] = {
+        ...constrainRecommendations(variantRes, board, Number(answers.credits)),
+        status: 'done',
+        enhancing: false,
+        enhanceNotice: '',
+      };
+    }
+    if (current === requestEpoch) { renderResults(); updateRoadmap(); selectVariant(selected); }
   } catch (failure) {
-    if (current === requestEpoch && owner === live.identity) error = errorMessage(failure);
+    if (current === requestEpoch && owner === live.identity) {
+      if (variantsStarted && failure?.status !== 401 && failure?.status !== 409) {
+        const msg = errorMessage(failure);
+        VARIANTS.forEach(id => { results[id] = {status: 'error', error: msg}; });
+      } else {
+        results = {};
+        error = errorMessage(failure);
+      }
+    }
   } finally {
     clearTimeout(timeout);
     if (current === requestEpoch) {
@@ -981,13 +1437,13 @@ async function enhancePlanExplanation(variant) {
   const timeout = setTimeout(() => { if (epoch === requestEpoch && enhanceController === controller) controller.abort(); }, 60000);
   plan.enhancing = true; plan.enhanceNotice = ''; renderResults();
   try {
-    const response = await request('/me/recommendations', {
+    const response = await request('/me/recommendations/explain', {
       method: 'POST',
       signal: controller.signal,
-      body: recommendationPayload(board, answers, variant, revision, {includeNarrative: true}),
+      body: explainPayload(board, answers, variant, revision, plan.rows.map(row => row.code), requestOptions({includeNarrative: true})),
     });
     if (epoch !== requestEpoch || owner !== live.identity) return;
-    if (response.context_revision !== revision) {
+    if (response.context_revision && response.context_revision !== revision) {
       error = errorMessage({status: 409});
       return;
     }
@@ -995,8 +1451,10 @@ async function enhancePlanExplanation(variant) {
       plan.enhanceNotice = (response.intent.questions || []).join(' ') || copy('Chưa thể diễn giải AI lúc này.', 'AI summary could not be generated right now.');
       return;
     }
-    const constrained = constrainRecommendations(response, board, Number(answers.credits));
-    const nextExplanation = constrained.planExplanation;
+    const rawExplanation = response.plan_explanation ?? response.explanation ?? (response.headline ? response : null);
+    const nextExplanation = Array.isArray(response.recommendations)
+      ? constrainRecommendations(response, board, Number(answers.credits)).planExplanation
+      : normalizePlanExplanation(rawExplanation, plan.omitted || []);
     if (nextExplanation?.explanation_source === 'llm_grounded') {
       plan.planExplanation = nextExplanation;
       plan.enhanceNotice = '';
@@ -1090,15 +1548,29 @@ async function loadCatalog(program) {
   } catch { /* Detailed catalog labels are optional; server checks are mandatory. */ }
 }
 function resetSession() {
-  clearResults(); cancelMotion(); catalogSequence++; catalogProgram = ''; catalog.clear();
+  clearResults(); resetAdvancedOptions(); cancelMotion(); catalogSequence++; catalogProgram = ''; catalog.clear();
   if (dialog.open) dialog.close(); pendingSave = false;
   step = 0; draftText = ''; reviewMode = false; customDirectionOpen = false; deadlineTouched = false; answers = initialAnswers();
 }
+document.addEventListener('workspace:gpa-state', event => {
+  const next = event.detail || {};
+  const normalized = {
+    thesisMinGpa4: parseGpa4(next.thesisMinGpa4) ?? DEFAULT_THESIS_MIN_GPA4,
+    topImprovableCodes: Array.isArray(next.topImprovableCodes) ? [...next.topImprovableCodes] : [],
+    currentGpa4: parseGpa4(next.currentGpa4),
+  };
+  const nextKey = JSON.stringify(normalized);
+  if (nextKey === gpaStateKey) return;
+  gpaStateKey = nextKey;
+  gpaState = normalized;
+  seedImprovementCodesFromGpa();
+  render();
+});
 document.addEventListener('workspace:planning-state', event => {
   const next = event.detail;
   const stateKey = JSON.stringify([next.identity, next.sourceAvailable, next.loading, next.failed,
-    next.budget, next.track, next.path, next.profile, next.board?.context_revision,
-    next.board?.plan_basis, next.board?.status, next.board?.blocking_reasons]);
+    next.budget, next.track, next.path, next.profile, next.summary, next.savedPlans,
+    next.board?.context_revision, next.board?.plan_basis, next.board?.status, next.board?.blocking_reasons]);
   if (stateKey === planningStateKey) { live = next; return; }
   planningStateKey = stateKey;
   const changedOwner = identity !== (next.identity || '');
@@ -1112,13 +1584,14 @@ document.addEventListener('workspace:planning-state', event => {
   }
   if (!changedOwner && changedProgram) {
     answers.direction = ''; answers.directionLabel = ''; answers.track = next.track || ''; answers.path = next.path || '';
-    step = 0; reviewMode = false; customDirectionOpen = false; clearResults();
+    step = 0; reviewMode = false; customDirectionOpen = false; clearResults(); resetAdvancedOptions();
   } else if (!changedOwner && changedSelection) {
     answers.track = next.track || ''; answers.path = next.path || '';
     if (next.track) {
       const track = next.board?.selections?.tracks?.find(track => track.id === next.track);
       if (track && answers.direction !== 'custom') { answers.direction = track.id; answers.directionLabel = track.name; }
     }
+    clearResults();
   }
   if (!changedOwner && changedCohort) {
     deadlineTouched = false;

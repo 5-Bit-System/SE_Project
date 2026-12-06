@@ -67,7 +67,11 @@
   function planningSnapshot() {
     return {board: board ? structuredClone(board) : null, loading, failed,
       sourceAvailable: Boolean(source), identity: sessionIdentity(), budget, track, path,
-      profile: {program: source?.profile?.program || null, cohort: source?.profile?.cohort || null}};
+      profile: {program: source?.profile?.program || null, cohort: source?.profile?.cohort || null},
+      summary: {gpa4: source?.summary?.gpa4 ?? null, earnedCredits: source?.summary?.earnedCredits ?? null},
+      savedPlans: savedPlans.map(plan => ({id: plan.id, title: plan.title, semester: plan.semester,
+        academic_year_start: plan.academic_year_start, course_codes: [...(plan.course_codes || [])],
+        total_credits: plan.total_credits || 0, needs_review: Boolean(plan.needs_review)}))};
   }
   const planErrors = code => ({
     context_changed: copy('Bảng điểm hoặc CTĐT đã đổi. Hãy tải lại trước khi lưu.', 'Source data changed. Refresh before saving.'),

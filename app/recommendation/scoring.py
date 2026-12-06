@@ -62,6 +62,8 @@ class TranscriptContext:
     unpassed_non_grad_credits: int = 0
     cumulative_gpa4: float | None = None
     unmapped_failed_credits: int = 0
+    improvement_codes: set[str] = field(default_factory=set)
+    in_progress_codes: set[str] = field(default_factory=set)
 
 
 def _metadata(course: Course) -> dict:
@@ -195,6 +197,8 @@ def compute_transcript_context(
     selected_graduation_path_id: str | None = None,
     target_remaining_terms: int | None = None,
     cumulative_gpa4: float | None = None,
+    improvement_codes: set[str] | None = None,
+    in_progress_codes: set[str] | None = None,
 ) -> TranscriptContext:
     """Tổng hợp tiến độ tín chỉ, nhóm còn thiếu, DAG mở khóa và môn cần học lại."""
     progress = calculate_progress(
@@ -329,6 +333,8 @@ def compute_transcript_context(
         unmet_group_credits=unmet_group_credits,
         unpassed_non_grad_credits=unpassed_non_grad_credits,
         cumulative_gpa4=cumulative_gpa4,
+        improvement_codes=set(improvement_codes or ()),
+        in_progress_codes=set(in_progress_codes or ()),
     )
 
 
@@ -503,6 +509,9 @@ def transcript_need_score(
         total *= stage_alignment_factor(course, ctx)
         if is_retake:
             total = max(total, 0.72)
+        elif course.code in ctx.improvement_codes:
+            total = max(total, 0.38)
+            signals.insert(0, "Học cải thiện (D/D+) giúp nâng GPA tích lũy.")
     return round(min(1.0, max(0.0, total)), 4), signals
 
 
