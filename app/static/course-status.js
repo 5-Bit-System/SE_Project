@@ -414,6 +414,14 @@
     return columns;
   }
 
+  function animateColumns() {
+    root.querySelectorAll('.course-status-column').forEach((column, index) => {
+      const delay = index * 80;
+      window.workspaceMotion?.reveal(column, 'lift', delay);
+      window.workspaceMotion?.rollNumber(column.querySelector('header h3 span'), {delay});
+    });
+  }
+
   function renderProgressBreakdown(progress) {
     const sections = [
       {title: copy('Theo khối', 'By block'), items: progress?.blocks || []},
@@ -606,6 +614,7 @@
       clearTimeout(timeout);
       if (current === sequence) {
         loading = false; render();
+        if (board && !failed) animateColumns();
         if (focusKey) {
           const focusTarget = [...root.querySelectorAll('[data-course-status-focus]'), ...planningRoot.querySelectorAll('[data-course-status-focus]')]
             .find(element => element.dataset.courseStatusFocus === focusKey);
@@ -641,6 +650,7 @@
   });
   document.addEventListener('workspace:navigate', event => {
     placeRecovery();
+    if (event.detail === 'tab-rules' && board && !loading) animateColumns();
     if (['tab-rules', 'tab-recommend'].includes(event.detail) && source && !board && !loading) load();
   });
   document.addEventListener('workspace:course-mode', event => { if (event.detail === 'personal' && source && !board && !loading) load(); });
