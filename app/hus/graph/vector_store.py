@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+import time
+from collections.abc import Callable
 from typing import Any
 
 from langchain_core.documents import Document
@@ -17,6 +20,42 @@ from app.hus.rag_loader import MAJOR_CODES, HUSRAGData, RAGChunk
 from app.hus.retrieval import _body
 
 LOGGER = logging.getLogger(__name__)
+HNSW_INDEX_NAME = "ix_hus_pgvector_embedding_hnsw"
+_RETRY_AFTER_RE = re.compile(r"retry\s+in\s+(\d+(?:\.\d+)?)s", re.IGNORECASE)
+
+
+def _is_rate_limit_error(exc: Exception) -> bool:
+    msg = str(exc).casefold()
+    return "429" in msg or "resource_exhausted" in msg or "rate limit" in msg
+
+
+def _retry_delay_seconds(exc: Exception, attempt: int, base_seconds: float) -> float:
+    match = _RETRY_AFTER_RE.search(str(exc))
+    if match:
+        return min(90.0, max(1.0, float(match.group(1)) + 2.0))
+    return min(90.0, base_seconds * (2**attempt))
+
+
+def ensure_hnsw_cosine_index(
+    store: Any,
+    *,
+    m: int = 16,
+    ef_construction: int = 64,
+) -> bool:
+    """Idempotently create a pgvector HNSW cosine index on langchain_pg_embedding(embedding)."""
+    if m < 2 or m > 100 or ef_construction < 4 or ef_construction > 1000:
+        raise ValueError("Invalid HNSW index parameters")
+    if not hasattr(store, "session_maker"):
+        return False
+    ddl = text(
+        f"CREATE INDEX IF NOT EXISTS {HNSW_INDEX_NAME} "
+        f"ON langchain_pg_embedding USING hnsw (embedding vector_cosine_ops) "
+        f"WITH (m = {int(m)}, ef_construction = {int(ef_construction)})"
+    )
+    with store.session_maker() as session:
+        session.execute(ddl)
+        session.commit()
+    return True
 
 
 def normalize_psycopg_url(url: str, *, sqlalchemy_driver: bool = True) -> str:
@@ -150,27 +189,70 @@ def sync_release_to_pgvector(
     embedding_model: str,
     batch_size: int = 64,
     force: bool = False,
+    max_retries: int = 4,
+    retry_base_seconds: float = 10.0,
+    max_items_per_minute: int = 0,
+    hnsw_m: int = 16,
+    hnsw_ef_construction: int = 64,
+    sleep_fn: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
-    """Idempotently sync canonical F1/F3 chunks to PGVector at 1024 dimensions."""
+    """Idempotently sync canonical F1/F3 chunks to PGVector (1024d cosine + HNSW index)."""
     identity = data.release_identity
     release_sha = str(identity["release_sha256"])
     expected_marker = (release_sha, embedding_model, EMBEDDING_DIMENSIONS)
 
+    window_start = time.monotonic()
+    window_items = 0
+
+    def _pace(count: int) -> None:
+        nonlocal window_start, window_items
+        if max_items_per_minute <= 0:
+            return
+        now = time.monotonic()
+        if now - window_start >= 62.0:
+            window_start = now
+            window_items = 0
+        if window_items > 0 and window_items + count > max_items_per_minute:
+            wait_s = max(1.0, 62.0 - (now - window_start))
+            LOGGER.info("Pacing pgvector embedding batch (%d items): sleeping %.1fs", count, wait_s)
+            sleep_fn(wait_s)
+            window_start = time.monotonic()
+            window_items = 0
+
+    def _run_with_backoff(fn: Callable[[], Any], *, count: int) -> Any:
+        nonlocal window_start, window_items
+        for attempt in range(max_retries + 1):
+            _pace(count)
+            try:
+                res = fn()
+                window_items += count
+                return res
+            except Exception as exc:
+                if not _is_rate_limit_error(exc) or attempt >= max_retries:
+                    raise
+                delay = _retry_delay_seconds(exc, attempt, retry_base_seconds)
+                LOGGER.warning("Embedding rate-limited (429); retrying %d/%d in %.1fs", attempt + 1, max_retries, delay)
+                sleep_fn(delay)
+                window_start = time.monotonic()
+                window_items = 0
+
     embeddings = getattr(store, "embeddings", None)
     if embeddings is not None:
-        probe = embeddings.embed_query("dimension probe")
+        probe = _run_with_backoff(lambda: embeddings.embed_query("dimension probe"), count=1)
         if len(probe) != EMBEDDING_DIMENSIONS:
             raise ValueError(f"Expected {EMBEDDING_DIMENSIONS}d embeddings, got {len(probe)}d")
 
     chunks = _canonical_f1_f3_chunks(data)
     counts = _existing_marker_counts(store)
     if not force and counts == {expected_marker: len(chunks)}:
+        hnsw_ready = ensure_hnsw_cosine_index(store, m=hnsw_m, ef_construction=hnsw_ef_construction)
         return {
             "skipped": True,
             "release_id": identity["release_id"],
             "release_sha256": release_sha,
             "indexed": 0,
             "purged_stale": 0,
+            "hnsw_index": hnsw_ready,
         }
 
     docs = [
@@ -179,14 +261,21 @@ def sync_release_to_pgvector(
     ]
     ids = [c.chunk_id for c in chunks]
     for start in range(0, len(docs), batch_size):
-        store.add_documents(docs[start : start + batch_size], ids=ids[start : start + batch_size])
+        batch_docs = docs[start : start + batch_size]
+        batch_ids = ids[start : start + batch_size]
+        _run_with_backoff(
+            lambda bd=batch_docs, bi=batch_ids: store.add_documents(bd, ids=bi),
+            count=len(batch_docs),
+        )
     purged = _purge_stale_releases(store, release_sha)
+    hnsw_ready = ensure_hnsw_cosine_index(store, m=hnsw_m, ef_construction=hnsw_ef_construction)
 
     LOGGER.info(
-        "Synced %d HUS F1/F3 chunks to pgvector (release=%s, purged=%d)",
+        "Synced %d HUS F1/F3 chunks to pgvector (release=%s, purged=%d, hnsw=%s)",
         len(docs),
         identity["release_id"],
         purged,
+        hnsw_ready,
     )
     return {
         "skipped": False,
@@ -194,4 +283,5 @@ def sync_release_to_pgvector(
         "release_sha256": release_sha,
         "indexed": len(docs),
         "purged_stale": purged,
+        "hnsw_index": hnsw_ready,
     }

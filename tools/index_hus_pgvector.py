@@ -25,7 +25,20 @@ from app.hus.rag_loader import HUSRAGData
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Index HUS F1/F3 chunks into pgvector (1024d).")
     parser.add_argument("--force", action="store_true", help="Re-embed even if release_sha256 already matches.")
-    parser.add_argument("--batch-size", type=int, default=64, help="Embedding batch size (default: 64).")
+    parser.add_argument("--batch-size", type=int, default=40, help="Embedding batch size (default: 40).")
+    parser.add_argument(
+        "--max-per-minute",
+        type=int,
+        default=80,
+        help="Rate-limit ceiling in chunks/minute (0 disables proactive pacing; default: 80 for Free Tier safety).",
+    )
+    parser.add_argument("--hnsw-m", type=int, default=16, help="HNSW graph m parameter (default: 16).")
+    parser.add_argument(
+        "--hnsw-ef-construction",
+        type=int,
+        default=64,
+        help="HNSW ef_construction parameter (default: 64).",
+    )
     parser.add_argument("--rag-root", type=Path, default=None, help="Optional override for HUS RAG release root.")
     args = parser.parse_args(list(argv) if argv is not None else None)
 
@@ -45,6 +58,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         embedding_model=settings.hus_embedding_model,
         batch_size=args.batch_size,
         force=args.force,
+        max_items_per_minute=args.max_per_minute,
+        hnsw_m=args.hnsw_m,
+        hnsw_ef_construction=args.hnsw_ef_construction,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

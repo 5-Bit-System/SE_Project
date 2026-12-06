@@ -9,7 +9,9 @@ from langchain_core.documents import Document
 
 from app.hus.graph.vector_store import (
     EMBEDDING_DIMENSIONS,
+    HNSW_INDEX_NAME,
     chunk_to_document,
+    ensure_hnsw_cosine_index,
     normalize_psycopg_url,
     sync_release_to_pgvector,
 )
@@ -150,7 +152,13 @@ def test_sync_release_preserves_stale_on_batch_failure_and_recovers_partial_inde
         metadata={"chunk_id": "stale:chunk", "release_sha256": "0" * 64},
     )
     with pytest.raises(RuntimeError, match="429"):
-        sync_release_to_pgvector(data, store, embedding_model="models/gemini-embedding-001", batch_size=16)
+        sync_release_to_pgvector(
+            data,
+            store,
+            embedding_model="models/gemini-embedding-001",
+            batch_size=16,
+            max_retries=0,
+        )
 
     # Stale release must NOT be purged before all new batches succeed
     assert "stale:chunk" in store.docs
@@ -162,3 +170,100 @@ def test_sync_release_preserves_stale_on_batch_failure_and_recovers_partial_inde
     assert res["skipped"] is False
     assert res["purged_stale"] == 1
     assert "stale:chunk" not in store.docs
+
+
+def test_sync_release_retries_429_with_backoff_and_pacing():
+    data = HUSRAGData.load_current()
+    sleeps: list[float] = []
+
+    class _Transient429Store(_FakeStore):
+        def __init__(self, embeddings: _FakeEmbeddings):
+            super().__init__(embeddings)
+            self.failed_once = False
+
+        def add_documents(self, documents: list[Document], *, ids: list[str] | None = None) -> list[str]:
+            if not self.failed_once:
+                self.failed_once = True
+                raise RuntimeError("429 RESOURCE_EXHAUSTED. Please retry in 5.5s.")
+            return super().add_documents(documents, ids=ids)
+
+    store = _Transient429Store(_FakeEmbeddings(dim=1024))
+    res = sync_release_to_pgvector(
+        data,
+        store,
+        embedding_model="models/gemini-embedding-001",
+        batch_size=500,
+        max_retries=2,
+        max_items_per_minute=1000,
+        sleep_fn=sleeps.append,
+    )
+    assert res["skipped"] is False
+    assert res["indexed"] > 0
+    assert any(abs(s - 7.5) < 0.01 for s in sleeps)
+    assert len(sleeps) >= 2  # retry sleep + pacing sleep across >1000 chunks
+
+
+def test_ensure_hnsw_cosine_index_executes_ddl_and_validates_params():
+    executed: list[str] = []
+
+    class _FakeSession:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, stmt):
+            executed.append(str(stmt))
+
+        def commit(self):
+            executed.append("COMMIT")
+
+    class _FakeSQLStore:
+        def session_maker(self):
+            return _FakeSession()
+
+    assert ensure_hnsw_cosine_index(_FakeSQLStore(), m=16, ef_construction=64) is True
+    assert any(
+        HNSW_INDEX_NAME in s and "USING hnsw (embedding vector_cosine_ops)" in s and "m = 16" in s
+        for s in executed
+    )
+    assert "COMMIT" in executed
+
+    with pytest.raises(ValueError, match="Invalid HNSW"):
+        ensure_hnsw_cosine_index(_FakeSQLStore(), m=1)
+
+
+@pytest.mark.hus_postgres
+def test_real_pgvector_creates_hnsw_cosine_index():
+    import os
+
+    from sqlalchemy import create_engine
+    from sqlalchemy import text as sa_text
+
+    from app.hus.graph.vector_store import build_pgvector_store
+
+    raw_url = os.environ.get("HUS_TEST_DATABASE_URL", "").strip()
+    if not raw_url:
+        pytest.skip("HUS_TEST_DATABASE_URL not set")
+    store = build_pgvector_store(raw_url, _FakeEmbeddings(dim=1024), collection_name="hus_hnsw_test_1024")
+    try:
+        assert ensure_hnsw_cosine_index(store, m=16, ef_construction=64) is True
+        engine = create_engine(normalize_psycopg_url(raw_url, sqlalchemy_driver=True))
+        try:
+            with engine.connect() as conn:
+                indexdef = conn.execute(
+                    sa_text(
+                        "SELECT indexdef FROM pg_indexes "
+                        "WHERE tablename = 'langchain_pg_embedding' AND indexname = :name"
+                    ),
+                    {"name": HNSW_INDEX_NAME},
+                ).scalar()
+        finally:
+            engine.dispose()
+        assert indexdef is not None
+        assert "USING hnsw" in indexdef and "vector_cosine_ops" in indexdef
+    finally:
+        engine = getattr(store, "_engine", None)
+        if engine is not None:
+            engine.dispose()
