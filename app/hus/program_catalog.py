@@ -69,7 +69,14 @@ def group_course_listing(answerer, request, group, aliases):
     return courses, citation, '\n'.join([f'Danh sách học phần thuộc nhóm: {key} [2]', *rows])
 
 
-def render_program_group(row: dict, citation_id: int, *, overview: bool) -> str:
+def render_program_group(
+    row: dict,
+    citation_id: int,
+    *,
+    overview: bool,
+    course_count: int | None = None,
+    dedupe_note: bool = False,
+) -> str:
     title = row['group_title']
     lines = [f"Nhóm {row['group_key']} — {title} [{citation_id}]"]
     credits = []
@@ -79,10 +86,12 @@ def render_program_group(row: dict, citation_id: int, *, overview: bool) -> str:
     ):
         if value is not None or not overview:
             credits.append(f"{label}: {value if value is not None else 'chưa ghi'}.")
+    if course_count is not None:
+        credits.append(f"Số học phần trong nhóm: {course_count}.")
     if credits:
         lines.append(' '.join(credits))
     note = row.get('group_note') or ('chưa ghi' if not overview else '')
-    if note and (not overview or _tokens(note) != _tokens(title)):
+    if note and (not (overview or dedupe_note) or _tokens(note) != _tokens(title)):
         lines.append(f'Ghi chú nguồn: {note}')
     return '\n\n'.join(lines)
 

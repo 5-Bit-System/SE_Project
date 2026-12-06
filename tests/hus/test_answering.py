@@ -215,3 +215,21 @@ def test_long_major_alias_is_not_incorrectly_split_into_two_majors(answerer, nam
                                          major="mathematics_informatics", version="QD3567-2023"))
     assert answer.status == "answered" and answer.facts["value"] == 3
     assert all(c.locator["curriculum_id"] == 2 for c in answer.citations)
+
+
+def test_f2_prerequisites_offline_appends_scoped_course_names_without_extra_citations(answerer):
+    mat2503 = answerer.answer(
+        HUSQuestion(question="Tiên quyết MAT2503?", major="computer_science", version="QD3568-2023")
+    )
+    assert mat2503.status == "answered"
+    assert "Học phần tương ứng trong chương trình đang chọn:" in mat2503.reply
+    assert "- MAT2502 — Giải tích 2" in mat2503.reply
+    assert len(mat2503.citations) == 1
+
+    mat3423 = answerer.answer(
+        HUSQuestion(question="Tiên quyết MAT3423?", major="mathematics", version="QD3565-2023")
+    )
+    assert mat3423.status == "answered"
+    assert "- MAT2314 — Phương trình vi phân" in mat3423.reply
+    assert "- MAT3402 — chưa có trong danh mục ngành/phiên bản đang chọn" in mat3423.reply
+    assert len(mat3423.citations) == 1
