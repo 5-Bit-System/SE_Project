@@ -241,8 +241,47 @@ def main():
         page.locator(".analytics-data-table summary").click()
         page.locator("#analytics-table").wait_for(state="visible")
         page.locator(".analytics-data-table summary").click()
-        page.wait_for_timeout(260)
-        assert page.locator("#analytics-table").is_hidden()
+        page.locator("#analytics-table").wait_for(state="hidden")
+
+        page.locator(".dashboard-gpa-action").click()
+        page.wait_for_function("motionCalls.some(call => call.target?.includes('gpa-motion-ghost') && call.duration === 420)")
+        assert scenery.evaluate("n => getComputedStyle(n, '::before').animationName === 'backdrop-orbit'")
+        page.wait_for_function("!document.querySelector('.gpa-motion-ghost')")
+        page.wait_for_function("document.activeElement.id === 'gpa-heading'")
+        notice = page.locator('#gpa-milestone-notice')
+        page.locator('#gpa-current').fill('3,20')
+        page.wait_for_function("n => !n.hidden && n.textContent.includes('Chạm mốc Giỏi')", arg=notice.element_handle())
+        assert page.locator('#gpa-total').input_value() == ''
+        assert notice.evaluate("n => getComputedStyle(n).pointerEvents === 'none'")
+        for field, value in (("current", "2,75"), ("earned", "104"), ("total", "129"), ("target", "3,60")):
+            page.locator(f"#gpa-{field}").fill(value)
+        page.wait_for_function("motionCalls.some(call => call.target === 'gpa-warning' && call.keys.includes('clipPath'))")
+        assert page.locator("#gpa-warning").is_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.wait_for_function("document.querySelector('#gpa-warning').getAnimations().length === 0")
+        page.screenshot(path=str(evidence / "gpa-warning.png"))
+
+        page.locator('[data-gpa-target="3.20"]').click()
+        assert page.locator('.ambient-firework').count() == 0
+        page.locator('#gpa-current').fill('3,20')
+        page.wait_for_function("document.querySelector('.ambient-background').dataset.celebrating === 'good'")
+        page.wait_for_function("document.querySelector('.ambient-icon').getAnimations()[0].playbackRate > 1")
+        assert page.locator('.ambient-firework use[href="#ambient-cap"]').count() > 0
+        page.locator('#gpa-current').fill('3,60')
+        assert page.locator('.ambient-background').get_attribute('data-celebrating') == 'excellent'
+        assert 'Chạm mốc Xuất sắc' in notice.text_content()
+
+        page.locator("#tab-btn-rules").click()
+        assert page.locator('.ambient-firework').count() == 0
+        assert notice.is_hidden()
+        assert scenery.evaluate("n => getComputedStyle(n, '::before').content === 'none'")
+        assert grid.evaluate("n => getComputedStyle(n).animationName === 'ambient-grid-drift'")
+        for tab, animation in (("recommend", "backdrop-orbit"), ("lookup", "backdrop-stars")):
+            page.locator(f"#tab-btn-{tab}").click()
+            assert scenery.evaluate("(n, name) => getComputedStyle(n, '::before').animationName === name", animation)
+            page.wait_for_function("constellationPaint.dots === 44 && constellationPaint.links > 0")
+            assert page.locator('[data-ambient-view~="ai"]:visible').count() == 3
+        page.locator("#tab-btn-dashboard").click()
 
         for width in (1440, 1024, 390):
             page.set_viewport_size({"width": width, "height": 900})
@@ -263,8 +302,24 @@ def main():
         page.emulate_media(reduced_motion="reduce")
         page.wait_for_timeout(50)
         assert page.locator(".ambient-orb").evaluate_all("nodes => nodes.every(n => n.getAnimations().length === 0 && getComputedStyle(n).transform === 'none')")
+        assert icons.evaluate_all("nodes => nodes.every(n => n.getAnimations().length === 0)")
+        assert grid.evaluate("n => n.getAnimations().length === 0")
+        assert page.locator('.ambient-flyer').first.evaluate('n => n.getAnimations().length === 0')
+        paused_frame = page.evaluate('constellationPaint.frames')
+        page.wait_for_timeout(90)
+        assert page.evaluate('constellationPaint.frames') == paused_frame
         assert page.locator(".navigation-indicator").evaluate("n => getComputedStyle(n).transitionDuration === '0s'")
+        assert scenery.evaluate("n => getComputedStyle(n, '::before').animationName === 'none'")
+        assert page.locator(".dashboard-heading").evaluate("n => !getComputedStyle(n, '::before').backgroundImage.includes('aurora-mesh.webp')")
         baseline = page.evaluate("motionCalls.length")
+        page.locator(".dashboard-gpa-action").click()
+        assert page.locator("#gpa-heading").is_visible()
+        assert page.locator(".gpa-motion-ghost").count() == 0
+        page.locator('#gpa-current').fill('3,19')
+        page.locator('#gpa-current').fill('3,20')
+        assert notice.is_visible()
+        assert notice.evaluate("n => n.getAnimations({subtree: true}).length === 0")
+        assert page.locator('.ambient-firework').count() == 0
         page.locator("#tab-btn-profile").click()
         assert page.locator("#portal-heading").evaluate("n => getComputedStyle(n).opacity === '1'")
         assert page.evaluate("motionCalls.length") == baseline
