@@ -54,7 +54,9 @@ def main():
     profile = {
         "subject": "synthetic-motion-only", "expires_in": 1800,
         "profile": {"name": "Sinh viên kiểm thử", "program": "Chương trình minh họa", "cohort": "79"},
-        "snapshot": {"completeness": "complete", "source_summary": [], "unknown_rows": [],
+        "snapshot": {"completeness": "complete", "source_summary": [
+            ["Tổng tín chỉ tích lũy", "6"], ["Điểm trung bình tích lũy hệ 4", "3,25"],
+        ], "unknown_rows": [],
             "attempts": [
                 {"term": "HỌC KỲ 1 - 2099-2100", "code": "TEST001", "name": "Học phần minh họa A",
                  "credits": "3", "grade10": "8,5", "letter": "B+", "grade4": "3,5"},
@@ -87,6 +89,10 @@ def main():
 
     audit = """(() => {
       window.motionCalls = [];
+      window.animatedNumbers = new Set();
+      new MutationObserver(records => records.forEach(record => {
+        if (record.target.id) window.animatedNumbers.add(record.target.id);
+      })).observe(document, {subtree: true, attributes: true, attributeFilter: ['data-motion-number']});
       const original = Element.prototype.animate;
       Element.prototype.animate = function(frames, options) {
         window.motionCalls.push({target: this.id || this.getAttribute('class'),
@@ -166,14 +172,16 @@ def main():
         page.wait_for_function("motionCalls.some(call => call.target === 'chart-trend-line' && call.duration === 900)")
         assert page.evaluate("motionCalls.some(call => call.target === 'credit-chart-bar' && call.duration === 650)")
         assert page.evaluate("motionCalls.some(call => call.target === null && call.duration === 650)")
-        page.wait_for_timeout(950)
+        assert page.evaluate("motionCalls.some(call => call.target === 'analytics-kpi-card' && call.delay === 180)")
+        page.wait_for_timeout(1200)
         before_hover = page.evaluate("motionCalls.length")
         page.locator(".chart-point").first.hover()
         page.wait_for_timeout(100)
+        assert page.locator(".chart-point-tooltip").is_visible()
         assert page.evaluate("motionCalls.length") == before_hover
         page.mouse.move(0, 0)
 
-        # Real wall time, not a sped-up animation clock: longest background period is 30s.
+        # Real wall time covers the full 26-second cycle of the shared grid.
         samples, start = [], time.monotonic()
         for frame in range(7):
             due = start + frame * 5
@@ -192,13 +200,21 @@ def main():
             assert len({sample[index]["transform"] for sample in samples}) >= 5
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         background_box = page.locator(".ambient-background").bounding_box()
-        page.evaluate("scrollTo(0, document.body.scrollHeight)")
+        page.set_viewport_size({"width": 1440, "height": 650})
+        page.evaluate("scrollTo(0,0); workspaceNavigate('portal-dialog'); workspaceNavigate('tab-dashboard')")
+        assert page.locator(".analytics-grid > .analytics-distribution").evaluate("n => n.getBoundingClientRect().top >= innerHeight")
+        page.locator(".analytics-grid > .analytics-distribution").evaluate("n => n.scrollIntoView({block: 'center'})")
+        page.wait_for_function("motionCalls.some(call => call.target?.includes('workspace-surface analytics-distribution') && call.duration === 360)")
+        page.set_viewport_size({"width": 1440, "height": 900})
         assert page.locator(".ambient-background").bounding_box() == background_box
         page.screenshot(path=str(evidence / "scrolled-background.png"))
         page.evaluate("scrollTo(0,0)")
 
         page.locator("#tab-btn-profile").click()
         assert page.locator("#tab-btn-profile").get_attribute("aria-selected") == "true"
+        page.wait_for_function("animatedNumbers.has('portal-earned-credits')")
+        assert page.locator("#portal-gpa4").text_content() == "3,25"
+        assert scenery.evaluate("n => getComputedStyle(n, '::before').backgroundImage.includes('repeating-linear-gradient')")
         page.wait_for_timeout(260)
         indicator = page.locator(".navigation-indicator").bounding_box()
         selected = page.locator("#tab-btn-profile").bounding_box()
@@ -217,14 +233,13 @@ def main():
         page.mouse.up()
 
         page.locator("#tab-btn-dashboard").click()
-        page.wait_for_timeout(300)
+        page.wait_for_function("document.querySelector('.dashboard-heading').getAnimations().length === 0")
         page.locator("#analytics-year").select_option("2099–2100")
-        page.wait_for_timeout(50)
+        assert page.locator("#analytics-kpi-attempts").get_attribute("data-motion-number") is not None
         assert page.locator("#tab-dashboard .dashboard-heading").evaluate("n => n.getAnimations().length === 0")
         page.locator("#analytics-year").select_option("")
         page.locator(".analytics-data-table summary").click()
-        page.wait_for_timeout(260)
-        assert page.locator("#analytics-table").is_visible()
+        page.locator("#analytics-table").wait_for(state="visible")
         page.locator(".analytics-data-table summary").click()
         page.wait_for_timeout(260)
         assert page.locator("#analytics-table").is_hidden()
