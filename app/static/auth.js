@@ -157,8 +157,10 @@
         if (active && focus) btn.focus();
       }
       if (panel) {
+        const entering = active && panel.hidden;
         panel.hidden = !active;
         panel.classList.toggle('active', active);
+        if (entering) window.workspaceMotion?.reveal(panel, 'pop');
       }
     });
     if (tabName === 'users') {

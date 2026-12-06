@@ -18,7 +18,7 @@ def background_contrast(page):
     for theme in ("light", "dark"):
         page.locator(f'[data-theme-choice="{theme}"]').click()
         for seconds in (0, 10, 20, 30):
-            page.locator(".ambient-orb").evaluate_all(
+            page.locator(".ambient-orb, .ambient-grid, .ambient-icon").evaluate_all(
                 "(nodes,t)=>nodes.forEach(n=>n.getAnimations().forEach(a=>{a.pause();a.currentTime=t}))",
                 seconds * 1000)
             nodes = page.evaluate("""() => ['#tab-dashboard .dashboard-heading p:last-child','.page-context',
@@ -54,7 +54,9 @@ def main():
     profile = {
         "subject": "synthetic-motion-only", "expires_in": 1800,
         "profile": {"name": "Sinh viên kiểm thử", "program": "Chương trình minh họa", "cohort": "79"},
-        "snapshot": {"completeness": "complete", "source_summary": [], "unknown_rows": [],
+        "snapshot": {"completeness": "complete", "source_summary": [
+            ["Tổng tín chỉ tích lũy", "6"], ["Điểm trung bình tích lũy hệ 4", "3,25"],
+        ], "unknown_rows": [],
             "attempts": [
                 {"term": "HỌC KỲ 1 - 2099-2100", "code": "TEST001", "name": "Học phần minh họa A",
                  "credits": "3", "grade10": "8,5", "letter": "B+", "grade4": "3,5"},
@@ -87,11 +89,32 @@ def main():
 
     audit = """(() => {
       window.motionCalls = [];
+      window.animatedNumbers = new Set();
+      new MutationObserver(records => records.forEach(record => {
+        if (record.target.id) window.animatedNumbers.add(record.target.id);
+      })).observe(document, {subtree: true, attributes: true, attributeFilter: ['data-motion-number']});
       const original = Element.prototype.animate;
       Element.prototype.animate = function(frames, options) {
         window.motionCalls.push({target: this.id || this.getAttribute('class'),
           duration: options.duration, delay: options.delay || 0, keys: Object.keys(frames[0])});
         return original.call(this, frames, options);
+      };
+      window.constellationPaint = {dots: 0, links: 0, frames: 0};
+      const isConstellation = context => context.canvas.matches('.ambient-constellation');
+      const clear = CanvasRenderingContext2D.prototype.clearRect;
+      const fill = CanvasRenderingContext2D.prototype.fill;
+      const stroke = CanvasRenderingContext2D.prototype.stroke;
+      CanvasRenderingContext2D.prototype.clearRect = function(...args) {
+        if (isConstellation(this)) window.constellationPaint = {dots: 0, links: 0, frames: constellationPaint.frames + 1};
+        return clear.apply(this, args);
+      };
+      CanvasRenderingContext2D.prototype.fill = function(...args) {
+        if (isConstellation(this)) constellationPaint.dots++;
+        return fill.apply(this, args);
+      };
+      CanvasRenderingContext2D.prototype.stroke = function(...args) {
+        if (isConstellation(this)) constellationPaint.links++;
+        return stroke.apply(this, args);
       };
     })();"""
     with sync_playwright() as p:
@@ -107,9 +130,38 @@ def main():
         assert page.locator("html").get_attribute("data-ui-revision") == "20261029-study-desk"
         assert page.locator(".ambient-background").get_attribute("aria-hidden") == "true"
         assert page.locator(".ambient-background").evaluate("n => n.inert && getComputedStyle(n).pointerEvents === 'none'")
+        scenery = page.locator(".ambient-scenery")
+        assert scenery.evaluate("n => getComputedStyle(n, '::before').animationName === 'backdrop-sway'")
+        page.wait_for_function("getComputedStyle(document.querySelector('.dashboard-heading'), '::before').backgroundImage.includes('aurora-mesh.webp')")
         assert page.locator(".ambient-orb").count() == 3
         assert page.locator(".ambient-orb").evaluate_all(
             "nodes => nodes.every(n => n.getAnimations().length === 1 && getComputedStyle(n).animationPlayState === 'running')")
+        assert page.locator(".ambient-orb").evaluate_all("""nodes => nodes.every(n => {
+          const style = getComputedStyle(n), width = parseFloat(style.width);
+          return width >= 400 && width <= 600 && style.width === style.height && style.opacity === '0.15' && style.filter === 'blur(90px)';
+        })""")
+        icons = page.locator(".ambient-icon")
+        assert icons.count() == 10
+        assert icons.evaluate_all("""nodes => nodes.every(n => {
+          const style = getComputedStyle(n), animation = n.getAnimations()[0];
+          const duration = animation.effect.getTiming().duration;
+          return duration >= 12000 && duration <= 20000 && style.opacity >= .06 && style.opacity <= .12
+            && animation.effect.getKeyframes()[1].transform === 'translateY(-15px) rotate(6deg)';
+        })""")
+        grid = page.locator(".ambient-grid")
+        assert grid.evaluate("""n => {
+          const style = getComputedStyle(n), animation = n.getAnimations()[0];
+          const frames = animation.effect.getKeyframes();
+          return style.backgroundSize === '40px 40px, 40px 40px' && animation.effect.getTiming().duration === 26000
+            && frames[0].backgroundPositionX === '0px, 0px' && frames[0].backgroundPositionY === '0px, 0px'
+            && frames[1].backgroundPositionX === '40px, 40px' && frames[1].backgroundPositionY === '40px, 40px';
+        }""")
+        page.wait_for_function("constellationPaint.dots === 27 && constellationPaint.links > 0")
+        assert page.locator(".ambient-rise").first.evaluate("n => getComputedStyle(n).animationName === 'ambient-rise'")
+        assert page.locator(".ambient-glide").first.evaluate("n => getComputedStyle(n).animationName === 'ambient-glide'")
+        icon_box = icons.first.bounding_box()
+        page.mouse.move(icon_box['x'] + icon_box['width'] / 2 + 22, icon_box['y'] + icon_box['height'] / 2)
+        page.wait_for_function("parseFloat(document.querySelector('.ambient-icon').style.getPropertyValue('--repel-x')) < -4")
         assert page.locator(".workspace-sidebar").evaluate(
             "n => parseFloat(getComputedStyle(n).backdropFilter.replace(/[^0-9.]/g,'')) === 12")
         page.wait_for_function("motionCalls.some(call => call.duration === 420 && call.delay === 60)")
@@ -117,17 +169,19 @@ def main():
         source_ready = True
         for route in pending:
             route.fulfill(content_type="application/json", body=json.dumps(profile))
-        page.wait_for_function("motionCalls.some(call => call.target === 'chart-trend-line' && call.duration === 700)")
+        page.wait_for_function("motionCalls.some(call => call.target === 'chart-trend-line' && call.duration === 900)")
         assert page.evaluate("motionCalls.some(call => call.target === 'credit-chart-bar' && call.duration === 650)")
         assert page.evaluate("motionCalls.some(call => call.target === null && call.duration === 650)")
-        page.wait_for_timeout(950)
+        assert page.evaluate("motionCalls.some(call => call.target === 'analytics-kpi-card' && call.delay === 180)")
+        page.wait_for_timeout(1200)
         before_hover = page.evaluate("motionCalls.length")
         page.locator(".chart-point").first.hover()
         page.wait_for_timeout(100)
+        assert page.locator(".chart-point-tooltip").is_visible()
         assert page.evaluate("motionCalls.length") == before_hover
         page.mouse.move(0, 0)
 
-        # Real wall time, not a sped-up animation clock: longest background period is 30s.
+        # Real wall time covers the full 26-second cycle of the shared grid.
         samples, start = [], time.monotonic()
         for frame in range(7):
             due = start + frame * 5
@@ -140,19 +194,27 @@ def main():
             print(f"Background observed: {frame * 5}s", flush=True)
         elapsed = time.monotonic() - start
         assert elapsed >= 30
-        for index, duration in enumerate((24000, 28000, 30000)):
+        for index, duration in enumerate((19000, 23000, 25000)):
             assert samples[0][index]["duration"] == duration
             assert samples[-1][index]["time"] - samples[0][index]["time"] >= 29900
             assert len({sample[index]["transform"] for sample in samples}) >= 5
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         background_box = page.locator(".ambient-background").bounding_box()
-        page.evaluate("scrollTo(0, document.body.scrollHeight)")
+        page.set_viewport_size({"width": 1440, "height": 650})
+        page.evaluate("scrollTo(0,0); workspaceNavigate('portal-dialog'); workspaceNavigate('tab-dashboard')")
+        assert page.locator(".analytics-grid > .analytics-distribution").evaluate("n => n.getBoundingClientRect().top >= innerHeight")
+        page.locator(".analytics-grid > .analytics-distribution").evaluate("n => n.scrollIntoView({block: 'center'})")
+        page.wait_for_function("motionCalls.some(call => call.target?.includes('workspace-surface analytics-distribution') && call.duration === 360)")
+        page.set_viewport_size({"width": 1440, "height": 900})
         assert page.locator(".ambient-background").bounding_box() == background_box
         page.screenshot(path=str(evidence / "scrolled-background.png"))
         page.evaluate("scrollTo(0,0)")
 
         page.locator("#tab-btn-profile").click()
         assert page.locator("#tab-btn-profile").get_attribute("aria-selected") == "true"
+        page.wait_for_function("animatedNumbers.has('portal-earned-credits')")
+        assert page.locator("#portal-gpa4").text_content() == "3,25"
+        assert scenery.evaluate("n => getComputedStyle(n, '::before').backgroundImage.includes('repeating-linear-gradient')")
         page.wait_for_timeout(260)
         indicator = page.locator(".navigation-indicator").bounding_box()
         selected = page.locator("#tab-btn-profile").bounding_box()
@@ -171,17 +233,55 @@ def main():
         page.mouse.up()
 
         page.locator("#tab-btn-dashboard").click()
-        page.wait_for_timeout(300)
+        page.wait_for_function("document.querySelector('.dashboard-heading').getAnimations().length === 0")
         page.locator("#analytics-year").select_option("2099–2100")
-        page.wait_for_timeout(50)
+        assert page.locator("#analytics-kpi-attempts").get_attribute("data-motion-number") is not None
         assert page.locator("#tab-dashboard .dashboard-heading").evaluate("n => n.getAnimations().length === 0")
         page.locator("#analytics-year").select_option("")
         page.locator(".analytics-data-table summary").click()
-        page.wait_for_timeout(260)
-        assert page.locator("#analytics-table").is_visible()
+        page.locator("#analytics-table").wait_for(state="visible")
         page.locator(".analytics-data-table summary").click()
-        page.wait_for_timeout(260)
-        assert page.locator("#analytics-table").is_hidden()
+        page.locator("#analytics-table").wait_for(state="hidden")
+
+        page.locator(".dashboard-gpa-action").click()
+        page.wait_for_function("motionCalls.some(call => call.target?.includes('gpa-motion-ghost') && call.duration === 420)")
+        assert scenery.evaluate("n => getComputedStyle(n, '::before').animationName === 'backdrop-orbit'")
+        page.wait_for_function("!document.querySelector('.gpa-motion-ghost')")
+        page.wait_for_function("document.activeElement.id === 'gpa-heading'")
+        notice = page.locator('#gpa-milestone-notice')
+        page.locator('#gpa-current').fill('3,20')
+        page.wait_for_function("n => !n.hidden && n.textContent.includes('Chạm mốc Giỏi')", arg=notice.element_handle())
+        assert page.locator('#gpa-total').input_value() == ''
+        assert notice.evaluate("n => getComputedStyle(n).pointerEvents === 'none'")
+        for field, value in (("current", "2,75"), ("earned", "104"), ("total", "129"), ("target", "3,60")):
+            page.locator(f"#gpa-{field}").fill(value)
+        page.wait_for_function("motionCalls.some(call => call.target === 'gpa-warning' && call.keys.includes('clipPath'))")
+        assert page.locator("#gpa-warning").is_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.wait_for_function("document.querySelector('#gpa-warning').getAnimations().length === 0")
+        page.screenshot(path=str(evidence / "gpa-warning.png"))
+
+        page.locator('[data-gpa-target="3.20"]').click()
+        assert page.locator('.ambient-firework').count() == 0
+        page.locator('#gpa-current').fill('3,20')
+        page.wait_for_function("document.querySelector('.ambient-background').dataset.celebrating === 'good'")
+        page.wait_for_function("document.querySelector('.ambient-icon').getAnimations()[0].playbackRate > 1")
+        assert page.locator('.ambient-firework use[href="#ambient-cap"]').count() > 0
+        page.locator('#gpa-current').fill('3,60')
+        assert page.locator('.ambient-background').get_attribute('data-celebrating') == 'excellent'
+        assert 'Chạm mốc Xuất sắc' in notice.text_content()
+
+        page.locator("#tab-btn-rules").click()
+        assert page.locator('.ambient-firework').count() == 0
+        assert notice.is_hidden()
+        assert scenery.evaluate("n => getComputedStyle(n, '::before').content === 'none'")
+        assert grid.evaluate("n => getComputedStyle(n).animationName === 'ambient-grid-drift'")
+        for tab, animation in (("recommend", "backdrop-orbit"), ("lookup", "backdrop-stars")):
+            page.locator(f"#tab-btn-{tab}").click()
+            assert scenery.evaluate("(n, name) => getComputedStyle(n, '::before').animationName === name", animation)
+            page.wait_for_function("constellationPaint.dots === 44 && constellationPaint.links > 0")
+            assert page.locator('[data-ambient-view~="ai"]:visible').count() == 3
+        page.locator("#tab-btn-dashboard").click()
 
         for width in (1440, 1024, 390):
             page.set_viewport_size({"width": width, "height": 900})
@@ -192,13 +292,34 @@ def main():
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 if width == 390:
                     assert page.locator(".ambient-rose").evaluate("n => getComputedStyle(n).display === 'none'")
+                    assert page.locator(".ambient-icon:visible").count() == 8
                 page.evaluate("scrollTo(0,0)")
                 page.screenshot(path=str(evidence / f"motion-{theme}-{width}.png"))
+        page.locator(".dashboard-gpa-action").click()
+        assert page.locator("#gpa-heading").is_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator("#tab-btn-dashboard").click()
         page.emulate_media(reduced_motion="reduce")
         page.wait_for_timeout(50)
         assert page.locator(".ambient-orb").evaluate_all("nodes => nodes.every(n => n.getAnimations().length === 0 && getComputedStyle(n).transform === 'none')")
+        assert icons.evaluate_all("nodes => nodes.every(n => n.getAnimations().length === 0)")
+        assert grid.evaluate("n => n.getAnimations().length === 0")
+        assert page.locator('.ambient-flyer').first.evaluate('n => n.getAnimations().length === 0')
+        paused_frame = page.evaluate('constellationPaint.frames')
+        page.wait_for_timeout(90)
+        assert page.evaluate('constellationPaint.frames') == paused_frame
         assert page.locator(".navigation-indicator").evaluate("n => getComputedStyle(n).transitionDuration === '0s'")
+        assert scenery.evaluate("n => getComputedStyle(n, '::before').animationName === 'none'")
+        assert page.locator(".dashboard-heading").evaluate("n => !getComputedStyle(n, '::before').backgroundImage.includes('aurora-mesh.webp')")
         baseline = page.evaluate("motionCalls.length")
+        page.locator(".dashboard-gpa-action").click()
+        assert page.locator("#gpa-heading").is_visible()
+        assert page.locator(".gpa-motion-ghost").count() == 0
+        page.locator('#gpa-current').fill('3,19')
+        page.locator('#gpa-current').fill('3,20')
+        assert notice.is_visible()
+        assert notice.evaluate("n => n.getAnimations({subtree: true}).length === 0")
+        assert page.locator('.ambient-firework').count() == 0
         page.locator("#tab-btn-profile").click()
         assert page.locator("#portal-heading").evaluate("n => getComputedStyle(n).opacity === '1'")
         assert page.evaluate("motionCalls.length") == baseline

@@ -43,6 +43,7 @@ def main():
             expect(page.locator('#admin-overview-grid .admin-kpi-card')).to_have_count(4)
             page.screenshot(path=str(EVIDENCE_DIR / 'overview_desktop_light.png'), full_page=True)
             page.set_viewport_size({'width': 390, 'height': 844})
+            expect(page.locator('#system-header-controls')).to_have_attribute('popover', 'auto')
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             page.screenshot(path=str(EVIDENCE_DIR / 'overview_mobile_light.png'), full_page=True)
             assert not errors, f'Uncaught browser errors: {errors}'

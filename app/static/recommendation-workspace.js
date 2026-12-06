@@ -253,6 +253,9 @@ function readiness() {
 }
 
 function render(transition = false) {
+  const previousSteps = new Set([...root.querySelectorAll('.rec-step-dot:is(.is-current, .is-done)')].map(part => part.dataset.stepKey));
+  const previousUpcoming = root.querySelector('.rec-milestone-next');
+  const previousDirection = root.querySelector('[data-rec-answer="direction"] strong')?.textContent;
   cancelMotion(); root.replaceChildren();
   const heading = node('header', undefined, 'rec-heading workspace-page-header');
   const intro = node('div', undefined, 'workspace-page-intro');
@@ -284,14 +287,30 @@ function render(transition = false) {
   if (toolsLabel) toolsLabel.textContent = copy('Dữ liệu học vụ & phương án đã lưu', 'Academic data & saved alternatives');
   if (transition && document.documentElement.dataset.view === 'tab-recommend') {
     const question = root.querySelector('.rec-question');
-    animate(question, [{opacity: 0, transform: 'translateY(12px)'}, {opacity: 1, transform: 'translateY(0)'}], {duration: 300});
+    window.workspaceMotion?.reveal(question, 'wipe');
+    animateChoices(question);
+    question.querySelectorAll('.rec-step-dot:is(.is-current, .is-done)').forEach(part => {
+      if (!previousSteps.has(part.dataset.stepKey)) {
+        animate(part.firstElementChild, [{transform: 'scaleX(0)'}, {transform: 'scaleX(1)'}], {duration: 350});
+      }
+    });
+    if (previousDirection !== answers.directionLabel) {
+      window.workspaceMotion?.reveal(root.querySelector('.rec-credit-bar, .rec-summary-choice strong'), 'pop');
+    }
     question.querySelector('h3')?.focus({preventScroll: true});
   }
+  animateUpcoming(previousUpcoming);
   reveal();
+}
+function animateChoices(question) {
+  question?.querySelectorAll('.rec-choice, .rec-load-choice').forEach((choice, index) => {
+    window.workspaceMotion?.reveal(choice, 'pop', index * 50);
+  });
 }
 function reveal() {
   if (introShown || document.documentElement.dataset.view !== 'tab-recommend' || !root.getClientRects().length) return;
   introShown = true;
+  animateChoices(root.querySelector('.rec-question'));
   animate(root.querySelector('.rec-conversation'), [{opacity: 0, transform: 'translateY(20px)'}, {opacity: 1, transform: 'translateY(0)'}], {duration: 650});
   animate(root.querySelector('.rec-roadmap'), [{opacity: 0, transform: 'translateY(24px) rotate(2deg)'}, {opacity: 1, transform: 'translateY(0) rotate(0)'}], {duration: 800, delay: 90});
 }
@@ -329,6 +348,9 @@ function renderQuestion() {
   const stepList = steps();
   stepList.forEach((key, index) => {
     const part = button('', () => { step = index; reviewMode = false; render(true); }, 'rec-step-dot');
+    part.dataset.stepKey = key;
+    const fill = node('span', undefined, 'rec-step-fill');
+    fill.setAttribute('aria-hidden', 'true'); part.append(fill);
     part.classList.toggle('is-done', answered(key)); part.classList.toggle('is-current', index === step);
     part.setAttribute('aria-label', `${copy('Bước', 'Step')} ${index + 1}`);
     part.setAttribute('aria-current', index === step ? 'step' : 'false'); progress.append(part);
@@ -774,7 +796,8 @@ function renderRoadmap(mobile = false) {
   const upcoming = node('div', undefined, 'rec-milestone rec-milestone-next');
   upcoming.append(node('span', '', 'rec-milestone-dot'), node('span', copy('Học kỳ sắp tới', 'Your next semester')));
   const plan = results[selected];
-  if (plan?.status === 'done' && plan.rows.length) {
+  if (!busy && plan?.status === 'done' && plan.rows.length) {
+    upcoming.classList.add('has-courses');
     upcoming.append(node('strong', `${plan.credits} ${copy('tín chỉ', 'credits')} · ${titleFor(selected)}`));
     plan.rows.slice(0, 3).forEach(course => {
       const row = button('', () => openCourse(course), 'rec-timeline-course');
@@ -841,7 +864,16 @@ function renderAlgorithmGuide() {
 }
 function updateRoadmap() {
   const previous = root.querySelector('#rec-roadmap');
-  if (previous) previous.replaceWith(renderRoadmap());
+  if (previous) {
+    const upcoming = previous.querySelector('.rec-milestone-next');
+    previous.replaceWith(renderRoadmap());
+    animateUpcoming(upcoming);
+  }
+}
+function animateUpcoming(previous) {
+  const next = root.querySelector('.rec-milestone-next.has-courses');
+  if (!next || !previous || previous.classList.contains('has-courses') || !next.getClientRects().length) return;
+  animate(next, [{opacity: .4, transform: 'perspective(580px) rotateX(-26deg) scale(.96)'}, {opacity: 1, transform: 'none'}], {duration: 410});
 }
 function modal(title, cls = '') {
   if (dialog.open) dialog.close();
@@ -1416,10 +1448,12 @@ async function generate() {
       const resultsArea = root.querySelector('#rec-results');
       if (resultsArea?.childElementCount && document.documentElement.dataset.view === 'tab-recommend') {
         resultsArea.scrollIntoView({behavior: reduced.matches ? 'instant' : 'smooth', block: 'start'});
+        window.workspaceMotion?.reveal(resultsArea.querySelector('.rec-results-heading'), 'lift');
+        resultsArea.querySelectorAll('[data-rec-course]').forEach((course, index) => {
+          animate(course, [{opacity: 0, transform: 'translateY(12px) scale(.98)'}, {opacity: 1, transform: 'none'}],
+            {duration: 500, delay: Math.min(index * 55, 220), fill: 'backwards'});
+        });
       }
-      root.querySelectorAll('[data-rec-course]').forEach((element, index) =>
-        animate(element, [{opacity: 0, transform: 'translateY(14px) rotateX(-4deg)'}, {opacity: 1, transform: 'translateY(0) rotateX(0)'}],
-          {duration: 500, delay: Math.min(index * 70, 280)}));
     }
   }
 }

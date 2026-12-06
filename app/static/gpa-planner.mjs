@@ -392,6 +392,31 @@ function initPlanner() {
   }).format(number);
 
   let source = null, imported = false, hasVnuValues = false, loadedDigest = null;
+  let previousProjection = '', previousProgress = '';
+  let enteredGpa = false, previousMilestone = 0;
+  const presetGroup = form.querySelector('.gpa-presets');
+  const presetRing = presetGroup.querySelector('.gpa-preset-ring');
+  let progressAnimation;
+
+  function positionPresetRing() {
+    const active = presets.find(preset => preset.getAttribute('aria-pressed') === 'true');
+    presetGroup.classList.toggle('has-active-preset', Boolean(active?.offsetWidth));
+    if (!active?.offsetWidth) return;
+    Object.assign(presetRing.style, {
+      width: `${active.offsetWidth}px`, height: `${active.offsetHeight}px`,
+      transform: `translate(${active.offsetLeft}px, ${active.offsetTop}px)`,
+    });
+  }
+  const presetResize = new ResizeObserver(positionPresetRing);
+  presetResize.observe(presetGroup);
+  presets.forEach(preset => presetResize.observe(preset));
+
+  function animateProgress() {
+    const fill = node('gpa-progress-fill');
+    if (!fill.getClientRects().length) return;
+    progressAnimation?.cancel();
+    progressAnimation = window.workspaceMotion?.animate(fill, [{transform: 'scaleX(0)'}, {transform: 'scaleX(1)'}], {duration: 680});
+  }
   let importRequest = null, sessionKey = null, boundTotal = null, boundProgramName = null;
   let userTouched = false;
   let whatIfAssumptions = {};
@@ -433,7 +458,7 @@ function initPlanner() {
     return '';
   }
 
-  function render() {
+  function render(celebrate = false) {
     const values = Object.fromEntries(ids.map(key => [key, inputs[key].value]));
     const result = projectGpa(values);
     const target = units(values.target, 2, 400);
@@ -441,6 +466,7 @@ function initPlanner() {
     for (const preset of presets) {
       preset.setAttribute('aria-pressed', String(units(preset.dataset.gpaTarget, 2, 400) === target));
     }
+    positionPresetRing();
     const hasSource = Boolean(currentSource());
     useVnu.disabled = !hasSource || Boolean(importRequest);
     useVnu.classList.toggle('is-ready', hasSource && !importRequest && (!imported || loadedDigest !== source?.snapshot?.digest));
@@ -452,11 +478,15 @@ function initPlanner() {
       const {earned, total, remaining} = progress;
       const bar = node('gpa-progress-bar');
       bar.max = total; bar.value = Math.min(earned, total);
+      node('gpa-progress-fill').style.width = `${bar.position * 100}%`;
       node('gpa-progress-label').textContent = copy(
         'Đã tích lũy ' + earned + '/' + total + ' tín chỉ · còn ' + remaining,
         earned + '/' + total + ' credits earned · ' + remaining + ' remaining',
       );
     }
+    const progressKey = progress ? `${progress.earned}/${progress.total}` : '';
+    if (progressKey && progressKey !== previousProgress) animateProgress();
+    previousProgress = progressKey;
 
     node('gpa-message').closest('.gpa-results').dataset.state = result.state;
     const messages = {
@@ -491,15 +521,20 @@ function initPlanner() {
           `A GPA of ${goal} is out of reach in this plan because there are no GPA credits remaining.`,
         );
       const label = band ? copy(` · ${band} theo GPA`, ` · ${band} by GPA`) : '';
-      node('gpa-warning-maximum').textContent = format(result.maximum) + label;
+      const maximum = node('gpa-warning-maximum'), previous = maximum.textContent;
+      maximum.textContent = format(result.maximum) + label;
+      if (maximum.textContent !== previous) window.workspaceMotion?.rollNumber(maximum, {from: previous, duration: 350});
     } else {
       node('gpa-warning-message').textContent = '';
       node('gpa-warning-maximum').textContent = '';
     }
     const notes = [];
     if (hasMetrics) {
-      node('gpa-needed').textContent = result.required === null ? '—' : format(result.required, 4);
-      node('gpa-maximum').textContent = format(result.maximum);
+      for (const [key, display] of [['gpa-needed', result.required === null ? '—' : format(result.required, 4)], ['gpa-maximum', format(result.maximum)]]) {
+        const metric = node(key), previous = metric.textContent;
+        metric.textContent = display;
+        if (display !== previous) window.workspaceMotion?.rollNumber(metric, {from: previous, duration: 350});
+      }
       if (!unreachable) {
         if (result.future === 0) {
           notes.push(copy('Không còn tín chỉ tính GPA trong kế hoạch này.', 'There are no future GPA credits in this plan.'));
@@ -550,6 +585,11 @@ function initPlanner() {
       transcriptNote.textContent = insights.join(' ');
     }
 
+    const projection = hasMetrics ? `${result.state}:${target}` : '';
+    if (projection && projection !== previousProjection) {
+      window.workspaceMotion?.reveal(node(unreachable ? 'gpa-warning' : 'gpa-metrics'), 'wipe');
+    }
+    previousProjection = projection;
     const gateState = renderGates(values);
     const impState = renderImprovement(result, target);
     const currentGpa4 = gateState.currentGpa4 ?? impState.currentGpa4 ?? null;
@@ -562,6 +602,19 @@ function initPlanner() {
       window.workspaceGpa = {snapshot: gpaSnapshot};
       document.dispatchEvent(new CustomEvent('workspace:gpa-state', {detail: gpaSnapshot()}));
     }
+    const pinnedProjection = impState.pinnedProjection;
+    const enteredProjection = enteredGpa ? units(values.current, 4, MAX_GPA) / SCALE : 0;
+    const projectionForMilestone = pinnedProjection ?? enteredProjection;
+    const milestone = projectionForMilestone >= 3.60 ? 2 : projectionForMilestone >= 3.20 ? 1 : 0;
+    if (celebrate && milestone > previousMilestone) {
+      document.dispatchEvent(new CustomEvent('workspace:gpa-milestone', {detail: {
+        band: milestone === 2 ? 'excellent' : 'good',
+        source: pinnedProjection == null ? 'manual' : 'pinned',
+      }}));
+    } else if (milestone < previousMilestone) {
+      document.dispatchEvent(new CustomEvent('workspace:gpa-milestone'));
+    }
+    previousMilestone = milestone;
   }
 
   function renderGates(values) {
@@ -593,7 +646,11 @@ function initPlanner() {
         : copy(`Tốt nghiệp ≥ ${format(2)} · Dưới ngưỡng`, `Graduation ≥ ${format(2)} · Below threshold`);
     }
     if (thesisChip) {
-      thesisChip.dataset.status = thesisOk ? 'ok' : 'below';
+      const status = thesisOk ? 'ok' : 'below';
+      if (thesisChip.dataset.status && thesisChip.dataset.status !== status) {
+        window.workspaceMotion?.animate(thesisChip, [{scale: '1.04'}, {scale: '1'}], {duration: 250});
+      }
+      thesisChip.dataset.status = status;
       thesisChip.textContent = thesisOk
         ? copy(`Khóa luận ≥ ${thesisLabel} · Đạt ngưỡng`, `Thesis ≥ ${thesisLabel} · Meets threshold`)
         : copy(`Khóa luận ≥ ${thesisLabel} · Dưới ngưỡng`, `Thesis ≥ ${thesisLabel} · Below threshold`);
@@ -833,7 +890,7 @@ function initPlanner() {
       select.addEventListener('change', () => {
         if (select.value) whatIfAssumptions[attempt.code] = select.value;
         else delete whatIfAssumptions[attempt.code];
-        render();
+        render(Boolean(select.value));
       });
       tdWhatIf.appendChild(select);
       tr.appendChild(tdWhatIf);
@@ -841,7 +898,11 @@ function initPlanner() {
       fragment.appendChild(tr);
     }
     tbody.replaceChildren(fragment);
-    return {topImprovableCodes, currentGpa4: outlook.currentGpa4 ?? null};
+    return {
+      topImprovableCodes,
+      currentGpa4: outlook.currentGpa4 ?? null,
+      pinnedProjection: hasAssumptions ? outlook.maxGpa4 : null,
+    };
   }
 
   function cancelImport() {
@@ -853,6 +914,7 @@ function initPlanner() {
     cancelImport();
     imported = false; hasVnuValues = false; boundTotal = null; boundProgramName = null; loadedDigest = null;
     whatIfAssumptions = {};
+    enteredGpa = false;
     if (markTouched) userTouched = true;
     ids.forEach(key => { inputs[key].value = ''; });
     inputs.target.value = format(3.6);
@@ -864,6 +926,7 @@ function initPlanner() {
     const values = currentSource();
     if (!values) return;
     cancelImport();
+    enteredGpa = false;
     if (boundTotal) inputs.total.value = '';
     imported = true; hasVnuValues = true; boundTotal = null; boundProgramName = null;
     inputs.current.value = format(values.current / SCALE, 4);
@@ -920,6 +983,7 @@ function initPlanner() {
   });
 
   form.addEventListener('input', event => {
+    if (event.target === inputs.current) enteredGpa = true;
     if (event.target === inputs.current || event.target === inputs.earned) {
       cancelImport();
       userTouched = true;
@@ -929,7 +993,7 @@ function initPlanner() {
       userTouched = true;
       boundTotal = null; boundProgramName = null;
     }
-    render();
+    render(event.target === inputs.current || event.target === inputs.earned || event.target === inputs.total);
   });
   form.addEventListener('submit', event => event.preventDefault());
   form.addEventListener('reset', event => { event.preventDefault(); reset(true); });
@@ -937,6 +1001,8 @@ function initPlanner() {
     inputs.target.value = format(Number(preset.dataset.gpaTarget)); render();
   }));
   document.addEventListener('workspace:gpa-open', () => {
+    positionPresetRing();
+    animateProgress();
     gpaActive = true;
     maybeAutoImport();
   });

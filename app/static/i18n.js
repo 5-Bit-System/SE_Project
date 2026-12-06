@@ -7,6 +7,7 @@
     "Đăng nhập VNU để xem hồ sơ và bảng điểm qua từng học kỳ.": "Sign in with VNU to view your profile and transcript by semester.",
     "Hồ sơ và bảng điểm VNU được lưu theo tài khoản. Bạn có thể cập nhật hoặc xóa trong Hồ sơ của tôi.": "Your VNU profile and transcript are saved under your account. Update or delete them in My profile.",
     "Xem bảng điểm VNU": "View VNU transcript",
+    "Lập kế hoạch GPA": "Plan your GPA",
     "Mở tệp bảng điểm": "Open transcript file",
     "Bản xem trước từ tệp. Điểm được giữ nguyên theo nguồn; chưa áp dụng vào tiến độ hoặc gợi ý môn. Dữ liệu chỉ ở trong phiên này.": "File preview. Source grades are preserved and have not been applied to progress or recommendations. Data stays in this session.",
     "Chưa có bảng điểm nhập tay. Tạo học kỳ rồi thêm môn, hoặc mở tệp bảng điểm của bạn.": "No manual transcript. Create a semester and add courses, or open your transcript file.",

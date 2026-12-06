@@ -325,6 +325,14 @@
   function card(course, state, courseLookup) {
     const node = el('article', undefined, 'course-status-card');
     node.dataset.courseCode = course.code;
+    node.dataset.motionKey = course.code;
+    const prerequisiteCodes = [...new Set((course.prerequisite_clauses || []).flat())];
+    if (state === 'eligible' && prerequisiteCodes.length) {
+      node.dataset.prerequisiteCodes = prerequisiteCodes.join(' ');
+      node.tabIndex = 0;
+      node.setAttribute('role', 'button');
+      node.setAttribute('aria-pressed', 'false');
+    }
     const courseName = window.workspaceI18n.language === 'en' && course.name_en ? course.name_en : course.name;
     node.append(el('span', course.code, 'course-code-name'), el('h4', courseName, 'course-code-name source-course-name'));
     const meta = el('div', undefined, 'course-status-meta');
@@ -415,7 +423,45 @@
       }
       section.append(header, list); columns.append(section);
     });
+    const cards = [...columns.querySelectorAll('.course-status-card')];
+    const allCards = new Map(cards.map(item => [item.dataset.courseCode, item]));
+    let pinned, highlighted = [];
+    const highlight = active => {
+      highlighted.forEach(item => item.classList.remove('is-prerequisite-highlight'));
+      highlighted = (active?.dataset.prerequisiteCodes.split(' ') || [])
+        .map(code => allCards.get(code)).filter(Boolean);
+      highlighted.forEach(item => item.classList.add('is-prerequisite-highlight'));
+    };
+    for (const item of cards) {
+      if (!item.dataset.prerequisiteCodes) continue;
+      item.addEventListener('pointerenter', () => highlight(item));
+      item.addEventListener('pointerleave', () => highlight(pinned));
+      item.addEventListener('focus', () => highlight(item));
+      item.addEventListener('blur', () => highlight(pinned));
+      item.addEventListener('click', () => {
+        pinned?.setAttribute('aria-pressed', 'false');
+        pinned = pinned === item ? null : item;
+        pinned?.setAttribute('aria-pressed', 'true');
+        highlight(pinned);
+        if (!highlighted.some(node => {
+          const box = node.getBoundingClientRect();
+          return box.bottom > 0 && box.top < innerHeight;
+        })) highlighted[0]?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+      });
+      item.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); item.click(); }
+        if (event.key === 'Escape') { pinned?.setAttribute('aria-pressed', 'false'); pinned = null; highlight(null); }
+      });
+    }
     return columns;
+  }
+
+  function animateColumns() {
+    root.querySelectorAll('.course-status-column').forEach((column, index) => {
+      const delay = index * 80;
+      window.workspaceMotion?.reveal(column, 'lift', delay);
+      window.workspaceMotion?.rollNumber(column.querySelector('header h3 span'), {delay});
+    });
   }
 
   function renderProgressBreakdown(progress) {
@@ -558,7 +604,9 @@
         ? count ? copy(`Có ${count} môn phù hợp.`, `${count} matching courses.`)
           : copy('Không có môn phù hợp.', 'No courses match this search.')
         : copy(`Đã xóa tìm kiếm. Hiện ${count} môn.`, `Search cleared. Showing ${count} courses.`);
+      const animateSearch = window.workspaceMotion?.captureList(root, '.course-status-card', {exit: true, enter: true});
       root.querySelector('.course-status-columns').replaceWith(renderColumns());
+      animateSearch?.();
     });
     searchLabel.append(searchInput); toolbar.append(searchLabel); root.append(toolbar, searchResults);
     planningToolbar.append(budgetLabel, apply); planningRoot.append(planningToolbar);
@@ -610,6 +658,7 @@
       clearTimeout(timeout);
       if (current === sequence) {
         loading = false; render();
+        if (board && !failed) animateColumns();
         if (focusKey) {
           const focusTarget = [...root.querySelectorAll('[data-course-status-focus]'), ...planningRoot.querySelectorAll('[data-course-status-focus]')]
             .find(element => element.dataset.courseStatusFocus === focusKey);
@@ -645,6 +694,7 @@
   });
   document.addEventListener('workspace:navigate', event => {
     placeRecovery();
+    if (event.detail === 'tab-rules' && board && !loading) animateColumns();
     if (['tab-rules', 'tab-recommend'].includes(event.detail) && source && !board && !loading) load();
   });
   document.addEventListener('workspace:course-mode', event => { if (event.detail === 'personal' && source && !board && !loading) load(); });
