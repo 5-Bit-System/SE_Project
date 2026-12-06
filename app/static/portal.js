@@ -180,8 +180,12 @@
       const value = typeof displayName === 'string' ? displayName : profile.profile?.[key];
       $(key).textContent = typeof value === 'string' && value.trim() ? value : t.unavailable;
     });
-    $('earned-credits').textContent = sourceSummaryValue(profile.snapshot?.source_summary, 'Tổng tín chỉ tích lũy');
-    $('gpa4').textContent = sourceSummaryValue(profile.snapshot?.source_summary, 'Điểm trung bình tích lũy hệ 4');
+    for (const [key, label] of [['earned-credits', 'Tổng tín chỉ tích lũy'], ['gpa4', 'Điểm trung bình tích lũy hệ 4']]) {
+      const metric = $(key), value = sourceSummaryValue(profile.snapshot?.source_summary, label);
+      if (metric.textContent === value) continue;
+      metric.textContent = value;
+      window.workspaceMotion?.rollNumber(metric);
+    }
     $('identity').textContent = profile.subject;
     $('updated').textContent = `${t.updated}: ${profile.fetched_at ? new Date(profile.fetched_at).toLocaleString(window.workspaceI18n.language === 'en' ? 'en-GB' : 'vi-VN') : '—'}`;
     $('table').replaceChildren(); const head = $('table').createTHead().insertRow();

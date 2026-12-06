@@ -19,6 +19,16 @@
 .analytics-trend-four .chart-point:is(:hover, :focus-visible) { filter: drop-shadow(0 0 4px var(--accent-emerald)); }
 .chart-point-tooltip { position: fixed; z-index: 24; pointer-events: none; max-width: min(280px, calc(100vw - 16px)); padding: 8px 11px; background: var(--bg-surface); color: var(--text-main); border: 1px solid var(--border-subtle); border-radius: 9px; box-shadow: var(--shadow-overlay); font-size: var(--text-xs); }
 
+.profile-identity-strip [data-portal-copy="source"] { position: relative; overflow: hidden; }
+#portal-dialog.active .profile-identity-strip [data-portal-copy="source"]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 20%, color-mix(in srgb, var(--accent-primary) 25%, transparent) 48%, transparent 71%);
+  pointer-events: none;
+  animation: vnu-source-sweep 950ms var(--motion-ease) 180ms both;
+}
+@keyframes vnu-source-sweep { from { transform: translateX(-105%); } to { transform: translateX(105%); } }
 @media (prefers-reduced-motion: reduce) {
   :is(.dashboard-actions .portal-button, .chart-point, .chart-point-halo, #portal-table td, .gpa-preset-ring, .gpa-gate-chip,
       .gpa-results, .gpa-warning, .rec-choice-icon, .rec-choice > svg:last-child,
