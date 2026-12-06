@@ -22,8 +22,8 @@ cleanup_task = None
 WORKER_ERRORS = {"identity_unverified", "interaction_required", "structure_changed",
                  "browser_unavailable", "portal_unavailable", "timeout", "vnu_reauth_required",
                  "portal_state_invalid", "network_access_denied"}
-WORKER_STAGES = {"browser_start", "browser_context", "login", "resume", "profile", "transcript",
-                 "identity", "parse"}
+WORKER_STAGES = {"browser_start", "browser_context", "login", "login_open_form", "login_prepare_form",
+                 "login_submit", "login_wait_for_workspace", "resume", "profile", "transcript", "identity", "parse"}
 WORKER_KINDS = {"missing_dependency", "source_rejected", "timeout", "browser_error",
                 "unexpected_error", "navigation_interrupted", "request_aborted",
                 "network_error", "selector_ambiguous"}
@@ -205,6 +205,7 @@ async def collect(credentials):
                     raise PortalFailure("worker_output_invalid") from None
             return result
         except TimeoutError:
+            logger.warning("Portal worker stage=collector code=timeout kind=timeout")
             raise PortalFailure("timeout") from None
         finally:
             if process.returncode is None:

@@ -79,6 +79,7 @@ def load_current(root: Path = DEFAULT_RAG_ROOT) -> PortableRAGData:
         data._manifest = manifest
         data._identity = {"release_id": current["release_id"], "release_sha256": current["release_sha256"],
                           "format": "portable-2.0", "source_state": current["state"]}
+        release_identity = dict(data._identity)
         canonical = payloads["evidence/canonical_f2.json"]
         records = {r["record_id"]: r for r in _rows(payloads, "f2_records.jsonl")}
         programs = {r["program_id"]: r for r in _rows(payloads, "programs.jsonl")}
@@ -102,7 +103,7 @@ def load_current(root: Path = DEFAULT_RAG_ROOT) -> PortableRAGData:
         # Reuse the structured table joins, not F2 text chunks, for exact lookups.
         first_citation = next(iter(records.values()))["citation"]
         comparison = {"source": {"url": first_citation["url"], "git_blob_sha": first_citation["source_git_blob"]},
-                      "release_identity": data.release_identity}
+                      "release_identity": {**release_identity}}
         data._courses = data._load_f2({"f2/hus_source.json": canonical,
                                       "f2/source_comparison.json": json.dumps(comparison).encode()})
         for key, course in tuple(data._courses.items()):
@@ -115,12 +116,12 @@ def load_current(root: Path = DEFAULT_RAG_ROOT) -> PortableRAGData:
                 has_prerequisite_conflict=record["prerequisites"]["has_conflict"],
                 provenance={**course.provenance, "catalog_review": record["catalog_review"],
                             "prerequisite_review": record["prerequisites"],
-                            "portable_record": record, "release_identity": data.release_identity})
+                            "portable_record": record, "release_identity": {**release_identity}})
         sources = {s["source_id"]: s for s in _rows(payloads, "sources.jsonl")}
         data._citation_context = {"sources": sources,
                                   "recovered_pages": _rows(payloads, "evidence/recovered_text.jsonl"),
                                   "canonical_pdfs": json.loads(payloads["input_manifest.json"])["pdfs"],
-                                  "release_identity": data.release_identity}
+                                  "release_identity": {**release_identity}}
         if manifest.get('f3_detail'):
             # The v4 validator proves every inherited source/F1/F2 asset equals
             # this SHA-pinned parent. Its content-addressed binary registry is
@@ -128,13 +129,18 @@ def load_current(root: Path = DEFAULT_RAG_ROOT) -> PortableRAGData:
             parent = json.loads(payloads['evidence/f3_v2/parent_manifest.json'])
             data._citation_context['asset_release_sha256'] = parent['release_sha256']
         f3_records = {r["record_id"]: r for r in _rows(payloads, "f3_records.jsonl")}
+        chunk_file_sha = {
+            f"{fam}_chunks.jsonl": hashlib.sha256(payloads[f"{fam}_chunks.jsonl"]).hexdigest()
+            for fam in ("f1", "f3")
+            if f"{fam}_chunks.jsonl" in payloads
+        }
         chunks = {"f1": [], "f3": []}
         for chunk in _rows(payloads, "chunks.jsonl"):
             family = chunk["family"].lower()
             if family not in chunks:
                 continue  # F2 stays structured; no duplicate semantic/text import.
             scope, citation = chunk["scope"], chunk["citation"]
-            meta = {**deepcopy(chunk), "portable_chunk": deepcopy(chunk), **data.release_identity,
+            meta = {**deepcopy(chunk), "portable_chunk": deepcopy(chunk), **release_identity,
                     "major": scope["major"], "program_variant": scope["program_variant"],
                     "source_url": citation["url"], "academic_verified": False}
             meta.pop("text", None)
@@ -168,7 +174,7 @@ def load_current(root: Path = DEFAULT_RAG_ROOT) -> PortableRAGData:
             name = f"{family}_chunks.jsonl"
             chunks[family].append(RAGChunk(family, chunk["chunk_id"], chunk["text"], scope["major"], version,
                                            meta, current["release_path"] + "/" + name,
-                                           hashlib.sha256(payloads[name]).hexdigest()))
+                                           chunk_file_sha[name]))
         data._chunks = {kind: tuple(values) for kind, values in chunks.items()}
         return data
     except RAGDataError:

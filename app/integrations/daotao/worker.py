@@ -123,6 +123,8 @@ def collect(credentials):
     except Exception:
         code, kind = "portal_unavailable", "unexpected_error"
     # Never include exception messages, DOM, credentials or provider responses.
+    if stage == "login":
+        stage = getattr(client, "login_stage", stage)
     return {"error": code, "stage": stage, "kind": kind}
 
 

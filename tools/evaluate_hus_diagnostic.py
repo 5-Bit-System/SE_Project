@@ -117,7 +117,7 @@ def artifact_hashes():
     if not release.is_relative_to(data_root.resolve()):
         raise ValueError("Selected release escapes data root")
     paths = set((ROOT / "app/hus").rglob("*.py"))
-    paths.update((ROOT / "app/static").glob("hus-lookup.*"))
+    paths.update((ROOT / "app/static").glob("hus-rag-demo.*"))
     paths.update(path for path in release.rglob("*") if path.is_file())
     paths.update(path for path in (ROOT / "data/hus/citation_assets").rglob("*") if path.is_file())
     paths.update(ROOT / name for name in ["app/schemas/hus.py", "app/services/hus_service.py",
@@ -153,16 +153,12 @@ def run_evaluation(pack: Path, out: Path):
     parent_manifest = json.loads((parent / "manifest.json").read_bytes())
     source_before = {path: digest(ROOT / path) for path in parent_manifest["source_inputs_sha256"]}
 
-    from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
+    from app.hus.demo import app
     from app.hus.question_routing import question_intent
-    from app.hus.router import router as hus_router
     from app.services.hus_service import get_hus_answerer
     from tools.verify_hus_e2e import EvidenceOracle
-
-    app = FastAPI()
-    app.include_router(hus_router)
 
     answerer = get_hus_answerer()
     source_release = ROOT / parent_manifest["source_release"]

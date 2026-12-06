@@ -3,9 +3,114 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from functools import lru_cache
 
 from app.hus.rag_loader import F2Course
 from app.hus.retrieval import COURSE_CODE, _tokens
+
+# Fuzzy fallback policy. A title prefix must be distinctive (>=3 tokens, or
+# >=2 when the question carries a numeral, and >=8 compact characters) so a
+# fragment like "tot nghiep" can never match "Khoa luan tot nghiep" and
+# "dai so" stays ambiguous instead of guessing.
+FUZZY_MIN_TOKENS = 3
+FUZZY_MIN_TOKENS_WITH_NUMERAL = 2
+FUZZY_MIN_COMPACT_CHARS = 8
+ROMAN_NUMERALS = {"i": "1", "ii": "2", "iii": "3", "iv": "4", "v": "5"}
+ALIAS_KEY_GUARD_HINT = "an alias in another major must not become a fuzzy guess"
+# "về phân tích và thiết kế" describes a careers topic; the same words are also
+# the head of a course title, so a preposition before the prefix means the text
+# introduces a subject rather than naming a course.
+TOPIC_PREPOSITIONS = frozenset(("ve", "cua", "trong", "theo", "bang", "boi", "den", "tu", "gom"))
+
+
+@lru_cache(maxsize=4096)
+def _title_tokens(name: str) -> tuple[str, ...]:
+    """Cache accent-folded course-title tokens; titles repeat across requests."""
+    return _tokens(name)
+
+
+def _numerals(tokens: tuple[str, ...]) -> frozenset[str]:
+    found = {
+        token for token in tokens
+        if (token.isdigit() and 1 <= len(token) <= 2 and int(token) > 0 and token == str(int(token)))
+        or token in ROMAN_NUMERALS
+        or token in ROMAN_NUMERALS.values()
+    }
+    return frozenset(ROMAN_NUMERALS.get(token, token) for token in found)
+
+
+def _compact_length(phrase: str) -> int:
+    return len(phrase.replace(" ", ""))
+
+
+def _foreign_major_alias(remaining: str, active_major_aliases: dict[str, tuple[str, ...]]) -> bool:
+    """True when leftover text names a major that is not in scope.
+
+    Purpose: ALIAS_KEY_GUARD_HINT — an alias in another major must not become a
+    fuzzy guess. Active major aliases are consumed above with empty code sets,
+    so only aliases of inactive majors can survive into `remaining`.
+    """
+    for major, names in DEFAULT_MAJOR_ALIASES.items():
+        if major in active_major_aliases:
+            continue
+        for alias in names:
+            norm_alias = " ".join(_tokens(alias))
+            if norm_alias and f" {norm_alias} " in remaining:
+                return True
+    return False
+
+
+def _prefix_candidates(remaining: str, scoped_courses: tuple[F2Course, ...]) -> set[str]:
+    """Return every scoped course whose distinctive title prefix occurs verbatim.
+
+    Only a leading prefix of the real title qualifies, so a mid-title fragment
+    cannot borrow an unrelated course. Numerals are scoped to each candidate
+    prefix (or the token immediately following it), so unrelated numerals
+    elsewhere in the question neither lower the token threshold nor reject
+    non-numbered courses; ambiguous prefixes return all candidates.
+    """
+    matched: set[str] = set()
+    for course in scoped_courses:
+        tokens = _title_tokens(course.course["course_name"])
+        if len(tokens) < FUZZY_MIN_TOKENS_WITH_NUMERAL:
+            continue
+        title_numerals = _numerals(tokens)
+        seen_positions: set[int] = set()
+        found_course = False
+        for size in range(len(tokens), FUZZY_MIN_TOKENS_WITH_NUMERAL - 1, -1):
+            phrase = " ".join(tokens[:size])
+            if _compact_length(phrase) < FUZZY_MIN_COMPACT_CHARS:
+                continue
+            needle = f" {phrase} "
+            phrase_numerals = _numerals(tokens[:size])
+            start = 0
+            while True:
+                position = remaining.find(needle, start)
+                if position < 0:
+                    break
+                start = position + 1
+                if position in seen_positions:
+                    continue
+                seen_positions.add(position)
+                # "về phân tích và thiết kế" introduces a topic, not a course title.
+                lead = remaining[:position].rsplit(" ", 1)[-1]
+                if lead in TOPIC_PREPOSITIONS:
+                    continue
+                after = remaining[position + len(needle):].lstrip(" ")
+                next_token = after.split(" ", 1)[0] if after else ""
+                local_numerals = phrase_numerals | (_numerals((next_token,)) if next_token else frozenset())
+                min_tokens = FUZZY_MIN_TOKENS_WITH_NUMERAL if local_numerals else FUZZY_MIN_TOKENS
+                if size < min_tokens:
+                    continue
+                if local_numerals and title_numerals != local_numerals:
+                    continue
+                matched.add(course.course_code)
+                found_course = True
+                break
+            if found_course:
+                break
+    return matched
+
 
 DEFAULT_MAJOR_ALIASES: dict[str, tuple[str, ...]] = {
     "mathematics": ("toan hoc", "toanhoc", "nganh toan", "mathematics"),
@@ -186,8 +291,9 @@ def _match_scoped_phrases(
     *,
     major_aliases: dict[str, tuple[str, ...]] | None = None,
     field_terms: dict[str, tuple[str, ...]] | None = None,
-) -> tuple[set[str], set[str], set[str]]:
-    """Consume longest phrases first and return (matched_codes, alias_tokens_used, name_matched_codes)."""
+) -> tuple[set[str], set[str], set[str], set[str]]:
+    """Consume longest phrases first and return
+    (matched_codes, alias_tokens_used, name_matched_codes, fuzzy_codes)."""
     from app.hus.question_routing import COURSE_FIELD_TERMS, CREDIT_TERMS, requested_text
 
     active_major_aliases = DEFAULT_MAJOR_ALIASES if major_aliases is None else major_aliases
@@ -246,7 +352,34 @@ def _match_scoped_phrases(
                     alias_tokens_used.update(_tokens(phrase))
             remaining = remaining.replace(f" {phrase} ", " ")
 
-    return matched_codes, alias_tokens_used, name_matched_codes
+    # Fuzzy fallback: only on text left over after every exact name, alias,
+    # major and field phrase was consumed. Never guess across majors.
+    if _foreign_major_alias(remaining, active_major_aliases):
+        fuzzy_codes: set[str] = set()
+    else:
+        fuzzy_codes = _prefix_candidates(remaining, scoped_courses) - matched_codes
+
+    return matched_codes, alias_tokens_used, name_matched_codes, fuzzy_codes
+
+
+def match_scoped_courses_detailed(
+    question: str,
+    courses: Iterable[F2Course],
+    *,
+    major_aliases: dict[str, tuple[str, ...]] | None = None,
+    field_terms: dict[str, tuple[str, ...]] | None = None,
+) -> tuple[set[str], set[str], set[str]]:
+    """Return `(all_matched_codes, alias_tokens_used, fuzzy_codes)` in a single pass."""
+    scoped_courses = tuple(courses)
+    if not scoped_courses:
+        return set(), set(), set()
+    matched_codes, alias_tokens_used, _, fuzzy_codes = _match_scoped_phrases(
+        question,
+        scoped_courses,
+        major_aliases=major_aliases,
+        field_terms=field_terms,
+    )
+    return matched_codes | fuzzy_codes, alias_tokens_used, fuzzy_codes
 
 
 def match_scoped_courses(
@@ -262,16 +395,33 @@ def match_scoped_courses(
     only courses present in `courses` and `alias_tokens_used` contains the
     normalized tokens of matched aliases.
     """
+    codes, alias_tokens_used, _ = match_scoped_courses_detailed(
+        question,
+        courses,
+        major_aliases=major_aliases,
+        field_terms=field_terms,
+    )
+    return codes, alias_tokens_used
+
+
+def match_fuzzy_courses(
+    question: str,
+    courses: Iterable[F2Course],
+    *,
+    major_aliases: dict[str, tuple[str, ...]] | None = None,
+    field_terms: dict[str, tuple[str, ...]] | None = None,
+) -> set[str]:
+    """Return only the title-prefix (fuzzy) matches, excluding exact/alias ones."""
     scoped_courses = tuple(courses)
     if not scoped_courses:
-        return set(), set()
-    matched_codes, alias_tokens_used, _ = _match_scoped_phrases(
+        return set()
+    _, _, _, fuzzy_codes = _match_scoped_phrases(
         question,
         scoped_courses,
         major_aliases=major_aliases,
         field_terms=field_terms,
     )
-    return matched_codes, alias_tokens_used
+    return fuzzy_codes
 
 
 def resolve_course_details(
@@ -292,21 +442,23 @@ def resolve_course_details(
         for token in _tokens(text)
         if COURSE_CODE.fullmatch(token) and token.upper() in course_by_code
     }
-    matched_codes, _, name_matched_codes = _match_scoped_phrases(
+    matched_codes, _, name_matched_codes, fuzzy_codes = _match_scoped_phrases(
         question,
         scoped_courses,
         major_aliases=kwargs.get("major_aliases"),
         field_terms=kwargs.get("field_terms"),
     )
-    all_codes = sorted(explicit_codes | matched_codes)
+    all_codes = sorted(explicit_codes | matched_codes | fuzzy_codes)
     details: list[dict[str, str]] = []
     for code in all_codes:
         if code in explicit_codes:
             match_type = "code"
         elif code in name_matched_codes:
             match_type = "name"
-        else:
+        elif code in matched_codes:
             match_type = "alias"
+        else:
+            match_type = "fuzzy"
         details.append(
             {
                 "course_code": code,

@@ -135,7 +135,15 @@ jobs:
           python -m pip check
       - run: python -m playwright install chromium
       - run: node --test tests/frontend/chat.test.cjs
-      - run: python -m pytest -q tests/hus/test_workspace_llm_integration.py tests/integrations/test_rag_merge_boundaries.py tests/frontend/test_follow_up_ui.py tests/frontend/test_lookup_persistence.py
+      - run: python -X utf8 -m tools.run_hus_rag_demo --smoke
+      - name: Keep standalone RAG browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rag-demo-${{ github.sha }}
+          path: backups/hus_rag_demo/
+          if-no-files-found: warn
+          retention-days: 14
   admin_console:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

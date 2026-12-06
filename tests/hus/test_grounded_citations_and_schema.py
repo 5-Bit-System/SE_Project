@@ -6,15 +6,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.hus.chat import HUSChatReply, basic_reply, chat
+from app.hus.chat import HUSChatReply, basic_reply
+from app.hus.chat import workspace_chat as chat
 from app.hus.llm_answerer import generate_grounded_answer
 from app.schemas.hus import HUSCitation, HUSQuestion
-from app.services.hus_service import get_hus_answerer
+from app.services.hus_service import get_hus_answerer, workspace_answerer
 
 
 @pytest.fixture(scope="module")
 def answerer():
-    return get_hus_answerer()
+    return workspace_answerer(get_hus_answerer())
 
 
 def test_hus_chat_reply_schema_defaults_and_validation():
@@ -63,8 +64,7 @@ def test_chat_sets_extractive_mode_when_llm_disabled(answerer, monkeypatch):
     assert res.hus_answer is not None
     assert res.hus_answer.status == "answered"
     assert res.reply == res.hus_answer.reply
-    assert res.generation_mode == "extractive"
-    assert set(res.model_dump()) == {"mode", "reply", "hus_answer", "generation_mode"}
+    assert set(res.model_dump()) == {"mode", "reply", "hus_answer"}
 
 
 def test_generate_grounded_answer_prompt_and_citations_sync(answerer, monkeypatch):
@@ -143,5 +143,4 @@ def test_chat_syncs_citations_from_llm(answerer, monkeypatch):
     assert res.reply == mock_llm_text
     assert res.hus_answer is not None
     assert res.hus_answer.citations == answerer.answer(req).citations
-    assert res.generation_mode == "grounded_llm"
-    assert set(res.model_dump()) == {"mode", "reply", "hus_answer", "generation_mode"}
+    assert set(res.model_dump()) == {"mode", "reply", "hus_answer"}

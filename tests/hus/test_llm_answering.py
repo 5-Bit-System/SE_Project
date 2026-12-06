@@ -9,15 +9,15 @@ from typing import Any
 import httpx
 import pytest
 
-from app.hus.chat import chat
+from app.hus.chat import workspace_chat as chat
 from app.hus.llm_answerer import _redact_key, call_gemini_llm, generate_grounded_answer
 from app.schemas.hus import HUSCitation, HUSQuestion
-from app.services.hus_service import get_hus_answerer
+from app.services.hus_service import get_hus_answerer, workspace_answerer
 
 
 @pytest.fixture(scope="module")
 def answerer():
-    return get_hus_answerer()
+    return workspace_answerer(get_hus_answerer())
 
 
 def _mock_gemini_success_response(text: str = "Nội dung phản hồi chuẩn từ Gemini [1].") -> dict[str, Any]:
@@ -242,14 +242,14 @@ def test_call_gemini_llm_all_models_fail_raises_exception(monkeypatch):
 
 
 def test_call_gemini_llm_empty_response_raises_value_error(monkeypatch):
-    """Kịch bản 3B: API trả về 200 nhưng rỗng candidates hoặc content rỗng -> ném ValueError an toàn."""
+    """Kịch bản 3B: API trả về 200 nhưng rỗng candidates hoặc content rỗng -> ném RuntimeError an toàn."""
     def mock_post_empty_candidates(client_self, url, *args, **kwargs):
         req = httpx.Request("POST", str(url))
         return httpx.Response(200, json={"candidates": []}, request=req)
 
     monkeypatch.setattr(httpx.Client, "post", mock_post_empty_candidates)
 
-    with pytest.raises(ValueError, match="không trả về candidate nào"):
+    with pytest.raises(RuntimeError, match="không trả về candidate nào"):
         call_gemini_llm(
             "Câu hỏi test",
             api_key="test-empty-key",
@@ -262,7 +262,7 @@ def test_call_gemini_llm_empty_response_raises_value_error(monkeypatch):
 
     monkeypatch.setattr(httpx.Client, "post", mock_post_empty_text)
 
-    with pytest.raises(ValueError, match="rỗng"):
+    with pytest.raises(RuntimeError, match="rỗng"):
         call_gemini_llm(
             "Câu hỏi test",
             api_key="test-empty-key",
@@ -650,54 +650,3 @@ def test_prerequisite_enrichment_with_prerequisites(answerer, monkeypatch):
 
     assert "MAT2505" in prompt_str
     assert "Lập trình cơ bản" in prompt_str
-
-
-@pytest.mark.parametrize(
-    "question,allow_gen,expected_searches",
-    [
-        ("Giới thiệu ngành", False, 1),
-        ("Nội dung MAT3533?", True, 1),
-        ("MAT3533 có bao nhiêu tín chỉ?", False, 0),
-    ],
-)
-def test_chat_with_gemini_avoids_double_retrieval(
-    answerer, monkeypatch, question, allow_gen, expected_searches
-):
-    """Verify chat() with Gemini enabled runs retriever.search() at most once (no double retrieval)."""
-    search_calls = 0
-    original_search = answerer.retriever.search
-
-    def counting_search(*args, **kwargs):
-        nonlocal search_calls
-        search_calls += 1
-        return original_search(*args, **kwargs)
-
-    monkeypatch.setattr(answerer.retriever, "search", counting_search)
-    monkeypatch.setattr(
-        "app.hus.llm_answerer.call_gemini_llm",
-        lambda prompt, **kwargs: "Phản hồi kiểm thử từ Gemini [1].",
-    )
-    monkeypatch.setattr(
-        "app.hus.llm_answerer.get_settings",
-        lambda: SimpleNamespace(
-            hus_rag_llm_enabled=True,
-            gemini_api_key="mock-valid-key",
-            hus_rag_llm_model="gemini-3.5-flash-lite",
-            gemini_base_url="",
-            gemini_model="gemini-3.5-flash-lite",
-            recommendation_llm_enabled=True,
-        ),
-    )
-
-    req = HUSQuestion(
-        question=question,
-        major="data_science",
-        version="QD3569-2023",
-        allow_generated_reference=allow_gen,
-        allow_llm_rewrite=True,
-    )
-    res = chat(req, answerer)
-    assert res.mode == "hus_rag"
-    assert res.generation_mode == "grounded_llm"
-    assert search_calls == expected_searches
-

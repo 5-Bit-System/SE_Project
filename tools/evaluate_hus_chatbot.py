@@ -19,8 +19,92 @@ from tools.evaluate_hus_diagnostic import (
     observe_route,
 )
 from tools.evaluate_hus_rag import TracedRetriever, capture_response, digest, write_json, write_rows
+from tools.hus_chatbot_source_audit import SourceAuditor
 from tools.hus_rag_metrics_v2 import SCHEMA, digest_json, evaluate
 from tools.validate_hus_holdout import ROOT, rows
+
+
+class ChatbotSourceAuditor(SourceAuditor):
+    """Audit F2 program citations against verified decision PDFs and MIM faculty pages."""
+
+    def program_contract(self, observation, target):
+        from tools.verify_hus_e2e import _EXPECTED_MIM_PUBLICATIONS
+
+        answer, request = observation['response']['hus_answer'], observation['request']
+        assert observation['http_status'] == 200 and answer['status'] == 'answered'
+        assert answer['release_id'] == self.oracle.current['release_id']
+        assert answer['release_sha256'] == self.oracle.current['release_sha256']
+        assert answer['generated_reference_allowed'] == request.get('allow_generated_reference', False)
+        assert answer['dataset'] == 'f2' and answer['major'] == request['major'] and answer['version'] == request['version']
+        program = next(p for p in self.programs if p['major'] == request['major']
+                       and p['scope']['curriculum_version'] == request['version'])
+        scope, facts = program['scope'], answer['facts']
+        assert facts['scope'] == scope and facts['program_id'] == program['program_id']
+        assert request.get('program_variant') in {None, scope['program_variant']}
+        field = target['expected_field']
+        if field == 'program_credits':
+            selected = [program]
+            value = {'credits_required': program['credits_required']}
+        else:
+            selected = [g for g in self.groups if g['program_id'] == program['program_id']]
+            if field == 'group_rules':
+                selected = [g for g in selected if g['group_key'] == facts['value']['group_key']]
+            assert selected
+            values = [{k: row[k] for k in ('group_key', 'group_title', 'source_heading', 'group_note',
+                                          'min_credits_if_selected', 'offered_credits')} for row in selected]
+            value = values[0] if field == 'group_rules' else values
+        assert facts['value'] == value and facts['field'] == field
+        assert facts['review_status'] == program['catalog_review']['status']
+        assert facts['catalog_review'] == program['catalog_review']
+        assert len(answer['citations']) == len(selected)
+        assert [c['citation_id'] for c in answer['citations']] == [str(i + 1) for i in range(len(selected))]
+        note = program.get('source_note') or ''
+        manifests = [m for m in self.source.get('metadata_source_manifest', ())
+                     if note.endswith(f": {m['source_ref']}")]
+        expected_sha = manifests[0]['sha256'] if len(manifests) == 1 else None
+        for citation, record in zip(answer['citations'], selected, strict=True):
+            source = record['citation']
+            assert f"[{citation['citation_id']}]" in answer['reply']
+            assert citation['dataset'] == 'f2' and citation['source_id'] == source['source_id']
+            assert citation['metadata']['release_id'] == self.oracle.current['release_id']
+            assert citation['metadata']['release_sha256'] == self.oracle.current['release_sha256']
+            assert citation['locator'] == {'evidence_path': source['evidence_path'], 'json_pointer': source['json_pointer']}
+            assert citation['metadata']['scope'] == scope
+            assert citation['metadata']['source_sha256'] == source['source_sha256']
+            assert citation['metadata']['source_git_blob'] == source['source_git_blob']
+            assert citation['review_status'] == record['catalog_review']['status']
+            assert citation['metadata']['catalog_review'] == record['catalog_review']
+            assert citation['pdf_page'] is None and not citation['pdf_pages']
+            assert citation['content_origin'] == 'structured_source_draft'
+            if expected_sha is not None:
+                entry = self.oracle.asset_registry['assets'][expected_sha]
+                assert entry['file_type'] == 'pdf'
+                assert citation['evidence_kind'] == 'pdf'
+                assert citation['document_sha256'] == expected_sha
+                assert citation['open_url'] == f'/hus/sources/{expected_sha}'
+                assert citation['availability'] == 'available'
+                assert citation['media_type'] == 'application/pdf'
+                expected_pub = _EXPECTED_MIM_PUBLICATIONS.get(expected_sha)
+                if expected_pub is not None:
+                    assert citation['source_url'] == expected_pub[0]
+                    assert citation['metadata'].get('source_page_url') == expected_pub[1]
+                else:
+                    assert citation['source_url'] is None
+                    assert citation['metadata'].get('source_page_url') is None
+            else:
+                assert citation['evidence_kind'] == 'unavailable'
+                assert citation['document_sha256'] is None and citation['open_url'] is None
+                assert citation['availability'] == 'unavailable'
+            _, _, table, index = source['json_pointer'].split('/')
+            raw = self.source['tables'][table][int(index)]
+            quote = json.loads(citation['quote'])
+            assert quote and all(raw[k] == v for k, v in quote.items()), 'Quote differs from canonical source'
+            expected_quote = ({**value, 'note': program['source_note']} if field == 'program_credits' else
+                              {k: record[k] for k in ('group_key', 'group_title', 'source_heading', 'group_note',
+                                                     'min_credits_if_selected', 'offered_credits')})
+            assert quote == expected_quote, 'Citation omits required source fields'
+        return {'field': field, 'program_id': program['program_id'], 'scope': scope, 'value': value,
+                'review_status': program['catalog_review']['status'], 'catalog_review': program['catalog_review']}
 
 
 def reserve_output(out):
@@ -158,16 +242,11 @@ def run_evaluation(pack, out):
     write_json(out / 'inputs.json', bundle)
     write_json(out / 'input_snapshot.json', before)
     # Imports and all requests are confined to the collection command.
-    from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
+    from app.hus.demo import app
     from app.hus.question_routing import question_intent
-    from app.hus.router import router as hus_router
     from app.services.hus_service import get_hus_answerer
-    from tools.hus_chatbot_source_audit import SourceAuditor
-
-    app = FastAPI()
-    app.include_router(hus_router)
 
     start = perf_counter_ns()
     answerer = get_hus_answerer()
@@ -196,7 +275,7 @@ def run_evaluation(pack, out):
 
             observations = collect_run(bundle['questions'], out, execute)
             # No targets reach execute; all predictions are on disk before audit.
-            auditor = SourceAuditor()
+            auditor = ChatbotSourceAuditor()
             by_id = {e['evidence_id']: e for e in bundle['evidence']}
             audits = [auditor.audit(o, g, by_id, client) for o, g in zip(observations, bundle['gold'], strict=True)]
     finally:
