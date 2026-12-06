@@ -339,31 +339,98 @@
       });
     }
   });
+  const sceneParts = {
+    'tab-dashboard': '.dashboard-heading, .analytics-topbar, .analytics-kpis > *, .analytics-grid > section',
+    'portal-dialog': '.portal-top, .profile-identity-strip, .profile-facts, .profile-login-layout, .profile-transcript-heading, .portal-table-scroll',
+    'tab-gpa': '.gpa-heading, .gpa-gates, #gpa-form, .gpa-results',
+    'tab-rules': '.course-mode-controls, .course-status-heading, .reference-heading, .course-status-toolbar, .course-status-column, .reference-selectors, .reference-plan',
+    'tab-recommend': '.rec-question, .rec-results-heading, .rec-roadmap, .rec-existing-tools',
+    'tab-lookup': '.lookup-topbar, .lookup-workspace',
+  };
   let lastPanel, bookSettling = false, transitionRevision = 0;
+  let sharedSource, sharedFade;
+  const sharedMark = '[data-motion-shared="gpa"]';
+  document.addEventListener('workspace:before-navigate', event => {
+    sharedSource = null;
+    const from = document.documentElement.dataset.view;
+    if (reduced.matches || document.hidden || ![from, event.detail].includes('tab-gpa')) return;
+    if (![from, event.detail].includes('tab-dashboard')) return;
+    const glyph = document.getElementById(from)?.querySelector(sharedMark);
+    const box = glyph?.getBoundingClientRect();
+    if (box?.width && box.bottom > 0 && box.top < innerHeight) sharedSource = {box, clone: glyph.cloneNode(true)};
+  });
+  function moveGpaMark(panel) {
+    const source = sharedSource;
+    sharedSource = null;
+    if (!source || reduced.matches || document.hidden) return null;
+    const destination = panel.querySelector(sharedMark);
+    const box = destination?.getBoundingClientRect();
+    if (!box?.width || box.bottom < 0 || box.top > innerHeight) return null;
+    const {box: start, clone} = source;
+    clone.removeAttribute('data-motion-shared');
+    clone.classList.add('gpa-motion-ghost');
+    Object.assign(clone.style, {left: `${start.left}px`, top: `${start.top}px`, width: `${start.width}px`, height: `${start.height}px`});
+    document.body.append(clone);
+    const timing = {duration: compact.matches ? 270 : 420};
+    const transform = `translate(${box.left - start.left}px, ${box.top - start.top}px) scale(${box.width / start.width})`;
+    const flight = animate(clone, [{transform: 'none', opacity: 1}, {transform, opacity: 1, offset: .75}, {transform, opacity: 0}], timing);
+    keepTransient(clone, flight);
+    sharedFade = animate(destination, [{opacity: 0}, {opacity: 0, offset: .75}, {opacity: 1}], timing);
+    return flight;
+  }
+  let sceneAnimations = [];
+  const scrollReveals = new IntersectionObserver(entries => {
+    for (const {target, isIntersecting} of entries) {
+      if (!isIntersecting || !target.closest('.tab-panel.active')) continue;
+      scrollReveals.unobserve(target);
+      const entrance = reveal(target, 'lift');
+      if (entrance) sceneAnimations.push(entrance);
+    }
+  }, {threshold: .05});
   function navigate(id, initial = false) {
     moveIndicator();
     if (id === lastPanel && !initial) return;
+    sceneAnimations.forEach(animation => animation.cancel());
+    numberAnimations.forEach(stop => stop());
+    scrollReveals.disconnect();
+    sharedFade?.cancel();
     clearTransientFeedback(); positionBook();
     lastPanel = id;
     const panel = document.getElementById(id);
     if (!panel) return;
     bookSettling = true;
-    const revision = ++transitionRevision, transitions = [];
-    if (initial) {
+    const revision = ++transitionRevision;
+    const flight = moveGpaMark(panel);
+    const parts = [...panel.querySelectorAll(sceneParts[id] || ':scope > header')];
+    sceneAnimations = [];
+    if (initial && id === 'tab-dashboard') {
       const targets = panel.querySelectorAll('.dashboard-heading, .analytics-toolbar, .analytics-grid > section, .portal-top, .profile-login-layout, .course-mode-controls, .course-status-heading, .reference-heading, .academic-readiness');
       [...targets].filter(node => node.getClientRects().length && node.offsetHeight).slice(0, 5).forEach((node, index) => {
         const entrance = animate(node, [{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}],
           {duration: 420, delay: index * 60, fill: 'backwards'});
-        if (entrance) transitions.push(entrance.finished);
+        if (entrance) sceneAnimations.push(entrance);
       });
+    } else if (!initial) {
+      const entrance = animate(panel, [{opacity: .35, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 220});
+      if (entrance) sceneAnimations.push(entrance);
     } else {
-      const entrance = animate(panel, [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 220});
-      if (entrance) transitions.push(entrance.finished);
+      sceneAnimations = revealGroup(parts.filter(node => !flight || !node.querySelector(sharedMark)), id === 'tab-lookup' ? 'pop' : 'lift');
+      if (!sceneAnimations.length && !flight) {
+        const entrance = reveal(panel);
+        if (entrance) sceneAnimations.push(entrance);
+      }
     }
-    Promise.allSettled(transitions).then(() => {
+    if (!reduced.matches) parts.forEach(node => {
+      if (node.getClientRects().length && node.getBoundingClientRect().top >= innerHeight) scrollReveals.observe(node);
+    });
+    if (flight) sceneAnimations.push(flight);
+    Promise.allSettled(sceneAnimations.map(animation => animation.finished)).then(() => {
       if (revision === transitionRevision) { bookSettling = false; positionBook(); }
     });
+    if (id === 'tab-dashboard') chartRevisions.clear();
     animateCharts();
+    if (id === 'tab-dashboard') animateDashboard(true);
+    if (id === 'portal-dialog') ['portal-earned-credits', 'portal-gpa4'].forEach(key => rollNumber(document.getElementById(key)));
   }
   document.addEventListener('workspace:navigate', event => navigate(event.detail));
   const initialize = () => {
@@ -381,6 +448,7 @@
     if (identity) initialize();
     else {
       lastPanel = null; clearTransientFeedback();
+      scrollReveals.disconnect();
       if (book) { book.dataset.visible = 'false'; book.dataset.paused = 'true'; }
     }
   });

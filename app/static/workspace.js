@@ -51,6 +51,9 @@
     if (target === 'tab-transcript') target = 'portal-dialog';
     if (target === 'gpa-planner') target = 'tab-gpa';
     const selected = buttons.find(button => button.dataset.tab === target) || buttons[0];
+    if (selected.dataset.tab !== document.documentElement.dataset.view) {
+      document.dispatchEvent(new CustomEvent('workspace:before-navigate', {detail: selected.dataset.tab}));
+    }
     buttons.forEach(button => {
       const active = button === selected;
       button.classList.toggle('active', active); button.setAttribute('aria-selected', String(active));
