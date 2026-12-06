@@ -63,6 +63,18 @@
 @keyframes prerequisite-pulse { to { box-shadow: inset 3px 0 var(--accent-purple), inset 0 0 0 2px var(--accent-amber); } }
 .list-exit-ghost { position: fixed; z-index: 7; margin: 0; overflow: hidden; pointer-events: none; background: var(--bg-surface); }
 
+.rec-step-dot { position: relative; }
+#recommendation-workspace .rec-step-dot::after { background: var(--border-subtle); transform: none; }
+.rec-step-fill { position: absolute; top: 6px; inset-inline: 0; height: 3px; border-radius: 2px; background: transparent; transform-origin: left; }
+.rec-step-dot.is-done .rec-step-fill { background: var(--rec-mint); }
+.rec-step-dot.is-current .rec-step-fill { background: var(--accent-primary); height: 4px; }
+.rec-choice:is(:hover, :focus-visible) { transform: translateY(-3px); border-color: color-mix(in srgb, var(--accent-primary) 64%, var(--border-subtle)); }
+.rec-choice-icon, .rec-choice > svg:last-child { transition: transform 220ms var(--motion-ease); }
+.rec-choice:is(:hover, :focus-visible) .rec-choice-icon { transform: scale(1.1); }
+.rec-choice:is(:hover, :focus-visible) > svg:last-child { transform: translateX(4px); }
+.rec-milestone-next:not(.has-courses) { border-left-style: dashed; }
+.rec-milestone-next.has-courses { border-left-style: solid; border-left-color: var(--accent-primary); transform-origin: top; }
+
 @media (prefers-reduced-motion: reduce) {
   :is(.dashboard-actions .portal-button, .chart-point, .chart-point-halo, #portal-table td, .gpa-preset-ring, .gpa-gate-chip,
       .gpa-results, .gpa-warning, .rec-choice-icon, .rec-choice > svg:last-child,
