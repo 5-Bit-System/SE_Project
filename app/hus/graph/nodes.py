@@ -92,6 +92,39 @@ _GREETING_RE = re.compile(
     r"(?:xin )?chao(?: ban)? chuc (?:ban )?(?:mot )?ngay (?:tot lanh|vui ve)"
 )
 _QD_RE = re.compile(r"\b(?:qd\s*|quyet dinh\s+)(\d{3,6})\s+(\d{4})\b")
+_CIT_INDEX_RE = re.compile(r"\[(\d+)\]")
+
+
+def _validate_generated_reply(
+    text: str,
+    *,
+    citations: list[HUSCitation],
+    structured_facts: dict[str, Any],
+    field: str | None,
+) -> str | None:
+    """Return failure reason if generated text invents out-of-range [N] citations or corrupts core F2 numbers."""
+    max_cit = len(citations)
+    for raw_idx in _CIT_INDEX_RE.findall(text):
+        idx = int(raw_idx)
+        if idx < 1 or idx > max_cit:
+            return f"out_of_range_citation:{idx}>{max_cit}"
+
+    course = structured_facts.get("course") if isinstance(structured_facts, dict) else None
+    if isinstance(course, dict):
+        code = str(course.get("course_code") or "").strip()
+        if code and code.casefold() not in text.casefold():
+            return f"missing_course_code:{code}"
+        credits = course.get("credits")
+        if field in {"credits", "course_info"} and credits is not None:
+            if not re.search(rf"(?<!\d){int(credits)}(?!\d)", text):
+                return f"missing_or_altered_credits:{credits}"
+
+    program = structured_facts.get("program") if isinstance(structured_facts, dict) else None
+    if isinstance(program, dict) and field == "program_credits":
+        total = program.get("total_credits")
+        if total is not None and not re.search(rf"(?<!\d){int(total)}(?!\d)", text):
+            return f"missing_or_altered_total_credits:{total}"
+    return None
 
 
 def basic_reply(question: str) -> str | None:
@@ -961,6 +994,14 @@ class HUSGraphNodes:
             text = _extract_message_text(ai_msg)
             if not text:
                 raise ValueError("Empty LLM response")
+            post_err = _validate_generated_reply(
+                text,
+                citations=citations,
+                structured_facts=state.get("structured_facts") or {},
+                field=state.get("field"),
+            )
+            if post_err:
+                raise ValueError(f"post_check_failed:{post_err}")
             return {
                 "status": "answered",
                 "reply": text,

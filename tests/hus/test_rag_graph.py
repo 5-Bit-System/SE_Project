@@ -272,3 +272,34 @@ def test_retrieve_hybrid_bundle_uses_zero_chat_llm_calls(rag_data: HUSRAGData, r
     assert bundle.resolved_course_code == "MAT3507"
     assert bundle.structured_data["course"]["credits"] == 4
     assert len(bundle.top_k_chunks) >= 1
+
+
+def test_post_generation_guard_rejects_fabricated_citations_and_altered_f2_numbers(
+    rag_data: HUSRAGData, resolver: CitationResolver
+):
+    llm = _ScriptedLLM(
+        routes=[
+            RouteDecision(route="f2", field="course_info", course_code="MAT3507", standalone_query="Thông tin MAT3507"),
+            RouteDecision(route="f2", field="course_info", course_code="MAT3507", standalone_query="Thông tin MAT3507"),
+            RouteDecision(route="f2", field="course_info", course_code="MAT3507", standalone_query="Thông tin MAT3507"),
+        ],
+        replies=[
+            "MAT3507 có 4 tín chỉ [9].",  # fabricated citation [9] > len(citations)
+            "MAT3507 có 9 tín chỉ [1].",  # altered F2 credits (4 -> 9)
+            "MAT3507 (Cơ sở dữ liệu) có 4 tín chỉ [1].",  # valid
+        ],
+    )
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=llm), checkpointer=MemorySaver())
+    req = HUSQuestion(question="Cho mình thông tin về học phần MAT3507?", major="computer_science", version="QD3568-2023")
+
+    r_bad_cit = invoke_chat(graph, req, account_id="acc-post-1")
+    assert r_bad_cit.generation_mode == "extractive"
+    assert "4 tín chỉ" in r_bad_cit.reply and "[9]" not in r_bad_cit.reply
+
+    r_bad_num = invoke_chat(graph, req, account_id="acc-post-2")
+    assert r_bad_num.generation_mode == "extractive"
+    assert "4 tín chỉ" in r_bad_num.reply
+
+    r_ok = invoke_chat(graph, req, account_id="acc-post-3")
+    assert r_ok.generation_mode == "grounded_llm"
+    assert "4 tín chỉ" in r_ok.reply
