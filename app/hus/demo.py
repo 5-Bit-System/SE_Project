@@ -7,28 +7,24 @@ from __future__ import annotations
 
 import asyncio
 import os
-import re
 import uuid
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import MemorySaver
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import Settings
 from app.hus.diagnostics import log_block
 from app.hus.graph.llm import LLMUnavailableError
-from app.hus.graph.schemas import GradeDecision, RewrittenQuery, RouteDecision
 from app.hus.question_catalog import question_catalog
 from app.hus.rag_loader import HUSRAGData, RAGDataError
 from app.hus.router import LABELS
 from app.hus.source_response import source_response
-from app.hus.text_utils import extract_course_codes, extract_group_keys, tokens
+from app.hus.text_utils import extract_course_codes, tokens
 from app.schemas.hus import HUSAnswer, HUSChatReply, HUSMajor, HUSQuestion
 from app.services.hus_service import HUSRAGRuntime, build_hus_runtime
 
@@ -47,84 +43,6 @@ class DemoCourseContext(BaseModel):
 
 class DemoQuestion(HUSQuestion):
     course_context: DemoCourseContext | None = None
-
-
-class _OfflineDemoChatModel:
-    """Deterministic offline model double used only when demo runs with LLM disabled/no API key."""
-
-    def with_structured_output(self, schema: type[Any]) -> RunnableLambda:
-        def _call(prompt_value: Any) -> Any:
-            text = prompt_value.to_string() if hasattr(prompt_value, "to_string") else str(prompt_value)
-            if schema is GradeDecision:
-                return GradeDecision(relevant_indices=[1, 2], sufficient=True, reason="offline_demo")
-            if schema is RewrittenQuery:
-                return RewrittenQuery(rewritten_query="HUS chương trình đào tạo")
-            if schema is RouteDecision:
-                m = re.search(r"Câu hỏi hiện tại:\s*(.+)$", text, flags=re.DOTALL)
-                q = (m.group(1).strip() if m else text).strip()
-                norm = " ".join(tokens(q))
-                codes = extract_course_codes(q)
-                code = next(iter(codes), None)
-                if not code:
-                    det = re.search(r"Mã môn đã nhận diện sẵn từ câu hỏi:\s*([A-Z]{3}\d{4}[A-Z]?)", text)
-                    if det:
-                        code = det.group(1)
-                gkey = next(iter(extract_group_keys(q)), None)
-
-                if any(
-                    p in norm
-                    for p in ("nen hoc", "thoi khoa bieu", "de tinh", "goi y mon", "hoc phi", "diem chuan")
-                ):
-                    return RouteDecision(route="out_of_scope", standalone_query=q)
-                if not code and any(p in norm for p in ("mon do", "hoc phan do", "mon nay")):
-                    return RouteDecision(
-                        route="clarify",
-                        standalone_query=q,
-                        clarification_reason="Hãy nêu rõ mã hoặc tên học phần cần hỏi.",
-                    )
-                if "phan tram" in norm or ("thi cuoi ky" in norm and "bao nhieu" in norm):
-                    return RouteDecision(route="f3", field="official_assessment", course_code=code, standalone_query=q)
-                if "goi y danh gia" in norm:
-                    return RouteDecision(route="f3", field="suggested_assessment", course_code=code, standalone_query=q)
-                if any(p in norm for p in ("noi dung", "hoc gi")):
-                    return RouteDecision(route="f3", field="content", course_code=code, standalone_query=q)
-                if "muc tieu" in norm and code:
-                    return RouteDecision(route="f3", field="objectives", course_code=code, standalone_query=q)
-                if "tien quyet" in norm or "hoc truoc" in norm:
-                    return RouteDecision(route="f2", field="prerequisites", course_code=code, standalone_query=q)
-                if ("tin chi" in norm or "may tin" in norm or "bao nhieu tin" in norm) and code:
-                    return RouteDecision(route="f2", field="credits", course_code=code, standalone_query=q)
-                if ("so tiet" in norm or "so gio" in norm) and code:
-                    return RouteDecision(route="f2", field="hours", course_code=code, standalone_query=q)
-                if gkey:
-                    return RouteDecision(route="f2", field="group_rules", group_key=gkey, standalone_query=q)
-                if any(p in norm for p in ("tong tin chi", "bao nhieu tin chi")) and not code:
-                    return RouteDecision(route="f2", field="program_credits", standalone_query=q)
-                if any(p in norm for p in ("nhom kien thuc", "cac nhom")):
-                    return RouteDecision(route="f2", field="program_groups", standalone_query=q)
-                if any(p in norm for p in ("bao nhieu mon", "dem so mon", "liet ke")):
-                    fld = "program_course_list" if "liet ke" in norm else "program_course_count"
-                    return RouteDecision(route="f2", field=fld, standalone_query=q)
-                if any(p in norm for p in ("nghe nghiep", "viec lam", "ra truong")):
-                    return RouteDecision(route="f1", field="careers", standalone_query=q)
-                if any(p in norm for p in ("gioi thieu", "tong quan")):
-                    return RouteDecision(route="f1", field="introduction", standalone_query=q)
-                if "muc tieu" in norm:
-                    return RouteDecision(route="f1", field="objectives", standalone_query=q)
-                if code:
-                    return RouteDecision(route="f2", field="course_info", course_code=code, standalone_query=q)
-                return RouteDecision(
-                    route="clarify",
-                    standalone_query=q,
-                    clarification_reason="Hãy nêu rõ ngành, khối kiến thức hoặc mã học phần cần tra cứu.",
-                )
-            raise AssertionError(f"Unexpected schema {schema}")
-
-        return RunnableLambda(_call)
-
-    def invoke(self, *_args: Any, **_kwargs: Any) -> Any:
-        # Delegate answer rendering to HUSGraphNodes' built-in verified extractive fallback.
-        raise LLMUnavailableError("offline_demo_extractive_mode")
 
 
 def _demo_llm_enabled() -> bool:
@@ -163,7 +81,7 @@ def get_demo_runtime() -> HUSRAGRuntime:
     return build_hus_runtime(
         data=data,
         settings=demo_settings,
-        chat_model=_OfflineDemoChatModel(),
+        chat_model=None,
         checkpointer=MemorySaver(),
         vector_store=None,
     )
@@ -198,7 +116,7 @@ def config():
         "majors": [{"id": major, "label": LABELS[major], "version": version} for major, version in scopes],
         **runtime.data.release_identity,
         "pipeline": "langgraph",
-        "llm_enabled": not isinstance(runtime.chat_model, _OfflineDemoChatModel),
+        "llm_enabled": runtime.chat_model is not None,
     }
 
 

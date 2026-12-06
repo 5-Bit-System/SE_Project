@@ -81,8 +81,6 @@ class HUSRAGRuntime:
         )
 
     def chat(self, request: HUSQuestion, *, account_id: str) -> HUSChatReply:
-        if self.chat_model is None:
-            raise LLMUnavailableError("Trợ lý AI HUS chưa được cấu hình khóa API.")
         return invoke_chat(
             self._graph,
             request,

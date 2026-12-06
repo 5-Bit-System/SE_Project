@@ -100,19 +100,58 @@ def test_authenticated_chat_persists_and_clears_via_checkpointer(rag_data: HUSRA
             assert client.get("/hus/chat/history", params={"major": "computer_science"}).json()["messages"] == []
 
 
-def test_hus_chat_503_when_api_key_missing_and_403_on_foreign_origin(rag_data: HUSRAGData, monkeypatch):
+def test_hus_chat_falls_back_when_api_key_missing_or_router_429_and_403_on_foreign_origin(
+    rag_data: HUSRAGData, monkeypatch
+):
     runtime_no_llm = build_hus_runtime(data=rag_data, chat_model=None, checkpointer=MemorySaver())
     app = _test_app_with_runtime(runtime_no_llm)
 
     mock_auth = MagicMock()
-    mock_auth.require_account = AsyncMock(return_value={"account_id": "acc-503", "role": "student"})
+    mock_auth.require_account = AsyncMock(return_value={"account_id": "acc-fallback", "role": "student"})
     with (
         patch.object(hus_router_mod, "get_hus_runtime", lambda: runtime_no_llm),
         patch.dict("sys.modules", {"app.auth.dependencies": mock_auth}),
     ):
         with TestClient(app) as client:
+            hi = client.post("/hus/chat", json={"question": "Xin chào", "major": "data_science"})
+            assert hi.status_code == 200 and hi.json()["mode"] == "basic_chat"
+
+            f2 = client.post("/hus/chat", json={"question": "MAT3507 mấy tín?", "major": "computer_science"})
+            assert f2.status_code == 200
+            f2_body = f2.json()
+            assert f2_body["generation_mode"] == "extractive"
+            assert f2_body["hus_answer"]["status"] == "answered"
+            assert f2_body["hus_answer"]["facts"]["value"] == 4
+            assert f2_body["hus_answer"]["citations"]
+
+            f1 = client.post("/hus/chat", json={"question": "Giới thiệu ngành", "major": "data_science"})
+            assert f1.status_code == 200
+            assert f1.json()["hus_answer"]["status"] == "answered"
+            assert f1.json()["generation_mode"] == "extractive"
+
+    # Simulated 429 RESOURCE_EXHAUSTED on llm_router must fall back cleanly instead of returning provider_error
+    class _RateLimitedModel:
+        def with_structured_output(self, _schema: type[Any]) -> RunnableLambda:
+            def _boom(_val: Any) -> Any:
+                raise RuntimeError("429 RESOURCE_EXHAUSTED")
+
+            return RunnableLambda(_boom)
+
+        def invoke(self, _val: Any, *_args: Any, **_kwargs: Any) -> AIMessage:
+            raise RuntimeError("429 RESOURCE_EXHAUSTED")
+
+    runtime_429 = build_hus_runtime(data=rag_data, chat_model=_RateLimitedModel(), checkpointer=MemorySaver())
+    app_429 = _test_app_with_runtime(runtime_429)
+    with (
+        patch.object(hus_router_mod, "get_hus_runtime", lambda: runtime_429),
+        patch.dict("sys.modules", {"app.auth.dependencies": mock_auth}),
+    ):
+        with TestClient(app_429) as client:
             res = client.post("/hus/chat", json={"question": "MAT3507 mấy tín?", "major": "computer_science"})
-            assert res.status_code == 503
+            assert res.status_code == 200
+            assert res.json()["hus_answer"]["status"] == "answered"
+            assert res.json()["hus_answer"]["facts"]["value"] == 4
+            assert res.json()["generation_mode"] == "extractive"
 
     # Foreign Origin rejected by portal_boundary middleware in app.main.app
     monkeypatch.setenv("STORAGE_BACKEND", "json")

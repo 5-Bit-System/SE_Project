@@ -151,6 +151,66 @@ def _clear_ephemeral() -> dict[str, Any]:
     return {"retrieved_docs": [], "graded_docs": [], "structured_facts": {}, "extractive_fallback": None}
 
 
+def fallback_route_decision(
+    question: str,
+    *,
+    detected_code: str | None = None,
+    group_key: str | None = None,
+) -> RouteDecision:
+    """Deterministic fallback router used when LLM is disabled, unconfigured, or rate-limited (429)."""
+    norm = " ".join(tokens(question))
+    code = detected_code or next(iter(extract_course_codes(question)), None)
+    gkey = group_key or next(iter(extract_group_keys(question)), None)
+
+    if any(
+        p in norm
+        for p in ("nen hoc", "thoi khoa bieu", "de tinh", "goi y mon", "hoc phi", "diem chuan")
+    ):
+        return RouteDecision(route="out_of_scope", standalone_query=question)
+    if not code and any(p in norm for p in ("mon do", "hoc phan do", "mon nay")):
+        return RouteDecision(
+            route="clarify",
+            standalone_query=question,
+            clarification_reason="Hãy nêu rõ mã hoặc tên học phần cần hỏi.",
+        )
+    if "phan tram" in norm or ("thi cuoi ky" in norm and "bao nhieu" in norm):
+        return RouteDecision(route="f3", field="official_assessment", course_code=code, standalone_query=question)
+    if "goi y danh gia" in norm:
+        return RouteDecision(route="f3", field="suggested_assessment", course_code=code, standalone_query=question)
+    if any(p in norm for p in ("noi dung", "hoc gi")):
+        return RouteDecision(route="f3", field="content", course_code=code, standalone_query=question)
+    if "muc tieu" in norm and code:
+        return RouteDecision(route="f3", field="objectives", course_code=code, standalone_query=question)
+    if "tien quyet" in norm or "hoc truoc" in norm:
+        return RouteDecision(route="f2", field="prerequisites", course_code=code, standalone_query=question)
+    if ("tin chi" in norm or "may tin" in norm or "bao nhieu tin" in norm) and code:
+        return RouteDecision(route="f2", field="credits", course_code=code, standalone_query=question)
+    if ("so tiet" in norm or "so gio" in norm) and code:
+        return RouteDecision(route="f2", field="hours", course_code=code, standalone_query=question)
+    if gkey:
+        return RouteDecision(route="f2", field="group_rules", group_key=gkey, standalone_query=question)
+    if any(p in norm for p in ("tong tin chi", "bao nhieu tin chi")) and not code:
+        return RouteDecision(route="f2", field="program_credits", standalone_query=question)
+    if any(p in norm for p in ("nhom kien thuc", "cac nhom")):
+        return RouteDecision(route="f2", field="program_groups", standalone_query=question)
+    if any(p in norm for p in ("bao nhieu mon", "dem so mon", "liet ke")):
+        fld = "program_course_list" if "liet ke" in norm else "program_course_count"
+        return RouteDecision(route="f2", field=fld, standalone_query=question)
+    if any(p in norm for p in ("nghe nghiep", "viec lam", "ra truong")):
+        return RouteDecision(route="f1", field="careers", standalone_query=question)
+    if any(p in norm for p in ("gioi thieu", "tong quan")):
+        return RouteDecision(route="f1", field="introduction", standalone_query=question)
+    if "muc tieu" in norm:
+        return RouteDecision(route="f1", field="objectives", standalone_query=question)
+    if code:
+        return RouteDecision(route="f2", field="course_info", course_code=code, standalone_query=question)
+    return RouteDecision(
+        route="clarify",
+        standalone_query=question,
+        clarification_reason="Hãy nêu rõ ngành, khối kiến thức hoặc mã học phần cần tra cứu.",
+    )
+
+
 class HUSGraphNodes:
     """Node handlers bound to verified HUSRAGData, CitationResolver, optional PGVector, and ChatModel."""
 
@@ -318,30 +378,35 @@ class HUSGraphNodes:
             field = req.field
             mentioned_other = None
         else:
-            detected_desc = (
-                ", ".join(f"{c['course_code']} ({c['course_name']})" for c in (state.get("detected_courses") or []))
-                or (detected_code or "Không có")
-            )
-            try:
-                chain = ROUTER_PROMPT | self.structured_model.with_structured_output(RouteDecision)
-                decision: RouteDecision = chain.invoke(
-                    {
-                        "major": req.major,
-                        "major_label": MAJOR_LABELS[req.major],
-                        "version": version or "chưa rõ",
-                        "detected_courses": detected_desc,
-                        "history": _format_history(state.get("messages") or []),
-                        "question": req.question,
-                    }
+            if self.structured_model is None:
+                decision = fallback_route_decision(
+                    req.question, detected_code=detected_code, group_key=group_key
                 )
-            except Exception as exc:
-                LOGGER.warning("LLM router failed: %s", self._safe_err(exc))
-                return {
-                    "route": "out_of_scope",
-                    "status": "no_information",
-                    "diagnostic": {"code": "provider_error"},
-                    "reply": "Hệ thống AI đang gặp sự cố tạm thời khi phân tích câu hỏi. Vui lòng thử lại sau.",
-                }
+            else:
+                detected_desc = (
+                    ", ".join(f"{c['course_code']} ({c['course_name']})" for c in (state.get("detected_courses") or []))
+                    or (detected_code or "Không có")
+                )
+                try:
+                    chain = ROUTER_PROMPT | self.structured_model.with_structured_output(RouteDecision)
+                    decision = chain.invoke(
+                        {
+                            "major": req.major,
+                            "major_label": MAJOR_LABELS[req.major],
+                            "version": version or "chưa rõ",
+                            "detected_courses": detected_desc,
+                            "history": _format_history(state.get("messages") or []),
+                            "question": req.question,
+                        }
+                    )
+                except Exception as exc:
+                    LOGGER.warning(
+                        "LLM router failed (%s); falling back to deterministic routing",
+                        self._safe_err(exc),
+                    )
+                    decision = fallback_route_decision(
+                        req.question, detected_code=detected_code, group_key=group_key
+                    )
             route = req.dataset if req.dataset != "auto" else decision.route
             field = req.field or decision.field
             standalone_query = decision.standalone_query.strip() or req.question
@@ -549,6 +614,8 @@ class HUSGraphNodes:
         docs = list(state.get("retrieved_docs") or [])
         if not docs:
             return {"graded_docs": [], "grade_reason": "Không tìm thấy đoạn dữ liệu phù hợp."}
+        if self.structured_model is None:
+            return {"graded_docs": docs, "grade_reason": "offline_keep_retrieved"}
 
         req = HUSQuestion.model_validate(state["request"])
         formatted = "\n\n".join(
@@ -583,6 +650,8 @@ class HUSGraphNodes:
         req = HUSQuestion.model_validate(state["request"])
         query = state.get("standalone_query") or req.question
         next_count = int(state.get("rewrite_count") or 0) + 1
+        if self.structured_model is None:
+            return {"standalone_query": query, "rewrite_count": next_count}
         try:
             chain = REWRITER_PROMPT | self.structured_model.with_structured_output(RewrittenQuery)
             rewritten: RewrittenQuery = chain.invoke(
@@ -765,6 +834,37 @@ class HUSGraphNodes:
         numbered = [cit.model_copy(update={"citation_id": str(i)}) for i, cit in enumerate(citations, 1)]
         return numbered, "\n\n".join(sections), list(dict.fromkeys(warnings))
 
+    def _extractive_reply(
+        self,
+        state: HUSRAGState,
+        citations: list[HUSCitation],
+        warnings: list[str],
+    ) -> dict[str, Any]:
+        fallback = state.get("extractive_fallback")
+        if isinstance(fallback, dict) and fallback.get("reply"):
+            return {
+                "status": "answered",
+                "reply": str(fallback["reply"]),
+                "generation_mode": "extractive",
+                "citations": fallback.get("citations") or [c.model_dump(mode="json") for c in citations],
+                "warnings": fallback.get("warnings") or warnings,
+            }
+        docs = (state.get("graded_docs") or [])[:3]
+        ext_cits: list[HUSCitation] = []
+        for idx, d in enumerate(docs, 1):
+            cid = d.metadata.get("chunk_id")
+            chunk = self._chunk_by_id.get(cid) if isinstance(cid, str) else None
+            if chunk is not None:
+                ext_cits.append(self.citation_resolver.chunk(chunk, _body(chunk), idx))
+        snippet = "\n\n".join(f"[{i}] {d.page_content.strip()}" for i, d in enumerate(docs, 1))
+        return {
+            "status": "answered",
+            "reply": snippet or "Chưa thể diễn đạt câu trả lời lúc này.",
+            "generation_mode": "extractive",
+            "citations": [c.model_dump(mode="json") for c in (ext_cits or citations)],
+            "warnings": warnings,
+        }
+
     def generate_answer(self, state: HUSRAGState) -> dict[str, Any]:
         """Generate natural grounded Vietnamese answer via LangChain prompt | chat_model with extractive fallback."""
         req = HUSQuestion.model_validate(state["request"])
@@ -772,6 +872,9 @@ class HUSGraphNodes:
         citations, context_text, warnings = self._build_citations_and_context(state)
         if not context_text.strip():
             return {"status": "no_information", "reply": "Chưa có đủ ngữ cảnh để trả lời.", "citations": []}
+
+        if self.chat_model is None:
+            return self._extractive_reply(state, citations, warnings)
 
         try:
             prompt_value = ANSWER_PROMPT.invoke(
@@ -796,30 +899,7 @@ class HUSGraphNodes:
             }
         except Exception as exc:
             LOGGER.warning("Answer generation failed; falling back to extractive: %s", self._safe_err(exc))
-            fallback = state.get("extractive_fallback")
-            if isinstance(fallback, dict) and fallback.get("reply"):
-                return {
-                    "status": "answered",
-                    "reply": str(fallback["reply"]),
-                    "generation_mode": "extractive",
-                    "citations": fallback.get("citations") or [c.model_dump(mode="json") for c in citations],
-                    "warnings": fallback.get("warnings") or warnings,
-                }
-            docs = (state.get("graded_docs") or [])[:3]
-            ext_cits: list[HUSCitation] = []
-            for idx, d in enumerate(docs, 1):
-                cid = d.metadata.get("chunk_id")
-                chunk = self._chunk_by_id.get(cid) if isinstance(cid, str) else None
-                if chunk is not None:
-                    ext_cits.append(self.citation_resolver.chunk(chunk, _body(chunk), idx))
-            snippet = "\n\n".join(f"[{i}] {d.page_content.strip()}" for i, d in enumerate(docs, 1))
-            return {
-                "status": "answered",
-                "reply": snippet or "Chưa thể diễn đạt câu trả lời lúc này.",
-                "generation_mode": "extractive",
-                "citations": [c.model_dump(mode="json") for c in (ext_cits or citations)],
-                "warnings": warnings,
-            }
+            return self._extractive_reply(state, citations, warnings)
 
     def finalize_citations(self, state: HUSRAGState) -> dict[str, Any]:
         """Validate citations, append compact turn messages, and clear heavy ephemeral fields."""
