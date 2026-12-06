@@ -443,7 +443,7 @@ function initPlanner() {
     return '';
   }
 
-  function render() {
+  function render(celebrate = false) {
     const values = Object.fromEntries(ids.map(key => [key, inputs[key].value]));
     const result = projectGpa(values);
     const target = units(values.target, 2, 400);
@@ -576,7 +576,19 @@ function initPlanner() {
     }
     previousProjection = projection;
     renderGates(values);
-    renderImprovement(result, target);
+    const pinnedProjection = renderImprovement(result, target);
+    const enteredProjection = enteredGpa ? units(values.current, 4, MAX_GPA) / SCALE : 0;
+    const projectionForMilestone = pinnedProjection ?? enteredProjection;
+    const milestone = projectionForMilestone >= 3.60 ? 2 : projectionForMilestone >= 3.20 ? 1 : 0;
+    if (celebrate && milestone > previousMilestone) {
+      document.dispatchEvent(new CustomEvent('workspace:gpa-milestone', {detail: {
+        band: milestone === 2 ? 'excellent' : 'good',
+        source: pinnedProjection == null ? 'manual' : 'pinned',
+      }}));
+    } else if (milestone < previousMilestone) {
+      document.dispatchEvent(new CustomEvent('workspace:gpa-milestone'));
+    }
+    previousMilestone = milestone;
   }
 
   function renderGates(values) {
@@ -848,7 +860,7 @@ function initPlanner() {
       select.addEventListener('change', () => {
         if (select.value) whatIfAssumptions[attempt.code] = select.value;
         else delete whatIfAssumptions[attempt.code];
-        render();
+        render(Boolean(select.value));
       });
       tdWhatIf.appendChild(select);
       tr.appendChild(tdWhatIf);
@@ -856,6 +868,7 @@ function initPlanner() {
       fragment.appendChild(tr);
     }
     tbody.replaceChildren(fragment);
+    return hasAssumptions ? outlook.maxGpa4 : null;
   }
 
   function cancelImport() {
@@ -867,6 +880,7 @@ function initPlanner() {
     cancelImport();
     imported = false; hasVnuValues = false; boundTotal = null; boundProgramName = null; loadedDigest = null;
     whatIfAssumptions = {};
+    enteredGpa = false;
     if (markTouched) userTouched = true;
     ids.forEach(key => { inputs[key].value = ''; });
     inputs.target.value = format(3.6);
@@ -878,6 +892,7 @@ function initPlanner() {
     const values = currentSource();
     if (!values) return;
     cancelImport();
+    enteredGpa = false;
     if (boundTotal) inputs.total.value = '';
     imported = true; hasVnuValues = true; boundTotal = null; boundProgramName = null;
     inputs.current.value = format(values.current / SCALE, 4);
@@ -934,6 +949,7 @@ function initPlanner() {
   });
 
   form.addEventListener('input', event => {
+    if (event.target === inputs.current) enteredGpa = true;
     if (event.target === inputs.current || event.target === inputs.earned) {
       cancelImport();
       userTouched = true;
@@ -943,7 +959,7 @@ function initPlanner() {
       userTouched = true;
       boundTotal = null; boundProgramName = null;
     }
-    render();
+    render(event.target === inputs.current || event.target === inputs.earned || event.target === inputs.total);
   });
   form.addEventListener('submit', event => event.preventDefault());
   form.addEventListener('reset', event => { event.preventDefault(); reset(true); });
