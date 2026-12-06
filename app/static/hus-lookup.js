@@ -699,6 +699,7 @@
 
   let config = null;
   let busy = false;
+  let openingBlankChat = false;
   let scopeGeneration = 0;
   let sessionLoadGeneration = 0;
   let requestController = null;
@@ -813,14 +814,15 @@
 
   function updateControls() {
     const unavailable = !currentMajor();
+    const locked = busy || openingBlankChat;
     if (major) major.disabled = unavailable;
-    if (question) question.disabled = unavailable || busy;
+    if (question) question.disabled = unavailable || locked;
     if (generated) {
       generated.checked = true;
-      generated.disabled = unavailable || busy;
+      generated.disabled = unavailable || locked;
     }
     if (send) {
-      send.disabled = unavailable || busy || !question.value.trim();
+      send.disabled = unavailable || locked || !question.value.trim();
       send.setAttribute('aria-label', busy ? 'Đang trả lời' : 'Gửi');
     }
     if (form) form.setAttribute('aria-busy', String(busy));
@@ -1609,7 +1611,7 @@
     if (!question) return;
     const text = question.value.trim();
     const selected = currentMajor();
-    if (!selected || !text || busy) return;
+    if (!selected || !text || busy || openingBlankChat) return;
     const epoch = scopeGeneration;
     const loadEpoch = sessionLoadGeneration;
     const controller = new AbortController();
@@ -1756,18 +1758,25 @@
     updateDrawerBackdrop();
   });
 
-  if (newChatBtn) {
-    newChatBtn.addEventListener('click', () => {
+  function openBlankChat() {
+    if (openingBlankChat) return;
+    openingBlankChat = true;
+    requestController?.abort();
+    requestController = null;
+    updateControls();
+    const generation = scopeGeneration, loadGeneration = sessionLoadGeneration;
+    const update = () => {
+      openingBlankChat = false;
+      if (generation !== scopeGeneration || loadGeneration !== sessionLoadGeneration) { updateControls(); return; }
       startNewBlankSession({announce: true});
+      window.workspaceMotion?.reveal(messages.firstElementChild, 'message');
       question?.focus();
-    });
+    };
+    if (window.workspaceMotion) window.workspaceMotion.transitionOut(messages, update);
+    else update();
   }
-  if (historyNewBtn) {
-    historyNewBtn.addEventListener('click', () => {
-      startNewBlankSession({announce: true});
-      question?.focus();
-    });
-  }
+  newChatBtn?.addEventListener('click', openBlankChat);
+  historyNewBtn?.addEventListener('click', openBlankChat);
   if (historyClearAllBtn) {
     historyClearAllBtn.addEventListener('click', () => {
       if (historyClearAllBtn.dataset.confirm === 'true') {
