@@ -980,6 +980,23 @@ class HUSGraphNodes:
         if self.chat_model is None:
             return self._extractive_reply(state, citations, warnings)
 
+        structured_facts = state.get("structured_facts") or {}
+        if "course" in structured_facts:
+            format_instruction = (
+                "4. Tuyệt đối giữ nguyên số liệu F2 đã cung cấp (mã môn, tên môn, số tín chỉ, số tiết, tiên quyết); "
+                "nếu nguồn ghi chưa rõ hoặc mâu thuẫn tiên quyết thì nêu đúng trạng thái. "
+                "Mở đầu bằng mục ngắn '### Thông tin học phần' gồm gạch đầu dòng các trường F2, sau đó giải thích nội dung được hỏi."
+            )
+        elif "program" in structured_facts:
+            format_instruction = (
+                "4. Tuyệt đối giữ nguyên số liệu CTĐT F2 đã cung cấp (tổng tín chỉ, nhóm kiến thức, số lượng học phần). "
+                "Không tạo mục '### Thông tin học phần'."
+            )
+        else:
+            format_instruction = (
+                "4. Trình bày mạch lạc, ngắn gọn bằng tiếng Việt theo đúng các trích đoạn tài liệu của ngành; "
+                "không tạo mục '### Thông tin học phần'."
+            )
         try:
             prompt_value = ANSWER_PROMPT.invoke(
                 {
@@ -988,6 +1005,7 @@ class HUSGraphNodes:
                     "history": _format_history(state.get("messages") or []),
                     "question": state.get("standalone_query") or req.question,
                     "context": context_text,
+                    "format_instruction": format_instruction,
                 }
             )
             ai_msg = self.chat_model.invoke(prompt_value)

@@ -170,11 +170,9 @@ ANSWER_PROMPT = ChatPromptTemplate.from_messages(
             "Bạn là trợ lý AI học vụ của Trường Đại học Khoa học Tự nhiên (HUS - ĐHQGHN).\n"
             "Quy tắc bắt buộc:\n"
             "1. Đi thẳng vào đáp án ngay câu đầu tiên (answer-first), không chào hỏi rườm rà.\n"
-            "2. Tuyệt đối giữ nguyên số liệu F2 đã cung cấp (mã môn, tên môn, số tín chỉ, số tiết, tiên quyết, tổng tín chỉ). Không tự bịa hoặc sửa số liệu.\n"
-            "3. Nếu dữ liệu F2 ghi môn học không có điều kiện tiên quyết, khẳng định rõ ràng môn không yêu cầu tiên quyết; nếu nguồn chưa rõ/mâu thuẫn thì nêu đúng trạng thái.\n"
-            "4. Gắn trích dẫn dạng [1], [2]... khớp chính xác với chỉ số nguồn được cung cấp.\n"
-            "5. Nếu ngữ cảnh không đề cập thông tin được hỏi, trả lời trung thực rằng tài liệu chưa có thông tin.\n"
-            "6. Khi trả lời về một học phần có dữ kiện F2, mở đầu bằng mục ngắn '### Thông tin học phần' gồm gạch đầu dòng các trường F2, sau đó giải thích phần nội dung được hỏi.",
+            "2. Gắn trích dẫn dạng [1], [2]... khớp chính xác với chỉ số nguồn được cung cấp.\n"
+            "3. Chỉ dùng thông tin có trong ngữ cảnh; nếu ngữ cảnh không đề cập ý được hỏi, trả lời trung thực rằng tài liệu chưa có thông tin.\n"
+            "{format_instruction}",
         ),
         (
             "human",

@@ -26,6 +26,7 @@ class _ScriptedModel:
         self._rewrites = iter(rewrites or [])
         self._replies = iter(replies or [])
         self.calls: list[str] = []
+        self.prompts: list[str] = []
 
     def with_structured_output(self, schema: type[Any]) -> RunnableLambda:
         def _call(_input: Any) -> Any:
@@ -46,6 +47,7 @@ class _ScriptedModel:
 
     def invoke(self, _input: Any, *_args: Any, **_kwargs: Any) -> AIMessage:
         self.calls.append("generate")
+        self.prompts.append(_input.to_string() if hasattr(_input, "to_string") else str(_input))
         val = next(self._replies)
         if isinstance(val, Exception):
             raise val
@@ -268,3 +270,53 @@ def test_f2_prerequisite_fidelity_catalog_citations_and_response_facts(
     out = invoke_chat(graph, req_unknown, account_id="u-f2", release_identity=rag_data.release_identity)
     assert out.hus_answer is not None
     assert out.hus_answer.facts.get("prerequisite_status") == "unknown"
+
+
+def test_generate_answer_isolates_f1_prompt_from_f2_course_header(rag_data: HUSRAGData, resolver: CitationResolver):
+    f1_chunk = rag_data.chunks("f1", major="data_science")[0]
+    f1_doc = Document(
+        page_content=f1_chunk.text,
+        metadata={"chunk_id": f1_chunk.chunk_id, "dataset": "f1", "major": "data_science"},
+    )
+    model = _ScriptedModel(
+        replies=[
+            "Ngành Khoa học dữ liệu đào tạo chuyên sâu về dữ liệu [1].",
+            "### Thông tin học phần\n- Mã học phần: MAT3507 (3 tín chỉ) [1].",
+        ]
+    )
+    nodes = HUSGraphNodes(rag_data, resolver, chat_model=model)
+
+    req_f1 = HUSQuestion(question="Giới thiệu ngành KHDL", major="data_science", version="QD3569-2023")
+    nodes.generate_answer(
+        {
+            "request": req_f1.model_dump(),
+            "standalone_query": req_f1.question,
+            "route": "f1",
+            "field": "introduction",
+            "graded_docs": [f1_doc],
+            "structured_facts": {},
+            "messages": [],
+        }
+    )
+    assert "dữ liệu F2" not in model.prompts[0]
+    assert "số liệu F2" not in model.prompts[0]
+    assert "không tạo mục '### Thông tin học phần'" in model.prompts[0]
+
+    req_f2 = HUSQuestion(question="Thông tin MAT3507", major="data_science", version="QD3569-2023")
+    f2_state = nodes.f2_lookup(
+        {"request": req_f2.model_dump(), "version": "QD3569-2023", "field": "course_info", "course_code": "MAT3507"}
+    )
+    nodes.generate_answer(
+        {
+            **f2_state,
+            "request": req_f2.model_dump(),
+            "version": "QD3569-2023",
+            "standalone_query": req_f2.question,
+            "route": "f2",
+            "field": "course_info",
+            "course_code": "MAT3507",
+            "messages": [],
+        }
+    )
+    assert "Mở đầu bằng mục ngắn '### Thông tin học phần'" in model.prompts[1]
+    assert "số liệu F2" in model.prompts[1]
