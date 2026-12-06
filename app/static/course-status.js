@@ -600,7 +600,9 @@
         ? count ? copy(`Có ${count} môn phù hợp.`, `${count} matching courses.`)
           : copy('Không có môn phù hợp.', 'No courses match this search.')
         : copy(`Đã xóa tìm kiếm. Hiện ${count} môn.`, `Search cleared. Showing ${count} courses.`);
+      const animateSearch = window.workspaceMotion?.captureList(root, '.course-status-card', {exit: true, enter: true});
       root.querySelector('.course-status-columns').replaceWith(renderColumns());
+      animateSearch?.();
     });
     searchLabel.append(searchInput); toolbar.append(searchLabel); root.append(toolbar, searchResults);
     planningToolbar.append(budgetLabel, apply); planningRoot.append(planningToolbar);

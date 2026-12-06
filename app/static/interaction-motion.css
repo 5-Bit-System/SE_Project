@@ -61,6 +61,8 @@
   animation: prerequisite-pulse 760ms var(--motion-ease) 2 alternate;
 }
 @keyframes prerequisite-pulse { to { box-shadow: inset 3px 0 var(--accent-purple), inset 0 0 0 2px var(--accent-amber); } }
+.list-exit-ghost { position: fixed; z-index: 7; margin: 0; overflow: hidden; pointer-events: none; background: var(--bg-surface); }
+
 @media (prefers-reduced-motion: reduce) {
   :is(.dashboard-actions .portal-button, .chart-point, .chart-point-halo, #portal-table td, .gpa-preset-ring, .gpa-gate-chip,
       .gpa-results, .gpa-warning, .rec-choice-icon, .rec-choice > svg:last-child,
