@@ -225,4 +225,4 @@ docker compose -f docker-compose.prod.yml up -d --remove-orphans app caddy
     ```bash
     docker compose -f docker-compose.prod.yml run --rm -T --no-deps app python -X utf8 -m tools.index_hus_pgvector
     ```
-- **Warmup khi khởi động trên Azure VM (tùy chọn):** Mã nguồn mặc định `HUS_WARMUP_ON_STARTUP=false` để dev/CI khởi động nhanh; trên `~/se-project-config/.env` của VM production có thể bật `HUS_WARMUP_ON_STARTUP=true` (~1–2s khi boot, không gọi API LLM) để request chat đầu tiên không bị trễ lạnh.
+- **Warmup khi khởi động trên Azure VM:** Mã nguồn mặc định `HUS_WARMUP_ON_STARTUP=true` (~1–2s khi boot, không gọi API LLM) để request chat đầu tiên trên VM không bị trễ lạnh (`tests/conftest.py` tự tắt về `false` khi chạy unit test). Nếu cần giảm thời gian boot cục bộ, có thể đặt `HUS_WARMUP_ON_STARTUP=false` trong `.env`.

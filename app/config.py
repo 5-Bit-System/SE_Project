@@ -27,7 +27,7 @@ class Settings:
     hus_embedding_dimensions: int = 1024
     hus_pgvector_collection: str = "hus_rag_chunks_1024"
     auto_sync_document_reviews: bool = False
-    hus_warmup_on_startup: bool = False
+    hus_warmup_on_startup: bool = True
 
 
 @lru_cache(maxsize=1)
@@ -55,7 +55,7 @@ def get_settings() -> Settings:
         raise ValueError("HUS_EMBEDDING_DIMENSIONS must be 1024") from exc
     if embed_dim != 1024:
         raise ValueError("HUS_EMBEDDING_DIMENSIONS must be 1024")
-    hus_warmup_raw = os.getenv("HUS_WARMUP_ON_STARTUP", "false").strip().casefold()
+    hus_warmup_raw = os.getenv("HUS_WARMUP_ON_STARTUP", "true").strip().casefold()
     if hus_warmup_raw not in {"1", "true", "yes", "on", "0", "false", "no", "off"}:
         raise ValueError("HUS_WARMUP_ON_STARTUP must be a boolean value")
     return Settings(

@@ -116,8 +116,9 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     from app.services.hus_service import shutdown_hus_runtime, startup_hus_runtime
 
     startup()
-    startup_hus_runtime()
     settings = get_settings()
+    if not settings.hus_warmup_on_startup:
+        startup_hus_runtime()
     if settings.auto_sync_document_reviews and settings.storage_backend == "postgres":
         try:
             from app.api.admin import engine as admin_engine

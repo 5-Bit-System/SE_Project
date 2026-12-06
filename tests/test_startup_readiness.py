@@ -123,6 +123,10 @@ def test_lifespan_fails_fast_when_warmup_raises_rag_data_error(monkeypatch):
 
 
 def test_invalid_hus_warmup_env_raises_value_error(monkeypatch):
+    monkeypatch.delenv("HUS_WARMUP_ON_STARTUP", raising=False)
+    get_settings.cache_clear()
+    assert get_settings().hus_warmup_on_startup is True
+
     monkeypatch.setenv("HUS_WARMUP_ON_STARTUP", "maybe")
     get_settings.cache_clear()
     with pytest.raises(ValueError, match="HUS_WARMUP_ON_STARTUP"):
