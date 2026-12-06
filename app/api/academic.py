@@ -136,7 +136,7 @@ class AcademicOperation(AcademicQuery):
     allow_co_enrollment: bool = Field(default=True, strict=True)
     in_progress_course_codes: list[str] = Field(default_factory=list, max_length=30)
     improvement_course_codes: list[str] = Field(default_factory=list, max_length=30)
-    include_improvements: bool = Field(default=False)
+    include_improvements: bool = Field(default=False, strict=True)
     pinned_course_codes: list[str] = Field(default_factory=list, max_length=20)
     excluded_course_codes: list[str] = Field(default_factory=list, max_length=50)
     base_plan_ids: list[str] = Field(default_factory=list, max_length=10)
@@ -736,8 +736,8 @@ _DEFAULT_VARIANT_WEIGHTS: dict[str, RankingWeights] = {
         orientation=0.1, difficulty=0.1, career=0.1,
     ),
     "graduation": RankingWeights(
-        topic=0.105, keyword=0.105, course_type=0.455, workload=0.035,
-        orientation=0.1, difficulty=0.1, career=0.1,
+        topic=0.05, keyword=0.05, course_type=0.78, workload=0.03,
+        orientation=0.03, difficulty=0.03, career=0.03,
     ),
     "direction": RankingWeights(
         topic=0.455, keyword=0.175, course_type=0.035, workload=0.035,

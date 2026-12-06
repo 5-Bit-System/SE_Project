@@ -1,9 +1,9 @@
 /* Pure presentation/request helpers. Academic decisions remain server-owned. */
 export const VARIANTS = ['balanced', 'graduation', 'direction'];
 const WEIGHTS = {
-  balanced: {topic: .35, keyword: .2, course_type: .35, workload: .1},
-  graduation: {topic: .15, keyword: .15, course_type: .65, workload: .05},
-  direction: {topic: .65, keyword: .25, course_type: .05, workload: .05},
+  balanced: {topic: .245, keyword: .14, course_type: .245, workload: .07, orientation: .1, difficulty: .1, career: .1},
+  graduation: {topic: .05, keyword: .05, course_type: .78, workload: .03, orientation: .03, difficulty: .03, career: .03},
+  direction: {topic: .455, keyword: .175, course_type: .035, workload: .035, orientation: .1, difficulty: .1, career: .1},
 };
 const CREDIT_LIMITS = {
   light: {min: 14, max: 17},
@@ -126,25 +126,26 @@ function optionalRecommendationFields(answers, options = {}) {
 export function recommendationPayload(board, answers, variant, revision, options = {}) {
   const credits = Number(answers.credits);
   const limits = creditLimits(answers.workload);
-  if (!board?.program_id || !revision || !WEIGHTS[variant]
+  if (!board?.program_id || !revision || !Object.hasOwn(WEIGHTS, variant)
       || !Number.isInteger(credits) || credits < limits.min || credits > limits.max
       || (answers.confirmedDeadline && !validGraduationGoal(answers.cohort, answers.targetYear, answers.targetSemester))) {
     throw new Error('invalid_recommendation_preferences');
   }
-  const milestone = answers.confirmedDeadline
-    ? `Graduation goal: semester ${answers.targetSemester}, academic year ${answers.targetYear}-${answers.targetYear + 1}` : '';
   const remainingTerms = answers.confirmedDeadline
     ? estimateRemainingTerms(answers.targetYear, answers.targetSemester, options?.now)
     : null;
-  // Translated labels are presentation only. Custom text remains free text.
-  const goal = [answers.goal, answers.direction === 'custom' ? answers.customDirection : '', milestone].filter(Boolean).join('. ').slice(0, 500);
+  // Translated labels and structured deadline milestones are presentation only; custom text remains free text.
+  const goal = [answers.goal, answers.direction === 'custom' ? answers.customDirection : '']
+    .map(item => (typeof item === 'string' ? item.trim() : ''))
+    .filter(Boolean)
+    .join('. ')
+    .slice(0, 500);
   const topics = ({ai: ['artificial_intelligence'], software: ['software_engineering'],
     data: ['data_science'], applied: ['mathematics']})[answers.direction] || [];
   const explicit = [];
   if (answers.confirmedWorkload) explicit.push('workload');
   if (answers.creditsExplicit) explicit.push('target_credits');
   if (topics.length) explicit.push('interest_topics');
-  const weights = Object.fromEntries(Object.entries(WEIGHTS[variant]).map(([key, value]) => [key, value * .7]));
   const includeNarrative = Boolean(options?.includeNarrative ?? answers.includeNarrative);
   return {
     program_id: board.program_id, expected_revision: revision,
@@ -155,7 +156,7 @@ export function recommendationPayload(board, answers, variant, revision, options
     form_input: {values: {workload: answers.workload, target_credits: credits,
       interest_topics: topics, orientation: answers.direction === 'research' ? 'research' : null},
       explicit_fields: answers.direction === 'research' ? [...explicit, 'orientation'] : explicit},
-    ranking_weights: {...weights, orientation: .1, difficulty: .1, career: .1},
+    ranking_weights: {...WEIGHTS[variant]},
     ...optionalRecommendationFields(answers, options),
   };
 }

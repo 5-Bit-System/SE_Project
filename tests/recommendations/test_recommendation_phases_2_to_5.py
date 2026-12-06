@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 
 from app.api import academic
 from app.models import (
@@ -16,10 +17,15 @@ from app.models import (
     RecommendationRequest,
     StructuredPreference,
 )
+from app.progress import calculate_progress
 from app.recommendation.explanation import (
     LLMPlanExplainer,
+    build_deterministic_plan_explanation,
     clear_plan_explanation_cache,
+    compress_plan_context,
 )
+from app.recommendation.preference import extract_structured_preference
+from app.recommendation.scoring import compute_transcript_context, gpa_thesis_advisory
 from app.schemas.study_intent import StudyIntentState
 from app.services import recommendation_service, study_intent_state
 from app.services.recommendation_service import (
@@ -30,8 +36,11 @@ from app.services.recommendation_service import (
 from app.services.study_intent_service import resolve_study_intent
 from tests.integrations.conftest import client, ready_context  # noqa: F401
 from tools.evaluate_recommendations import (
+    EVALUATION_AXES,
     EXPECTED_HUS_PROGRAMS,
     VARIANT_WEIGHT_PRESETS,
+    YEAR_KEYS,
+    load_hus_catalogs,
     run_evaluation,
 )
 
@@ -659,6 +668,224 @@ def test_phase4_api_variants_explain_study_intent_base_plans_and_improvements(
 
 
 # ---------------------------------------------------------------------------
+# Stage 2/3 Regressions: Track Isolation, F-Retake Dominance, NLP, EN Parity, Validation
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("program_id", "selected_track", "unselected_track", "graduation_path"),
+    [
+        ("toan_hoc_7460101_2022", "V.2.1", "V.2.2", "V.3.1"),
+        ("toan_tin_7460117_2022", "V.2.1", "V.2.2", "V.3.1"),
+    ],
+)
+def test_stage2_multitrack_choice_group_quota_isolation(
+    program_id: str,
+    selected_track: str,
+    unselected_track: str,
+    graduation_path: str,
+):
+    catalogs = load_hus_catalogs()
+    catalog = catalogs[program_id]
+
+    unselected_only_codes = sorted(
+        c.code
+        for c in catalog.courses
+        if unselected_track in c.choice_group_ids
+        and selected_track not in c.choice_group_ids
+    )
+    assert unselected_only_codes
+
+    baseline_progress = calculate_progress(catalog, set(), selected_track, graduation_path)
+    baseline_sel_group = next(g for g in baseline_progress.choice_groups if g.id == selected_track)
+
+    after_progress = calculate_progress(
+        catalog, set(unselected_only_codes), selected_track, graduation_path
+    )
+    after_sel_group = next(g for g in after_progress.choice_groups if g.id == selected_track)
+    assert after_sel_group.earned_credits == baseline_sel_group.earned_credits
+    assert after_sel_group.remaining_credits == baseline_sel_group.remaining_credits
+    assert (after_sel_group.remaining_credits or 0) > 0
+
+    res = recommend(
+        catalog,
+        RecommendationRequest(
+            program_id=program_id,
+            passed_course_codes=unselected_only_codes,
+            max_credits=20,
+            credit_tolerance=2,
+            limit=10,
+            selected_track_id=selected_track,
+            selected_graduation_path_id=graduation_path,
+        ),
+    )
+    course_by_code = {c.code: c for c in catalog.courses}
+    for item in res.recommendations:
+        course = course_by_code[item.code]
+        if course.choice_group_ids:
+            assert not (
+                unselected_track in course.choice_group_ids
+                and selected_track not in course.choice_group_ids
+            )
+
+
+def test_stage2_f_retake_dominates_high_fit_improvement_and_electives_across_variants():
+    catalog = _phase2_catalog()
+    for c in catalog.courses:
+        if c.code == "D_IMP":
+            c.topics = ["machine_learning"]
+            c.career_paths = ["ai_engineer"]
+
+    req = RecommendationRequest(
+        program_id="phase2_demo",
+        passed_course_codes=["A", "D_IMP"],
+        failed_course_codes=["F_REQ"],
+        improvement_course_codes=["D_IMP"],
+        include_improvements=True,
+        excluded_course_codes=["B"],
+        max_credits=3,
+        credit_tolerance=0,
+        limit=5,
+        goal="học máy trí tuệ nhân tạo",
+        preference=StructuredPreference(
+            interest_topics=["machine_learning"],
+            career_paths=["ai_engineer"],
+        ),
+    )
+    variants = recommend_variants(catalog, req, VARIANT_WEIGHT_PRESETS, primary_variant="balanced")
+    assert set(variants.keys()) == {"balanced", "graduation", "direction"}
+    for name, v_res in variants.items():
+        assert [item.code for item in v_res.recommendations] == ["F_REQ"], (
+            f"Expected F_REQ to dominate in variant '{name}', got {[r.code for r in v_res.recommendations]}"
+        )
+        assert v_res.recommendations[0].is_retake is True
+
+    # With room for 2 courses, F-retake still strictly outranks high-fit D/D+ improvement and elective E.
+    wider_variants = recommend_variants(
+        catalog,
+        req.model_copy(update={"max_credits": 6}),
+        VARIANT_WEIGHT_PRESETS,
+        primary_variant="balanced",
+    )
+    for name, v_res in wider_variants.items():
+        by_code = {item.code: item for item in v_res.recommendations}
+        assert "F_REQ" in by_code, f"Missing F_REQ in variant '{name}'"
+        for rival in ("D_IMP", "E"):
+            if rival in by_code:
+                assert by_code["F_REQ"].rank < by_code[rival].rank
+                assert by_code["F_REQ"].score > by_code[rival].score
+
+
+def test_stage2_nlp_short_tokens_and_applied_math_orientation_guard():
+    pref_ml = extract_structured_preference("Mình muốn học ml, nlp và cv")
+    assert "machine_learning" in pref_ml.interest_topics
+    assert "natural_language_processing" in pref_ml.interest_topics
+    assert "computer_vision" in pref_ml.interest_topics
+
+    pref_sec = extract_structured_preference("Định hướng an toàn thông tin")
+    assert "cybersecurity" in pref_sec.interest_topics
+
+    pref_applied_math = extract_structured_preference("Định hướng toán ứng dụng")
+    assert pref_applied_math.orientation != "practice"
+
+    pref_practice = extract_structured_preference("Muốn học các môn thiên về thực hành")
+    assert pref_practice.orientation == "practice"
+
+
+def test_stage2_full_en_parity_advisory_explanation_and_compressed_context():
+    catalog = _phase2_catalog()
+    thesis_course = Course(
+        code="MAT4099",
+        name="Khóa luận tốt nghiệp",
+        credits=10,
+        block="graduation",
+        requirement_type="graduation",
+        graduation_path_ids=["V.3.1"],
+        prerequisite_status="verified",
+        source_status="verified",
+    )
+    catalog.courses.append(thesis_course)
+    course_by_code = {c.code: c for c in catalog.courses}
+    ctx = compute_transcript_context(
+        catalog,
+        {"A", "B", "D_IMP", "F_REQ"},
+        failed_codes=set(),
+        cumulative_gpa4=2.35,
+    )
+
+    vi_markers = (
+        "tích lũy",
+        "khóa luận",
+        "tốt nghiệp",
+        "học phần",
+        "tín chỉ",
+        "đủ điều kiện",
+        "chiến lược",
+        "chien luoc:",
+        "tin chi:",
+        "trang thai:",
+        "muc tieu sv",
+        "mon khac",
+    )
+
+    advisory = gpa_thesis_advisory(ctx, thesis_min_gpa4=2.7, language="en")
+    assert advisory is not None
+    assert "gpa" in advisory.lower()
+    assert "thesis" in advisory.lower()
+    assert not any(m in advisory.lower() for m in vi_markers)
+
+    res_en = recommend(
+        catalog,
+        RecommendationRequest(
+            program_id="phase2_demo",
+            passed_course_codes=["A", "B"],
+            max_credits=6,
+            credit_tolerance=0,
+            language="en",
+            goal="machine learning and data modeling",
+        ),
+        cumulative_gpa4=2.35,
+    )
+    det_exp = build_deterministic_plan_explanation(
+        catalog,
+        res_en.recommendations,
+        course_by_code,
+        res_en.preference,
+        ctx,
+        target_credits=6,
+        selected_credits=res_en.selected_credits,
+        warnings=[advisory],
+        language="en",
+    )
+    exp_blob = " ".join(
+        [det_exp.headline, det_exp.bundle_rationale, *det_exp.highlights, *det_exp.caveats]
+    ).lower()
+    assert "recommended" in det_exp.headline.lower()
+    assert not any(m in exp_blob for m in vi_markers)
+
+    compressed = compress_plan_context(
+        catalog,
+        res_en.recommendations,
+        course_by_code,
+        res_en.preference,
+        ctx,
+        target_credits=6,
+        selected_credits=res_en.selected_credits,
+        language="en",
+    )
+    assert compressed.compact_text.strip()
+    assert not any(m in compressed.compact_text.lower() for m in vi_markers)
+
+
+def test_stage2_strict_include_improvements_rejects_string_yes():
+    with pytest.raises(ValidationError):
+        RecommendationRequest(program_id="phase2_demo", include_improvements="yes")  # type: ignore[arg-type]
+
+    assert RecommendationRequest(program_id="phase2_demo", include_improvements=True).include_improvements is True
+    assert RecommendationRequest(program_id="phase2_demo", include_improvements=False).include_improvements is False
+
+
+# ---------------------------------------------------------------------------
 # Phase 5: Quantitative Evaluation Harness
 # ---------------------------------------------------------------------------
 
@@ -666,12 +893,32 @@ def test_phase4_api_variants_explain_study_intent_base_plans_and_improvements(
 def test_phase5_evaluation_harness_passes_constraints_and_all_4_graduation_sims():
     report = run_evaluation()
 
-    assert report["total_personas"] >= 24
+    assert report["total_personas"] == 32
     assert report["hard_constraint_pass_rate"] == 1.0
     assert report["retake_recall"] >= 0.9
     assert report["pin_adherence_rate"] == 1.0
     assert report["improvement_recall"] >= 0.9
     assert report["variant_diversity_rate"] > 0.0
+
+    # 5-axis quantitative scorecard & 4 university years x 4 verified HUS majors matrix.
+    assert report["all_axes_passed"] is True
+    assert 0.0 < report["overall_5axis_score"] <= 1.0
+    assert set(report["axes"].keys()) == set(EVALUATION_AXES)
+    for axis_key in EVALUATION_AXES:
+        axis = report["axes"][axis_key]
+        assert axis["passed"] is True
+        assert 0.0 <= axis["score"] <= 1.0
+
+    assert set(report["by_major"].keys()) == set(EXPECTED_HUS_PROGRAMS)
+    assert set(report["by_year"].keys()) == set(YEAR_KEYS)
+    assert set(report["matrix_4x4"].keys()) == set(EXPECTED_HUS_PROGRAMS)
+    for pid in EXPECTED_HUS_PROGRAMS:
+        assert set(report["matrix_4x4"][pid].keys()) == set(YEAR_KEYS)
+        for yk in YEAR_KEYS:
+            cell = report["matrix_4x4"][pid][yk]
+            assert cell["persona_count"] == 2
+            assert cell["hard_constraint_pass_rate"] == 1.0
+            assert cell["passed"] is True
 
     sims = report["multi_term_graduation_sim"]
     assert set(sims.keys()) == set(EXPECTED_HUS_PROGRAMS)
@@ -679,5 +926,34 @@ def test_phase5_evaluation_harness_passes_constraints_and_all_4_graduation_sims(
         sim = sims[pid]
         assert sim["deadlocked"] is False
         assert sim["remaining_credits"] == 0
+        assert sim["graduation_requirements_met"] is True
         assert sim["all_terms_prereq_valid"] is True
         assert 1 <= sim["terms_taken"] <= 12
+
+    grad_matrix = report["multi_term_graduation_matrix"]
+    assert len(grad_matrix) == 8
+    for pid in EXPECTED_HUS_PROGRAMS:
+        for path_id in ("V.3.1", "V.3.2"):
+            key = f"{pid}__{path_id}"
+            assert key in grad_matrix
+            entry = grad_matrix[key]
+            assert entry["deadlocked"] is False
+            assert entry["graduation_requirements_met"] is True
+            assert entry["remaining_credits"] == 0
+            assert entry["unmet_active_choice_groups"] == []
+            assert entry["unpassed_required_courses"] == []
+            assert entry["all_terms_prereq_valid"] is True
+            assert 1 <= entry["terms_taken"] <= 12
+
+    blockers = report["known_source_blockers"]
+    assert any(
+        b["program_id"] == "toan_hoc_7460101_2022"
+        and b["course_code"] == "MAT3423"
+        and b["prerequisite_status"] == "unknown"
+        for b in blockers
+    )
+
+    perf = report["performance"]
+    assert perf["avg_variants_ms"] > 0
+    assert perf["avg_3x_recommend_ms"] > 0
+    assert perf["variants_vs_3x_speedup"] > 0

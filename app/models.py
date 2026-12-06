@@ -168,7 +168,7 @@ class RecommendationRequest(BaseModel):
     allow_co_enrollment: bool = Field(default=True, strict=True)
     in_progress_course_codes: list[str] = Field(default_factory=list, max_length=30)
     improvement_course_codes: list[str] = Field(default_factory=list, max_length=30)
-    include_improvements: bool = Field(default=False)
+    include_improvements: bool = Field(default=False, strict=True)
     pinned_course_codes: list[str] = Field(default_factory=list, max_length=20)
     excluded_course_codes: list[str] = Field(default_factory=list, max_length=50)
     language: Literal["vi", "en"] = "vi"
