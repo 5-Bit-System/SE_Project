@@ -988,10 +988,12 @@ async function generate() {
       const resultsArea = root.querySelector('#rec-results');
       if (resultsArea?.childElementCount && document.documentElement.dataset.view === 'tab-recommend') {
         resultsArea.scrollIntoView({behavior: reduced.matches ? 'instant' : 'smooth', block: 'start'});
+        window.workspaceMotion?.reveal(resultsArea.querySelector('.rec-results-heading'), 'lift');
+        resultsArea.querySelectorAll('[data-rec-course]').forEach((course, index) => {
+          animate(course, [{opacity: 0, transform: 'translateY(12px) scale(.98)'}, {opacity: 1, transform: 'none'}],
+            {duration: 500, delay: Math.min(index * 55, 220), fill: 'backwards'});
+        });
       }
-      root.querySelectorAll('[data-rec-course]').forEach((element, index) =>
-        animate(element, [{opacity: 0, transform: 'translateY(14px) rotateX(-4deg)'}, {opacity: 1, transform: 'translateY(0) rotateX(0)'}],
-          {duration: 500, delay: Math.min(index * 70, 280)}));
     }
   }
 }
