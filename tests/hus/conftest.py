@@ -46,3 +46,15 @@ def historical_v3_auditor(monkeypatch, historical_v3_root):
     monkeypatch.setattr(verify_hus_e2e, "EvidenceOracle", lambda: oracle(package=historical_v3_root))
     yield
     get_hus_answerer.cache_clear()
+
+
+@pytest.fixture(scope="session")
+def browser_app():
+    from playwright.sync_api import sync_playwright
+
+    from tools.run_hus_rag_demo import demo_server
+
+    with demo_server() as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True, channel="chromium")
+        yield browser, base
+        browser.close()

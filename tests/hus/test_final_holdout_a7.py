@@ -4,7 +4,11 @@ Ensures HUS RAG achieves Recall@5 >= 90%, zero false positives on missing eviden
 100% citation integrity across all 4 majors in data/hus/evaluation/p11_holdout_v1.
 """
 
+import pytest
+
 from tools import run_final_holdout_a7
+
+pytestmark = pytest.mark.historical_eval
 
 
 def test_prospective_holdout_a7_metrics(monkeypatch, tmp_path):

@@ -8,6 +8,8 @@ from tools import evaluate_hus_a7 as evaluator
 from tools import hus_a7_scope_cases as builder
 from tools.hus_llm_measurement import read_sealed
 
+pytestmark = pytest.mark.historical_eval
+
 
 @pytest.fixture(scope='module')
 def candidate():

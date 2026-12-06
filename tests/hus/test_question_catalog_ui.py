@@ -4,17 +4,11 @@ import json
 import unicodedata
 
 import pytest
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
 
-from tools.run_hus_rag_demo import check_displayed_reply, demo_server
+from tools.run_hus_rag_demo import check_displayed_reply
 
-
-@pytest.fixture(scope='module')
-def browser_app():
-    with demo_server() as base, sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True, channel='chromium')
-        yield browser, base
-        browser.close()
+pytestmark = pytest.mark.ui
 
 
 @pytest.fixture

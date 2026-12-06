@@ -32,6 +32,20 @@ def pair(tmp_path_factory, historical_v3_data):
     return historical_v3_data, HUSRAGData.load_current(root / "preview"), root / "preview"
 
 
+@pytest.fixture(scope="module")
+def pair_answerer(pair):
+    return HUSAnswerer(pair[1])
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _clear_hus_answerer_cache_for_module():
+    from app.services.hus_service import get_hus_answerer
+
+    get_hus_answerer.cache_clear()
+    yield
+    get_hus_answerer.cache_clear()
+
+
 @pytest.fixture(autouse=True)
 def config(monkeypatch):
     monkeypatch.setenv("HUS_LLM_ENABLED", "false")
@@ -41,16 +55,11 @@ def config(monkeypatch):
     monkeypatch.setenv(
         "HUS_LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai"
     )
-    from app.services.hus_service import get_hus_answerer
-
-    get_hus_answerer.cache_clear()
-    yield
-    get_hus_answerer.cache_clear()
 
 
 @pytest.fixture
-def client(pair, monkeypatch):
-    monkeypatch.setattr("app.hus.demo.get_hus_answerer", lambda: HUSAnswerer(pair[1]))
+def client(pair_answerer, monkeypatch):
+    monkeypatch.setattr("app.hus.demo.get_hus_answerer", lambda: pair_answerer)
     with TestClient(app) as value:
         yield value
 
@@ -254,17 +263,22 @@ def test_isolated_root_v3_v4_v3_restores_exact_api_and_menu(
         }
     )
     monkeypatch.setenv("HUS_RAG_ROOT", str(root))
-    with TestClient(app) as cli:
-        values = []
-        for pointer in (v3, v4, v3):
-            (root / "CURRENT.json").write_bytes(pointer)
-            get_hus_answerer.cache_clear()
-            values.append(
-                (
-                    cli.post("/hus/chat", json=payload(major, version)).json(),
-                    cli.get("/hus/questions", params={"major": major, "version": version}).json(),
+    try:
+        with TestClient(app) as cli:
+            values = []
+            for pointer in (v3, v4, v3):
+                (root / "CURRENT.json").write_bytes(pointer)
+                get_hus_answerer.cache_clear()
+                values.append(
+                    (
+                        cli.post("/hus/chat", json=payload(major, version)).json(),
+                        cli.get(
+                            "/hus/questions", params={"major": major, "version": version}
+                        ).json(),
+                    )
                 )
-            )
+    finally:
+        get_hus_answerer.cache_clear()
     assert values[0] == values[2] and values[0] != values[1]
     assert values[1][0]["hus_answer"]["release_id"] == pair[1].release_identity["release_id"]
 

@@ -12,6 +12,8 @@ from app.hus.chat import chat
 from app.hus.rag_loader import HUSRAGData
 from app.schemas.hus import HUSQuestion
 
+pytestmark = pytest.mark.historical_eval
+
 
 @pytest.fixture(scope='module')
 def actual():

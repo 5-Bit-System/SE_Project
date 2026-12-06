@@ -13,8 +13,23 @@ from app.services.hus_service import get_hus_answerer
 from tests.hus.llm.test_pipeline import completion, transport
 
 
+@pytest.fixture(scope="module")
+def _warm_hus_answerer():
+    mp = pytest.MonkeyPatch()
+    mp.setenv("HUS_RETRIEVAL_MODE", "lexical")
+    mp.setenv("HUS_ANSWER_POLICY", "grounded_rag")
+    mp.delenv("HUS_RAG_ROOT", raising=False)
+    get_hus_answerer.cache_clear()
+    get_hus_answerer()
+    try:
+        yield
+    finally:
+        get_hus_answerer.cache_clear()
+        mp.undo()
+
+
 @pytest.fixture
-def lookup(monkeypatch):
+def lookup(monkeypatch, _warm_hus_answerer):
     monkeypatch.setenv("HUS_LLM_ENABLED", "true")
     monkeypatch.setenv("HUS_LLM_API_KEY", "synthetic-lookup-scope-key")
     monkeypatch.setenv("HUS_LLM_MODEL", "gemini-3.5-flash-lite")
@@ -23,10 +38,8 @@ def lookup(monkeypatch):
     monkeypatch.setenv("HUS_ANSWER_POLICY", "grounded_rag")
     monkeypatch.delenv("HUS_RAG_ROOT", raising=False)
     monkeypatch.setattr("app.hus.router.auto_policy", AutoLLMPolicy())
-    get_hus_answerer.cache_clear()
     with TestClient(app) as client:
         yield client
-    get_hus_answerer.cache_clear()
 
 
 def _payload(request):

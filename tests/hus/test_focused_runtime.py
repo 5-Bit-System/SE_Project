@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 from playwright.sync_api import expect
 
-from tests.hus.test_question_catalog_ui import browser_app  # noqa: F401
+pytestmark = pytest.mark.ui
 
 
 def test_service_reads_explicit_policy_without_provider(monkeypatch):
@@ -31,7 +31,7 @@ def test_launcher_policy_is_explicit_and_does_not_read_a_real_key(tmp_path):
             configure(tmp_path / 'absent.env', root=tmp_path, answer_policy='invalid')
 
 
-def test_browser_source_choice_reuses_question_and_preserves_consent(browser_app, monkeypatch):  # noqa: F811
+def test_browser_source_choice_reuses_question_and_preserves_consent(browser_app, monkeypatch):
     from app.hus import demo
     from app.hus.answering import HUSAnswerer
     from app.hus.rag_loader import HUSRAGData

@@ -1,10 +1,12 @@
 """Program menu uses the ordinary API without course or generated consent."""
 
+import pytest
 from playwright.sync_api import expect
 
-from tests.hus.test_question_catalog_ui import browser_app as browser_app
 from tests.hus.test_question_catalog_ui import click_and_answer
 from tests.hus.test_question_catalog_ui import page as page
+
+pytestmark = pytest.mark.ui
 
 
 def test_program_menu_and_group_notes_match_api(page, browser_app):

@@ -2,11 +2,14 @@
 
 from urllib.parse import urlsplit
 
+import pytest
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect, sync_playwright
 
 from tests.frontend.auth_fixture import EMPTY_PROFILE, session_payload
 from tests.frontend.presentation_fixture import common_route
+
+pytestmark = pytest.mark.ui
 
 
 def test_gpa_shortcut_import_manual_override_and_source_removal():
