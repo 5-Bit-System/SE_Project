@@ -15,13 +15,14 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any
 
-from app.hus.answer_support import F3_CONTENT_EQUIVALENTS
+from app.hus.answer_support import F3_CONTENT_EQUIVALENTS, _scope_query
 from app.hus.answering import (
     MAJOR_NAMES,
     _f2_course_names,
     prerequisite_status,
 )
 from app.hus.citations import citation_line
+from app.hus.demo_course_context import course_reference_requested
 from app.hus.diagnostics import MAJOR_LABELS
 from app.hus.focused import source_id as chunk_source_id
 from app.hus.program_catalog import render_program_group
@@ -56,7 +57,6 @@ _COURSE_TITLE_PREFIXES = (
 )
 _COURSE_TITLE_ALIASES = {"hoc may": "may hoc"}
 _STUDY_QUANTITY = re.compile(r"\bh[ọo]c\s+(?:mấy|may(?=\s+(?:gi[ờo]|ti[ếe]t|t[íi]n|tc)\b))\b")
-_COURSE_REFERENCE = re.compile(r"\b(?:mon|hoc phan) (?:nay|do|day|ay|truoc)\b")
 _F3_TOPIC_ALIASES = {
     "phep noi": (
         "join",
@@ -159,12 +159,17 @@ class GroundedEvidenceContext:
     has_locked_f3_hits: bool
     wire_payload: dict[str, Any]
     conversation_history: tuple[dict[str, Any], ...] = ()
+    f1_scope_unavailable: bool = False
 
 
 def _resolve_curriculum_version(request: HUSQuestion, answerer) -> str | None:
     valid = {version for major, version in answerer.programs.values() if major == request.major}
-    if request.version in valid:
-        return request.version
+    _, editions = _scope_query(requested_text(request.question))
+    decisions = {edition for edition in editions if edition.startswith("qd")}
+    if decisions:
+        valid = {version for version in valid if decisions == {" ".join(_tokens(version))}}
+    if request.version is not None:
+        return request.version if request.version in valid else None
     return sorted(valid)[0] if len(valid) == 1 else None
 
 
@@ -310,7 +315,7 @@ def _f3_title(chunk: RAGChunk) -> str:
 
 def _f3_topic_hits(request: HUSQuestion, answerer, version: str,
                    topics: set[str], course_codes: list[str]) -> list[RetrievalHit]:
-    if not topics:
+    if not topics or (request.dataset == "f3" and request.field not in {None, "content"}):
         return []
     hits = []
     for chunk in answerer.data.chunks(
@@ -523,6 +528,9 @@ def build_grounded_context(
         ([request.course_code] if request.course_code else [])
         + [t.upper() for t in q_words if COURSE_CODE.fullmatch(t)]
     ))
+    refers_to_previous_course = course_reference_requested(request)
+    if not refers_to_previous_course and not (scoped_turns and _is_style_followup(q_norm)):
+        verified_active = None
 
     scopes = sorted(set(answerer.programs.values()))
     unmatched_codes = []
@@ -552,7 +560,6 @@ def build_grounded_context(
     program_scope = program["scope"] if program else None
     candidate_courses = {code: all_courses[code] for code in selected_codes}
     identified_codes = set(selected_codes).intersection([*verified_explicit, *title_codes])
-    refers_to_previous_course = bool(_COURSE_REFERENCE.search(q_norm) or re.search(r"\bnó\b", surface))
     if verified_active in candidate_courses and (
         refers_to_previous_course or (not explicit_codes and not identified_codes)
     ):
@@ -723,80 +730,50 @@ def build_grounded_context(
     # Retrieve F1 chunks within selected major
     chunks: dict[str, GroundedChunkItem] = {}
     f1_choices: tuple[HUSSourceChoice, ...] = ()
+    f1_scope_unavailable = False
     if request.dataset == "f1" or (request.dataset == "auto" and not skip_f1):
         all_f1 = [
             c for c in answerer.data.chunks("f1", major=request.major)
             if c.metadata.get("review_status") in {"include", "include_markdown"}
         ]
-        f1_version = (
-            request.version
-            if (request.dataset == "f1" or request.source_id is not None)
-            and request.version != curriculum_version
-            else None
-        )
-        pinned_ids: tuple[str, ...] | None = None
-        hint_version = f1_version
-        hint_variant = request.program_variant
-        hint_ids: tuple[str, ...] | None = None
-        if request.source_id is not None:
-            matched_f1 = [
-                c for c in all_f1
-                if chunk_source_id(c) == request.source_id
-                and (not f1_version or c.version == f1_version)
-                and (not request.program_variant or c.metadata.get("program_variant") == request.program_variant)
-            ]
-            pinned_ids = tuple(c.chunk_id for c in matched_f1)
-        else:
-            avail_versions = {c.version for c in all_f1 if c.version and c.version != "unknown"}
-            req_clause_text = requested_text(request.question)
-            matched_years = {y for y in re.findall(r"\b(?:19|20)\d{2}\b", req_clause_text) if y in avail_versions}
-            matched_variants = requested_program_variants(request.question)
-            matched_formats = set(re.findall(r"\b(?:ban|tai lieu|nguon|tep|file) (pdf|docx)\b", req_clause_text))
-            if len(matched_years) <= 1 and len(matched_variants) <= 1 and len(matched_formats) <= 1:
-                if hint_version is None and matched_years:
-                    hint_version = next(iter(matched_years))
-                if hint_variant is None and matched_variants:
-                    hint_variant = next(iter(matched_variants))
-                hint_fmt = next(iter(matched_formats)) if matched_formats else None
-                if hint_version or hint_variant or hint_fmt:
-                    sources_meta = answerer.data.citation_context.get("sources", {})
-                    narrowed = []
-                    for c in all_f1:
-                        if hint_version and c.version != hint_version:
-                            continue
-                        if hint_variant and c.metadata.get("program_variant") != hint_variant:
-                            continue
-                        if hint_fmt:
-                            doc_id = c.metadata.get("document_id")
-                            src_rec = sources_meta.get(doc_id, c.metadata.get("source_record", {}))
-                            cap_type = (src_rec.get("recovered_capture") or {}).get("file_type")
-                            src_url = str(c.metadata.get("source_url") or "").casefold()
-                            if cap_type != hint_fmt and not src_url.endswith(f".{hint_fmt}"):
-                                continue
-                        narrowed.append(c)
-                    if narrowed:
-                        hint_ids = tuple(c.chunk_id for c in narrowed)
+        clause = requested_text(request.question)
+        edition_text, editions = _scope_query(clause)
+        if request.version is not None and request.version != curriculum_version:
+            editions.add(" ".join(_tokens(request.version)))
+        available_years = {c.version for c in all_f1}
+        editions.update(y for y in re.findall(r"\b(?:19|20)\d{2}\b", edition_text) if y in available_years)
+        editions.update(re.findall(r"\b(?:ban|tai lieu|nguon|pdf|docx)(?: nam)? ((?:19|20)\d{2})\b", edition_text))
+        variants = set(requested_program_variants(request.question))
+        if request.program_variant:
+            variants.add(request.program_variant)
+        formats = set(re.findall(r"\b(?:ban|tai lieu|nguon|tep|file) (pdf|docx)\b", clause))
+        f1_field = request.field if request.dataset == "f1" else None
+        restricted = bool(editions or variants or formats or request.source_id or f1_field)
+        eligible = {
+            c.chunk_id: c for c in all_f1
+            if (not editions or editions == {" ".join(_tokens(c.version))})
+            and (not variants or variants == {c.metadata.get("program_variant")})
+            and (not f1_field or c.metadata.get("field") == f1_field)
+            and (not request.source_id or chunk_source_id(c) == request.source_id)
+            and all(answerer._source_format_supported(RetrievalHit(c, 0.0, ()), fmt) for fmt in formats)
+        }
+        f1_scope_unavailable = restricted and not eligible
 
         f1_hits: list[RetrievalHit] = []
-        active_parent_ids = pinned_ids if pinned_ids is not None else hint_ids
-        if pinned_ids is None or pinned_ids:
+        active_parent_ids = tuple(eligible) if restricted else None
+        if eligible:
             f1_hits = list(answerer.retriever.search(
                 request.question,
                 dataset="f1",
                 major=request.major,
-                version=hint_version,
-                field=request.field if request.dataset == "f1" else None,
-                program_variant=hint_variant,
+                field=f1_field,
                 top_k=5,
                 parent_ids=active_parent_ids,
             ))
-            scope_pool = (
-                [c for c in all_f1 if c.chunk_id in set(active_parent_ids)]
-                if active_parent_ids is not None else []
-            )
-            if scope_pool and len(f1_hits) < 2 and len({chunk_source_id(c) for c in scope_pool}) == 1:
+            f1_hits = [hit for hit in f1_hits if eligible.get(hit.chunk.chunk_id) == hit.chunk]
+            if restricted and len(f1_hits) < 2 and len({chunk_source_id(c) for c in eligible.values()}) == 1:
                 seen_ids = {h.chunk.chunk_id for h in f1_hits}
-                for c in scope_pool:
+                for c in eligible.values():
                     if c.chunk_id not in seen_ids and len(f1_hits) < 4:
                         f1_hits.append(RetrievalHit(c, 0.0, ()))
 
@@ -808,19 +785,10 @@ def build_grounded_context(
                 or has_f2_program_attr or (bool(identified_codes) and has_f2_course_attr)
             )
             if prior_f1_turns and not f1_subject_switched:
-                allowed_ids = set(active_parent_ids) if active_parent_ids is not None else None
-                allowed_f1_by_id = {
-                    c.chunk_id: c
-                    for c in all_f1
-                    if (allowed_ids is None or c.chunk_id in allowed_ids)
-                    and (not hint_version or c.version == hint_version)
-                    and (not hint_variant or c.metadata.get("program_variant") == hint_variant)
-                    and (not (request.dataset == "f1" and request.field) or c.metadata.get("field") == request.field)
-                }
                 newest_rehydrated = [
-                    allowed_f1_by_id[cid]
+                    eligible[cid]
                     for cid in prior_f1_turns[0].evidence_ids
-                    if cid in allowed_f1_by_id
+                    if cid in eligible
                 ]
                 newest_scopes = {
                     (c.version, c.metadata.get("program_variant"), chunk_source_id(c))
@@ -832,7 +800,7 @@ def build_grounded_context(
                     seen_rehydrated = {c.chunk_id for c in rehydrated_f1}
                     for older in prior_f1_turns[1:]:
                         for cid in older.evidence_ids:
-                            c = allowed_f1_by_id.get(cid)
+                            c = eligible.get(cid)
                             if (
                                 c is not None
                                 and cid not in seen_rehydrated
@@ -883,7 +851,7 @@ def build_grounded_context(
                                     f1_hits.append(RetrievalHit(c, 0.0, ()))
                             if not f1_concrete_focus and fresh_before_rehydrate < 2 and len(f1_hits) < 5:
                                 prior_scope_ids = tuple(
-                                    c.chunk_id for c in allowed_f1_by_id.values()
+                                    c.chunk_id for c in eligible.values()
                                     if (c.version, c.metadata.get("program_variant"), chunk_source_id(c))
                                     == prior_f1_scope
                                 )
@@ -897,7 +865,8 @@ def build_grounded_context(
                                         top_k=5,
                                         parent_ids=prior_scope_ids,
                                     ):
-                                        if hit.chunk.chunk_id not in seen_f1 and len(f1_hits) < 5:
+                                        if (eligible.get(hit.chunk.chunk_id) == hit.chunk
+                                                and hit.chunk.chunk_id not in seen_f1 and len(f1_hits) < 5):
                                             seen_f1.add(hit.chunk.chunk_id)
                                             f1_hits.append(hit)
 
@@ -908,9 +877,8 @@ def build_grounded_context(
             chunks[f"f1_{idx}"] = GroundedChunkItem(f"f1_{idx}", hit, sid, scope_key)
 
         choice_pool = (
-            [item.hit.chunk for item in chunks.values()]
-            if pinned_ids is not None and chunks
-            else ([item.hit.chunk for item in chunks.values()] if len({item.scope_key[:3] for item in chunks.values()}) > 1 else all_f1)
+            [hit.chunk for hit in f1_hits]
+            if len({item.scope_key[:3] for item in chunks.values()}) > 1 else eligible.values()
         )
         f1_choices = _f1_choices_from_chunks(choice_pool)
 
@@ -926,12 +894,19 @@ def build_grounded_context(
     f3_locked_courses: list[str] = []
     has_locked_f3_hits = False
     f3_topic_evidence: dict[str, tuple[str, ...]] = {}
-    if curriculum_version and (request.dataset == "f3" or (request.dataset == "auto" and not pure_f2)):
+    if (curriculum_version and not unmatched_codes
+            and (not request.program_variant or (
+                program_scope and program_scope["program_variant"] == request.program_variant
+            ))
+            and (request.dataset == "f3" or (request.dataset == "auto" and not pure_f2))):
+        f3_field = request.field if request.dataset == "f3" else None
         referenced_course = (
             verified_active if refers_to_previous_course and not explicit_codes
             and identified_codes == {verified_active} else None
         )
-        if referenced_course:
+        if request.course_code:
+            target_f3_codes = [request.course_code]
+        elif referenced_course:
             # Weak title overlaps cannot replace the established subject of a follow-up.
             target_f3_codes = [referenced_course]
         elif identified_codes:
@@ -949,6 +924,7 @@ def build_grounded_context(
                     major=request.major,
                     version=curriculum_version,
                     course_code=verified_active,
+                    field=f3_field,
                     allow_generated=True,
                 ))
                 course_f3_by_id = {c.chunk_id: c for c in course_f3_chunks}
@@ -966,7 +942,9 @@ def build_grounded_context(
                         f3_hits.append(RetrievalHit(c, 0.0, ()))
             else:
                 topics = _f3_topic_terms(q_words)
-                topic_codes = [referenced_course] if referenced_course else explicit_codes
+                topic_codes = ([request.course_code] if request.course_code
+                               else [referenced_course] if referenced_course
+                               else explicit_codes or sorted(identified_codes))
                 if topics and not topic_codes:
                     topic_codes = [
                         code for _, code in scored if any(
@@ -996,6 +974,7 @@ def build_grounded_context(
                         major=request.major,
                         version=curriculum_version,
                         course_code=code,
+                        field=f3_field,
                         top_k=5,
                         allow_generated=True,
                     ):
@@ -1009,6 +988,7 @@ def build_grounded_context(
                         dataset="f3",
                         major=request.major,
                         version=curriculum_version,
+                        field=f3_field,
                         top_k=5,
                         allow_generated=True,
                     ):
@@ -1020,12 +1000,14 @@ def build_grounded_context(
                 # consent is off or when the user switched to an explicit new/unmatched course).
                 fresh_f3_count = len(f3_hits)
                 prior_f3_turns = _contiguous_dataset_turns(scoped_turns, "f3")
-                explicit_new_courses = set(verified_explicit) | set(title_codes)
+                explicit_new_courses = ({request.course_code} if request.course_code
+                                        else set(verified_explicit) | set(title_codes))
                 if prior_f3_turns and not unmatched_codes:
                     allowed_f3_by_id = {
                         c.chunk_id: c
                         for c in answerer.data.chunks(
-                            "f3", major=request.major, version=curriculum_version, allow_generated=True,
+                            "f3", major=request.major, version=curriculum_version,
+                            field=f3_field, allow_generated=True,
                         )
                     }
                     if explicit_new_courses:
@@ -1076,6 +1058,7 @@ def build_grounded_context(
                                 major=request.major,
                                 version=curriculum_version,
                                 course_code=alt_course,
+                                field=f3_field,
                                 top_k=5,
                                 allow_generated=True,
                             ):
@@ -1093,7 +1076,7 @@ def build_grounded_context(
                             continue
                         for c in answerer.data.chunks(
                             "f3", major=request.major, version=curriculum_version,
-                            course_code=code, allow_generated=True,
+                            course_code=code, field=f3_field, allow_generated=True,
                         )[:4]:
                             if c.chunk_id not in seen_f3 and len(f3_hits) < 6:
                                 seen_f3.add(c.chunk_id)
@@ -1206,6 +1189,7 @@ def build_grounded_context(
         has_locked_f3_hits=has_locked_f3_hits,
         wire_payload=wire_payload,
         conversation_history=conversation_history,
+        f1_scope_unavailable=f1_scope_unavailable,
     )
 
 
@@ -1329,7 +1313,8 @@ def assemble_grounded_answer(
     resolver = answerer.citation_resolver
     base_kwargs = {
         "major": ctx.request.major,
-        "version": ctx.curriculum_version if dataset in {"f2", "f3"} else ctx.request.version,
+        "version": ((ctx.curriculum_version or ctx.request.version)
+                    if dataset in {"f2", "f3"} else ctx.request.version),
         "release_id": identity["release_id"],
         "release_sha256": identity["release_sha256"],
         "generated_reference_allowed": ctx.request.allow_generated_reference,

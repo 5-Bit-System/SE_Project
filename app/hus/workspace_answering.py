@@ -22,6 +22,7 @@ from app.hus.question_routing import (
     COURSE_FIELD_TERMS,
     TEACHING_TERMS,
     _assessment_text,
+    _course_name_requested,
     _prerequisite_text,
     _requested_clauses,
     _without_compounds,
@@ -71,7 +72,7 @@ def _workspace_rule(question: str) -> tuple[str | None, str | None]:
         return "f2", "prerequisites"
     if has(text, *WORKSPACE_FIELDS["hours"]):
         return "f2", "hours"
-    if has(text, *WORKSPACE_FIELDS["name"]):
+    if _course_name_requested(text):
         return "f2", "name"
     if has(text, "hoc tiep", "sau dai hoc", "hoc len", "cao hoc", "nghien cuu sinh", "hoc cao hon"):
         return "f1", "further_study"
@@ -117,6 +118,12 @@ def _workspace_course_fields(question: str) -> tuple[str, ...]:
     fields = []
     for field, terms in WORKSPACE_FIELDS.items():
         active = _prerequisite_text(clauses) if field == "prerequisites" else text
+        if field == "name":
+            if _course_name_requested(active):
+                fields.append(field)
+            continue
+        if field == "suggested_assessment":
+            active = _assessment_text(active)
         if field == "content":
             active = " ".join(content_parts)
             active = re.sub(r"\bnoi dung (?:ai|do ai|tham khao|sinh)\b", " ", active)

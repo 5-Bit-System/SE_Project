@@ -275,6 +275,19 @@ def test_grounded_rag_recent_turns_payload_and_session_reset():
                         },
                     },
                 )
+            elif turn_index == 3:
+                route.fulfill(json={
+                    "mode": "hus_rag",
+                    "reply": "Bạn đang hỏi môn nào? Hãy ghi mã hoặc tên học phần.",
+                    "hus_answer": {
+                        "status": "needs_clarification",
+                        "major": "data_science",
+                        "version": "QD3569-2023",
+                        "release_id": "hus-rel-2026",
+                        "facts": {},
+                        "citations": [],
+                    },
+                })
             else:
                 route.fulfill(
                     json={
@@ -331,10 +344,10 @@ def test_grounded_rag_recent_turns_payload_and_session_reset():
         assert chat_requests[1]["course_context"]["course_code"] == "MAT3507"
 
         # Turn 3: Two-turn chronological snapshot, F1 stored with selected curriculum version, no stale course_context
-        question_input.fill("Còn hướng nghiên cứu thì sao?")
+        question_input.fill("Môn này có bao nhiêu tín chỉ?")
         with page.expect_response(lambda r: urlsplit(r.url).path == "/hus/chat"):
             send_btn.click()
-        expect(page.locator(".rag-message-assistant").last).to_contain_text("câu hỏi tiếp theo")
+        expect(page.locator(".rag-message-assistant").last).to_contain_text("Hãy ghi mã hoặc tên học phần")
         assert len(chat_requests[2]["recent_turns"]) == 2
         assert [t["question"] for t in chat_requests[2]["recent_turns"]] == [
             "MAT3507 có mấy tín chỉ?",

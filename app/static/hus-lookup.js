@@ -283,7 +283,7 @@
   }
 
   function citedCourseCode(citations) {
-    const codes = new Set((citations || []).map(item => extractCourseCode(item?.metadata?.course_code)).filter(Boolean));
+    const codes = new Set((citations || []).map(item => strictCourseCode(item?.metadata?.course_code)).filter(Boolean));
     return codes.size === 1 ? codes.values().next().value : null;
   }
 
@@ -302,6 +302,18 @@
     if (typeof value !== 'string') return null;
     const clean = value.trim().toUpperCase();
     return COURSE_CODE_EXACT_PATTERN.test(clean) ? clean : null;
+  }
+
+  function confirmedCourse(answer) {
+    if (answer?.status !== 'answered' || answer.dataset === 'f1' || answer.facts?.program_id) return null;
+    const facts = answer.facts || {};
+    const codes = new Set([
+      facts.course_code,
+      ...(Array.isArray(facts.used_course_codes) ? facts.used_course_codes : []),
+      ...Object.keys(facts.course_values || {}),
+      ...(answer.citations || []).map(item => item?.metadata?.course_code),
+    ].map(strictCourseCode).filter(Boolean));
+    return codes.size === 1 ? codes.values().next().value : null;
   }
 
   function isStableChunkId(value) {
@@ -352,7 +364,7 @@
       version,
       release_id: releaseId,
       dataset,
-      course_code: courseCode,
+      course_code: dataset === 'f1' ? null : courseCode,
       evidence_ids: normalizeEvidenceIds(raw.evidence_ids),
     };
   }
@@ -382,9 +394,7 @@
         && ans.version.trim() && ans.version.trim() !== version) {
       return null;
     }
-    const courseCode = (resetCourse || dataset === 'f1')
-      ? null
-      : (strictCourseCode(ans.facts?.course_code) || strictCourseCode(citedCourseCode(ans.citations)));
+    const courseCode = resetCourse ? null : confirmedCourse(ans);
     return {
       major,
       version,
@@ -677,11 +687,9 @@
           lastResolvedCourseCode = sameScope ? ctx.course_code : null;
           return;
         }
-        const code = citedCourseCode(convo[i].citations) || extractCourseCode(messageText(convo[i]));
-        if (code) {
-          lastResolvedCourseCode = code;
-          return;
-        }
+        // Older turns without structured context only establish a course via a single cited code.
+        lastResolvedCourseCode = citedCourseCode(convo[i].citations);
+        return;
       }
     }
     lastResolvedCourseCode = null;
@@ -1539,8 +1547,7 @@
       if (resetCourse) {
         lastResolvedCourseCode = null;
       } else if (result.hus_answer?.status === 'answered') {
-        const found = result.hus_answer.facts?.course_code || citedCourseCode(citations) || extractCourseCode(result.reply);
-        if (found) lastResolvedCourseCode = found;
+        lastResolvedCourseCode = confirmedCourse(result.hus_answer);
       }
       if (result.mode === 'basic_chat') {
         setStatus('Đã phản hồi hội thoại.');

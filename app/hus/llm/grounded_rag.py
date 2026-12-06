@@ -10,6 +10,7 @@ from __future__ import annotations
 import html
 import json
 import re
+import unicodedata
 from collections.abc import Sequence
 from hashlib import sha256
 from typing import Annotated, Any, Literal
@@ -27,11 +28,13 @@ from app.hus.grounded_context import (
 from app.hus.program_catalog import catalog_request_is_unfiltered
 from app.hus.question_routing import (
     CATALOG_FIELDS,
+    assessment_fact_request,
     credit_count_negated,
     question_intent,
     scoped_f2_has_unsupported_qualifier,
 )
-from app.hus.retrieval import _tokens
+from app.hus.release_text import display_text
+from app.hus.retrieval import _body, _tokens
 from app.schemas.hus import HUSMajor, HUSQuestion
 
 from .client import HUSLLMClient, HUSLLMError
@@ -43,6 +46,12 @@ MAX_GROUNDED_PROMPT_CHARS = 32000
 MAX_GROUNDED_OUTPUT_CHARS = 8192
 
 _F2_COURSE_FIELD_ALIASES = {"course_name": "name", "prerequisite_source_rows": "prerequisites"}
+_ACADEMIC_CLAIM = re.compile(
+    r"\b(?:tien quyet|prerequisites?|hoc truoc|thi (?:giua|cuoi) ky|"
+    r"(?:hinh thuc|lich|buoi|bai) thi|diem (?:thi|qua trinh|chuyen can)|"
+    r"(?:danh gia|kiem tra) (?:hoc phan|mon hoc|giua ky|cuoi ky|bang)|"
+    r"(?:giua|cuoi) ky (?:thi|kiem tra)|(?:exam|grading) (?:format|weight))\b"
+)
 
 
 def _normalize_course_field(value: object) -> object:
@@ -104,6 +113,7 @@ Quy tắc cốt lõi:
    - Nội dung/chủ đề/mục tiêu chi tiết của môn học thuộc dataset="f3". Nếu người dùng hỏi nội dung/mục tiêu môn mà selected_scope.allow_generated_reference=false: đặt decision="permission_required", dataset="f3" (nhắc bật quyền kiến thức AI tham khảo). Nếu hỏi độ khó mà nguồn chưa đủ căn cứ, đặt decision="no_information" và giải thích ngắn gọn.
    - Khi hỏi tiếp về nội dung của active_course_context, quyền F3 đã bật và active_course_has_f3_profile=false, đặt decision="no_information", dataset="f3" và báo môn đó chưa có hồ sơ tham khảo trong dữ liệu đã lưu.
 4. Kỷ luật bằng chứng theo từng dataset khi decision="answered":
+   - Với F1/F3, mỗi nhận định phải có căn cứ trực tiếp trong đoạn đã chọn. Câu về thi, đánh giá hoặc tiên quyết phải trích nguyên câu từ đoạn đó, giữ điều kiện, phủ định và số liệu. Khi thiếu căn cứ, báo no_information hoặc needs_clarification. Xác nhận tiên quyết theo chương trình thuộc F2.
    - dataset="f1": mọi ID trong used_chunk_ids BẮT BUỘC có cùng một source_id, cùng version và cùng program_variant (tuyệt đối không gộp hai chunk có source_id khác nhau, kể cả khi cùng version="unknown"). Không gộp lẫn 2 phiên bản/hệ khác nhau (ví dụ 2015 với 2023, hoặc hệ chuẩn với CLC). Nếu f1_available_sources hoặc retrieved_chunks có nhiều nguồn khác source_id/phiên bản/hệ cùng phù hợp chủ đề mà câu hỏi chưa chỉ rõ năm, hệ đào tạo, định dạng tệp và pinned_source_id=null, BẮT BUỘC chọn decision="needs_clarification", dataset="f1", used_chunk_ids=[] để người dùng chọn nguồn.
    - dataset="f2": nếu đủ căn cứ trả lời, khai báo môn CHỈ trong f2_course_fields, một object với mỗi khóa là mã thật trong f2_candidate_courses, mỗi giá trị là một mảng tên trường. Dùng course_code khi hỏi mã môn, course_info khi người dùng chỉ nêu tên môn đã xác định, name cho tên tiếng Việt, name_en cho tên tiếng Anh, prerequisites cho tiên quyết. Các trường còn lại là credits, hours, course_group, course_type. Câu hỏi nối tiếp dùng mã đã xác nhận trong active_course_context nếu đúng môn.
    - Chọn đủ các trường người dùng hỏi cho môn đã xác định, kể cả trường có giá trị null. Backend sẽ trả dữ kiện hiện có và ghi rõ trường còn thiếu.
@@ -163,6 +173,36 @@ def _check_reply_atoms(reply_vi: str, ctx: GroundedEvidenceContext, chunk_ids: l
     allowed_numbers, allowed_codes = _cited_chunk_atoms(ctx, chunk_ids)
     if not actual_numbers.issubset(allowed_numbers) or not actual_codes.issubset(allowed_codes):
         _fail("evidence_coverage", "output_atoms")
+
+
+def _evidence_sentences(text: str) -> set[str]:
+    clean = re.sub(r"\[\d+\]", "", text)
+    return {
+        " ".join(line.strip(" #*–-\"“”.!?;").split())
+        for line in re.split(
+            r"(?<=[.!?;])\s+|\n\s*\n|\n(?=[ \t]*[-*#])", unicodedata.normalize("NFC", clean).casefold(),
+        )
+        if line.strip()
+    }
+
+
+def _check_academic_claims(reply: str, ctx: GroundedEvidenceContext, chunk_ids: list[str]) -> None:
+    assessment_requested = (
+        ctx.request.field in {"official_assessment", "suggested_assessment"}
+        or assessment_fact_request(ctx.request.question)
+    )
+    claims = {line for line in _evidence_sentences(reply) if line and (
+        assessment_requested or _ACADEMIC_CLAIM.search(" ".join(_tokens(line))) or assessment_fact_request(line)
+    )}
+    if not claims:
+        return
+    evidence = set()
+    for ref in chunk_ids:
+        hit = ctx.chunks[ref].hit
+        quote = display_text(hit.quote)[0] if hit.chunk.dataset == "f1" else _body(hit.chunk)
+        evidence.update(_evidence_sentences(quote))
+    if claims - evidence:
+        _fail("evidence_coverage", "output_coverage", issue="academic_claim_source")
 
 
 def _unwrap_json_fence(raw: str) -> str:
@@ -497,8 +537,15 @@ def validate_grounded_output(
             _fail("invalid_output", "output_ids")
         if not output.used_chunk_ids or output.used_f2_fields:
             _fail("invalid_output", "output_ids")
-        if any(ctx.chunks[cid].hit.chunk.dataset != "f3" for cid in output.used_chunk_ids):
-            _fail("invalid_output", "output_ids")
+        source_chunks = [ctx.chunks[cid].hit.chunk for cid in output.used_chunk_ids]
+        if not ctx.curriculum_version or any(
+            (chunk.dataset, chunk.major, chunk.version) != ("f3", ctx.request.major, ctx.curriculum_version)
+            or (ctx.request.course_code and chunk.metadata.get("course_code") != ctx.request.course_code)
+            or (ctx.request.dataset == "f3" and ctx.request.field
+                and chunk.metadata.get("field") != ctx.request.field)
+            for chunk in source_chunks
+        ):
+            _fail("invalid_output", "output_ids", issue="scope_mismatch")
         if ctx.f3_topic_evidence:
             cited = set(output.used_chunk_ids)
             if any(cited.isdisjoint(refs) for refs in ctx.f3_topic_evidence.values()):
@@ -528,6 +575,7 @@ def validate_grounded_output(
 
     if output.dataset in {"f1", "f3"}:
         _check_reply_atoms(reply_vi, ctx, output.used_chunk_ids)
+        _check_academic_claims(reply_vi, ctx, output.used_chunk_ids)
 
     answer = assemble_grounded_answer(
         ctx,
@@ -569,6 +617,18 @@ def grounded_rag_reply(
         active_course_code=active_course_code,
         recent_turns=recent_turns,
     )
+    dataset = request.dataset if request.dataset != "auto" else question_intent(request.question)[0]
+    missing_scope = None
+    if dataset in {"f2", "f3"} and request.version is not None and ctx.curriculum_version is None:
+        missing_scope = "Không có phiên bản chương trình được yêu cầu trong dữ liệu của ngành đã chọn."
+    elif dataset == "f1" and ctx.f1_scope_unavailable:
+        missing_scope = "Chưa tìm thấy nguồn đúng ấn bản, hệ, định dạng hoặc trường thông tin đã chọn."
+    if missing_scope:
+        answer = assemble_grounded_answer(
+            ctx, answerer, decision="no_information", dataset=dataset, used_chunk_ids=[], course_plan={},
+            program_field=None, suggested_major=None, active_course_code=None, reply_vi=missing_scope,
+        )
+        return HUSChatReply(mode="hus_rag", reply=answer.reply, hus_answer=answer)
     messages, prompt_sha = build_grounded_messages(ctx)
     if settings.api_key and any(settings.api_key in m["content"] for m in messages):
         raise HUSLLMError("unsafe_prompt")

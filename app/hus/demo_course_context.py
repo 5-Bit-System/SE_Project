@@ -1,6 +1,7 @@
 """Resolve bounded follow-ups about a confirmed course in the local demo."""
 
 import re
+import unicodedata
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -21,6 +22,7 @@ class DemoQuestion(HUSQuestion):
 
 
 _REFERENCE = r'(?:(?:mon|hoc phan) (?:nay|do|day|ay|truoc)|no)'
+_COURSE_REFERENCE = re.compile(r'\b(?:mon|hoc phan) (?:nay|do|day|ay|truoc)\b')
 _COUNT = r'(?:may|bao nhieu)'
 _CONTINUATION = re.compile(r'^(?:con |(?:vay|the) (?:con )?)')
 _POLITE_REQUEST = re.compile(r'^(?:cho|nhac lai giup) (?:em|minh|toi) (?:xem )?')
@@ -93,6 +95,13 @@ def follow_up_field(request: HUSQuestion, *, has_course_context: bool = False) -
     if (has_course_context or _CONTINUATION.match(text)) and body in _IMPLIED_FIELDS:
         return _IMPLIED_FIELDS[body]
     return next((field for field, pattern in _FIELD_PATTERNS.items() if re.fullmatch(pattern, body)), None)
+
+
+def course_reference_requested(request: HUSQuestion) -> bool:
+    text = ' '.join(_tokens(request.question))
+    surface = unicodedata.normalize('NFC', request.question.casefold())
+    return bool(_COURSE_REFERENCE.search(text) or re.search(r'\bnó\b', surface)
+                or follow_up_field(request, has_course_context=True))
 
 
 def explicit_course_question(request: HUSQuestion, context: DemoCourseContext, field: str) -> HUSQuestion:

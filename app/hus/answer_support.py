@@ -400,6 +400,9 @@ def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
     formats, whole_fields = set(), set()
     source_denied = False
     f1_scope = bool(hits) and all(hit.chunk.dataset == 'f1' for hit in hits)
+    course_objectives = bool(hits) and all(
+        hit.chunk.dataset == 'f3' and hit.chunk.metadata.get('field') == 'objectives' for hit in hits
+    )
     requested = ' '.join(_requested_clauses(question))
     # A conditional question cannot borrow the opposite eligibility condition.
     # Request wrappers ("nếu muốn học tiếp") are not factual prerequisites;
@@ -459,6 +462,9 @@ def supported_hits(question: str, hits: tuple[RetrievalHit, ...], *,
             text = re.sub(r'\bhoc tap (?:va )?nang cao(?: trinh do)?\b', 'hoc tiep', text)
         if ai_profile_requested:
             text = re.sub(r'\bmuc tieu hoc tap\b', 'muc tieu', text)
+        if course_objectives:
+            text = re.sub(r'^hoc xong (?=(?:mon|hoc phan)\b)', '', text)
+            text = re.sub(r'\b(?:nham )?dat(?: duoc)? (?=muc tieu (?:gi|nao)\b)', '', text)
         if career_scope:
             text = re.sub(r'\bchuc danh\b|\bvai tro cong tac (?:nao|gi)\b', ' ', text)
         if former_name:

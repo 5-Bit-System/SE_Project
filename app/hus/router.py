@@ -16,7 +16,14 @@ from pydantic import Field
 from app.hus import chat_history_repository
 from app.hus.answering import _f2_course_names
 from app.hus.chat import HUSChatReply, basic_reply, program_overview_reply, workspace_chat
-from app.hus.demo_course_context import DemoQuestion
+from app.hus.demo_course_context import (
+    DemoCourseContext,
+    DemoQuestion,
+    course_reference_requested,
+    explicit_course_question,
+    explicit_major_question,
+    follow_up_field,
+)
 from app.hus.diagnostics import generation_diagnostic, log_block
 from app.hus.llm.auto import AutoLLMPolicy, AutoLLMUnavailable, auto_enabled
 from app.hus.llm.config import llm_rewrite_provider
@@ -25,12 +32,14 @@ from app.hus.question_routing import (
     PROGRAM_FIELDS,
     credit_count_negated,
     out_of_scope,
+    prerequisite_pair,
+    question_intent,
     requested_program_fields,
     scoped_f2_has_unsupported_qualifier,
     unsupported_request,
 )
 from app.hus.rag_loader import RAGDataError
-from app.hus.retrieval import _tokens
+from app.hus.retrieval import COURSE_CODE, _tokens
 from app.hus.source_response import source_response
 from app.schemas.hus import (
     HUSAnswer,
@@ -131,6 +140,16 @@ def _resets_course_context(request: HUSQuestion, answer: HUSAnswer | None) -> bo
             and bool(answer.facts.get("program_id") or _program_question(request))
         )
     )
+
+
+def _changes_course_scope(request: HUSQuestion) -> bool:
+    codes = {token for token in _tokens(request.question) if COURSE_CODE.fullmatch(token)}
+    if request.dataset == "f1" or _program_question(request):
+        return True
+    if len(codes) > 1 and not prerequisite_pair(request.question):
+        return True
+    return (request.dataset == "auto" and request.course_code is None and not codes
+            and not course_reference_requested(request) and question_intent(request.question)[0] == "f1")
 
 
 class WorkspaceChatQuestion(DemoQuestion):
@@ -354,17 +373,35 @@ def reply(payload: WorkspaceChatQuestion, response: Response) -> HUSChatReply:
         context = payload.course_context
         explicit_fields = payload.model_fields_set - {"course_context", "recent_turns"}
         request = HUSQuestion.model_validate({name: getattr(payload, name) for name in explicit_fields})
-        if getattr(answerer, "answer_policy", "legacy") == "grounded_rag":
-            valid_context = (
-                context is not None
-                and (context.major, context.version) == (request.major, request.version)
-                and answerer.data.get_f2_course(
-                    context.course_code, major=context.major, version=context.version
-                )
-                is not None
+        changes_scope = _changes_course_scope(request)
+        filtered_turns = _filter_recent_turns(payload.recent_turns, request, answerer)
+        active_context = None
+        if not changes_scope:
+            if filtered_turns:
+                latest = filtered_turns[-1].context
+                if latest.course_code and latest.dataset in {"f2", "f3"}:
+                    active_context = DemoCourseContext(
+                        course_code=latest.course_code, major=latest.major, version=latest.version,
+                    )
+            elif (context is not None and (context.major, context.version) == (request.major, request.version)
+                    and answerer.data.get_f2_course(
+                        context.course_code, major=context.major, version=context.version,
+                    ) is not None):
+                active_context = context
+
+        field = follow_up_field(request, has_course_context=active_context is not None)
+        major_follow_up = explicit_major_question(request, field)
+        offline_request = major_follow_up or request
+        missing_course = bool(field and not major_follow_up and active_context is None)
+        if field and not major_follow_up and active_context:
+            offline_request = explicit_course_question(request, active_context, field)
+
+        if missing_course:
+            answer = answerer._missing(
+                request, None, "Bạn đang hỏi môn nào? Hãy ghi mã hoặc tên học phần.", clarify=True,
             )
-            active_code = context.course_code if valid_context else None
-            filtered_turns = _filter_recent_turns(payload.recent_turns, request, answerer)
+            result = HUSChatReply(mode="hus_rag", reply=answer.reply, hus_answer=answer)
+        elif getattr(answerer, "answer_policy", "legacy") == "grounded_rag":
             wants_grounded = (
                 request.allow_llm_rewrite
                 if "allow_llm_rewrite" in explicit_fields
@@ -378,13 +415,13 @@ def reply(payload: WorkspaceChatQuestion, response: Response) -> HUSChatReply:
                     result = auto_policy.reply(
                         request,
                         answerer,
-                        active_course_code=active_code,
+                        active_course_code=active_context.course_code if active_context else None,
                         recent_turns=filtered_turns,
                     )
                 except AutoLLMUnavailable as error:
                     log_block(error.diagnostic)
                     fallback = workspace_chat(
-                        request.model_copy(update={"allow_llm_rewrite": False}),
+                        offline_request.model_copy(update={"allow_llm_rewrite": False}),
                         answerer,
                     )
                     if fallback.hus_answer and fallback.hus_answer.status == "answered":
@@ -393,17 +430,18 @@ def reply(payload: WorkspaceChatQuestion, response: Response) -> HUSChatReply:
                         result = fallback
             else:
                 result = workspace_chat(
-                    request.model_copy(update={"allow_llm_rewrite": False}),
+                    offline_request.model_copy(update={"allow_llm_rewrite": False}),
                     answerer,
                 )
-            log_block(
-                (result.hus_answer.diagnostic if result.hus_answer else None)
-                or generation_diagnostic(result.generation)
-            )
-            if _resets_course_context(request, result.hus_answer):
-                response.headers[RESET_COURSE_CONTEXT] = "1"
-            return result
-        return workspace_chat(request, workspace_answerer(answerer))
+        else:
+            result = workspace_chat(offline_request, workspace_answerer(answerer))
+        log_block(
+            (result.hus_answer.diagnostic if result.hus_answer else None)
+            or generation_diagnostic(result.generation)
+        )
+        if changes_scope or missing_course or _resets_course_context(offline_request, result.hus_answer):
+            response.headers[RESET_COURSE_CONTEXT] = "1"
+        return result
     except RAGDataError:
         raise HTTPException(503, "Dữ liệu hỏi đáp chưa sẵn sàng.") from None
 

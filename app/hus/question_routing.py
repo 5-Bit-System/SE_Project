@@ -670,6 +670,16 @@ def requested_program_fields(question: str) -> tuple[str, ...]:
         return ('program_groups',)
     fields = []
     text = requested_text(question)
+    group_keys = question_group_keys(question)
+    group_overview = (
+        not group_keys
+        and has(text, 'chuong trinh', 'ctdt', 'khung dao tao', 'nganh')
+        and not re.search(r'\b\d{1,3} (?:tin(?: chi)?|tc)\b|\b(?:loc|bat buoc|tu chon)\b', text)
+        and has(text,
+                'chia thanh cac nhom hoc phan', 'chia thanh nhung nhom hoc phan',
+                'liet ke cac nhom hoc phan', 'danh sach cac nhom hoc phan',
+                'phan bo tin chi theo khoi kien thuc', 'phan bo tin chi theo nhom hoc phan')
+    )
     # Short commands can use the selected curriculum. Match the original
     # wording in full so a filter or excluded clause cannot become a total.
     command = ' '.join(_tokens(question))
@@ -678,8 +688,8 @@ def requested_program_fields(question: str) -> tuple[str, ...]:
             catalog and has(text, 'bao nhieu mon', 'bao nhieu hoc phan', 'so mon', 'so hoc phan',
                             'dem mon', 'dem so mon', 'dem hoc phan')):
         fields.append('program_course_count')
-    group_list = group_course_list_requested(text)
-    if not group_list and (SCOPED_CATALOG_LIST.fullmatch(command) or (
+    group_list = not group_overview and group_course_list_requested(text)
+    if not group_overview and not group_list and (SCOPED_CATALOG_LIST.fullmatch(command) or (
             catalog and has(text, 'liet ke', 'danh sach mon', 'danh sach hoc phan', 'nhung mon nao', 'gom cac mon'))):
         fields.append('program_course_list')
     course_context = has(text, "mon", "hoc phan") or any(COURSE_CODE.fullmatch(t) for t in _tokens(text))
@@ -694,13 +704,15 @@ def requested_program_fields(question: str) -> tuple[str, ...]:
     if program_credit:
         fields.append("program_credits")
     group_parts = " ".join(part for part in parts if has(part, "nhom", "khoi kien thuc"))
-    group = bool(group_parts) and (bool(question_group_keys(question)) or has(
+    group = bool(group_parts) and (bool(group_keys) or has(
         group_parts, "nhom kien thuc", "khoi kien thuc", "chuong trinh", "ctdt", "ghi chu", *CREDIT_TERMS))
-    if has(group_parts, *CAREER_TERMS) and not (question_group_keys(question) or has(
+    if has(group_parts, *CAREER_TERMS) and not (group_keys or has(
             group_parts, "nhom kien thuc", "khoi kien thuc", *CREDIT_TERMS)):
         group = False
-    if group or group_list:
-        if group_list or question_group_keys(question) or has(group_parts, "ghi chu", "yeu cau", *CREDIT_TERMS):
+    if group_overview:
+        fields.append("program_groups")
+    elif group or group_list:
+        if group_list or group_keys or has(group_parts, "ghi chu", "yeu cau", *CREDIT_TERMS):
             fields.append("group_rules")
         elif has(group_parts, "chuong trinh", "ctdt", "nhom kien thuc", "cac nhom", "danh sach nhom", "khoi kien thuc"):
             fields.append("program_groups")

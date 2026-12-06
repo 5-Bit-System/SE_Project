@@ -17,7 +17,7 @@ FactsIssue = Literal['budget', 'json', 'kind', 'style', 'schema', 'duplicate_fac
 GroundedIssue = Literal['wire_kind', 'wire_schema', 'mixed_course_selection', 'selection_shape',
                         'unknown_course', 'duplicate_course', 'course_fields', 'scope_mismatch',
                         'condition_unverified', 'missing_course_fact', 'missing_program_fact',
-                        'group_scope', 'f3_topic_source', 'f3_topic_reply', 'schema_extra_field',
+                        'group_scope', 'f3_topic_source', 'f3_topic_reply', 'academic_claim_source', 'schema_extra_field',
                         'schema_decision', 'schema_dataset', 'schema_condition_audit',
                         'schema_chunk_ids', 'schema_course_codes', 'schema_course_fields',
                         'schema_f2_fields', 'schema_suggested_major', 'schema_active_course', 'schema_reply']

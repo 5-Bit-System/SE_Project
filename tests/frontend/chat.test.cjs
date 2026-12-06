@@ -556,6 +556,21 @@ test('buildTurnContextFromResponse binds scope, keeps selected curriculum versio
   }, scope, {resetCourse: true});
   assert.equal(resetCtx.course_code, null);
 
+  const multipleCtx = buildTurnContextFromResponse({
+    mode: 'hus_rag',
+    reply: 'So sánh MAT3507 và MAT3533.',
+    hus_answer: {
+      status: 'answered',
+      major: 'data_science',
+      version: 'QD3569-2023',
+      dataset: 'f2',
+      release_id: 'rel-2026',
+      facts: {course_code: 'MAT3507', used_course_codes: ['MAT3507', 'MAT3533']},
+      citations: [{metadata: {course_code: 'MAT3507'}}],
+    },
+  }, scope);
+  assert.equal(multipleCtx.course_code, null);
+
   // Rejects basic_chat, missing release_id, mismatched release_id/major/F2 version
   assert.equal(buildTurnContextFromResponse({mode: 'basic_chat', reply: 'Hi', hus_answer: null}, scope), null);
   assert.equal(buildTurnContextFromResponse({

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from contextlib import closing
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -17,6 +19,7 @@ from app.hus.llm.client import HUSLLMError
 from app.hus.llm.contracts import HUSGeneration
 from app.hus.rag_loader import HUSRAGData
 from app.schemas.hus import HUSAnswer, HUSConversationTurn, HUSConversationTurnContext, HUSQuestion
+from tests.hus.llm.test_pipeline import completion, transport
 
 app = FastAPI()
 app.include_router(hus_router.router)
@@ -96,6 +99,175 @@ def _fake_grounded_reply(request: HUSQuestion, answerer, *, reply_text: str = "T
         hus_answer=answer,
         generation=HUSGeneration(used=True, model="gemini-3.5-flash-lite"),
     )
+
+
+@pytest.mark.parametrize(("provider_status", "expected_calls"), [(200, 2), (None, 0), (503, 2), (429, 1)])
+def test_workspace_course_follow_up_clears_after_major_question(
+    grounded_workspace, monkeypatch, provider_status, expected_calls,
+):
+    responses = []
+
+    def provider(request):
+        wire = json.loads(json.loads(request.content)["messages"][-1]["content"])
+        responses.append(wire)
+        if provider_status != 200:
+            return httpx.Response(provider_status or 503)
+        asked_for_course = wire["question"].startswith("Môn này")
+        if asked_for_course:
+            assert wire["active_course_context"] == "MAT3533"
+            selected = {"dataset": "f2", "f2_course_fields": {"MAT3533": ["credits"]}}
+        else:
+            assert wire["active_course_context"] is None
+            chunk = next(c for c in wire["retrieved_chunks"] if c["dataset"] == "f1")
+            selected = {"dataset": "f1", "used_chunk_ids": [chunk["chunk_id"]], "reply_vi": chunk["quote"]}
+        return httpx.Response(200, json=completion({
+            "kind": "grounded_rag_v1",
+            "decision": "answered",
+            "condition_audit": {"has_unverified_condition_or_negation": False, "note": ""},
+            **selected,
+        }))
+
+    calls = transport(monkeypatch, provider)
+    allow_ai = provider_status is not None
+    context = {"major": "data_science", "version": "QD3569-2023", "course_code": "MAT3533"}
+    follow_up = "Môn này có bao nhiêu tín chỉ?"
+    major_question = "Giới thiệu ngành Khoa học dữ liệu"
+    with closing(TestClient(app)) as client:
+        first = client.post("/hus/chat", json=_base_payload(allow_llm_rewrite=allow_ai))
+        second = client.post("/hus/chat", json=_base_payload(
+            question=follow_up, allow_llm_rewrite=allow_ai, course_context=context,
+        ))
+        major = client.post("/hus/chat", json=_base_payload(
+            question=major_question, allow_llm_rewrite=allow_ai, course_context=context,
+            recent_turns=[_turn(question=follow_up)],
+        ))
+        last = client.post("/hus/chat", json=_base_payload(
+            question=follow_up, allow_llm_rewrite=allow_ai, course_context=context,
+            recent_turns=[_turn(question=follow_up), _turn(
+                question=major_question, reply=major.json()["reply"][:1000], dataset="f1", course_code=None,
+            )],
+        ))
+    assert all(response.status_code == 200 for response in (first, second, major, last))
+    for response in (first, second):
+        answer = response.json()["hus_answer"]
+        assert answer["status"] == "answered" and answer["facts"]["course_code"] == "MAT3533", answer
+        assert answer["facts"]["value"] == 3 and answer["citations"]
+    if provider_status in {429, 503}:
+        assert second.json()["generation"]["http_status"] == provider_status
+    elif provider_status == 200:
+        assert second.json()["interpretation"]["used"]
+    assert major.headers[hus_router.RESET_COURSE_CONTEXT] == "1"
+    assert major.json()["hus_answer"]["dataset"] == "f1"
+    final = last.json()["hus_answer"]
+    assert final["status"] == "needs_clarification" and not final["facts"] and not final["citations"]
+    assert len(calls) == len(responses) == expected_calls
+
+
+@pytest.mark.parametrize(("question", "expected_codes", "reset"), [
+    ("MAT2400 có tiên quyết gì?", {"MAT2400"}, False),
+    ("So sánh số tín chỉ của MAT3533 và MAT2400", {"MAT3533", "MAT2400"}, True),
+    ("Chương trình cần tổng bao nhiêu tín chỉ?", set(), True),
+])
+def test_workspace_resolves_new_subject_and_resets_multi_course_or_program(
+    grounded_workspace, monkeypatch, question, expected_codes, reset,
+):
+    def provider(request):
+        wire = json.loads(json.loads(request.content)["messages"][-1]["content"])
+        assert wire["active_course_context"] is None
+        if expected_codes == {"MAT2400"}:
+            assert all(row["course_code"] != "MAT3533" for row in wire["f2_candidate_courses"])
+        selected = ({"f2_course_fields": {code: ["credits" if reset else "prerequisites"] for code in sorted(expected_codes)}}
+                    if expected_codes else {"used_f2_fields": ["program_credits"]})
+        return httpx.Response(200, json=completion({
+            "kind": "grounded_rag_v1", "decision": "answered", "dataset": "f2",
+            "condition_audit": {"has_unverified_condition_or_negation": False, "note": ""},
+            **selected,
+        }))
+
+    transport(monkeypatch, provider)
+    with closing(TestClient(app)) as client:
+        response = client.post("/hus/chat", json=_base_payload(
+            question=question, allow_llm_rewrite=True, course_context={
+                "major": "data_science", "version": "QD3569-2023", "course_code": "MAT3533",
+            },
+        ))
+    assert response.status_code == 200
+    answer = response.json()["hus_answer"]
+    assert answer["status"] == "answered", answer
+    assert {c["metadata"]["course_code"] for c in answer["citations"]
+            if c["metadata"].get("course_code")} == expected_codes
+    assert (response.headers.get(hus_router.RESET_COURSE_CONTEXT) == "1") == reset
+
+
+@pytest.mark.parametrize("policy", ["legacy", "grounded_rag"])
+def test_workspace_natural_questions_keep_their_course_field_and_scope(grounded_workspace, monkeypatch, policy):
+    answerer = HUSAnswerer(grounded_workspace.data, answer_policy=policy)
+    monkeypatch.setattr(hus_router, "current_answerer", lambda: answerer)
+    scope = ("computer_science", "QD3568-2023")
+    ds = ("data_science", "QD3569-2023")
+    math = ("mathematics", "QD3565-2023")
+
+    with closing(TestClient(app)) as client:
+        def ask(question, selected):
+            major, version = selected
+            response = client.post("/hus/chat", json=_base_payload(
+                question=question, major=major, version=version,
+                allow_llm_rewrite=False, allow_generated_reference=True,
+            ))
+            assert response.status_code == 200
+            return response.json()["hus_answer"]
+
+        for selected, code in ((scope, "MAT3562E"), (ds, "MAT3562")):
+            for question in ("Thị giác máy tính có bao nhiêu tín chỉ?", "Môn Thị giác máy tính được tính mấy tín chỉ?"):
+                answer = ask(question, selected)
+                assert answer["status"] == "answered"
+                assert answer["facts"]["field"] == "credits"
+                assert answer["facts"]["course_code"] == code and answer["facts"]["value"] == 3
+                citation, = answer["citations"]
+                assert citation["evidence_kind"] == "pdf" and citation["availability"] == "available"
+                assert json.loads(citation["quote"])["course_code"] == code
+                assert answer["version"] == selected[1]
+
+        for question in ("Thị giác máy tính thi thế nào?", "Hình thức thi cuối kỳ của môn Thị giác máy tính là gì?"):
+            answer = ask(question, scope)
+            assert answer["status"] == "no_information" and answer["dataset"] == "f3"
+            assert not answer["facts"] and not answer["citations"]
+        mixed = ask("Thị giác máy tính có bao nhiêu tín chỉ và thi thế nào?", scope)
+        assert mixed["status"] == "needs_clarification" and not mixed["facts"] and not mixed["citations"]
+
+        for question in ("Tên tiếng Anh của MAT3533 là gì?", "Môn Học máy có tên tiếng Anh là gì?"):
+            answer = ask(question, ds)
+            assert answer["status"] == "answered" and answer["facts"]["field"] == "name"
+            assert answer["facts"]["course_code"] == "MAT3533" and answer["facts"]["value"] == "Machine learning"
+            citation, = answer["citations"]
+            assert citation["metadata"]["course_code"] == "MAT3533"
+            assert json.loads(citation["quote"]) == {"name_en": "Machine learning"}
+
+        keys = [row["group_key"] for row in answerer.data.f2_group_rules(major=math[0], version=math[1])]
+        for question in (
+            "Chương trình đào tạo Toán học được chia thành các nhóm học phần nào?",
+            "Cấu trúc phân bổ tín chỉ theo khối kiến thức của ngành Toán học.",
+            "Liệt kê các nhóm học phần trong chương trình ngành Toán học.",
+        ):
+            answer = ask(question, math)
+            assert answer["status"] == "answered" and answer["facts"]["field"] == "program_groups"
+            assert [row["group_key"] for row in answer["facts"]["value"]] == keys
+            assert [json.loads(c["quote"]) for c in answer["citations"]] == answer["facts"]["value"]
+
+        group = ask("Nhóm III của chương trình Toán học cần bao nhiêu tín chỉ?", math)
+        assert group["facts"]["field"] == "group_rules" and group["facts"]["value"]["group_key"] == "III"
+        filtered = ask("Liệt kê các nhóm học phần của chương trình Toán học có từ 4 tín chỉ trở lên.", math)
+        assert filtered["status"] != "answered" and not filtered["citations"]
+
+        for question, code in (
+            ("Học phần Giải tích 3 nhằm đạt mục tiêu gì?", "MAT2304"),
+            ("Học xong môn Xác suất 1 sinh viên đạt được mục tiêu nào?", "MAT2308"),
+        ):
+            answer = ask(question, math)
+            assert answer["status"] == "answered" and answer["dataset"] == "f3"
+            citation, = answer["citations"]
+            assert citation["evidence_kind"] == "ai"
+            assert citation["metadata"]["course_code"] == code and citation["metadata"]["field"] == "objectives"
 
 
 def test_workspace_schema_accepts_recent_turns_and_excludes_from_plain_hus_question(grounded_workspace):
@@ -264,7 +436,8 @@ def test_recent_turns_filtering_enforces_scope_release_and_f3_consent(grounded_w
             ),
         )
         assert resp.status_code == 200
-        assert captured[-1] == ()
+        assert resp.json()["hus_answer"]["status"] == "needs_clarification"
+        assert not captured
 
         # Wrong curriculum version and invalid course code are dropped; valid turn survives.
         resp = client.post(
@@ -299,7 +472,8 @@ def test_recent_turns_filtering_enforces_scope_release_and_f3_consent(grounded_w
             ),
         )
         assert resp.status_code == 200
-        assert captured[-1] == ()
+        assert resp.json()["hus_answer"]["status"] == "needs_clarification"
+        assert len(captured) == 1
 
         resp = client.post(
             "/hus/chat",

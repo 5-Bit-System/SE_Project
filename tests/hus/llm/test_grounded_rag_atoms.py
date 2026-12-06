@@ -273,6 +273,7 @@ def test_allows_markdown_numbered_bullets_without_false_positive(dataset: str) -
             ref_id,
             dataset=dataset,
             text="Các hướng chính gồm kỹ sư phần mềm, phân tích dữ liệu và nghiên cứu khoa học.",
+            version="QD3568-2023" if dataset == "f3" else "2023",
             metadata=meta,
         ),
     }
