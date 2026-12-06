@@ -248,3 +248,17 @@ def test_cd_azure_workflow_contract() -> None:
     assert "publish_catalogs" in combined_runs, "cd-azure.yml must run publish_catalogs"
     assert "/ready/details" in combined_runs, "cd-azure.yml must verify /ready/details"
     assert "rollback" in raw_text.lower(), "cd-azure.yml must include rollback handling"
+
+    run_compose_lines = [
+        line.strip()
+        for line in combined_runs.splitlines()
+        if re.search(r"\bdocker\s+compose\b[^\n]*\brun\b", line)
+    ]
+    assert run_compose_lines, "cd-azure.yml must run compose migration/catalog commands"
+    for line in run_compose_lines:
+        assert re.search(r"(?:^|\s)-T(?:\s|$)", line), (
+            f"docker compose run inside SSH heredoc must pass -T: {line}"
+        )
+        assert "< /dev/null" in line, (
+            f"docker compose run inside SSH heredoc must redirect stdin from /dev/null: {line}"
+        )
