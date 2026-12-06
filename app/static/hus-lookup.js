@@ -885,7 +885,7 @@
     container.appendChild(card);
   }
 
-  function appendMessage(role, reply, citations = [], generationMode = 'extractive') {
+  function appendMessage(role, reply, citations = [], generationMode = 'extractive', live = false) {
     if (!messages) return;
     const safeReply = typeof reply === 'string' ? displayReply(reply, citations) : '';
     const article = document.createElement('article');
@@ -927,6 +927,10 @@
     article.appendChild(body);
     messages.appendChild(article);
     messages.scrollTop = messages.scrollHeight;
+    if (live && isAssistant) {
+      window.workspaceMotion?.revealGroup(text.children, 'message', {withinViewport: false});
+      window.workspaceMotion?.reveal(body.querySelector('.rag-citations'), 'lift', 160);
+    } else if (live) window.workspaceMotion?.reveal(article, 'message');
   }
 
   /* ── Session Storage (Tab Login Session) & LocalStorage Cache ── */
@@ -1617,7 +1621,7 @@
       conversation: currentConversation,
       lastResolvedCourseCode,
     });
-    appendMessage('user', text);
+    appendMessage('user', text, [], 'extractive', true);
     recordTurn('user', text);
     question.value = '';
     question.style.height = '36px';
