@@ -1,0 +1,143 @@
+/* Aurora Mesh, Blueprint Grid and Starfield Drift adapted from Motion Backgrounds (CC0).
+   https://github.com/kmikeym/motion-backgrounds/tree/main/examples
+   aurora-mesh.webp renders the Aurora Mesh example with the Sổ học tập palette. */
+:root {
+  --backdrop-tone: #7851ce;
+  --backdrop-light: #42bcca;
+  --backdrop-pattern: repeating-linear-gradient(147deg, transparent 0 28px, var(--backdrop-line) 30px, transparent 32px 47px);
+  --backdrop-glimmer: linear-gradient(118deg, transparent 16%, var(--backdrop-lift) 43%, transparent 69%);
+  --backdrop-motion: backdrop-sway 11s ease-in-out infinite alternate;
+  --backdrop-glimmer-motion: backdrop-glide 9s ease-in-out infinite alternate;
+}
+:root, body:is([data-auth-state="auth"], [data-auth-state="admin"]) {
+  --backdrop-line: color-mix(in srgb, var(--backdrop-tone) 48%, transparent);
+  --backdrop-lift: color-mix(in srgb, var(--backdrop-light) 47%, transparent);
+  --backdrop-wash: color-mix(in srgb, var(--backdrop-tone) 22%, var(--bg-surface));
+}
+:root[data-view="portal-dialog"] {
+  --backdrop-tone: #23867d;
+  --backdrop-light: #6ab9a7;
+  --backdrop-pattern: repeating-linear-gradient(0deg, transparent 0 22px, var(--backdrop-line) 23px 24px);
+  --backdrop-glimmer: linear-gradient(125deg, transparent 26%, var(--backdrop-lift) 40% 54%, transparent 68%);
+}
+:root[data-view="tab-gpa"] {
+  --backdrop-tone: #8655e1;
+  --backdrop-light: #91a6ff;
+  --backdrop-pattern: repeating-radial-gradient(ellipse at 67% 62%, transparent 0 24px, var(--backdrop-line) 26px, transparent 28px 42px);
+  --backdrop-glimmer: radial-gradient(ellipse at 72% 50%, var(--backdrop-lift), transparent 61%);
+  --backdrop-motion: backdrop-orbit 12s ease-in-out infinite alternate;
+}
+:root[data-view="tab-rules"], body[data-auth-state="admin"] {
+  --backdrop-tone: #327db2;
+  --backdrop-light: #32c2c3;
+  --backdrop-pattern: linear-gradient(var(--backdrop-line) 1px, transparent 1px), linear-gradient(90deg, var(--backdrop-line) 1px, transparent 1px);
+  --backdrop-size: 40px 40px;
+  --backdrop-glimmer: linear-gradient(102deg, transparent 34%, var(--backdrop-lift) 52%, transparent 54%);
+}
+:root[data-view="tab-recommend"] {
+  --backdrop-tone: #a14dc0;
+  --backdrop-light: #f196be;
+  --backdrop-pattern: repeating-radial-gradient(ellipse at 85% 132%, transparent 0 22px, var(--backdrop-line) 24px, transparent 26px 43px);
+  --backdrop-glimmer: linear-gradient(155deg, transparent 29%, var(--backdrop-lift) 48%, transparent 70%);
+  --backdrop-motion: backdrop-orbit 9s ease-in-out infinite alternate-reverse;
+}
+:root[data-view="tab-lookup"] {
+  --backdrop-tone: #5467cc;
+  --backdrop-light: #72aae7;
+  --backdrop-pattern: radial-gradient(circle at 24px 21px, var(--backdrop-line) 1.8px, transparent 2.8px),
+    radial-gradient(circle at 83px 58px, var(--backdrop-lift) 2px, transparent 3.4px),
+    radial-gradient(circle at 131px 93px, var(--backdrop-line) 1px, transparent 2px),
+    radial-gradient(circle at 149px 32px, var(--backdrop-line) 2.5px, transparent 3.3px);
+  --backdrop-size: 160px 108px;
+  --backdrop-motion: backdrop-stars 12s linear infinite;
+}
+body[data-auth-state="auth"] {
+  --backdrop-tone: #7851ce;
+  --backdrop-light: #59c9da;
+  --backdrop-pattern: repeating-linear-gradient(147deg, transparent 0 28px, var(--backdrop-line) 30px, transparent 32px 47px);
+  --backdrop-size: auto;
+  --backdrop-glimmer: linear-gradient(118deg, transparent 16%, var(--backdrop-lift) 43%, transparent 69%);
+  --backdrop-motion: backdrop-sway 11s ease-in-out infinite alternate;
+}
+
+.ambient-scenery {
+  position: absolute;
+  inset: 0;
+  opacity: .46;
+  mask-image: radial-gradient(ellipse at 94% 17%, black, transparent 66%), radial-gradient(ellipse at 9% 93%, black, transparent 63%);
+}
+:root[data-theme="dark"] .ambient-scenery { opacity: .54; }
+.ambient-scenery::before, .ambient-scenery::after,
+:is(.dashboard-heading.workspace-page-header, .portal-top.workspace-page-header, .gpa-heading,
+    .course-status-heading, .reference-heading, .rec-question, .lookup-topbar.workspace-page-header,
+    .admin-panel-header)::before {
+  content: '';
+  position: absolute;
+  inset: -42px;
+  pointer-events: none;
+  background: var(--backdrop-pattern) 0 0 / var(--backdrop-size, auto);
+  animation: var(--backdrop-motion) var(--backdrop-play-state, running);
+}
+.ambient-scenery::after {
+  background: var(--backdrop-glimmer);
+  animation: var(--backdrop-glimmer-motion) var(--backdrop-play-state, running);
+  opacity: .7;
+}
+/* The shared moving blueprint supplies the grid on these views. */
+:root[data-view="tab-rules"] body[data-auth-state="workspace"] .ambient-scenery::before,
+body[data-auth-state="admin"] .ambient-scenery::before { content: none; }
+
+:is(.dashboard-heading.workspace-page-header, .portal-top.workspace-page-header, .gpa-heading,
+    .course-status-heading, .reference-heading, .rec-question, .lookup-topbar.workspace-page-header,
+    .admin-panel-header) {
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(108deg, var(--bg-surface) 22%, var(--backdrop-wash) 100%);
+}
+:is(.portal-top.workspace-page-header, .gpa-heading, .course-status-heading, .reference-heading,
+    .lookup-topbar.workspace-page-header, .admin-panel-header) {
+  padding: clamp(12px, 1.6vw, 21px);
+  border: 1px solid color-mix(in srgb, var(--backdrop-tone) 24%, var(--border-subtle));
+  border-radius: var(--radius-control);
+}
+:is(.dashboard-heading.workspace-page-header, .portal-top.workspace-page-header, .gpa-heading,
+    .course-status-heading, .reference-heading, .rec-question, .lookup-topbar.workspace-page-header,
+    .admin-panel-header)::before {
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  mask-image: linear-gradient(90deg, transparent 27%, #0009 64%, #000d);
+  opacity: .52;
+  /* The moving texture is clipped to the header without clipping focus outlines or menus. */
+  animation: header-texture 12s ease-in-out infinite alternate var(--backdrop-play-state, running);
+}
+body[data-auth-state="workspace"] #tab-dashboard .dashboard-heading::before {
+  background-image: var(--aurora-image, var(--backdrop-pattern));
+  background-repeat: no-repeat;
+  background-size: cover;
+  background-position: right center;
+  opacity: .72;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion-paused="true"]) #tab-dashboard.active { --aurora-image: url('/static/aurora-mesh.webp'); }
+}
+
+@keyframes backdrop-sway { from { transform: translate(-24px, -12px) scale(1.025); } to { transform: translate(25px, 23px) scale(1.08); } }
+@keyframes backdrop-glide { from { transform: translateX(-14%); } to { transform: translateX(22%); } }
+@keyframes backdrop-orbit { from { transform: scale(1.04) rotate(-3deg); } to { transform: scale(1.18) rotate(4deg); } }
+@keyframes backdrop-stars { from { transform: translate(0, 0); } to { transform: translate(0, -108px); } }
+@keyframes header-texture { from { background-position: 100% -14px; } to { background-position: calc(100% - 44px) 28px; } }
+
+:root[data-motion-paused="true"] { --backdrop-play-state: paused; }
+@media (max-width: 700px) {
+  .ambient-scenery { opacity: .31; }
+  :root[data-theme="dark"] .ambient-scenery { opacity: .4; }
+  :is(.portal-top.workspace-page-header, .gpa-heading, .course-status-heading,
+      .reference-heading, .lookup-topbar.workspace-page-header, .admin-panel-header) { padding: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ambient-scenery::before, .ambient-scenery::after,
+  :is(.dashboard-heading.workspace-page-header, .portal-top.workspace-page-header, .gpa-heading,
+      .course-status-heading, .reference-heading, .rec-question, .lookup-topbar.workspace-page-header,
+      .admin-panel-header)::before { animation: none; }
+}

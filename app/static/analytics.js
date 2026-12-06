@@ -171,7 +171,25 @@ if (typeof document !== 'undefined') {
     detailSelection = selection; detailTrigger = trigger;
     renderDetail(); $('detail-title').focus({preventScroll: true});
   }
+  const pointTooltip = element('div', '', 'chart-point-tooltip');
+  pointTooltip.hidden = true;
+  pointTooltip.setAttribute('aria-hidden', 'true');
+  document.body.append(pointTooltip);
+  const hidePointTooltip = () => { pointTooltip.hidden = true; };
+  function showPointTooltip(point) {
+    pointTooltip.textContent = point.getAttribute('aria-label');
+    pointTooltip.hidden = false;
+    const box = point.getBoundingClientRect();
+    const width = pointTooltip.offsetWidth, height = pointTooltip.offsetHeight;
+    const left = Math.max(8, Math.min(innerWidth - width - 8, (box.left + box.right - width) / 2));
+    const top = box.top - height - 12 > 0 ? box.top - height - 12 : box.bottom + 12;
+    Object.assign(pointTooltip.style, {left: `${left}px`, top: `${top}px`});
+  }
+  window.addEventListener('resize', hidePointTooltip);
+  document.addEventListener('scroll', hidePointTooltip, true);
+
   function trend(stats, scale) {
+    hidePointTooltip();
     const four = scale === 4, meanKey = four ? 'mean4' : 'mean', gradesKey = four ? 'grades4' : 'grades';
     const container = $(four ? 'trend4' : 'trend'); container.replaceChildren();
     if (!stats.groups.some(group => group[meanKey] !== null)) {
@@ -220,9 +238,13 @@ if (typeof document !== 'undefined') {
           event.preventDefault(); showDetail();
         });
       }
-      const title = svgElement('title'); title.textContent = dot.getAttribute('aria-label'); dot.append(title);
+      dot.addEventListener('pointerenter', () => showPointTooltip(dot));
+      dot.addEventListener('pointerleave', hidePointTooltip);
+      dot.addEventListener('focus', () => showPointTooltip(dot));
+      dot.addEventListener('blur', hidePointTooltip);
       const label = svgElement('text', {x, y: y - 14, 'text-anchor': 'middle', class: 'chart-point-label'});
-      label.textContent = number(group[meanKey]); svg.append(dot, label);
+      const halo = svgElement('circle', {cx: x, cy: y, r: 10, class: 'chart-point-halo', 'aria-hidden': 'true'});
+      label.textContent = number(group[meanKey]); svg.append(dot, halo, label);
     }); container.append(svg);
   }
   function credits(stats) {
@@ -350,7 +372,7 @@ if (typeof document !== 'undefined') {
     }
   });
   document.addEventListener('workspace:navigate', event => {
-    if (event.detail !== 'tab-dashboard') closeDetail();
+    if (event.detail !== 'tab-dashboard') { hidePointTooltip(); closeDetail(); }
   });
   const outsideDetail = event => {
     const rect = $('detail').getBoundingClientRect();

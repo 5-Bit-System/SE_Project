@@ -5,14 +5,89 @@
   const activeAnimations = new Set(), chartRevisions = new Map();
   const transients = new Set();
   const easing = 'cubic-bezier(.2,.7,.2,1)';
+  const compact = window.matchMedia('(max-width: 700px)');
   const feedbackDuration = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--feedback-duration')) || 380;
   function animate(node, frames, options) {
-    if (!node || reduced.matches || !node.animate) return null;
+    if (!node || reduced.matches || document.hidden || !node.animate) return null;
     const animation = node.animate(frames, {easing, ...options});
     activeAnimations.add(animation);
     const forget = () => activeAnimations.delete(animation);
     animation.finished.then(forget, forget);
     return animation;
+  }
+
+  const numberAnimations = new Map();
+  const numberPattern = /\d+(?:[.,]\d+)*/g;
+  function rollNumber(node, {from = '', duration = 700, delay = 0, count = 1, localized = false} = {}) {
+    if (!node) return;
+    numberAnimations.get(node)?.();
+    if (reduced.matches || document.hidden || !node.getClientRects().length) return;
+    const final = node.textContent;
+    const tokens = final.match(numberPattern);
+    if (!tokens) return;
+    const previous = from.match(numberPattern) || [];
+    const locale = document.documentElement.lang === 'en' ? 'en-GB' : 'vi-VN';
+    const localeDecimal = locale === 'en-GB' ? '.' : ',';
+    const localeGroup = locale === 'en-GB' ? ',' : '.';
+    const numeric = (token, separator) => Number((localized ? token?.replaceAll(localeGroup, '') : token)?.replace(separator, '.') || 0);
+    const values = tokens.slice(0, count).map((token, index) => {
+      const separator = localized ? localeDecimal : token.includes(',') ? ',' : '.';
+      const decimals = Math.min(8, token.split(separator)[1]?.length || 0);
+      const format = localized
+        ? new Intl.NumberFormat(locale, {minimumFractionDigits: decimals, maximumFractionDigits: decimals}).format
+        : value => value.toFixed(decimals).replace('.', separator);
+      return {initial: numeric(previous[index], separator), value: numeric(token, separator), format};
+    });
+    const start = performance.now() + delay;
+    let frame;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      delete node.dataset.motionNumber;
+      node.style.removeProperty('--motion-number-color');
+      numberAnimations.delete(node);
+    };
+    numberAnimations.set(node, stop);
+    node.style.setProperty('--motion-number-color', getComputedStyle(node).color);
+    const draw = now => {
+      if (!node.isConnected || node.textContent !== final || now - start >= duration) { stop(); return; }
+      const portion = 1 - (1 - Math.max(0, (now - start) / duration)) ** 3;
+      let index = 0;
+      node.dataset.motionNumber = final.replace(numberPattern, token => {
+        const value = values[index++];
+        return value ? value.format(value.initial + (value.value - value.initial) * portion) : token;
+      });
+      frame = requestAnimationFrame(draw);
+    };
+    draw(performance.now());
+  }
+
+  const reveals = new WeakMap();
+  const entranceStyles = {
+    lift: {transform: 'translateY(12px)'},
+    slide: {transform: 'translateX(12px)'},
+    pop: {transform: 'translateY(8px) scale(.976)'},
+    wipe: {clipPath: 'inset(0 10% 0 0 round 10px)', transform: 'translateY(5px)'},
+    message: {transform: 'translateY(9px) scale(.985)'},
+  };
+  function reveal(node, style = 'lift', delay = 0) {
+    if (reduced.matches || document.hidden || !node?.getClientRects().length) return null;
+    reveals.get(node)?.cancel();
+    const start = compact.matches ? {transform: 'translateY(5px)'} : entranceStyles[style];
+    const end = {opacity: 1, transform: 'none', ...(start.clipPath ? {clipPath: 'inset(0)'} : {})};
+    const animation = animate(node, [{opacity: .3, ...start}, end], {
+      duration: compact.matches ? 210 : style === 'wipe' ? 280 : 360,
+      delay,
+      fill: 'backwards',
+    });
+    if (animation) reveals.set(node, animation);
+    return animation;
+  }
+  function revealGroup(nodes, style = 'lift', {withinViewport = true} = {}) {
+    if (reduced.matches || document.hidden) return [];
+    return [...nodes].filter(node => {
+      const box = node.getBoundingClientRect();
+      return box.width && box.height && (!withinViewport || (box.top < innerHeight && box.bottom > 0));
+    }).slice(0, 8).map((node, index) => reveal(node, style, Math.min(index * 55, 220))).filter(Boolean);
   }
 
   const navigation = document.querySelector('.nav-tabs');
@@ -98,6 +173,43 @@
     while (transients.size >= 4) { const old = transients.values().next().value; old.animation?.cancel(); old.remove(); }
     transients.add(entry);
     if (animation) animation.finished.then(() => entry.remove(), () => entry.remove()); else entry.remove();
+  }
+
+  function captureList(root, selector, {exit = false, enter = false} = {}) {
+    if (reduced.matches || document.hidden || !root?.getClientRects().length) return () => {};
+    const before = new Map([...root.querySelectorAll(selector)].map(node => [node.dataset.motionKey, {node, box: node.getBoundingClientRect()}]));
+    const inViewport = box => box.width && box.height && box.top < innerHeight && box.bottom > 0;
+    return () => {
+      const after = new Map([...root.querySelectorAll(selector)].map(node => [node.dataset.motionKey, {node, box: node.getBoundingClientRect()}]));
+      let shown = 0;
+      after.forEach(({node, box}, key) => {
+        if (!inViewport(box) || shown >= 14) return;
+        const old = before.get(key)?.box;
+        const x = old ? old.left - box.left : 0, y = old ? old.top - box.top : 8;
+        if ((old && !x && !y) || (!old && !enter)) return;
+        shown++;
+        animate(node, [{opacity: old ? 1 : 0, transform: `translate(${x}px,${y}px)`}, {opacity: 1, transform: 'none'}], {duration: 250});
+      });
+      if (!exit) return;
+      [...before].filter(([key, {box}]) => !after.has(key) && inViewport(box)).slice(0, 4).forEach(([, {node, box}]) => {
+        const ghost = node.cloneNode(true);
+        ghost.inert = true;
+        ghost.setAttribute('aria-hidden', 'true');
+        ghost.classList.add('list-exit-ghost');
+        ghost.removeAttribute('id');
+        ghost.querySelectorAll('[id]').forEach(child => child.removeAttribute('id'));
+        Object.assign(ghost.style, {left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`});
+        document.body.append(ghost);
+        keepTransient(ghost, animate(ghost, [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'scale(.96)'}], {duration: 170}));
+      });
+    };
+  }
+
+  function transitionOut(node, update) {
+    if (!node?.getClientRects().length) { update(); return; }
+    const animation = animate(node, [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateX(-10px)'}], {duration: 140});
+    if (animation) animation.finished.then(update, update);
+    else update();
   }
   document.addEventListener('click', event => {
     const control = event.target.closest?.('button');
@@ -185,10 +297,13 @@
           if (length > 0) animate(line, [
             {strokeDasharray: `${length} ${length}`, strokeDashoffset: length},
             {strokeDasharray: `${length} ${length}`, strokeDashoffset: 0}
-          ], {duration: 700});
+          ], {duration: 900});
         });
-        chart.querySelectorAll('.chart-point, .chart-point-label').forEach(point => {
-          animate(point, [{opacity: 0}, {opacity: 1}], {duration: 450, delay: 140, fill: 'backwards'});
+        const points = chart.querySelectorAll('.chart-point'), labels = chart.querySelectorAll('.chart-point-label');
+        points.forEach((point, index) => {
+          const delay = points.length > 1 ? 900 * index / (points.length - 1) : 0;
+          animate(point, [{opacity: 0, scale: '0'}, {opacity: 1, scale: '1.2', offset: .65}, {opacity: 1, scale: '1'}], {duration: 240, delay, fill: 'backwards'});
+          animate(labels[index], [{opacity: 0}, {opacity: 1}], {duration: 220, delay: delay + 240, fill: 'backwards'});
         });
       } else if (id === 'analytics-credits') {
         chart.querySelectorAll('.credit-chart-bar').forEach((bar, index) => {
@@ -200,7 +315,20 @@
       }
     }
   }
-  document.addEventListener('workspace:charts-rendered', animateCharts);
+  let dashboardRevision;
+  function animateDashboard(force = false) {
+    if (document.documentElement.dataset.view !== 'tab-dashboard' || reduced.matches) return;
+    const cards = [...document.querySelectorAll('.analytics-kpi-card')];
+    const revision = JSON.stringify([document.getElementById('analytics-year')?.value, ...cards.map(card => card.textContent)]);
+    if (!force && dashboardRevision === revision) return;
+    dashboardRevision = revision;
+    cards.forEach((card, index) => {
+      const delay = index * 60;
+      reveal(card, 'lift', delay);
+      rollNumber(card.querySelector('.analytics-kpi-value'), {delay, count: index === 3 ? 2 : 1, localized: true});
+    });
+  }
+  document.addEventListener('workspace:charts-rendered', () => { animateCharts(); animateDashboard(); });
   document.addEventListener('workspace:portal-data', event => {
     if (!event.detail) {
       clearTransientFeedback();
@@ -211,31 +339,98 @@
       });
     }
   });
+  const sceneParts = {
+    'tab-dashboard': '.dashboard-heading, .analytics-topbar, .analytics-kpis > *, .analytics-grid > section',
+    'portal-dialog': '.portal-top, .profile-identity-strip, .profile-facts, .profile-login-layout, .profile-transcript-heading, .portal-table-scroll',
+    'tab-gpa': '.gpa-heading, .gpa-gates, #gpa-form, .gpa-results',
+    'tab-rules': '.course-mode-controls, .course-status-heading, .reference-heading, .course-status-toolbar, .course-status-column, .reference-selectors, .reference-plan',
+    'tab-recommend': '.rec-question, .rec-results-heading, .rec-roadmap, .rec-existing-tools',
+    'tab-lookup': '.lookup-topbar, .lookup-workspace',
+  };
   let lastPanel, bookSettling = false, transitionRevision = 0;
+  let sharedSource, sharedFade;
+  const sharedMark = '[data-motion-shared="gpa"]';
+  document.addEventListener('workspace:before-navigate', event => {
+    sharedSource = null;
+    const from = document.documentElement.dataset.view;
+    if (reduced.matches || document.hidden || ![from, event.detail].includes('tab-gpa')) return;
+    if (![from, event.detail].includes('tab-dashboard')) return;
+    const glyph = document.getElementById(from)?.querySelector(sharedMark);
+    const box = glyph?.getBoundingClientRect();
+    if (box?.width && box.bottom > 0 && box.top < innerHeight) sharedSource = {box, clone: glyph.cloneNode(true)};
+  });
+  function moveGpaMark(panel) {
+    const source = sharedSource;
+    sharedSource = null;
+    if (!source || reduced.matches || document.hidden) return null;
+    const destination = panel.querySelector(sharedMark);
+    const box = destination?.getBoundingClientRect();
+    if (!box?.width || box.bottom < 0 || box.top > innerHeight) return null;
+    const {box: start, clone} = source;
+    clone.removeAttribute('data-motion-shared');
+    clone.classList.add('gpa-motion-ghost');
+    Object.assign(clone.style, {left: `${start.left}px`, top: `${start.top}px`, width: `${start.width}px`, height: `${start.height}px`});
+    document.body.append(clone);
+    const timing = {duration: compact.matches ? 270 : 420};
+    const transform = `translate(${box.left - start.left}px, ${box.top - start.top}px) scale(${box.width / start.width})`;
+    const flight = animate(clone, [{transform: 'none', opacity: 1}, {transform, opacity: 1, offset: .75}, {transform, opacity: 0}], timing);
+    keepTransient(clone, flight);
+    sharedFade = animate(destination, [{opacity: 0}, {opacity: 0, offset: .75}, {opacity: 1}], timing);
+    return flight;
+  }
+  let sceneAnimations = [];
+  const scrollReveals = new IntersectionObserver(entries => {
+    for (const {target, isIntersecting} of entries) {
+      if (!isIntersecting || !target.closest('.tab-panel.active')) continue;
+      scrollReveals.unobserve(target);
+      const entrance = reveal(target, 'lift');
+      if (entrance) sceneAnimations.push(entrance);
+    }
+  }, {threshold: .05});
   function navigate(id, initial = false) {
     moveIndicator();
     if (id === lastPanel && !initial) return;
+    sceneAnimations.forEach(animation => animation.cancel());
+    numberAnimations.forEach(stop => stop());
+    scrollReveals.disconnect();
+    sharedFade?.cancel();
     clearTransientFeedback(); positionBook();
     lastPanel = id;
     const panel = document.getElementById(id);
     if (!panel) return;
     bookSettling = true;
-    const revision = ++transitionRevision, transitions = [];
-    if (initial) {
+    const revision = ++transitionRevision;
+    const flight = moveGpaMark(panel);
+    const parts = [...panel.querySelectorAll(sceneParts[id] || ':scope > header')];
+    sceneAnimations = [];
+    if (initial && id === 'tab-dashboard') {
       const targets = panel.querySelectorAll('.dashboard-heading, .analytics-toolbar, .analytics-grid > section, .portal-top, .profile-login-layout, .course-mode-controls, .course-status-heading, .reference-heading, .academic-readiness');
       [...targets].filter(node => node.getClientRects().length && node.offsetHeight).slice(0, 5).forEach((node, index) => {
         const entrance = animate(node, [{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}],
           {duration: 420, delay: index * 60, fill: 'backwards'});
-        if (entrance) transitions.push(entrance.finished);
+        if (entrance) sceneAnimations.push(entrance);
       });
+    } else if (!initial) {
+      const entrance = animate(panel, [{opacity: .35, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 220});
+      if (entrance) sceneAnimations.push(entrance);
     } else {
-      const entrance = animate(panel, [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 220});
-      if (entrance) transitions.push(entrance.finished);
+      sceneAnimations = revealGroup(parts.filter(node => !flight || !node.querySelector(sharedMark)), id === 'tab-lookup' ? 'pop' : 'lift');
+      if (!sceneAnimations.length && !flight) {
+        const entrance = reveal(panel);
+        if (entrance) sceneAnimations.push(entrance);
+      }
     }
-    Promise.allSettled(transitions).then(() => {
+    if (!reduced.matches) parts.forEach(node => {
+      if (node.getClientRects().length && node.getBoundingClientRect().top >= innerHeight) scrollReveals.observe(node);
+    });
+    if (flight) sceneAnimations.push(flight);
+    Promise.allSettled(sceneAnimations.map(animation => animation.finished)).then(() => {
       if (revision === transitionRevision) { bookSettling = false; positionBook(); }
     });
+    if (id === 'tab-dashboard') chartRevisions.clear();
     animateCharts();
+    if (id === 'tab-dashboard') animateDashboard(true);
+    if (id === 'portal-dialog') ['portal-earned-credits', 'portal-gpa4'].forEach(key => rollNumber(document.getElementById(key)));
   }
   document.addEventListener('workspace:navigate', event => navigate(event.detail));
   const initialize = () => {
@@ -253,6 +448,7 @@
     if (identity) initialize();
     else {
       lastPanel = null; clearTransientFeedback();
+      scrollReveals.disconnect();
       if (book) { book.dataset.visible = 'false'; book.dataset.paused = 'true'; }
     }
   });
@@ -266,15 +462,19 @@
     const finish = () => { if (dialog.open) dialog.close(); closing.delete(dialog); };
     if (animation) animation.finished.then(finish, finish); else finish();
   }
-  window.workspaceMotion = {closeDialog, capturePlan, statusFeedback};
+  window.workspaceMotion = {animate, closeDialog, captureList, capturePlan, rollNumber, statusFeedback, reveal, revealGroup, transitionOut};
   reduced.addEventListener('change', () => {
-    if (reduced.matches) { [...activeAnimations].forEach(animation => animation.cancel()); clearTransientFeedback(); }
+    if (reduced.matches) { [...activeAnimations].forEach(animation => animation.cancel()); numberAnimations.forEach(stop => stop()); clearTransientFeedback(); }
   });
   const background = document.querySelector('.ambient-background');
   const updateVisibility = () => {
     background.dataset.paused = String(document.hidden);
     document.documentElement.dataset.motionPaused = String(document.hidden);
-    if (document.hidden) clearTransientFeedback();
+    if (document.hidden) {
+      [...activeAnimations].forEach(animation => animation.cancel());
+      numberAnimations.forEach(stop => stop());
+      clearTransientFeedback();
+    }
   };
   document.addEventListener('visibilitychange', updateVisibility); updateVisibility();
   window.addEventListener('pagehide', clearTransientFeedback);

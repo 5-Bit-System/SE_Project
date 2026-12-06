@@ -550,6 +550,7 @@
 
   let config = null;
   let busy = false;
+  let openingBlankChat = false;
   let scopeGeneration = 0;
   let requestController = null;
   let catalogController = null;
@@ -597,21 +598,21 @@
 
   function updateControls() {
     const noMajor = !currentMajor();
-    const locked = noMajor || !activeAccountId;
+    const locked = noMajor || !activeAccountId || busy || openingBlankChat;
     if (major) major.disabled = noMajor;
-    if (question) question.disabled = locked || busy;
+    if (question) question.disabled = locked;
     if (generated) {
       generated.checked = true;
-      generated.disabled = locked || busy;
+      generated.disabled = locked;
     }
     if (send) {
-      send.disabled = locked || busy || !question.value.trim();
-      if (send.firstChild) send.firstChild.textContent = busy ? 'Đang trả lời ' : 'Gửi ';
+      send.disabled = locked || !question.value.trim();
+      send.setAttribute('aria-label', busy ? 'Đang trả lời' : 'Gửi');
     }
-    if (newChatBtn) newChatBtn.disabled = locked || busy;
+    if (newChatBtn) newChatBtn.disabled = locked;
     if (form) form.setAttribute('aria-busy', String(busy));
     for (const {button} of catalogEntries) {
-      button.disabled = locked || busy;
+      button.disabled = locked;
     }
   }
 
@@ -724,9 +725,10 @@
   function appendCitation(container, citation) {
     if (!citation || typeof citation !== 'object') return;
     const ai = isAI(citation);
-    const card = document.createElement('div');
+    const card = document.createElement('details');
+    card.open = true;
     card.className = 'rag-citation' + (ai ? ' rag-citation-ai' : '');
-    const heading = document.createElement('p');
+    const heading = document.createElement('summary');
     heading.className = 'rag-citation-title';
     const numText = citation.citation_id || (Array.isArray(citation.citation_ids) ? citation.citation_ids.join(', ') : '');
     if (numText) {
@@ -749,6 +751,7 @@
     }
     heading.appendChild(label);
     card.appendChild(heading);
+    const content = document.createElement('div');
     const details = [];
     if (citation.pdf_page) details.push('Trang ' + citation.pdf_page);
     if (ai) details.push('Nội dung tham khảo do AI sinh; không phải nguồn chính thức.');
@@ -758,7 +761,7 @@
       const detail = document.createElement('p');
       detail.className = 'rag-citation-detail';
       detail.textContent = details.join(' · ');
-      card.appendChild(detail);
+      content.appendChild(detail);
     }
     const sourcePageUrl = citationSourcePageURL(citation, window.location.origin);
     if (sourcePageUrl) {
@@ -770,12 +773,13 @@
       pageLink.rel = 'noopener noreferrer';
       pageLink.textContent = OFFICIAL_PROGRAM_PAGE_LABEL;
       pageRow.appendChild(pageLink);
-      card.appendChild(pageRow);
+      content.appendChild(pageRow);
     }
+    card.appendChild(content);
     container.appendChild(card);
   }
 
-  function appendMessage(role, reply, citations = [], generationMode = 'extractive') {
+  function appendMessage(role, reply, citations = [], generationMode = 'extractive', live = false) {
     if (!messages) return;
     const article = document.createElement('article');
     article.className = 'rag-message rag-message-' + role;
@@ -816,6 +820,10 @@
     article.append(avatar, body);
     messages.appendChild(article);
     messages.scrollTop = messages.scrollHeight;
+    if (live && isAssistant) {
+      window.workspaceMotion?.revealGroup(text.children, 'message', {withinViewport: false});
+      window.workspaceMotion?.reveal(body.querySelector('.rag-citations'), 'lift', 160);
+    } else if (live) window.workspaceMotion?.reveal(article, 'message');
   }
 
   function renderConversation(msgList, selected) {
@@ -1000,7 +1008,7 @@
     if (!question) return;
     const text = question.value.trim();
     const selected = currentMajor();
-    if (!selected || !activeAccountId || !text || busy) return;
+    if (!selected || !activeAccountId || !text || busy || openingBlankChat) return;
     const epoch = scopeGeneration;
     const controller = new AbortController();
     requestController = controller;
@@ -1010,12 +1018,18 @@
     if (isFollowUpCourseQuery(text) && lastResolvedCourseCode) {
       payload.course_code = lastResolvedCourseCode;
     }
-    appendMessage('user', text);
+    appendMessage('user', text, [], 'extractive', true);
     recordTurn('user', text);
     question.value = '';
     question.style.height = '36px';
     busy = true;
     updateControls();
+    const typing = document.createElement('div');
+    typing.className = 'lookup-typing';
+    typing.setAttribute('aria-hidden', 'true');
+    for (let index = 0; index < 3; index++) typing.append(document.createElement('i'));
+    messages.append(typing);
+    messages.scrollTop = messages.scrollHeight;
     setStatus('Đang tìm thông tin trong dữ liệu của ngành đã chọn…');
     try {
       const response = await fetch('/hus/chat', {method: 'POST',
@@ -1031,7 +1045,8 @@
           || !result.reply.trim()) throw new Error('invalid_response');
       const citations = result.mode === 'hus_rag' ? result.hus_answer?.citations : [];
       const generationMode = result.generation_mode || 'extractive';
-      appendMessage('assistant', result.reply, citations, generationMode);
+      typing.remove();
+      appendMessage('assistant', result.reply, citations, generationMode, true);
       recordTurn('assistant', result.reply, citations, generationMode);
       if (result.hus_answer?.status === 'answered') {
         const found = confirmedCourse(result.hus_answer);
@@ -1072,6 +1087,7 @@
           : 'Không nhận được câu trả lời. Bạn có thể nhập và gửi lại câu hỏi.', true);
       }
     } finally {
+      typing.remove();
       if (epoch === scopeGeneration && requestController === controller) {
         requestController = null;
         busy = false;
@@ -1104,12 +1120,26 @@
   if (generated) generated.addEventListener('change', updateControls);
   if (catalogSearch) catalogSearch.addEventListener('input', filterCatalog);
   if (catalogRetry) catalogRetry.addEventListener('click', loadCatalog);
-  if (newChatBtn) {
-    newChatBtn.addEventListener('click', () => {
-      restoreScopeHistory(true);
-      question?.focus();
-    });
+  function openBlankChat() {
+    if (openingBlankChat) return;
+    openingBlankChat = true;
+    requestController?.abort();
+    requestController = null;
+    busy = false;
+    updateControls();
+    const generation = scopeGeneration;
+    const update = () => {
+      openingBlankChat = false;
+      if (generation !== scopeGeneration) { updateControls(); return; }
+      restoreScopeHistory(true).then(() => {
+        window.workspaceMotion?.reveal(messages?.firstElementChild, 'message');
+        question?.focus();
+      });
+    };
+    if (window.workspaceMotion) window.workspaceMotion.transitionOut(messages, update);
+    else update();
   }
+  if (newChatBtn) newChatBtn.addEventListener('click', openBlankChat);
 
   document.addEventListener('workspace:account-change', event => {
     const newAccountId = event.detail?.account_id
