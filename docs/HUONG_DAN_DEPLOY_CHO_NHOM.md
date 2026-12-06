@@ -106,4 +106,4 @@ Sau khi workflow báo thành công, kiểm tra nhanh 3 địa chỉ sau trên tr
   3. Nhập commit SHA đó vào ô **`git_ref`** rồi bấm **Run workflow**.
 - **Bảo mật & Cấu hình server (dành cho quản trị viên):**
   - Tuyệt đối không đưa `.env`, `.env.auth` hoặc khóa SSH lên repository.
-  - Khi cần thay đổi biến môi trường server (`GEMINI_API_KEY`, cấu hình SMTP, Secrets...), xem hướng dẫn quản trị chi tiết tại [`CD_AZURE_GUIDE.md`](CD_AZURE_GUIDE.md).
+  - Khi cần thay đổi biến môi trường server (`GEMINI_API_KEY`, `HUS_WARMUP_ON_STARTUP=true`, cấu hình SMTP, Secrets...), nâng cấp DB sang `pgvector/pgvector:pg16`, hoặc chạy `tools.index_hus_pgvector` (tạo chỉ mục HNSW 1024d tách riêng khỏi luồng deploy SSH), xem hướng dẫn quản trị chi tiết tại [`CD_AZURE_GUIDE.md`](CD_AZURE_GUIDE.md).

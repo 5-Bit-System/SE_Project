@@ -165,6 +165,9 @@ def test_docker_compose_prod_contract() -> None:
         assert name in services, f"Missing service '{name}' in docker-compose.prod.yml"
 
     db_service = services["db"]
+    assert db_service.get("image") == "pgvector/pgvector:pg16", (
+        "db service must use pgvector/pgvector:pg16 for 1024d HNSW vector search"
+    )
     assert not db_service.get("ports"), "db service must not expose host ports"
 
     app_service = services["app"]
