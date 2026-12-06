@@ -506,15 +506,20 @@ function initPlanner() {
           `A GPA of ${goal} is out of reach in this plan because there are no GPA credits remaining.`,
         );
       const label = band ? copy(` · ${band} theo GPA`, ` · ${band} by GPA`) : '';
-      node('gpa-warning-maximum').textContent = format(result.maximum) + label;
+      const maximum = node('gpa-warning-maximum'), previous = maximum.textContent;
+      maximum.textContent = format(result.maximum) + label;
+      if (maximum.textContent !== previous) window.workspaceMotion?.rollNumber(maximum, {from: previous, duration: 350});
     } else {
       node('gpa-warning-message').textContent = '';
       node('gpa-warning-maximum').textContent = '';
     }
     const notes = [];
     if (hasMetrics) {
-      node('gpa-needed').textContent = result.required === null ? '—' : format(result.required, 4);
-      node('gpa-maximum').textContent = format(result.maximum);
+      for (const [key, display] of [['gpa-needed', result.required === null ? '—' : format(result.required, 4)], ['gpa-maximum', format(result.maximum)]]) {
+        const metric = node(key), previous = metric.textContent;
+        metric.textContent = display;
+        if (display !== previous) window.workspaceMotion?.rollNumber(metric, {from: previous, duration: 350});
+      }
       if (!unreachable) {
         if (result.future === 0) {
           notes.push(copy('Không còn tín chỉ tính GPA trong kế hoạch này.', 'There are no future GPA credits in this plan.'));
@@ -565,6 +570,11 @@ function initPlanner() {
       transcriptNote.textContent = insights.join(' ');
     }
 
+    const projection = hasMetrics ? `${result.state}:${target}` : '';
+    if (projection && projection !== previousProjection) {
+      window.workspaceMotion?.reveal(node(unreachable ? 'gpa-warning' : 'gpa-metrics'), 'wipe');
+    }
+    previousProjection = projection;
     renderGates(values);
     renderImprovement(result, target);
   }
@@ -597,7 +607,11 @@ function initPlanner() {
         : copy(`Tốt nghiệp ≥ ${format(2)} · Dưới ngưỡng`, `Graduation ≥ ${format(2)} · Below threshold`);
     }
     if (thesisChip) {
-      thesisChip.dataset.status = thesisOk ? 'ok' : 'below';
+      const status = thesisOk ? 'ok' : 'below';
+      if (thesisChip.dataset.status && thesisChip.dataset.status !== status) {
+        window.workspaceMotion?.animate(thesisChip, [{scale: '1.04'}, {scale: '1'}], {duration: 250});
+      }
+      thesisChip.dataset.status = status;
       thesisChip.textContent = thesisOk
         ? copy(`Khóa luận ≥ ${thesisLabel} · Đạt ngưỡng`, `Thesis ≥ ${thesisLabel} · Meets threshold`)
         : copy(`Khóa luận ≥ ${thesisLabel} · Dưới ngưỡng`, `Thesis ≥ ${thesisLabel} · Below threshold`);

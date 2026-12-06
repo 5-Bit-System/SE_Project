@@ -49,6 +49,10 @@
 .gpa-progress #gpa-progress-bar { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 .gpa-progress-track { display: block; width: 100%; height: 9px; overflow: hidden; border-radius: 8px; background: var(--border-subtle); }
 #gpa-progress-fill { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--accent-primary); transform-origin: left; }
+.gpa-gate-chip, .gpa-results, .gpa-warning { transition: background-color 250ms ease, color 250ms ease, border-color 250ms ease; }
+.gpa-results[data-state="unreachable"] { background: color-mix(in srgb, var(--bg-surface) 96%, var(--accent-rose)); }
+.gpa-results[data-state="reachable"] { background: color-mix(in srgb, var(--bg-surface) 96%, var(--accent-emerald)); }
+
 @media (prefers-reduced-motion: reduce) {
   :is(.dashboard-actions .portal-button, .chart-point, .chart-point-halo, #portal-table td, .gpa-preset-ring, .gpa-gate-chip,
       .gpa-results, .gpa-warning, .rec-choice-icon, .rec-choice > svg:last-child,
