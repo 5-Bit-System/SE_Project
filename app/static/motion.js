@@ -5,14 +5,89 @@
   const activeAnimations = new Set(), chartRevisions = new Map();
   const transients = new Set();
   const easing = 'cubic-bezier(.2,.7,.2,1)';
+  const compact = window.matchMedia('(max-width: 700px)');
   const feedbackDuration = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--feedback-duration')) || 380;
   function animate(node, frames, options) {
-    if (!node || reduced.matches || !node.animate) return null;
+    if (!node || reduced.matches || document.hidden || !node.animate) return null;
     const animation = node.animate(frames, {easing, ...options});
     activeAnimations.add(animation);
     const forget = () => activeAnimations.delete(animation);
     animation.finished.then(forget, forget);
     return animation;
+  }
+
+  const numberAnimations = new Map();
+  const numberPattern = /\d+(?:[.,]\d+)*/g;
+  function rollNumber(node, {from = '', duration = 700, delay = 0, count = 1, localized = false} = {}) {
+    if (!node) return;
+    numberAnimations.get(node)?.();
+    if (reduced.matches || document.hidden || !node.getClientRects().length) return;
+    const final = node.textContent;
+    const tokens = final.match(numberPattern);
+    if (!tokens) return;
+    const previous = from.match(numberPattern) || [];
+    const locale = document.documentElement.lang === 'en' ? 'en-GB' : 'vi-VN';
+    const localeDecimal = locale === 'en-GB' ? '.' : ',';
+    const localeGroup = locale === 'en-GB' ? ',' : '.';
+    const numeric = (token, separator) => Number((localized ? token?.replaceAll(localeGroup, '') : token)?.replace(separator, '.') || 0);
+    const values = tokens.slice(0, count).map((token, index) => {
+      const separator = localized ? localeDecimal : token.includes(',') ? ',' : '.';
+      const decimals = Math.min(8, token.split(separator)[1]?.length || 0);
+      const format = localized
+        ? new Intl.NumberFormat(locale, {minimumFractionDigits: decimals, maximumFractionDigits: decimals}).format
+        : value => value.toFixed(decimals).replace('.', separator);
+      return {initial: numeric(previous[index], separator), value: numeric(token, separator), format};
+    });
+    const start = performance.now() + delay;
+    let frame;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      delete node.dataset.motionNumber;
+      node.style.removeProperty('--motion-number-color');
+      numberAnimations.delete(node);
+    };
+    numberAnimations.set(node, stop);
+    node.style.setProperty('--motion-number-color', getComputedStyle(node).color);
+    const draw = now => {
+      if (!node.isConnected || node.textContent !== final || now - start >= duration) { stop(); return; }
+      const portion = 1 - (1 - Math.max(0, (now - start) / duration)) ** 3;
+      let index = 0;
+      node.dataset.motionNumber = final.replace(numberPattern, token => {
+        const value = values[index++];
+        return value ? value.format(value.initial + (value.value - value.initial) * portion) : token;
+      });
+      frame = requestAnimationFrame(draw);
+    };
+    draw(performance.now());
+  }
+
+  const reveals = new WeakMap();
+  const entranceStyles = {
+    lift: {transform: 'translateY(12px)'},
+    slide: {transform: 'translateX(12px)'},
+    pop: {transform: 'translateY(8px) scale(.976)'},
+    wipe: {clipPath: 'inset(0 10% 0 0 round 10px)', transform: 'translateY(5px)'},
+    message: {transform: 'translateY(9px) scale(.985)'},
+  };
+  function reveal(node, style = 'lift', delay = 0) {
+    if (reduced.matches || document.hidden || !node?.getClientRects().length) return null;
+    reveals.get(node)?.cancel();
+    const start = compact.matches ? {transform: 'translateY(5px)'} : entranceStyles[style];
+    const end = {opacity: 1, transform: 'none', ...(start.clipPath ? {clipPath: 'inset(0)'} : {})};
+    const animation = animate(node, [{opacity: .3, ...start}, end], {
+      duration: compact.matches ? 210 : style === 'wipe' ? 280 : 360,
+      delay,
+      fill: 'backwards',
+    });
+    if (animation) reveals.set(node, animation);
+    return animation;
+  }
+  function revealGroup(nodes, style = 'lift', {withinViewport = true} = {}) {
+    if (reduced.matches || document.hidden) return [];
+    return [...nodes].filter(node => {
+      const box = node.getBoundingClientRect();
+      return box.width && box.height && (!withinViewport || (box.top < innerHeight && box.bottom > 0));
+    }).slice(0, 8).map((node, index) => reveal(node, style, Math.min(index * 55, 220))).filter(Boolean);
   }
 
   const navigation = document.querySelector('.nav-tabs');
@@ -98,6 +173,43 @@
     while (transients.size >= 4) { const old = transients.values().next().value; old.animation?.cancel(); old.remove(); }
     transients.add(entry);
     if (animation) animation.finished.then(() => entry.remove(), () => entry.remove()); else entry.remove();
+  }
+
+  function captureList(root, selector, {exit = false, enter = false} = {}) {
+    if (reduced.matches || document.hidden || !root?.getClientRects().length) return () => {};
+    const before = new Map([...root.querySelectorAll(selector)].map(node => [node.dataset.motionKey, {node, box: node.getBoundingClientRect()}]));
+    const inViewport = box => box.width && box.height && box.top < innerHeight && box.bottom > 0;
+    return () => {
+      const after = new Map([...root.querySelectorAll(selector)].map(node => [node.dataset.motionKey, {node, box: node.getBoundingClientRect()}]));
+      let shown = 0;
+      after.forEach(({node, box}, key) => {
+        if (!inViewport(box) || shown >= 14) return;
+        const old = before.get(key)?.box;
+        const x = old ? old.left - box.left : 0, y = old ? old.top - box.top : 8;
+        if ((old && !x && !y) || (!old && !enter)) return;
+        shown++;
+        animate(node, [{opacity: old ? 1 : 0, transform: `translate(${x}px,${y}px)`}, {opacity: 1, transform: 'none'}], {duration: 250});
+      });
+      if (!exit) return;
+      [...before].filter(([key, {box}]) => !after.has(key) && inViewport(box)).slice(0, 4).forEach(([, {node, box}]) => {
+        const ghost = node.cloneNode(true);
+        ghost.inert = true;
+        ghost.setAttribute('aria-hidden', 'true');
+        ghost.classList.add('list-exit-ghost');
+        ghost.removeAttribute('id');
+        ghost.querySelectorAll('[id]').forEach(child => child.removeAttribute('id'));
+        Object.assign(ghost.style, {left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`});
+        document.body.append(ghost);
+        keepTransient(ghost, animate(ghost, [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'scale(.96)'}], {duration: 170}));
+      });
+    };
+  }
+
+  function transitionOut(node, update) {
+    if (!node?.getClientRects().length) { update(); return; }
+    const animation = animate(node, [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateX(-10px)'}], {duration: 140});
+    if (animation) animation.finished.then(update, update);
+    else update();
   }
   document.addEventListener('click', event => {
     const control = event.target.closest?.('button');
@@ -266,15 +378,19 @@
     const finish = () => { if (dialog.open) dialog.close(); closing.delete(dialog); };
     if (animation) animation.finished.then(finish, finish); else finish();
   }
-  window.workspaceMotion = {closeDialog, capturePlan, statusFeedback};
+  window.workspaceMotion = {animate, closeDialog, captureList, capturePlan, rollNumber, statusFeedback, reveal, revealGroup, transitionOut};
   reduced.addEventListener('change', () => {
-    if (reduced.matches) { [...activeAnimations].forEach(animation => animation.cancel()); clearTransientFeedback(); }
+    if (reduced.matches) { [...activeAnimations].forEach(animation => animation.cancel()); numberAnimations.forEach(stop => stop()); clearTransientFeedback(); }
   });
   const background = document.querySelector('.ambient-background');
   const updateVisibility = () => {
     background.dataset.paused = String(document.hidden);
     document.documentElement.dataset.motionPaused = String(document.hidden);
-    if (document.hidden) clearTransientFeedback();
+    if (document.hidden) {
+      [...activeAnimations].forEach(animation => animation.cancel());
+      numberAnimations.forEach(stop => stop());
+      clearTransientFeedback();
+    }
   };
   document.addEventListener('visibilitychange', updateVisibility); updateVisibility();
   window.addEventListener('pagehide', clearTransientFeedback);
