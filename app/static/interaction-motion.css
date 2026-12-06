@@ -1,3 +1,14 @@
+[data-motion-number] { position: relative; color: transparent !important; }
+[data-motion-number]::after {
+  content: attr(data-motion-number) / '';
+  position: absolute;
+  inset: 0;
+  color: var(--motion-number-color);
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.course-status-column h3 [data-motion-number]::after { display: grid; place-items: center; }
+
 .dashboard-actions .portal-button { transition: translate 180ms var(--motion-ease), box-shadow 220ms ease, background-color 200ms ease, border-color 200ms ease; }
 .dashboard-actions .portal-button:is(:hover, :focus-visible) { translate: 0 -2px; box-shadow: 0 7px 20px #7753cc4d; }
 .chart-point { transform-box: fill-box; transform-origin: center; transition: scale 170ms var(--motion-ease), filter 170ms ease; }
