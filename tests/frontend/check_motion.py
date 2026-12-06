@@ -18,7 +18,7 @@ def background_contrast(page):
     for theme in ("light", "dark"):
         page.locator(f'[data-theme-choice="{theme}"]').click()
         for seconds in (0, 10, 20, 30):
-            page.locator(".ambient-orb").evaluate_all(
+            page.locator(".ambient-orb, .ambient-grid, .ambient-icon").evaluate_all(
                 "(nodes,t)=>nodes.forEach(n=>n.getAnimations().forEach(a=>{a.pause();a.currentTime=t}))",
                 seconds * 1000)
             nodes = page.evaluate("""() => ['#tab-dashboard .dashboard-heading p:last-child','.page-context',
@@ -93,6 +93,23 @@ def main():
           duration: options.duration, delay: options.delay || 0, keys: Object.keys(frames[0])});
         return original.call(this, frames, options);
       };
+      window.constellationPaint = {dots: 0, links: 0, frames: 0};
+      const isConstellation = context => context.canvas.matches('.ambient-constellation');
+      const clear = CanvasRenderingContext2D.prototype.clearRect;
+      const fill = CanvasRenderingContext2D.prototype.fill;
+      const stroke = CanvasRenderingContext2D.prototype.stroke;
+      CanvasRenderingContext2D.prototype.clearRect = function(...args) {
+        if (isConstellation(this)) window.constellationPaint = {dots: 0, links: 0, frames: constellationPaint.frames + 1};
+        return clear.apply(this, args);
+      };
+      CanvasRenderingContext2D.prototype.fill = function(...args) {
+        if (isConstellation(this)) constellationPaint.dots++;
+        return fill.apply(this, args);
+      };
+      CanvasRenderingContext2D.prototype.stroke = function(...args) {
+        if (isConstellation(this)) constellationPaint.links++;
+        return stroke.apply(this, args);
+      };
     })();"""
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome", headless=True)
@@ -107,9 +124,38 @@ def main():
         assert page.locator("html").get_attribute("data-ui-revision") == "20261029-study-desk"
         assert page.locator(".ambient-background").get_attribute("aria-hidden") == "true"
         assert page.locator(".ambient-background").evaluate("n => n.inert && getComputedStyle(n).pointerEvents === 'none'")
+        scenery = page.locator(".ambient-scenery")
+        assert scenery.evaluate("n => getComputedStyle(n, '::before').animationName === 'backdrop-sway'")
+        page.wait_for_function("getComputedStyle(document.querySelector('.dashboard-heading'), '::before').backgroundImage.includes('aurora-mesh.webp')")
         assert page.locator(".ambient-orb").count() == 3
         assert page.locator(".ambient-orb").evaluate_all(
             "nodes => nodes.every(n => n.getAnimations().length === 1 && getComputedStyle(n).animationPlayState === 'running')")
+        assert page.locator(".ambient-orb").evaluate_all("""nodes => nodes.every(n => {
+          const style = getComputedStyle(n), width = parseFloat(style.width);
+          return width >= 400 && width <= 600 && style.width === style.height && style.opacity === '0.15' && style.filter === 'blur(90px)';
+        })""")
+        icons = page.locator(".ambient-icon")
+        assert icons.count() == 10
+        assert icons.evaluate_all("""nodes => nodes.every(n => {
+          const style = getComputedStyle(n), animation = n.getAnimations()[0];
+          const duration = animation.effect.getTiming().duration;
+          return duration >= 12000 && duration <= 20000 && style.opacity >= .06 && style.opacity <= .12
+            && animation.effect.getKeyframes()[1].transform === 'translateY(-15px) rotate(6deg)';
+        })""")
+        grid = page.locator(".ambient-grid")
+        assert grid.evaluate("""n => {
+          const style = getComputedStyle(n), animation = n.getAnimations()[0];
+          const frames = animation.effect.getKeyframes();
+          return style.backgroundSize === '40px 40px, 40px 40px' && animation.effect.getTiming().duration === 26000
+            && frames[0].backgroundPositionX === '0px, 0px' && frames[0].backgroundPositionY === '0px, 0px'
+            && frames[1].backgroundPositionX === '40px, 40px' && frames[1].backgroundPositionY === '40px, 40px';
+        }""")
+        page.wait_for_function("constellationPaint.dots === 27 && constellationPaint.links > 0")
+        assert page.locator(".ambient-rise").first.evaluate("n => getComputedStyle(n).animationName === 'ambient-rise'")
+        assert page.locator(".ambient-glide").first.evaluate("n => getComputedStyle(n).animationName === 'ambient-glide'")
+        icon_box = icons.first.bounding_box()
+        page.mouse.move(icon_box['x'] + icon_box['width'] / 2 + 22, icon_box['y'] + icon_box['height'] / 2)
+        page.wait_for_function("parseFloat(document.querySelector('.ambient-icon').style.getPropertyValue('--repel-x')) < -4")
         assert page.locator(".workspace-sidebar").evaluate(
             "n => parseFloat(getComputedStyle(n).backdropFilter.replace(/[^0-9.]/g,'')) === 12")
         page.wait_for_function("motionCalls.some(call => call.duration === 420 && call.delay === 60)")
@@ -117,7 +163,7 @@ def main():
         source_ready = True
         for route in pending:
             route.fulfill(content_type="application/json", body=json.dumps(profile))
-        page.wait_for_function("motionCalls.some(call => call.target === 'chart-trend-line' && call.duration === 700)")
+        page.wait_for_function("motionCalls.some(call => call.target === 'chart-trend-line' && call.duration === 900)")
         assert page.evaluate("motionCalls.some(call => call.target === 'credit-chart-bar' && call.duration === 650)")
         assert page.evaluate("motionCalls.some(call => call.target === null && call.duration === 650)")
         page.wait_for_timeout(950)
@@ -140,7 +186,7 @@ def main():
             print(f"Background observed: {frame * 5}s", flush=True)
         elapsed = time.monotonic() - start
         assert elapsed >= 30
-        for index, duration in enumerate((24000, 28000, 30000)):
+        for index, duration in enumerate((19000, 23000, 25000)):
             assert samples[0][index]["duration"] == duration
             assert samples[-1][index]["time"] - samples[0][index]["time"] >= 29900
             assert len({sample[index]["transform"] for sample in samples}) >= 5
@@ -192,8 +238,13 @@ def main():
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 if width == 390:
                     assert page.locator(".ambient-rose").evaluate("n => getComputedStyle(n).display === 'none'")
+                    assert page.locator(".ambient-icon:visible").count() == 8
                 page.evaluate("scrollTo(0,0)")
                 page.screenshot(path=str(evidence / f"motion-{theme}-{width}.png"))
+        page.locator(".dashboard-gpa-action").click()
+        assert page.locator("#gpa-heading").is_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator("#tab-btn-dashboard").click()
         page.emulate_media(reduced_motion="reduce")
         page.wait_for_timeout(50)
         assert page.locator(".ambient-orb").evaluate_all("nodes => nodes.every(n => n.getAnimations().length === 0 && getComputedStyle(n).transform === 'none')")
