@@ -53,4 +53,4 @@ def test_static_module_cache_control_headers() -> None:
 
     unversioned = client.get("/static/recommendation-model.mjs")
     assert unversioned.status_code == 200
-    assert unversioned.headers.get("cache-control") == "no-store"
+    assert unversioned.headers.get("cache-control") == "no-cache"

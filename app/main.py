@@ -225,7 +225,7 @@ async def portal_boundary(request: Request, call_next):
         if request.query_params.get("v"):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         else:
-            response.headers["Cache-Control"] = "no-store"
+            response.headers["Cache-Control"] = "no-cache"
     elif request.url.path.startswith("/hus/"):
         response.headers["Cache-Control"] = "no-store"
     return response
