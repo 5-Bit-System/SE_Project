@@ -4,6 +4,9 @@ import type {
   HUSChatSessionDetail,
   HUSChatSessionSummary,
   HUSConfigResponse,
+  HUSConversationTurn,
+  HUSConversationTurnContext,
+  HUSCourseContext,
   HUSMajor,
   HUSQuestionCatalogResponse,
 } from './types';
@@ -26,14 +29,17 @@ export const husApi = {
     allow_generated_reference?: boolean;
     allow_llm_rewrite?: boolean;
     source_id?: string;
-    conversation_history?: unknown[];
+    recent_turns?: HUSConversationTurn[];
+    course_context?: HUSCourseContext;
   }) => apiFetch<HUSChatReply>('/hus/chat', { method: 'POST', body: payload }),
   listSessions: (major: HUSMajor) =>
     apiFetch<{ account_id: string; major: HUSMajor; sessions: HUSChatSessionSummary[] }>(
       `/hus/chat/sessions?major=${encodeURIComponent(major)}`,
     ),
-  getSession: (sessionId: string) =>
-    apiFetch<HUSChatSessionDetail>(`/hus/chat/sessions/${encodeURIComponent(sessionId)}`),
+  getSession: (sessionId: string, major: HUSMajor) =>
+    apiFetch<HUSChatSessionDetail>(
+      `/hus/chat/sessions/${encodeURIComponent(sessionId)}?major=${encodeURIComponent(major)}`,
+    ),
   createSession: (payload: { major: HUSMajor; title?: string }) =>
     apiFetch<{ session: HUSChatSessionSummary }>('/hus/chat/sessions', {
       method: 'POST',
@@ -47,15 +53,16 @@ export const husApi = {
       text: string;
       citations?: unknown[];
       generation_mode?: string | null;
-      context?: Record<string, unknown> | null;
+      context?: HUSConversationTurnContext | null;
     },
   ) =>
     apiFetch<{ status: string; session_id: string; title: string; count: number }>(
       `/hus/chat/sessions/${encodeURIComponent(sessionId)}/messages`,
       { method: 'POST', body: payload },
     ),
-  deleteSession: (sessionId: string) =>
-    apiFetch<{ deleted?: boolean }>(`/hus/chat/sessions/${encodeURIComponent(sessionId)}`, {
-      method: 'DELETE',
-    }),
+  deleteSession: (sessionId: string, major: HUSMajor) =>
+    apiFetch<{ deleted?: boolean }>(
+      `/hus/chat/sessions/${encodeURIComponent(sessionId)}?major=${encodeURIComponent(major)}`,
+      { method: 'DELETE' },
+    ),
 };

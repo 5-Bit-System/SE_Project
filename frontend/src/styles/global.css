@@ -798,9 +798,170 @@ textarea {
 /* Recommendation 2-column Shell */
 .rec-shell {
   display: grid;
-  grid-template-columns: minmax(0, 1.75fr) minmax(260px, 0.75fr);
+  grid-template-columns: minmax(0, 1.75fr) minmax(260px, 0.78fr);
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
+}
+
+.rec-conversation {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rec-wizard-body {
+  flex: 1 1 auto;
+}
+
+.rec-step-footer {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rec-reopen-results {
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--border-subtle));
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.rec-reopen-results:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary-soft) 80%, var(--bg-surface));
+}
+
+.rec-roadmap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rec-roadmap-note {
+  margin: auto 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.rec-roadmap-empty-status {
+  display: inline-block;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-subtle);
+  background: var(--bg-surface-soft);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.rec-roadmap-empty-status.is-action {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  border: 1px solid rgba(177, 60, 82, 0.35);
+  background: var(--danger-soft);
+  color: var(--text-main);
+  font-weight: 600;
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.rec-roadmap-empty-status.is-action:hover,
+.rec-roadmap-empty-status.is-action:focus-visible {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px rgba(177, 60, 82, 0.16);
+}
+
+/* Native Wide Results Dialog (#rec-results-modal) */
+.rec-results-modal {
+  width: min(92vw, 1120px);
+  max-width: 1120px;
+  max-height: min(90dvh, 920px);
+  padding: 0;
+  margin: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  background: var(--bg-surface);
+  color: var(--text-main);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.rec-results-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.rec-results-modal::backdrop {
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(6px);
+  overscroll-behavior: contain;
+}
+
+.rec-results-modal:modal {
+  overscroll-behavior: contain;
+}
+
+.rec-results-modal > .rec-results {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.rec-results-modal-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  flex: 0 0 auto;
+}
+
+.rec-results-modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.rec-results-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 18px 22px 24px;
+  background: var(--bg-surface);
+}
+
+.rec-subview {
+  min-width: 0;
+}
+
+.rec-clarification-panel {
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--danger);
+  background: var(--bg-surface-soft);
+}
+
+.rec-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .rec-course-card {
@@ -1240,5 +1401,18 @@ textarea {
   .rec-choice-grid-3,
   .rec-variant-tabs {
     grid-template-columns: 1fr;
+  }
+  .rec-results-modal {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+    max-height: 92dvh;
+    border-radius: 14px;
+  }
+  .rec-results-modal-header {
+    flex-wrap: wrap;
+    padding: 12px 14px;
+  }
+  .rec-results-modal-body {
+    padding: 14px;
   }
 }

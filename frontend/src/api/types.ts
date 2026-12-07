@@ -279,6 +279,46 @@ export interface RecommendedCourse {
   offering_status: string;
 }
 
+export interface RecommendationFormInput {
+  values: Record<string, unknown>;
+  explicit_fields: string[];
+}
+
+export interface RecommendationRequestPayload {
+  program_id: string;
+  expected_revision: string;
+  selected_track_id?: string | null;
+  selected_graduation_path_id?: string | null;
+  goal?: string;
+  form_input?: RecommendationFormInput;
+  max_credits?: number;
+  target_credits?: number | null;
+  credit_tolerance?: number;
+  target_term?: string | null;
+  pinned_course_codes?: string[];
+  excluded_course_codes?: string[];
+  use_shared_intent?: boolean;
+  scoring_weights?: Record<string, number>;
+  [key: string]: unknown;
+}
+
+export interface RecommendationVariantsRequestPayload extends RecommendationRequestPayload {
+  variants?: Record<string, Record<string, number>>;
+  primary_variant?: string;
+}
+
+export interface RecommendationIntentInfo {
+  status?: 'ready' | 'needs_clarification' | string;
+  questions?: string[];
+  needs_clarification?: boolean;
+  clarification_question?: string | null;
+  field_sources?: Record<string, string>;
+  requested_course_codes?: string[];
+  excluded_course_codes?: string[];
+  interest_topics?: string[];
+  [key: string]: unknown;
+}
+
 export interface RecommendationResponse {
   program_id: string;
   catalog_status: string;
@@ -292,13 +332,7 @@ export interface RecommendationResponse {
   ranking_version: string;
   blocked_summary: Record<string, number>;
   what_if: boolean;
-  intent?: {
-    status?: string;
-    questions?: string[];
-    needs_clarification?: boolean;
-    clarification_question?: string | null;
-    [key: string]: unknown;
-  };
+  intent?: RecommendationIntentInfo;
   plan_explanation?: PlanExplanation | null;
 }
 
@@ -343,35 +377,98 @@ export interface HUSQuestionCatalogResponse {
   groups: HUSQuestionCatalogGroup[];
 }
 
+export type HUSDataset = 'f1' | 'f2' | 'f3';
+
 export interface HUSCitation {
   citation_id: string;
-  dataset: string;
+  dataset: HUSDataset | string;
   label: string;
   display_label: string;
   quote: string;
   evidence_kind: string;
+  source_id?: string | null;
   open_url?: string | null;
   source_url?: string | null;
+  document_sha256?: string | null;
   pdf_page?: number | null;
+  pdf_pages?: number[];
   availability: string;
+  availability_note?: string | null;
+  review_status?: string;
+  content_origin?: string;
+  locator?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+  media_type?: string | null;
 }
 
-export interface HUSChatReply {
+export interface HUSSourceChoice {
+  source_id: string;
+  version: string;
+  program_variant?: string | null;
+  label: string;
+  review_status: string;
+}
+
+export interface HUSConversationTurnContext {
+  major: HUSMajor;
+  version: string;
+  release_id: string;
+  dataset?: HUSDataset | null;
+  course_code?: string | null;
+  evidence_ids?: string[];
+}
+
+export interface HUSConversationTurn {
+  question: string;
+  reply: string;
+  context: HUSConversationTurnContext;
+}
+
+export interface HUSCourseContext {
+  major: HUSMajor;
+  version: string;
+  course_code: string;
+}
+
+export interface HUSAnswer {
   reply: string;
   status: 'answered' | 'no_information' | 'needs_clarification';
-  dataset?: string | null;
+  dataset?: HUSDataset | null;
   major: HUSMajor;
   version?: string | null;
   citations: HUSCitation[];
+  facts?: Record<string, unknown>;
   warnings: string[];
+  release_id?: string | null;
+  release_sha256?: string | null;
+  generated_reference_allowed?: boolean;
+  diagnostic?: Record<string, unknown> | null;
+  source_choices?: HUSSourceChoice[];
+}
+
+export interface HUSChatReply {
+  mode?: 'basic_chat' | 'hus_rag';
+  reply: string;
+  hus_answer?: HUSAnswer | null;
+  generation?: {
+    mode?: string;
+    provider?: string | null;
+    model?: string | null;
+    fallback_reason?: string | null;
+    [key: string]: unknown;
+  } | null;
+  interpretation?: Record<string, unknown> | null;
+  status?: 'answered' | 'no_information' | 'needs_clarification';
+  dataset?: HUSDataset | null;
+  major?: HUSMajor;
+  version?: string | null;
+  citations?: HUSCitation[];
+  facts?: Record<string, unknown>;
+  warnings?: string[];
+  release_id?: string | null;
   generation_mode?: string | null;
-  source_choices?: Array<{
-    source_id: string;
-    version: string;
-    label: string;
-    review_status: string;
-  }>;
-  turn_context?: Record<string, unknown> | null;
+  source_choices?: HUSSourceChoice[];
+  turn_context?: HUSConversationTurnContext | null;
 }
 
 export interface HUSChatSessionSummary {
@@ -390,7 +487,7 @@ export interface HUSChatSessionMessage {
   citations: HUSCitation[];
   generation_mode?: string | null;
   timestamp?: string | null;
-  context?: Record<string, unknown> | null;
+  context?: HUSConversationTurnContext | null;
 }
 
 export interface HUSChatSessionDetail {

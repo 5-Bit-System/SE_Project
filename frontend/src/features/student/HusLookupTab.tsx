@@ -1,21 +1,37 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink, FileText, MessageSquarePlus, Send, Trash2 } from 'lucide-react';
-import { apiUrl, ApiError } from '../../api/client';
+import { ApiError } from '../../api/client';
 import { husApi } from '../../api/hus';
 import type {
   HUSChatSessionMessage,
   HUSChatSessionSummary,
+  HUSCitation,
   HUSConfigResponse,
+  HUSCourseContext,
   HUSMajor,
   HUSQuestionCatalogGroup,
   HUSQuestionCatalogItem,
 } from '../../api/types';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { useI18n } from '../../contexts/I18nContext';
+import {
+  OFFICIAL_PROGRAM_PAGE_LABEL_EN,
+  OFFICIAL_PROGRAM_PAGE_LABEL_VI,
+  buildRecentTurns,
+  buildTurnContextFromResponse,
+  citationLabel,
+  citationSourcePageURL,
+  citationURL,
+  confirmedCourse,
+  displayReply,
+  groupCitations,
+  normalizeChatResponse,
+  normalizeTurnContext,
+} from './husLookupUtils';
 
-/** Render inline bold (**text**) and `code` safely via React nodes without HTML injection. */
+/** Render inline bold (**text**), `code`, and [n] citations safely via React nodes. */
 function renderInlineTokens(text: string): React.ReactNode[] {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[\d+\])/g);
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return <strong key={idx}>{part.slice(2, -2)}</strong>;
@@ -27,30 +43,128 @@ function renderInlineTokens(text: string): React.ReactNode[] {
         </code>
       );
     }
+    if (/^\[\d+\]$/.test(part)) {
+      return (
+        <span key={idx} className="rag-inline-cite" title={`Trích dẫn nguồn ${part}`}>
+          {part}
+        </span>
+      );
+    }
     return <React.Fragment key={idx}>{part}</React.Fragment>;
   });
 }
 
-function FormattedReply({ text }: { text: string }) {
+type ReplyBlock =
+  | { kind: 'heading'; level: number; text: string }
+  | { kind: 'ul'; items: string[] }
+  | { kind: 'ol'; start: number; items: string[] }
+  | { kind: 'paragraph'; lines: string[] };
+
+function parseReplyBlocks(text: string): ReplyBlock[] {
   const lines = text.split(/\r?\n/);
+  const blocks: ReplyBlock[] = [];
+  let sawBlank = false;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      sawBlank = true;
+      continue;
+    }
+
+    const headingMatch = /^(#{1,4})\s+(.*)$/.exec(trimmed);
+    if (headingMatch) {
+      blocks.push({
+        kind: 'heading',
+        level: headingMatch[1].length,
+        text: headingMatch[2].trim(),
+      });
+      sawBlank = false;
+      continue;
+    }
+
+    const bulletMatch = /^[-*•]\s+(.*)$/.exec(trimmed);
+    if (bulletMatch) {
+      const prev = blocks[blocks.length - 1];
+      if (!sawBlank && prev && prev.kind === 'ul') {
+        prev.items.push(bulletMatch[1].trim());
+      } else {
+        blocks.push({ kind: 'ul', items: [bulletMatch[1].trim()] });
+      }
+      sawBlank = false;
+      continue;
+    }
+
+    const orderedMatch = /^(\d+)\.\s+(.*)$/.exec(trimmed);
+    if (orderedMatch) {
+      const prev = blocks[blocks.length - 1];
+      if (!sawBlank && prev && prev.kind === 'ol') {
+        prev.items.push(orderedMatch[2].trim());
+      } else {
+        blocks.push({
+          kind: 'ol',
+          start: Number.parseInt(orderedMatch[1], 10) || 1,
+          items: [orderedMatch[2].trim()],
+        });
+      }
+      sawBlank = false;
+      continue;
+    }
+
+    const prev = blocks[blocks.length - 1];
+    if (!sawBlank && prev && prev.kind === 'paragraph') {
+      prev.lines.push(trimmed);
+    } else {
+      blocks.push({ kind: 'paragraph', lines: [trimmed] });
+    }
+    sawBlank = false;
+  }
+
+  return blocks;
+}
+
+function FormattedReply({ text, citations }: { text: string; citations?: HUSCitation[] }) {
+  const cleaned = displayReply(text, citations);
+  const blocks = parseReplyBlocks(cleaned);
+
   return (
-    <div className="stack" style={{ gap: 6 }}>
-      {lines.map((rawLine, idx) => {
-        const line = rawLine.trim();
-        if (!line) return <div key={idx} style={{ height: 4 }} />;
-        const bulletMatch = line.match(/^[-*•]\s+(.*)$/);
-        if (bulletMatch) {
+    <div className="stack" style={{ gap: 8 }}>
+      {blocks.map((block, idx) => {
+        if (block.kind === 'heading') {
+          const fontSize = block.level <= 2 ? 15 : 14;
           return (
-            <div key={idx} style={{ paddingLeft: 14, position: 'relative' }}>
-              <span style={{ position: 'absolute', left: 2 }}>•</span>
-              {renderInlineTokens(bulletMatch[1])}
+            <div key={idx} style={{ fontWeight: 700, fontSize, lineHeight: 1.4 }}>
+              {renderInlineTokens(block.text)}
             </div>
           );
         }
+        if (block.kind === 'ul') {
+          return (
+            <ul key={idx} style={{ margin: 0, paddingLeft: 18, lineHeight: 1.55 }}>
+              {block.items.map((item, i) => (
+                <li key={i}>{renderInlineTokens(item)}</li>
+              ))}
+            </ul>
+          );
+        }
+        if (block.kind === 'ol') {
+          return (
+            <ol key={idx} start={block.start} style={{ margin: 0, paddingLeft: 20, lineHeight: 1.55 }}>
+              {block.items.map((item, i) => (
+                <li key={i}>{renderInlineTokens(item)}</li>
+              ))}
+            </ol>
+          );
+        }
         return (
-          <div key={idx} style={{ lineHeight: 1.55 }}>
-            {renderInlineTokens(rawLine)}
-          </div>
+          <p key={idx} style={{ margin: 0, lineHeight: 1.55 }}>
+            {block.lines.map((line, lineIdx) => (
+              <React.Fragment key={lineIdx}>
+                {lineIdx > 0 && <br />}
+                {renderInlineTokens(line)}
+              </React.Fragment>
+            ))}
+          </p>
         );
       })}
     </div>
@@ -67,6 +181,7 @@ export function HusLookupTab() {
   const [sessions, setSessions] = useState<HUSChatSessionSummary[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<HUSChatSessionMessage[]>([]);
+  const [lastResolvedCourseCode, setLastResolvedCourseCode] = useState<string | null>(null);
 
   const [input, setInput] = useState('');
   const [allowRewrite, setAllowRewrite] = useState(false);
@@ -74,6 +189,9 @@ export function HusLookupTab() {
   const [error, setError] = useState<string | null>(null);
 
   const feedRef = useRef<HTMLDivElement | null>(null);
+  const sessionOpSeqRef = useRef(0);
+  const majorRef = useRef<HUSMajor>(major);
+  majorRef.current = major;
 
   useEffect(() => {
     void (async () => {
@@ -135,28 +253,56 @@ export function HusLookupTab() {
   }, [questionGroups, catalogSearch]);
 
   const openSession = async (sessionId: string) => {
+    if (sending) return;
+    const opSeq = ++sessionOpSeqRef.current;
+    const reqMajor = major;
     setError(null);
     try {
-      const detail = await husApi.getSession(sessionId);
+      const detail = await husApi.getSession(sessionId, reqMajor);
+      if (sessionOpSeqRef.current !== opSeq || majorRef.current !== reqMajor) return;
+      const loadedMessages = detail.messages ?? [];
       setActiveSessionId(detail.session_id);
-      setMessages(detail.messages ?? []);
+      setMessages(loadedMessages);
+      let restoredCourse: string | null = null;
+      for (let i = loadedMessages.length - 1; i >= 0; i--) {
+        const m = loadedMessages[i];
+        if (m.role === 'assistant' && m.context) {
+          const normalizedCtx = normalizeTurnContext(m.context);
+          if (normalizedCtx?.course_code) {
+            restoredCourse = normalizedCtx.course_code;
+            break;
+          }
+        }
+      }
+      setLastResolvedCourseCode(restoredCourse);
     } catch (err) {
+      if (sessionOpSeqRef.current !== opSeq || majorRef.current !== reqMajor) return;
       setError(err instanceof ApiError ? err.detail : 'Failed to load chat session');
     }
   };
 
   const handleNewChat = () => {
+    sessionOpSeqRef.current += 1;
     setActiveSessionId(null);
     setMessages([]);
+    setLastResolvedCourseCode(null);
+    setSending(false);
     setError(null);
   };
 
   const handleDeleteSession = async (sessionId: string) => {
+    if (sending) return;
+    const opSeq = ++sessionOpSeqRef.current;
+    const reqMajor = major;
     try {
-      await husApi.deleteSession(sessionId);
+      await husApi.deleteSession(sessionId, reqMajor);
+      if (majorRef.current !== reqMajor) return;
       setSessions((prev) => prev.filter((s) => s.session_id !== sessionId));
-      if (activeSessionId === sessionId) handleNewChat();
+      if (sessionOpSeqRef.current === opSeq && activeSessionId === sessionId) {
+        handleNewChat();
+      }
     } catch (err) {
+      if (sessionOpSeqRef.current !== opSeq || majorRef.current !== reqMajor) return;
       setError(err instanceof ApiError ? err.detail : 'Delete session failed');
     }
   };
@@ -164,9 +310,17 @@ export function HusLookupTab() {
   const sendQuestion = async (questionText: string, item?: HUSQuestionCatalogItem) => {
     const trimmed = questionText.trim();
     if (!trimmed || sending) return;
+    const opSeq = sessionOpSeqRef.current;
+    const reqMajor = major;
     setSending(true);
     setError(null);
     setInput('');
+
+    const priorMessages = messages;
+    const version = (item?.request?.version as string | undefined) ?? activeMajorMeta?.version;
+    const recentTurns = version
+      ? buildRecentTurns(priorMessages, reqMajor, version, config?.release_id ?? null)
+      : [];
 
     const userMsg: HUSChatSessionMessage = {
       role: 'user',
@@ -180,56 +334,89 @@ export function HusLookupTab() {
       let sid = activeSessionId;
       if (!sid) {
         const created = await husApi.createSession({
-          major,
+          major: reqMajor,
           title: trimmed.slice(0, 80),
         });
+        if (sessionOpSeqRef.current !== opSeq || majorRef.current !== reqMajor) return;
         sid = created.session.session_id;
         setActiveSessionId(sid);
         setSessions((prev) => [created.session, ...prev]);
       }
 
       await husApi.appendSessionMessage(sid, {
-        major,
+        major: reqMajor,
         role: 'user',
         text: trimmed,
       });
+      if (sessionOpSeqRef.current !== opSeq || majorRef.current !== reqMajor) return;
 
       const scopedReq = item?.request ?? {};
-      const reply = await husApi.chat({
+      const explicitCourseCode = scopedReq.course_code as string | undefined;
+      const courseContext: HUSCourseContext | undefined =
+        !explicitCourseCode && lastResolvedCourseCode && version
+          ? {
+              major: reqMajor,
+              version,
+              course_code: lastResolvedCourseCode,
+            }
+          : undefined;
+
+      const rawReply = await husApi.chat({
         question: trimmed,
-        major,
+        major: reqMajor,
         dataset: (scopedReq.dataset as 'auto' | 'f1' | 'f2' | 'f3' | undefined) ?? 'auto',
-        version: (scopedReq.version as string | undefined) ?? activeMajorMeta?.version,
-        course_code: scopedReq.course_code as string | undefined,
+        version,
+        course_code: explicitCourseCode,
         field: scopedReq.field as string | undefined,
         group_key: scopedReq.group_key as string | undefined,
         program_variant: scopedReq.program_variant as string | undefined,
         allow_generated_reference: true,
         allow_llm_rewrite: allowRewrite && Boolean(config?.llm_rewrite_available),
+        ...(recentTurns.length > 0 ? { recent_turns: recentTurns } : {}),
+        ...(courseContext ? { course_context: courseContext } : {}),
       });
+      if (sessionOpSeqRef.current !== opSeq || majorRef.current !== reqMajor) return;
+
+      const normalized = normalizeChatResponse(rawReply);
+      const turnContext = version
+        ? buildTurnContextFromResponse(rawReply, {
+            major: reqMajor,
+            version,
+            release_id: config?.release_id ?? null,
+          })
+        : null;
+
+      if (normalized.status === 'answered') {
+        setLastResolvedCourseCode(confirmedCourse(normalized));
+      }
 
       const assistantMsg: HUSChatSessionMessage = {
         role: 'assistant',
-        text: reply.reply,
-        citations: reply.citations ?? [],
-        generation_mode: reply.generation_mode ?? reply.status,
+        text: normalized.reply,
+        citations: normalized.citations,
+        generation_mode: normalized.generation_mode ?? normalized.status ?? null,
         timestamp: new Date().toISOString(),
+        context: turnContext,
       };
       setMessages((prev) => [...prev, assistantMsg]);
 
       await husApi
         .appendSessionMessage(sid, {
-          major,
+          major: reqMajor,
           role: 'assistant',
-          text: reply.reply,
-          citations: reply.citations ?? [],
-          generation_mode: reply.generation_mode ?? undefined,
+          text: normalized.reply,
+          citations: normalized.citations,
+          generation_mode: normalized.generation_mode ?? undefined,
+          context: turnContext,
         })
         .catch(() => undefined);
     } catch (err) {
+      if (sessionOpSeqRef.current !== opSeq || majorRef.current !== reqMajor) return;
       setError(err instanceof ApiError ? err.detail : 'Chat request failed');
     } finally {
-      setSending(false);
+      if (sessionOpSeqRef.current === opSeq) {
+        setSending(false);
+      }
     }
   };
 
@@ -255,8 +442,11 @@ export function HusLookupTab() {
             className="select"
             style={{ width: 'auto', minWidth: 220 }}
             value={major}
+            disabled={sending}
             onChange={(e) => {
-              setMajor(e.target.value as HUSMajor);
+              const nextMajor = e.target.value as HUSMajor;
+              majorRef.current = nextMajor;
+              setMajor(nextMajor);
               handleNewChat();
             }}
           >
@@ -266,7 +456,12 @@ export function HusLookupTab() {
               </option>
             ))}
           </select>
-          <button type="button" className="btn btn-sm" onClick={handleNewChat}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={sending}
+            onClick={handleNewChat}
+          >
             <MessageSquarePlus size={14} />
             <span>{lang === 'vi' ? '+ Đoạn chat mới' : '+ New Chat'}</span>
           </button>
@@ -296,10 +491,11 @@ export function HusLookupTab() {
                     <button
                       type="button"
                       className="btn-ghost"
+                      disabled={sending}
                       style={{
                         border: 0,
                         textAlign: 'left',
-                        cursor: 'pointer',
+                        cursor: sending ? 'not-allowed' : 'pointer',
                         flex: 1,
                         fontSize: 12,
                         fontWeight: activeSessionId === s.session_id ? 700 : 500,
@@ -311,6 +507,7 @@ export function HusLookupTab() {
                     <button
                       type="button"
                       className="btn btn-sm btn-ghost"
+                      disabled={sending}
                       onClick={() => void handleDeleteSession(s.session_id)}
                       aria-label="Delete session"
                     >
@@ -388,58 +585,90 @@ export function HusLookupTab() {
                 </p>
               </div>
             ) : (
-              messages.map((msg, idx) => (
-                <div key={idx} className={`chat-bubble ${msg.role} card-lift`}>
-                  {msg.role === 'assistant' ? (
-                    <FormattedReply text={msg.text} />
-                  ) : (
-                    <div>{msg.text}</div>
-                  )}
+              messages.map((msg, idx) => {
+                const groupedCitations =
+                  msg.role === 'assistant' ? groupCitations(msg.citations) : [];
+                return (
+                  <div key={idx} className={`chat-bubble ${msg.role} card-lift`}>
+                    {msg.role === 'assistant' ? (
+                      <FormattedReply text={msg.text} citations={msg.citations} />
+                    ) : (
+                      <div>{msg.text}</div>
+                    )}
 
-                  {msg.role === 'assistant' && msg.citations && msg.citations.length > 0 && (
-                    <div className="stack" style={{ marginTop: 10, gap: 6 }}>
-                      {msg.citations.map((cit, ci) => (
-                        <div
-                          key={`${cit.citation_id}-${ci}`}
-                          style={{
-                            fontSize: 12,
-                            padding: '7px 10px',
-                            borderRadius: 8,
-                            background: 'var(--bg-surface)',
-                            border: '1px solid var(--border-subtle)',
-                          }}
-                        >
-                          <div className="row-between">
-                            <span className="row" style={{ gap: 5 }}>
-                              <FileText size={12} />
-                              <strong>{cit.display_label || cit.label}</strong>
-                              {cit.pdf_page && <span>(tr. {cit.pdf_page})</span>}
-                            </span>
-                            {cit.open_url && (
-                              <a
-                                href={apiUrl(cit.open_url)}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="row"
-                                style={{ gap: 4 }}
-                              >
-                                <span>{lang === 'vi' ? 'Mở nguồn' : 'Open source'}</span>
-                                <ExternalLink size={11} />
-                              </a>
-                            )}
-                          </div>
-                          {cit.quote && (
-                            <div className="muted" style={{ marginTop: 4 }}>
-                              “{cit.quote.slice(0, 220)}
-                              {cit.quote.length > 220 ? '…' : ''}”
+                    {groupedCitations.length > 0 && (
+                      <div className="stack" style={{ marginTop: 10, gap: 6 }}>
+                        {groupedCitations.map((cit, ci) => {
+                          const primaryUrl = citationURL(cit);
+                          const sourcePageUrl = citationSourcePageURL(cit);
+                          const label = citationLabel(cit);
+                          return (
+                            <div
+                              key={`${cit.citation_id}-${ci}`}
+                              style={{
+                                fontSize: 12,
+                                padding: '7px 10px',
+                                borderRadius: 8,
+                                background: 'var(--bg-surface)',
+                                border: '1px solid var(--border-subtle)',
+                              }}
+                            >
+                              <div className="row-between" style={{ flexWrap: 'wrap', gap: 6 }}>
+                                <span className="row" style={{ gap: 5 }}>
+                                  <FileText size={12} />
+                                  <strong>{label}</strong>
+                                  {cit.pdf_page && <span>(tr. {cit.pdf_page})</span>}
+                                </span>
+                                <span className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+                                  {primaryUrl && (
+                                    <a
+                                      href={primaryUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="row"
+                                      style={{ gap: 4 }}
+                                    >
+                                      <span>{lang === 'vi' ? 'Mở nguồn' : 'Open source'}</span>
+                                      <ExternalLink size={11} />
+                                    </a>
+                                  )}
+                                  {sourcePageUrl && (
+                                    <a
+                                      href={sourcePageUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="row"
+                                      style={{ gap: 4 }}
+                                    >
+                                      <span>
+                                        {lang === 'vi'
+                                          ? OFFICIAL_PROGRAM_PAGE_LABEL_VI
+                                          : OFFICIAL_PROGRAM_PAGE_LABEL_EN}
+                                      </span>
+                                      <ExternalLink size={11} />
+                                    </a>
+                                  )}
+                                </span>
+                              </div>
+                              {!primaryUrl && cit.availability_note && (
+                                <div className="muted" style={{ marginTop: 4 }}>
+                                  {cit.availability_note}
+                                </div>
+                              )}
+                              {cit.quote && (
+                                <div className="muted" style={{ marginTop: 4 }}>
+                                  “{cit.quote.slice(0, 220)}
+                                  {cit.quote.length > 220 ? '…' : ''}”
+                                </div>
+                              )}
                             </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
             )}
 
             {sending && (

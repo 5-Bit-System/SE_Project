@@ -8,7 +8,9 @@ import type {
   GpaOutlookResponse,
   PlanExplanation,
   ProgramCatalogMetadata,
+  RecommendationRequestPayload,
   RecommendationResponse,
+  RecommendationVariantsRequestPayload,
   RecommendationVariantsResponse,
   SemesterPlan,
 } from './types';
@@ -75,13 +77,13 @@ export const academicApi = {
     selected_track_id?: string;
     selected_graduation_path_id?: string;
   }) => apiFetch<Record<string, unknown>>('/me/gpa-what-if', { method: 'POST', body: payload }),
-  recommend: (payload: Record<string, unknown>, signal?: AbortSignal) =>
+  recommend: (payload: RecommendationRequestPayload, signal?: AbortSignal) =>
     apiFetch<{ context_revision?: string } & RecommendationResponse>('/me/recommendations', {
       method: 'POST',
       body: payload,
       signal,
     }),
-  recommendVariants: (payload: Record<string, unknown>, signal?: AbortSignal) =>
+  recommendVariants: (payload: RecommendationVariantsRequestPayload, signal?: AbortSignal) =>
     apiFetch<RecommendationVariantsResponse>('/me/recommendations/variants', {
       method: 'POST',
       body: payload,
