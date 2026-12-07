@@ -247,7 +247,7 @@ export function AuthPage() {
     <>
       <LoginStudyScene />
       <main className="container auth-layout panel-enter">
-        <section className="stack">
+        <section className="stack auth-hero-section">
           <div>
             <span className="badge badge-primary">
               {lang === 'vi' ? 'ĐHKHTN · ĐHQG Hà Nội' : 'HUS · VNU Hanoi'}
@@ -303,7 +303,7 @@ export function AuthPage() {
           </div>
         </section>
 
-        <section className="card stack">
+        <section className="card stack auth-form-card">
           <div>
             <h2 className="card-title" style={{ fontSize: 21 }}>
               {t('loginTitle')}
@@ -390,6 +390,8 @@ export function AuthPage() {
                     right: 6,
                     top: '50%',
                     transform: 'translateY(-50%)',
+                    minWidth: 38,
+                    minHeight: 38,
                     border: 0,
                     padding: 6,
                     cursor: 'pointer',

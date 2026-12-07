@@ -1,5 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ExternalLink, FileText, MessageSquarePlus, Send, Trash2 } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  FileText,
+  MessageSquarePlus,
+  Send,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react';
 import { apiUrl, ApiError } from '../../api/client';
 import { husApi } from '../../api/hus';
 import type {
@@ -72,6 +81,7 @@ export function HusLookupTab() {
   const [allowRewrite, setAllowRewrite] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
 
   const feedRef = useRef<HTMLDivElement | null>(null);
 
@@ -250,10 +260,9 @@ export function HusLookupTab() {
           </p>
         </div>
 
-        <div className="row">
+        <div className="row lookup-header-controls">
           <select
-            className="select"
-            style={{ width: 'auto', minWidth: 220 }}
+            className="select lookup-major-select"
             value={major}
             onChange={(e) => {
               setMajor(e.target.value as HUSMajor);
@@ -275,9 +284,26 @@ export function HusLookupTab() {
 
       {error && <div className="alert alert-danger">{error}</div>}
 
+      <button
+        type="button"
+        className="btn lookup-mobile-drawer-toggle"
+        aria-expanded={mobilePanelOpen}
+        onClick={() => setMobilePanelOpen((v) => !v)}
+      >
+        <span className="row" style={{ gap: 8 }}>
+          <SlidersHorizontal size={15} />
+          <span>
+            {lang === 'vi'
+              ? `Lịch sử (${sessions.length}) & Câu hỏi gợi ý (${filteredGroups.reduce((n, g) => n + g.questions.length, 0)})`
+              : `History (${sessions.length}) & Suggested (${filteredGroups.reduce((n, g) => n + g.questions.length, 0)})`}
+          </span>
+        </span>
+        {mobilePanelOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+      </button>
+
       <div className="lookup-grid">
         {/* Left sidebar: Sessions + Accordion Question Groups */}
-        <aside className="card stack" style={{ padding: 14 }}>
+        <aside className={`card stack lookup-sidebar ${mobilePanelOpen ? 'is-open' : ''}`} style={{ padding: 14 }}>
           {sessions.length > 0 && (
             <div className="stack" style={{ gap: 6 }}>
               <strong style={{ fontSize: 13 }}>
@@ -304,7 +330,10 @@ export function HusLookupTab() {
                         fontSize: 12,
                         fontWeight: activeSessionId === s.session_id ? 700 : 500,
                       }}
-                      onClick={() => void openSession(s.session_id)}
+                      onClick={() => {
+                        setMobilePanelOpen(false);
+                        void openSession(s.session_id);
+                      }}
                     >
                       {s.title}
                     </button>
@@ -359,7 +388,10 @@ export function HusLookupTab() {
                           padding: '7px 9px',
                           fontSize: 12,
                         }}
-                        onClick={() => void sendQuestion(item.question, item)}
+                        onClick={() => {
+                          setMobilePanelOpen(false);
+                          void sendQuestion(item.question, item);
+                        }}
                       >
                         {item.question}
                       </button>

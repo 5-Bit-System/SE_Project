@@ -680,16 +680,16 @@ export function RecommendationTab({
                         className={`rec-choice-card ${selected ? 'is-selected' : ''}`}
                         onClick={() => chooseDirection(opt)}
                       >
-                        <div className="row" style={{ gap: 11, flexWrap: 'nowrap' }}>
+                        <div className="row" style={{ gap: 11, flexWrap: 'nowrap', minWidth: 0, flex: 1 }}>
                           <span className="rec-choice-icon">{opt.icon}</span>
-                          <div>
+                          <div style={{ minWidth: 0 }}>
                             <strong style={{ display: 'block', fontSize: 13.5 }}>{opt.label}</strong>
                             <span className="muted" style={{ fontSize: 12 }}>
                               {opt.hint}
                             </span>
                           </div>
                         </div>
-                        <ArrowRight size={15} color="var(--text-muted)" />
+                        <ArrowRight size={15} color="var(--text-muted)" style={{ flexShrink: 0 }} />
                       </button>
                     );
                   })}
@@ -906,7 +906,7 @@ export function RecommendationTab({
                           setReviewMode(true);
                         }}
                       >
-                        <div className="stack" style={{ gap: 4 }}>
+                        <div className="stack" style={{ gap: 4, minWidth: 0, flex: 1 }}>
                           <div className="row" style={{ gap: 8 }}>
                             <strong style={{ fontSize: 13.5 }}>{p.name}</strong>
                             {recForGpa && (
@@ -925,7 +925,7 @@ export function RecommendationTab({
                                 : 'Find courses for this path'}
                           </span>
                         </div>
-                        <ArrowRight size={15} color="var(--text-muted)" />
+                        <ArrowRight size={15} color="var(--text-muted)" style={{ flexShrink: 0 }} />
                       </button>
                     );
                   })}
@@ -1302,9 +1302,9 @@ export function RecommendationTab({
                       style={{ animationDelay: `${Math.min(idx * 55, 240)}ms` }}
                     >
                       <div className="row-between">
-                        <div className="row" style={{ gap: 10 }}>
+                        <div className="row" style={{ gap: 10, minWidth: 0, flex: '1 1 200px' }}>
                           <span className="rec-rank-badge">{idx + 1}</span>
-                          <div>
+                          <div style={{ minWidth: 0 }}>
                             <div className="row" style={{ gap: 8 }}>
                               <span className="mono" style={{ fontWeight: 700, fontSize: 13 }}>
                                 {item.code}
@@ -1313,7 +1313,7 @@ export function RecommendationTab({
                             </div>
                           </div>
                         </div>
-                        <div className="row" style={{ gap: 6 }}>
+                        <div className="row rec-course-actions" style={{ gap: 6 }}>
                           <StatusBadge tone="neutral">{item.credits} TC</StatusBadge>
                           <StatusBadge tone="primary">
                             {item.match_score_pct !== null && item.match_score_pct !== undefined
@@ -1337,7 +1337,7 @@ export function RecommendationTab({
                       <p style={{ margin: 0, fontSize: 13 }} className="muted">
                         {item.reason}
                       </p>
-                      <div className="row" style={{ gap: 6 }}>
+                      <div className="row rec-course-actions" style={{ gap: 6 }}>
                         <button
                           type="button"
                           className={`btn btn-sm ${isPinned ? 'btn-primary' : ''}`}
@@ -1372,7 +1372,7 @@ export function RecommendationTab({
         </div>
 
         {/* Right Interactive Study Path Roadmap Sidebar (.rec-roadmap) */}
-        <aside className="card stack" style={{ position: 'sticky', top: 76 }}>
+        <aside className="card stack rec-roadmap-aside">
           <div className="row" style={{ gap: 8 }}>
             <Compass size={18} color="var(--primary)" />
             <h3 className="card-title">

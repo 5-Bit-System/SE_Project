@@ -442,18 +442,16 @@ export function ProfilePortalTab({
                   {lang === 'vi' ? 'lượt học' : 'rows'}
                 </StatusBadge>
               </div>
-              <div className="row">
+              <div className="row transcript-filters">
                 <input
                   type="search"
-                  className="input"
-                  style={{ width: 230, padding: '6px 10px', fontSize: 13 }}
+                  className="input transcript-search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={lang === 'vi' ? 'Tìm mã môn hoặc tên…' : 'Search code or course…'}
                 />
                 <select
-                  className="select"
-                  style={{ width: 'auto', padding: '6px 10px', fontSize: 13 }}
+                  className="select transcript-term-select"
                   value={termFilter}
                   onChange={(e) => setTermFilter(e.target.value)}
                 >
@@ -575,7 +573,7 @@ export function ProfilePortalTab({
           </details>
 
           {/* Bottom actions matching .portal-actions */}
-          <div className="row-between">
+          <div className="row-between portal-bottom-actions">
             <div className="row">
               <button
                 type="button"

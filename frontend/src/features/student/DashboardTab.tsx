@@ -383,7 +383,7 @@ export function DashboardTab({
               : 'Recorded results and the options ahead.'}
           </p>
         </div>
-        <div className="row">
+        <div className="row dashboard-actions">
           <button type="button" className="btn btn-sm" onClick={onRefresh} disabled={loading}>
             <RefreshCw size={14} />
             <span>{lang === 'vi' ? 'Làm mới' : 'Refresh'}</span>
@@ -430,7 +430,7 @@ export function DashboardTab({
           </div>
         </div>
 
-        <div className="field" style={{ minWidth: 190 }}>
+        <div className="field dashboard-year-field">
           <label htmlFor="analytics-year">{lang === 'vi' ? 'Năm học' : 'Academic year'}</label>
           <select
             id="analytics-year"
@@ -452,7 +452,7 @@ export function DashboardTab({
       </div>
 
       {/* 4 KPI cards matching #analytics-kpis */}
-      <div className="grid grid-4">
+      <div className="grid grid-4 kpi-grid-mobile">
         <div className="card stack" style={{ gap: 4 }}>
           <span className="kpi-label">
             {lang === 'vi' ? 'Trung bình hệ 10' : 'Weighted mean (Scale 10)'}
@@ -557,6 +557,7 @@ export function DashboardTab({
           ) : (
             <div className="donut-layout">
               <svg
+                className="donut-svg"
                 viewBox="0 0 200 200"
                 width={200}
                 height={200}

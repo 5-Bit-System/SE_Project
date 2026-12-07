@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 
@@ -156,6 +156,44 @@ describe('App routing, theme, and i18n', () => {
     ).toBeInTheDocument();
     expect(screen.getAllByText('Nguyen Van A').length).toBeGreaterThan(0);
     expect(screen.queryByText('31197356-204d-4f09-81ac-757640789069')).not.toBeInTheDocument();
+
+    // Mobile quick navigation bar has all 6 tabs and switches view cleanly
+    const mobileNav = screen.getByRole('navigation', { name: 'Điều hướng nhanh' });
+    const mobileButtons = within(mobileNav).getAllByRole('button');
+    expect(mobileButtons).toHaveLength(6);
+    fireEvent.click(within(mobileNav).getByRole('button', { name: 'Hồ sơ' }));
+    await waitFor(() => {
+      expect(screen.getByText('Hồ sơ học tập')).toBeInTheDocument();
+    });
+  });
+
+  it('toggles mobile header controls menu cleanly', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ authenticated: false }),
+      }),
+    );
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Đăng nhập Sổ học tập')).toBeInTheDocument();
+    });
+
+    const toggle = screen.getByRole('button', { name: 'Mở menu' });
+    const panel = document.getElementById('header-controls-panel');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(panel?.className).not.toContain('is-open');
+
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: 'Đóng menu' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(panel?.className).toContain('is-open');
   });
 
   it('routes to AdminShell when authenticated as admin', async () => {

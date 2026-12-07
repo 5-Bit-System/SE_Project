@@ -234,8 +234,7 @@ export function GpaPlannerTab({
                   step="0.05"
                   min="2.0"
                   max="4.0"
-                  className="input"
-                  style={{ width: 90, padding: '5px 8px', fontSize: 13 }}
+                  className="input gpa-thesis-input"
                   value={thesisMinGpa}
                   onChange={(e) => setThesisMinGpa(Number(e.target.value) || 2.7)}
                 />
@@ -338,7 +337,7 @@ export function GpaPlannerTab({
               </div>
             </div>
 
-            <div className="row" style={{ gap: 6 }}>
+            <div className="row gpa-presets" style={{ gap: 6 }}>
               {TARGET_PRESETS.map((preset) => (
                 <button
                   key={preset.value}
@@ -547,7 +546,7 @@ export function GpaPlannerTab({
                 {outlook.items.map((item) => (
                   <tr key={item.code}>
                     <td>
-                      <div className="row" style={{ gap: 6 }}>
+                      <div className="row gpa-presets" style={{ gap: 6 }}>
                         <span className="mono">{item.code}</span>
                         <strong>{item.name}</strong>
                         {item.needs_retake && (

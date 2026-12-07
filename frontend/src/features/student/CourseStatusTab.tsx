@@ -195,7 +195,7 @@ export function CourseStatusTab({
           <span className="kpi-label">
             {lang === 'vi' ? 'Tổng quan trạng thái học phần' : 'Course status breakdown'}
           </span>
-          <div className="grid grid-3">
+          <div className="grid grid-3 status-mini-grid">
             <div className="card-soft">
               <div className="kpi-label">{lang === 'vi' ? 'Đã xong' : 'Completed'}</div>
               <strong style={{ fontSize: 22, color: 'var(--success)' }}>{completed.length}</strong>
@@ -243,7 +243,7 @@ export function CourseStatusTab({
       )}
 
       {/* Filter & View Bar */}
-      <div className="card-soft row-between">
+      <div className="card-soft row-between course-filter-bar">
         <div className="subtabs">
           <button
             type="button"
@@ -279,8 +279,7 @@ export function CourseStatusTab({
 
         <input
           type="search"
-          className="input"
-          style={{ maxWidth: 260, padding: '7px 10px', fontSize: 13 }}
+          className="input course-search-input"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={lang === 'vi' ? 'Tìm mã môn, tên, nhóm…' : 'Search code, title, group…'}

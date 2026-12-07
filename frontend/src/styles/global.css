@@ -9,6 +9,7 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  overflow-x: clip;
   font-family: var(--font-sans);
   background: var(--bg-page);
   color: var(--text-main);
@@ -31,10 +32,12 @@ select,
 textarea {
   font: inherit;
   color: inherit;
+  touch-action: manipulation;
 }
 
 .app-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -43,7 +46,7 @@ textarea {
   width: 100%;
   max-width: 1320px;
   margin: 0 auto;
-  padding: 0 20px;
+  padding: 0 max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left));
 }
 
 /* Header */
@@ -61,7 +64,7 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 12px 20px;
+  padding: 12px max(20px, env(safe-area-inset-right)) 12px max(20px, env(safe-area-inset-left));
   max-width: 1320px;
   margin: 0 auto;
   flex-wrap: wrap;
@@ -140,6 +143,8 @@ textarea {
 
 /* Cards & Surfaces */
 .card {
+  min-width: 0;
+  max-width: 100%;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -148,6 +153,8 @@ textarea {
 }
 
 .card-soft {
+  min-width: 0;
+  max-width: 100%;
   background: var(--bg-surface-soft);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -332,6 +339,23 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.panel-enter {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.grid > *,
+.analytics-grid > *,
+.gpa-grid > *,
+.rec-shell > *,
+.lookup-grid > *,
+.workspace-shell > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .row {
@@ -569,7 +593,10 @@ textarea {
 
 .chart-region {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .chart-svg {
@@ -981,7 +1008,69 @@ textarea {
 /* Tables */
 .table-wrap {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Desktop-only hiding rules placed after .btn and .stack to avoid specificity override */
+.btn.header-menu-toggle,
+.header-menu-toggle {
+  display: none;
+}
+
+.btn.lookup-mobile-drawer-toggle,
+.lookup-mobile-drawer-toggle {
+  display: none;
+}
+
+.mobile-student-strip.card-soft.stack,
+.mobile-student-strip {
+  display: none;
+}
+
+.mobile-bottom-nav {
+  display: none;
+}
+
+/* Desktop defaults for responsive form/layout classes */
+.rec-roadmap-aside {
+  position: sticky;
+  top: 76px;
+}
+
+.dashboard-year-field {
+  min-width: 190px;
+}
+
+.transcript-search {
+  width: 230px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.transcript-term-select {
+  width: auto;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.gpa-thesis-input {
+  width: 92px;
+  padding: 5px 8px;
+  font-size: 13px;
+}
+
+.course-search-input {
+  max-width: 260px;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+
+.lookup-major-select {
+  width: auto;
+  min-width: 220px;
 }
 
 .data-table {
@@ -1199,7 +1288,7 @@ textarea {
 
 @media (max-width: 1080px) {
   .workspace-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .workspace-sidebar {
     position: static;
@@ -1216,29 +1305,353 @@ textarea {
   .gpa-grid,
   .status-columns-3,
   .rec-shell,
-  .auth-layout,
   .admin-layout,
   .lookup-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rec-roadmap-aside {
+    position: static;
   }
   .admin-sidebar {
     position: static;
     flex-direction: row;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .admin-nav-btn {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 }
 
-@media (max-width: 680px) {
-  .workspace-tabs,
-  .grid-2,
-  .grid-3,
-  .grid-4,
-  .profile-facts,
-  .donut-layout,
-  .donut-legend,
+@media (max-width: 900px) {
+  .auth-layout {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 20px;
+    padding-bottom: 32px;
+    gap: 20px;
+  }
+  .auth-form-card {
+    order: -1;
+  }
+  .btn.lookup-mobile-drawer-toggle,
+  .lookup-mobile-drawer-toggle {
+    display: inline-flex;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .lookup-sidebar {
+    display: none;
+  }
+  .lookup-sidebar.is-open {
+    display: flex;
+  }
+  .lookup-grid {
+    min-height: auto;
+  }
+}
+
+@media (max-width: 768px) {
+  .container {
+    padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+  }
+  .card {
+    padding: 14px;
+    border-radius: var(--radius-md);
+  }
+  .card-soft {
+    padding: 12px;
+  }
+  .stack {
+    gap: 12px;
+  }
+  .badge {
+    max-width: 100%;
+    white-space: normal;
+    word-break: break-word;
+  }
+
+  /* Prevent iOS Safari zoom on input focus */
+  .input,
+  .select,
+  .textarea,
+  .lookup-composer-box textarea {
+    font-size: 16px;
+  }
+
+  /* Comfortable touch targets */
+  .btn {
+    min-height: 40px;
+  }
+  .btn-sm {
+    min-height: 36px;
+  }
+
+  /* Switch desktop sidebar to mobile summary strip + fixed bottom bar */
+  .workspace-shell {
+    padding-top: 12px;
+  }
+  .workspace-shell.has-mobile-nav {
+    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+  .workspace-sidebar {
+    display: none;
+  }
+  .mobile-student-strip.card-soft.stack,
+  .mobile-student-strip {
+    display: flex;
+  }
+  .mobile-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 2px;
+    background: var(--bg-header);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-top: 1px solid var(--border-subtle);
+    padding: 5px max(4px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom))
+      max(4px, env(safe-area-inset-left));
+    box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.08);
+  }
+  .mobile-bottom-nav button {
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 48px;
+    padding: 4px 2px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    font-weight: 600;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .mobile-bottom-nav button span {
+    font-size: 10.5px;
+    line-height: 1.1;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mobile-bottom-nav button.active {
+    background: var(--primary-soft);
+    color: var(--primary);
+  }
+  .app-footer {
+    padding: 16px 12px calc(76px + env(safe-area-inset-bottom));
+  }
+
+  /* Dashboard, Profile, GPA, Status, Recommendation & Lookup on Mobile */
+  .kpi-grid-mobile {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .profile-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .profile-fact-box {
+    padding: 10px 11px;
+  }
+  .profile-fact-box:last-child {
+    grid-column: 1 / -1;
+  }
+  .dashboard-year-field {
+    min-width: 0;
+    width: 100%;
+  }
+  .transcript-filters,
+  .lookup-header-controls {
+    width: 100%;
+  }
+  .transcript-search,
+  .transcript-term-select,
+  .course-search-input,
+  .lookup-major-select {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .donut-layout {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+  }
+  .donut-legend {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .status-column {
+    max-height: none;
+    overflow-y: visible;
+    padding: 12px;
+  }
+  .subtabs,
+  .rec-step-bar {
+    width: 100%;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+  .subtab-btn,
+  .rec-step-pill {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
   .rec-choice-grid,
   .rec-choice-grid-3,
-  .rec-variant-tabs {
-    grid-template-columns: 1fr;
+  .rec-variant-tabs,
+  .grid-2,
+  .grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rec-choice-card,
+  .rec-variant-tab,
+  .rec-course-card {
+    width: 100%;
+    min-width: 0;
+  }
+  .rec-summary-choice {
+    flex-wrap: wrap;
+  }
+  .status-mini-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .status-mini-grid .card-soft {
+    padding: 10px 8px;
+  }
+  .chat-feed {
+    min-height: 44dvh;
+    max-height: 56dvh;
+  }
+  .chat-bubble {
+    max-width: 94%;
+    padding: 10px 13px;
+  }
+  .data-table th,
+  .data-table td {
+    padding: 8px 9px;
+    font-size: 12.5px;
+  }
+}
+
+@media (max-width: 720px) {
+  .header-inner {
+    padding: 10px max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left));
+    gap: 10px;
+  }
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+  }
+  .brand-eyebrow {
+    font-size: 10px;
+  }
+  .brand-title {
+    font-size: 15px;
+  }
+  .btn.header-menu-toggle,
+  .header-menu-toggle {
+    display: inline-flex;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 6px;
+  }
+  .header-controls {
+    display: none;
+    width: 100%;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-subtle);
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .header-controls.is-open {
+    display: flex;
+  }
+  .header-account-row {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .header-controls .segmented {
+    width: 100%;
+  }
+  .header-controls .segmented button {
+    flex: 1;
+    justify-content: center;
+    min-height: 38px;
+  }
+}
+
+@media (max-width: 640px) {
+  .modal-backdrop {
+    align-items: end;
+    padding: 0;
+  }
+  .modal-card {
+    border-radius: 18px 18px 0 0;
+    max-height: 90dvh;
+    padding: 16px 14px calc(18px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 480px) {
+  .kpi-value {
+    font-size: 22px;
+  }
+  .donut-svg {
+    width: 168px;
+    height: 168px;
+  }
+  .credit-bar-row {
+    grid-template-columns: 88px minmax(0, 1fr) 42px;
+    gap: 6px;
+    font-size: 11.5px;
+  }
+  .dashboard-actions,
+  .portal-bottom-actions {
+    width: 100%;
+  }
+  .dashboard-actions .btn,
+  .rec-course-actions .btn {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 374px) {
+  .mobile-bottom-nav button span {
+    font-size: 9.5px;
+  }
+  .kpi-value {
+    font-size: 19px;
+  }
+  .donut-legend {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .status-mini-grid strong {
+    font-size: 18px !important;
+  }
+}
+
+@media (max-height: 520px) and (max-width: 920px) {
+  .header-inner {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+  .mobile-bottom-nav button {
+    min-height: 40px;
+    padding: 3px 2px;
   }
 }

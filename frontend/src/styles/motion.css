@@ -453,6 +453,18 @@
   }
 }
 
+@media (max-width: 768px) {
+  .login-bg-note,
+  .login-bg-books {
+    display: none;
+  }
+  .ambient-orb {
+    width: 280px;
+    filter: blur(68px);
+    opacity: 0.14;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ambient-orb,
   .ambient-dust,

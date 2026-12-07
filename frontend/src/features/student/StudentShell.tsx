@@ -115,53 +115,67 @@ export function StudentShell() {
   const tracks = board?.selections?.tracks ?? [];
   const paths = board?.selections?.paths ?? [];
 
+  const handleSelectTab = (id: StudentTabId) => {
+    setActiveTab(id);
+    if (typeof window !== 'undefined' && window.innerWidth <= 768 && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   const tabs: Array<{
     id: StudentTabId;
     label: string;
+    shortLabel: string;
     sub: string;
     icon: React.ReactNode;
   }> = [
     {
       id: 'dashboard',
       label: t('tabDashboard'),
+      shortLabel: lang === 'vi' ? 'Tổng quan' : 'Home',
       sub: t('tabDashboardSub'),
       icon: <LayoutDashboard size={18} />,
     },
     {
       id: 'profile',
       label: t('tabProfile'),
+      shortLabel: lang === 'vi' ? 'Hồ sơ' : 'Profile',
       sub: t('tabProfileSub'),
       icon: <UserCircle size={18} />,
     },
     {
       id: 'gpa',
       label: t('tabGpa'),
+      shortLabel: 'GPA',
       sub: t('tabGpaSub'),
       icon: <Target size={18} />,
     },
     {
       id: 'rules',
       label: t('tabRules'),
+      shortLabel: lang === 'vi' ? 'Môn học' : 'Courses',
       sub: t('tabRulesSub'),
       icon: <CheckSquare size={18} />,
     },
     {
       id: 'recommend',
       label: t('tabRecommend'),
+      shortLabel: lang === 'vi' ? 'Gợi ý' : 'Advisor',
       sub: t('tabRecommendSub'),
       icon: <Sparkles size={18} />,
     },
     {
       id: 'lookup',
       label: t('tabLookup'),
+      shortLabel: lang === 'vi' ? 'Tra cứu' : 'Lookup',
       sub: t('tabLookupSub'),
       icon: <Search size={18} />,
     },
   ];
 
   return (
-    <main className="container workspace-shell">
-      {/* Left Glassmorphic Workspace Sidebar (matches app/static/index.html + workspace.css) */}
+    <main className="container workspace-shell has-mobile-nav">
+      {/* Left Glassmorphic Workspace Sidebar (desktop & tablet >768px) */}
       <aside className="workspace-sidebar">
         <div className="workspace-profile-mini">
           <div>
@@ -226,7 +240,7 @@ export function StudentShell() {
               role="tab"
               aria-selected={activeTab === tab.id}
               className={`workspace-tab-btn ${activeTab === tab.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => handleSelectTab(tab.id)}
             >
               {tab.icon}
               <span>
@@ -240,6 +254,67 @@ export function StudentShell() {
 
       {/* Right Workspace Body */}
       <div className="workspace-body stack">
+        {/* Compact Student Context Strip (phones <=768px) */}
+        <section className="mobile-student-strip card-soft stack" aria-label={lang === 'vi' ? 'Thông tin sinh viên' : 'Student summary'}>
+          <div className="row-between" style={{ gap: 8 }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: 13.5, lineHeight: 1.25 }}>{studentName}</div>
+              <div className="muted" style={{ fontSize: 11.5 }}>
+                {studentProgram}
+              </div>
+            </div>
+            <span className="badge badge-neutral">{studentCohort}</span>
+          </div>
+
+          {(tracks.length > 0 || paths.length > 0) && (
+            <details className="mobile-context-details">
+              <summary style={{ cursor: 'pointer', fontSize: 12, fontWeight: 600, color: 'var(--primary)' }}>
+                {lang === 'vi' ? 'Chọn định hướng & hướng tốt nghiệp' : 'Track & graduation path'}
+              </summary>
+              <div className="grid grid-2" style={{ marginTop: 8, gap: 8 }}>
+                {tracks.length > 0 && (
+                  <div className="field">
+                    <label htmlFor="ws-track-mobile">{lang === 'vi' ? 'Định hướng' : 'Track'}</label>
+                    <select
+                      id="ws-track-mobile"
+                      className="select"
+                      value={selectedTrackId}
+                      onChange={(e) => setSelectedTrackId(e.target.value)}
+                    >
+                      <option value="">{lang === 'vi' ? '— Chọn —' : '— Select —'}</option>
+                      {tracks.map((tr) => (
+                        <option key={tr.id} value={tr.id}>
+                          {tr.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {paths.length > 0 && (
+                  <div className="field">
+                    <label htmlFor="ws-path-mobile">
+                      {lang === 'vi' ? 'Hướng tốt nghiệp' : 'Graduation path'}
+                    </label>
+                    <select
+                      id="ws-path-mobile"
+                      className="select"
+                      value={selectedPathId}
+                      onChange={(e) => setSelectedPathId(e.target.value)}
+                    >
+                      <option value="">{lang === 'vi' ? '— Chọn —' : '— Select —'}</option>
+                      {paths.map((pt) => (
+                        <option key={pt.id} value={pt.id}>
+                          {pt.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+            </details>
+          )}
+        </section>
+
         {announcements.length > 0 && (
           <div className="alert alert-info">
             <div className="row" style={{ gap: 10 }}>
@@ -260,7 +335,7 @@ export function StudentShell() {
               plans={plans}
               loading={loadingShared}
               onRefresh={() => void loadAll()}
-              onNavigate={setActiveTab}
+              onNavigate={handleSelectTab}
             />
           )}
           {activeTab === 'profile' && (
@@ -269,7 +344,7 @@ export function StudentShell() {
               programOptions={programOptions}
               board={board}
               onChanged={() => void loadAll()}
-              onBackDashboard={() => setActiveTab('dashboard')}
+              onBackDashboard={() => handleSelectTab('dashboard')}
             />
           )}
           {activeTab === 'gpa' && (
@@ -277,7 +352,7 @@ export function StudentShell() {
               programId={resolvedProgramId}
               selectedTrackId={selectedTrackId || undefined}
               selectedPathId={selectedPathId || undefined}
-              onOpenProfile={() => setActiveTab('profile')}
+              onOpenProfile={() => handleSelectTab('profile')}
             />
           )}
           {activeTab === 'rules' && (
@@ -301,12 +376,31 @@ export function StudentShell() {
               onSelectTrack={setSelectedTrackId}
               onSelectPath={setSelectedPathId}
               onSavedPlan={() => void loadAll()}
-              onOpenProfile={() => setActiveTab('profile')}
+              onOpenProfile={() => handleSelectTab('profile')}
             />
           )}
           {activeTab === 'lookup' && <HusLookupTab />}
         </div>
       </div>
+
+      {/* Fixed Bottom Quick Navigation Bar for Phones (<=768px) */}
+      <nav
+        className="mobile-bottom-nav"
+        aria-label={lang === 'vi' ? 'Điều hướng nhanh' : 'Quick navigation'}
+      >
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            className={activeTab === tab.id ? 'active' : ''}
+            aria-current={activeTab === tab.id ? 'page' : undefined}
+            onClick={() => handleSelectTab(tab.id)}
+          >
+            {tab.icon}
+            <span>{tab.shortLabel}</span>
+          </button>
+        ))}
+      </nav>
     </main>
   );
 }
