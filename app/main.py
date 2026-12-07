@@ -10,8 +10,8 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.academic import router as academic_router
@@ -180,7 +180,28 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Explainable Course Recommender", version="0.2.0", lifespan=lifespan)
+REPO_ROOT = Path(__file__).resolve().parent.parent
 STATIC_ROOT = Path(__file__).resolve().parent / "static"
+
+
+def _react_frontend_dist() -> Path | None:
+    if os.environ.get("SERVE_REACT_FRONTEND", "").strip().lower() not in {"1", "true", "yes", "on"}:
+        return None
+    override = os.environ.get("REACT_FRONTEND_DIST", "").strip()
+    dist = Path(override) if override else (REPO_ROOT / "frontend" / "dist")
+    if (dist / "index.html").is_file():
+        return dist
+    return None
+
+
+def _safe_dist_file(base_dir: Path, rel_path: str) -> Path:
+    resolved_base = base_dir.resolve()
+    candidate = (resolved_base / rel_path).resolve()
+    if not candidate.is_relative_to(resolved_base) or not candidate.is_file():
+        raise HTTPException(status_code=404, detail="Not Found")
+    return candidate
+
+
 app.mount("/static", StaticFiles(directory=STATIC_ROOT), name="static")
 app.include_router(api_router)
 app.include_router(auth_router)
@@ -208,7 +229,10 @@ async def portal_boundary(request: Request, call_next):
     duration_ms = (time.perf_counter() - t0) * 1000.0
 
     path = request.url.path
-    if not (path.startswith("/static/") or path == "/favicon.ico"):
+    if not (
+        path.startswith(("/static/", "/assets/", "/fonts/"))
+        or path in {"/favicon.ico", "/aurora-mesh.webp", "/favicon.svg"}
+    ):
         metrics_recorder.record_request(
             route_group=classify_route_group(path),
             path=path,
@@ -231,8 +255,55 @@ async def portal_boundary(request: Request, call_next):
     return response
 
 
+@app.middleware("http")
+async def cors_boundary(request: Request, call_next):
+    origin = request.headers.get("origin")
+    if not origin:
+        return await call_next(request)
+
+    from app.auth.settings import settings as auth_settings
+
+    allowed = set(auth_settings().allowed_origins)
+    is_preflight = request.method == "OPTIONS" and bool(
+        request.headers.get("access-control-request-method")
+    )
+    if is_preflight:
+        if origin not in allowed:
+            return JSONResponse(
+                {"detail": "origin_rejected"},
+                status_code=403,
+                headers={"Cache-Control": "no-store", "Vary": "Origin"},
+            )
+        return Response(
+            status_code=204,
+            headers={
+                "Access-Control-Allow-Origin": origin,
+                "Access-Control-Allow-Credentials": "true",
+                "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD",
+                "Access-Control-Allow-Headers": "Content-Type, X-CSRF-Token, Authorization, Accept",
+                "Access-Control-Max-Age": "600",
+                "Vary": "Origin",
+            },
+        )
+
+    response = await call_next(request)
+    if origin in allowed:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        existing_vary = response.headers.get("Vary")
+        if not existing_vary:
+            response.headers["Vary"] = "Origin"
+        elif "origin" not in {item.strip().lower() for item in existing_vary.split(",")}:
+            response.headers["Vary"] = f"{existing_vary}, Origin"
+    return response
+
+
 @app.get("/")
 def index() -> HTMLResponse:
+    react_dist = _react_frontend_dist()
+    if react_dist is not None:
+        return HTMLResponse((react_dist / "index.html").read_text(encoding="utf-8"))
+
     template = (STATIC_ROOT / "index.html").read_text(encoding="utf-8")
 
     def asset_revision(path: Path) -> str:
@@ -259,6 +330,42 @@ def index() -> HTMLResponse:
         1,
     )
     return HTMLResponse(markup)
+
+
+@app.get("/assets/{file_path:path}", include_in_schema=False)
+def react_assets(file_path: str) -> FileResponse:
+    dist = _react_frontend_dist()
+    if dist is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+    target = _safe_dist_file(dist / "assets", file_path)
+    return FileResponse(target, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
+@app.get("/fonts/{file_path:path}", include_in_schema=False)
+def react_fonts(file_path: str) -> FileResponse:
+    dist = _react_frontend_dist()
+    if dist is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+    target = _safe_dist_file(dist / "fonts", file_path)
+    return FileResponse(target, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
+@app.get("/aurora-mesh.webp", include_in_schema=False)
+def react_aurora_mesh() -> FileResponse:
+    dist = _react_frontend_dist()
+    if dist is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+    target = _safe_dist_file(dist, "aurora-mesh.webp")
+    return FileResponse(target, headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/favicon.svg", include_in_schema=False)
+def react_favicon_svg() -> FileResponse:
+    dist = _react_frontend_dist()
+    if dist is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+    target = _safe_dist_file(dist, "favicon.svg")
+    return FileResponse(target, headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/favicon.ico", include_in_schema=False)

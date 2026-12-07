@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from app.models import RankingWeights, RecommendationRequest, StructuredPreference
+from app.models import Course, RankingWeights, RecommendationRequest, StructuredPreference
 from app.recommendation.feature_extractor import CatalogFeatureExtractor
 from app.recommendation.preference import extract_structured_preference
 from app.schemas.advisor import AdvisorMessage, AdvisorRequest
@@ -301,3 +301,147 @@ def test_empty_message_with_explicit_form_stays_ready():
     result = resolve_study_intent("", sample_catalog(), form_input=FormInput(
         values={"workload": "moderate"}, explicit_fields=["workload"]))
     assert result.diagnostics.status == "ready"
+
+
+def _catalog_with_mat3374():
+    cat = sample_catalog()
+    cat.courses.append(
+        Course(
+            code="MAT3374",
+            name="Thực tập thực tế phát triển phần mềm",
+            credits=3,
+            block="elective",
+            requirement_type="elective",
+            choice_group_ids=["elective"],
+            prerequisite_status="verified",
+            source_status="verified",
+            topics=["software_engineering"],
+        )
+    )
+    return cat
+
+
+def test_course_title_containing_topic_substring_pins_without_conflict():
+    cat = _catalog_with_mat3374()
+    form = FormInput(
+        values={"interest_topics": ["artificial_intelligence"]},
+        explicit_fields=["interest_topics"],
+    )
+    goal = "tôi muốn học thực tập thực tế phát triển phần mềm"
+
+    no_llm = resolve_study_intent(goal, cat, form_input=form)
+    assert no_llm.diagnostics.status == "ready"
+    assert no_llm.requested_course_codes == ["MAT3374"]
+    assert no_llm.excluded_course_codes == []
+    assert no_llm.preference.interest_topics == ["artificial_intelligence"]
+
+    calls = []
+
+    class Extractor:
+        def extract(self, text):
+            calls.append(text)
+            return StructuredPreference(interest_topics=["software_engineering"])
+
+    with_llm = resolve_study_intent(goal, cat, form_input=form, extractor=Extractor())
+    assert with_llm.diagnostics.status == "ready"
+    assert with_llm.requested_course_codes == ["MAT3374"]
+    assert with_llm.preference.interest_topics == ["artificial_intelligence"]
+    assert calls == []
+
+    response = recommend(
+        cat,
+        RecommendationRequest(
+            program_id="demo",
+            goal=goal,
+            form_input=form,
+            max_credits=6,
+            limit=2,
+        ),
+        preference_extractor=Extractor(),
+    )
+    assert response.intent.status == "ready"
+    assert "MAT3374" in [c.code for c in response.recommendations]
+
+
+def test_explicit_course_code_mention_pins_with_explicit_form_topic():
+    cat = _catalog_with_mat3374()
+    form = FormInput(
+        values={"interest_topics": ["artificial_intelligence"]},
+        explicit_fields=["interest_topics"],
+    )
+    result = resolve_study_intent("tôi muốn học MAT3374", cat, form_input=form)
+    assert result.diagnostics.status == "ready"
+    assert result.requested_course_codes == ["MAT3374"]
+    assert result.excluded_course_codes == []
+    assert result.preference.interest_topics == ["artificial_intelligence"]
+
+
+def test_negated_course_mention_excludes_course_in_intent_and_recommend():
+    cat = _catalog_with_mat3374()
+    goal = "không muốn học thực tập thực tế phát triển phần mềm"
+    result = resolve_study_intent(goal, cat)
+    assert result.diagnostics.status == "ready"
+    assert result.excluded_course_codes == ["MAT3374"]
+    assert result.requested_course_codes == []
+
+    response = recommend(
+        cat,
+        RecommendationRequest(program_id="demo", goal=goal, max_credits=20, limit=10),
+    )
+    assert response.intent.status == "ready"
+    assert "MAT3374" not in [c.code for c in response.recommendations]
+
+
+def test_course_mention_preserves_extra_constraint_in_remaining_text():
+    cat = _catalog_with_mat3374()
+    result = resolve_study_intent(
+        "tôi muốn học thực tập thực tế phát triển phần mềm, ưu tiên thực hành",
+        cat,
+    )
+    assert result.diagnostics.status == "ready"
+    assert result.requested_course_codes == ["MAT3374"]
+    assert result.preference.orientation == "practice"
+
+
+def test_genuine_topic_conflict_deduplicates_questions_across_llm_and_rules():
+    class Extractor:
+        def extract(self, _):
+            return StructuredPreference(interest_topics=["machine_learning"])
+
+    form = FormInput(
+        values={"interest_topics": ["software_engineering"]},
+        explicit_fields=["interest_topics"],
+    )
+    result = resolve_study_intent(
+        "Tôi thích học máy",
+        sample_catalog(),
+        form_input=form,
+        extractor=Extractor(),
+    )
+    assert result.diagnostics.status == "needs_clarification"
+    topic_questions = [q for q in result.diagnostics.questions if q.startswith("interest_topics:")]
+    assert len(topic_questions) == 1
+
+
+def test_graduation_course_requires_code_or_explicit_prefix():
+    cat = sample_catalog()
+    cat.courses.append(
+        Course(
+            code="MAT4080",
+            name="Khóa luận tốt nghiệp",
+            credits=10,
+            block="graduation",
+            requirement_type="graduation",
+            topics=["research_methodology"],
+        )
+    )
+
+    unprefixed = resolve_study_intent("Học kỳ cuối hoàn thành khóa luận tốt nghiệp", cat)
+    assert unprefixed.requested_course_codes == []
+    assert "research_methodology" in unprefixed.preference.interest_topics
+
+    by_code = resolve_study_intent("tôi muốn học MAT4080", cat)
+    assert by_code.requested_course_codes == ["MAT4080"]
+
+    by_prefix = resolve_study_intent("tôi muốn học môn khóa luận tốt nghiệp", cat)
+    assert by_prefix.requested_course_codes == ["MAT4080"]

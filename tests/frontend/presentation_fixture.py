@@ -9,17 +9,22 @@ from tests.frontend.auth_fixture import session_payload
 
 def open_plan_tools(page):
     """Open the retained academic/saved-plan tools through their visible control."""
-    summary = page.locator('#academic-plan-tools > summary')
-    summary.wait_for(state='visible')
-    if page.locator('#academic-plan-tools').get_attribute('open') is None:
-        summary.click()
-        page.wait_for_function("""() => {
-            const element = document.querySelector('#academic-plan-tools');
-            if (!element.open) return false;
-            if (!CSS.supports('interpolate-size: allow-keywords')) return true;
-            const content = getComputedStyle(element, '::details-content');
-            return content.contentVisibility !== 'hidden' && Number(content.opacity) >= .99;
-        }""")
+    tools = page.locator('#academic-plan-tools')
+    if tools.get_attribute('open') is None:
+        trigger = page.locator('[data-rec-open-tools]:visible')
+        summary = page.locator('#academic-plan-tools > summary:visible')
+        trigger.or_(summary).first.wait_for(state='visible')
+        if trigger.count() > 0:
+            trigger.first.click()
+        else:
+            summary.first.click()
+    page.wait_for_function("""() => {
+        const element = document.querySelector('#academic-plan-tools');
+        if (!element || !element.open) return false;
+        if (!CSS.supports('interpolate-size: allow-keywords')) return true;
+        const content = getComputedStyle(element, '::details-content');
+        return content.contentVisibility !== 'hidden' && Number(content.opacity) >= .99;
+    }""")
 
 
 def common_route(route, *, authenticated=True, llm_rewrite_available=False, llm_rewrite_provider='gemini'):

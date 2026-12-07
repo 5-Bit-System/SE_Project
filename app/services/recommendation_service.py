@@ -746,10 +746,9 @@ def _prepare_recommendation_context(
     failed = set(request.failed_course_codes) & known
     in_progress = (set(request.in_progress_course_codes) & known) - passed
     effective_passed = passed | in_progress
-    excluded = set(request.excluded_course_codes) & known
-    conflict_pin = set(request.pinned_course_codes) & excluded
-    pinned_requested = (set(request.pinned_course_codes) & known) - excluded
-    improvement = (set(request.improvement_course_codes) & known & passed) - in_progress - excluded
+    ui_excluded = set(request.excluded_course_codes) & known
+    conflict_pin = set(request.pinned_course_codes) & ui_excluded
+    ui_pinned = (set(request.pinned_course_codes) & known) - ui_excluded
 
     intent = resolve_study_intent(
         request.goal,
@@ -760,6 +759,11 @@ def _prepare_recommendation_context(
         max_credits=request.max_credits,
         max_courses=request.limit,
     )
+    intent_excluded = (set(intent.excluded_course_codes) & known) - ui_pinned
+    excluded = ui_excluded | intent_excluded
+    intent_pinned = (set(intent.requested_course_codes) & known) - excluded
+    pinned_requested = ui_pinned | intent_pinned
+    improvement = (set(request.improvement_course_codes) & known & passed) - in_progress - excluded
     preference = intent.preference
     # Ràng buộc cứng từ câu chat ("tối đa N tín chỉ") giữ tolerance = 0; mục tiêu bình thường dùng ±2.
     is_hard_text_cap = intent.diagnostics.field_sources.get("target_credits") == "text_rule"
