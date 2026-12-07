@@ -41,5 +41,8 @@ data/hus_chat_history/
 # OFM Gateway local data
 gateway-data/
 
-# Node.js dependencies
+# Node.js dependencies & Frontend build artifacts
 node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
