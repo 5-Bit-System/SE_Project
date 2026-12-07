@@ -4,7 +4,7 @@ import {VARIANTS, comparePlans, constrainRecommendations, creditLimits, creditsF
 
 const root = document.getElementById('recommendation-workspace');
 const tools = document.getElementById('academic-plan-tools');
-const copy = (vi, en) => window.workspaceI18n.language === 'en' ? en : vi;
+const copy = (vi, en) => window.workspaceI18n?.language === 'en' ? en : vi;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const node = (tag, text, cls) => {
   const element = document.createElement(tag);
@@ -171,7 +171,7 @@ function workloadLabel() {
   return ({light: copy('Nhẹ nhàng', 'Light'), moderate: copy('Cân bằng', 'Moderate'), heavy: copy('Tập trung', 'Intensive')})[answers.workload];
 }
 function courseName(course) {
-  return window.workspaceI18n.language === 'en' && course?.name_en ? course.name_en : course?.name || course?.code || '';
+  return window.workspaceI18n?.language === 'en' && course?.name_en ? course.name_en : course?.name || course?.code || '';
 }
 function openTools() {
   tools.open = true;
@@ -253,16 +253,17 @@ function readiness() {
 }
 
 function render(transition = false) {
+  if (!root) return;
   const previousSteps = new Set([...root.querySelectorAll('.rec-step-dot:is(.is-current, .is-done)')].map(part => part.dataset.stepKey));
   const previousUpcoming = root.querySelector('.rec-milestone-next');
   const previousDirection = root.querySelector('[data-rec-answer="direction"] strong')?.textContent;
-  cancelMotion(); root.replaceChildren();
+  cancelMotion();
   const heading = node('header', undefined, 'rec-heading workspace-page-header');
   const intro = node('div', undefined, 'workspace-page-intro');
   intro.append(node('h2', copy('Gợi ý kỳ tới', 'Next-term suggestions')),
     node('p', copy('Chọn định hướng, tải học và mốc tốt nghiệp để nhận 3 phương án phù hợp.', 'Set your direction, study load, and milestone to get three tailored options.')));
   const history = button(copy('Phương án đã lưu', 'Saved alternatives'), openTools, 'rec-button rec-secondary');
-  history.prepend(icon('layers')); heading.append(intro, history); root.append(heading);
+  history.prepend(icon('layers')); heading.append(intro, history);
   const shell = node('div', undefined, 'rec-shell');
   const conversation = node('section', undefined, 'rec-conversation');
   conversation.setAttribute('aria-label', copy('Tư vấn môn học', 'Course consultation'));
@@ -277,12 +278,14 @@ function render(transition = false) {
     maybeFetchSharedIntent();
     conversation.append(renderAdvancedPanel(), renderComposer());
   }
-  shell.append(conversation, renderRoadmap()); root.append(shell);
-  const resultsArea = node('section', undefined, 'rec-results'); resultsArea.id = 'rec-results'; root.append(resultsArea);
-  renderResults();
-  root.append(renderAlgorithmGuide());
+  shell.append(conversation, renderRoadmap());
+  const resultsArea = node('section', undefined, 'rec-results'); resultsArea.id = 'rec-results';
   const mobile = button(copy('Xem lộ trình của bạn', 'View your study path'), openMobileRoadmap, 'rec-mobile-roadmap');
-  mobile.prepend(icon('branch')); root.append(mobile);
+  mobile.prepend(icon('branch'));
+  const fragment = document.createDocumentFragment();
+  fragment.append(heading, shell, resultsArea, renderAlgorithmGuide(), mobile);
+  root.replaceChildren(fragment);
+  renderResults();
   const toolsLabel = document.querySelector('[data-rec-tools-label]');
   if (toolsLabel) toolsLabel.textContent = copy('Dữ liệu học vụ & phương án đã lưu', 'Academic data & saved alternatives');
   if (transition && document.documentElement.dataset.view === 'tab-recommend') {
@@ -1602,6 +1605,7 @@ document.addEventListener('workspace:gpa-state', event => {
 });
 document.addEventListener('workspace:planning-state', event => {
   const next = event.detail;
+  if (!next || typeof next !== 'object') return;
   const stateKey = JSON.stringify([next.identity, next.sourceAvailable, next.loading, next.failed,
     next.budget, next.track, next.path, next.profile, next.summary, next.savedPlans,
     next.board?.context_revision, next.board?.plan_basis, next.board?.status, next.board?.blocking_reasons]);

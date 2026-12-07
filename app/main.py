@@ -1,4 +1,5 @@
 import hashlib
+import json
 import logging
 import os
 import re
@@ -221,7 +222,10 @@ async def portal_boundary(request: Request, call_next):
     elif request.url.path == "/":
         response.headers["Cache-Control"] = "no-store"
     elif request.url.path.startswith("/static/"):
-        response.headers["Cache-Control"] = "no-cache"
+        if request.query_params.get("v"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "no-cache"
     elif request.url.path.startswith("/hus/"):
         response.headers["Cache-Control"] = "no-store"
     return response
@@ -231,15 +235,29 @@ async def portal_boundary(request: Request, call_next):
 def index() -> HTMLResponse:
     template = (STATIC_ROOT / "index.html").read_text(encoding="utf-8")
 
+    def asset_revision(path: Path) -> str:
+        return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
     def version_asset(match: re.Match) -> str:
         name = match[2]
         path = STATIC_ROOT / name
         if not path.is_file():
             return match[0]
-        revision = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
-        return f'{match[1]}/static/{name}?v={revision}"'
+        return f'{match[1]}/static/{name}?v={asset_revision(path)}"'
 
     markup = re.sub(r'(\b(?:src|href)=")/static/([^"?#]+)"', version_asset, template)
+    import_entries = {
+        f"/static/{path.name}": f"/static/{path.name}?v={asset_revision(path)}"
+        for path in sorted(STATIC_ROOT.glob("*.mjs"))
+    }
+    import_map = json.dumps({"imports": import_entries}, separators=(",", ":")).replace(
+        "</", "<\\/"
+    )
+    markup = markup.replace(
+        '  <script src="/static/theme.js',
+        f'  <script type="importmap">{import_map}</script>\n  <script src="/static/theme.js',
+        1,
+    )
     return HTMLResponse(markup)
 
 
