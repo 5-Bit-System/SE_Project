@@ -231,6 +231,49 @@ async def portal_boundary(request: Request, call_next):
     return response
 
 
+@app.middleware("http")
+async def cors_boundary(request: Request, call_next):
+    origin = request.headers.get("origin")
+    if not origin:
+        return await call_next(request)
+
+    from app.auth.settings import settings as auth_settings
+
+    allowed = set(auth_settings().allowed_origins)
+    is_preflight = request.method == "OPTIONS" and bool(
+        request.headers.get("access-control-request-method")
+    )
+    if is_preflight:
+        if origin not in allowed:
+            return JSONResponse(
+                {"detail": "origin_rejected"},
+                status_code=403,
+                headers={"Cache-Control": "no-store", "Vary": "Origin"},
+            )
+        return Response(
+            status_code=204,
+            headers={
+                "Access-Control-Allow-Origin": origin,
+                "Access-Control-Allow-Credentials": "true",
+                "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD",
+                "Access-Control-Allow-Headers": "Content-Type, X-CSRF-Token, Authorization, Accept",
+                "Access-Control-Max-Age": "600",
+                "Vary": "Origin",
+            },
+        )
+
+    response = await call_next(request)
+    if origin in allowed:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        existing_vary = response.headers.get("Vary")
+        if not existing_vary:
+            response.headers["Vary"] = "Origin"
+        elif "origin" not in {item.strip().lower() for item in existing_vary.split(",")}:
+            response.headers["Vary"] = f"{existing_vary}, Origin"
+    return response
+
+
 @app.get("/")
 def index() -> HTMLResponse:
     template = (STATIC_ROOT / "index.html").read_text(encoding="utf-8")

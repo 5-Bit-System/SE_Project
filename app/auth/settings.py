@@ -27,6 +27,7 @@ class AuthSettings:
     idle_seconds: int = 7200
     absolute_seconds: int = 43200
     verification_seconds: int = 1800
+    cookie_samesite: str = 'lax'
 
 
 @lru_cache
@@ -48,16 +49,30 @@ def settings():
         raise RuntimeError('Invalid mail configuration')
     if environment == 'production' and (url.scheme != 'https' or security == 'none' or backend != 'smtp'):
         raise RuntimeError('Production requires HTTPS and secure SMTP')
-    default_origins = base if environment == 'production' else base + ',http://localhost:8000'
-    origins = tuple(item.strip() for item in env.get('AUTH_ALLOWED_ORIGINS', default_origins).split(','))
+    default_origins = (
+        base
+        if environment == 'production'
+        else f'{base},http://localhost:8000,http://127.0.0.1:5173,http://localhost:5173'
+    )
+    raw_origins = [item.strip() for item in env.get('AUTH_ALLOWED_ORIGINS', default_origins).split(',') if item.strip()]
+    extra_cors = [item.strip() for item in env.get('CORS_ALLOWED_ORIGINS', '').split(',') if item.strip()]
+    origins = tuple(dict.fromkeys([*raw_origins, *extra_cors]))
+    if not origins:
+        raise RuntimeError('Invalid allowed application origin')
     for origin in origins:
         allowed = urlsplit(origin)
         if (allowed.scheme not in {'http', 'https'} or not allowed.netloc or allowed.username
                 or allowed.path or allowed.query or allowed.fragment
                 or (environment == 'production' and allowed.scheme != 'https')):
             raise RuntimeError('Invalid allowed application origin')
+    cookie_samesite = env.get('AUTH_COOKIE_SAMESITE', 'lax').strip().lower()
+    if cookie_samesite not in {'lax', 'strict', 'none'}:
+        raise RuntimeError('AUTH_COOKIE_SAMESITE must be lax, strict, or none')
+    if cookie_samesite == 'none' and url.scheme != 'https':
+        raise RuntimeError('AUTH_COOKIE_SAMESITE=none requires HTTPS PUBLIC_BASE_URL')
     return AuthSettings(environment, secret, base,
                         origins,
                         backend, env.get('SMTP_HOST', '127.0.0.1'), int(env.get('SMTP_PORT', '1025')),
                         env.get('SMTP_USERNAME', ''), env.get('SMTP_PASSWORD', ''), security,
-                        env.get('MAIL_FROM', 'So hoc tap <noreply@sohoctap.test>'))
+                        env.get('MAIL_FROM', 'So hoc tap <noreply@sohoctap.test>'),
+                        cookie_samesite=cookie_samesite)
