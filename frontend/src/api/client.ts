@@ -4,8 +4,17 @@
  * sending credentials ('include') and X-CSRF-Token for mutating requests.
  */
 
-const rawBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || 'http://127.0.0.1:8000';
-export const API_BASE_URL = rawBase.replace(/\/+$/, '');
+export function resolveApiBaseUrl(rawBase: string | undefined, isDev: boolean): string {
+  if (rawBase !== undefined) {
+    return rawBase.trim().replace(/\/+$/, '');
+  }
+  return isDev ? 'http://127.0.0.1:8000' : '';
+}
+
+export const API_BASE_URL = resolveApiBaseUrl(
+  import.meta.env.VITE_API_BASE_URL as string | undefined,
+  Boolean(import.meta.env.DEV),
+);
 
 let currentCsrfToken: string | null = null;
 
@@ -17,12 +26,12 @@ export function getCsrfToken(): string | null {
   return currentCsrfToken;
 }
 
-export function apiUrl(path: string): string {
+export function apiUrl(path: string, baseUrl: string = API_BASE_URL): string {
   if (/^https?:\/\//i.test(path)) {
     return path;
   }
   const normalized = path.startsWith('/') ? path : `/${path}`;
-  return `${API_BASE_URL}${normalized}`;
+  return `${baseUrl}${normalized}`;
 }
 
 export class ApiError extends Error {

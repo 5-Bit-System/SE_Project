@@ -1,8 +1,19 @@
+FROM node:22-alpine AS frontend-builder
+
+WORKDIR /frontend
+
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+
+COPY frontend/ ./
+RUN VITE_API_BASE_URL="" npm run build
+
 FROM python:3.11-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONUTF8=1
+    PYTHONUTF8=1 \
+    SERVE_REACT_FRONTEND=true
 
 WORKDIR /app
 
@@ -22,6 +33,7 @@ RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin appuser \
     && chown appuser:appuser /app
 
 COPY --chown=appuser:appuser . .
+COPY --from=frontend-builder --chown=appuser:appuser /frontend/dist /app/frontend/dist
 
 USER appuser
 

@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { API_BASE_URL, ApiError, apiFetch, apiUrl, setCsrfToken } from '../api/client';
+import {
+  API_BASE_URL,
+  ApiError,
+  apiFetch,
+  apiUrl,
+  resolveApiBaseUrl,
+  setCsrfToken,
+} from '../api/client';
 
 describe('cross-origin API client', () => {
   afterEach(() => {
@@ -11,6 +18,16 @@ describe('cross-origin API client', () => {
     expect(apiUrl('/auth/session')).toBe(`${API_BASE_URL}/auth/session`);
     expect(apiUrl('health')).toBe(`${API_BASE_URL}/health`);
     expect(apiUrl('https://example.org/file.pdf')).toBe('https://example.org/file.pdf');
+  });
+
+  it('resolves same-origin empty base in production and defaults to localhost in dev', () => {
+    expect(resolveApiBaseUrl('', false)).toBe('');
+    expect(resolveApiBaseUrl(undefined, false)).toBe('');
+    expect(resolveApiBaseUrl('', true)).toBe('');
+    expect(resolveApiBaseUrl(undefined, true)).toBe('http://127.0.0.1:8000');
+    expect(resolveApiBaseUrl('https://api.example.com///', false)).toBe('https://api.example.com');
+    expect(apiUrl('/auth/session', '')).toBe('/auth/session');
+    expect(apiUrl('hus/sources/abc', '')).toBe('/hus/sources/abc');
   });
 
   it('sends credentials: include and attaches X-CSRF-Token on POST', async () => {
