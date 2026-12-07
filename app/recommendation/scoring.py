@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 
 from app.models import Catalog, Course, RankingWeights, StructuredPreference
@@ -31,6 +32,13 @@ _ORIENTATION_MATRIX = {
     ("practice", "theory"): 0.15,
 }
 _SIGMA = 0.85
+_BLOCK_STAGE: dict[str, float] = {
+    "general": 0.10,
+    "field": 0.25,
+    "group": 0.45,
+    "discipline": 0.65,
+    "major": 0.90,
+}
 
 
 @dataclass
@@ -55,6 +63,8 @@ class TranscriptContext:
     unpassed_non_grad_credits: int = 0
     cumulative_gpa4: float | None = None
     unmapped_failed_credits: int = 0
+    improvement_codes: set[str] = field(default_factory=set)
+    in_progress_codes: set[str] = field(default_factory=set)
 
 
 def _metadata(course: Course) -> dict:
@@ -145,7 +155,7 @@ def pref_fit_score(
 
     goal_words = {
         word
-        for word in fold(preference.raw_goal or "").split()
+        for word in re.findall(r"[a-z0-9]+", fold(preference.raw_goal or ""))
         if len(word) > 2
     }
     name_score = (
@@ -188,6 +198,8 @@ def compute_transcript_context(
     selected_graduation_path_id: str | None = None,
     target_remaining_terms: int | None = None,
     cumulative_gpa4: float | None = None,
+    improvement_codes: set[str] | None = None,
+    in_progress_codes: set[str] | None = None,
 ) -> TranscriptContext:
     """Tổng hợp tiến độ tín chỉ, nhóm còn thiếu, DAG mở khóa và môn cần học lại."""
     progress = calculate_progress(
@@ -262,6 +274,9 @@ def compute_transcript_context(
                         path_prereq_codes.add(req)
                         frontier.append(req)
 
+    inactive_track_groups = (
+        all_track_groups - selected_track_groups if selected_track_id else set()
+    )
     group_gap_ratios: dict[str, float] = {}
     group_remaining: dict[str, int] = {}
     group_required: dict[str, int] = {}
@@ -269,6 +284,8 @@ def compute_transcript_context(
     group_names: dict[str, str] = {}
     unmet_group_credits = 0
     for g in progress.choice_groups:
+        if g.id in inactive_track_groups:
+            continue
         group_earned[g.id] = g.earned_credits
         group_names[g.id] = g.name
         if g.required_credits is not None:
@@ -278,8 +295,7 @@ def compute_transcript_context(
             group_gap_ratios[g.id] = (
                 min(1.0, rem / g.required_credits) if g.required_credits > 0 else 0.0
             )
-            if not (selected_track_id and g.id in all_track_groups and g.id not in selected_track_groups):
-                unmet_group_credits += rem
+            unmet_group_credits += rem
 
     unpassed_required_courses = [
         c
@@ -322,6 +338,8 @@ def compute_transcript_context(
         unmet_group_credits=unmet_group_credits,
         unpassed_non_grad_credits=unpassed_non_grad_credits,
         cumulative_gpa4=cumulative_gpa4,
+        improvement_codes=set(improvement_codes or ()),
+        in_progress_codes=set(in_progress_codes or ()),
     )
 
 
@@ -333,11 +351,21 @@ def is_thesis_course(course: Course) -> bool:
     return "khoa luan" in folded_name or "thesis" in folded_name
 
 
-def early_thesis_reason(course: Course, ctx: TranscriptContext) -> str | None:
+def early_thesis_reason(
+    course: Course,
+    ctx: TranscriptContext,
+    language: str = "vi",
+) -> str | None:
     """Trả về lý do nếu là khóa luận nhưng sinh viên chưa ở kỳ tốt nghiệp cuối."""
     if not is_thesis_course(course):
         return None
+    is_en = language == "en"
     if ctx.target_remaining_terms is not None and ctx.target_remaining_terms > 1:
+        if is_en:
+            return (
+                "Graduation thesis is normally taken in the final semester; "
+                f"strongly deprioritized because {ctx.target_remaining_terms} semesters remain toward graduation."
+            )
         return (
             "Học phần khóa luận tốt nghiệp thường đăng ký ở kỳ cuối; "
             f"đang bị giảm ưu tiên mạnh vì mục tiêu tốt nghiệp còn {ctx.target_remaining_terms} học kỳ."
@@ -345,6 +373,11 @@ def early_thesis_reason(course: Course, ctx: TranscriptContext) -> str | None:
     earned_credits = ctx.progress.total.earned_credits
     required_credits = ctx.progress.total.required_credits
     if earned_credits == 0 and required_credits is not None and required_credits > course.credits:
+        if is_en:
+            return (
+                "Graduation thesis is normally taken in the final semester after completing most coursework; "
+                "no earned credits are recorded on the transcript yet."
+            )
         return (
             "Học phần khóa luận tốt nghiệp thường đăng ký ở kỳ cuối khi đã tích lũy phần lớn học phần; "
             "bảng điểm hiện chưa ghi nhận tín chỉ tích lũy."
@@ -355,6 +388,11 @@ def early_thesis_reason(course: Course, ctx: TranscriptContext) -> str | None:
         else 0
     )
     if non_thesis_remaining >= 12 and ctx.unpassed_non_grad_credits >= 12:
+        if is_en:
+            return (
+                "Graduation thesis is normally taken in the final semester near program completion; "
+                f"{non_thesis_remaining} credits of other coursework remain incomplete."
+            )
         return (
             "Học phần khóa luận tốt nghiệp thường đăng ký ở kỳ cuối khi gần hoàn tất chương trình; "
             f"bảng điểm hiện còn {non_thesis_remaining} tín chỉ học phần khác chưa hoàn thành."
@@ -362,11 +400,21 @@ def early_thesis_reason(course: Course, ctx: TranscriptContext) -> str | None:
     if ctx.unpassed_required_credits >= 9 or (
         ctx.unpassed_required_credits >= 6 and non_thesis_remaining >= 10
     ):
+        if is_en:
+            return (
+                "Graduation thesis is normally taken in the final semester; "
+                f"{ctx.unpassed_required_credits} required credits remain incomplete."
+            )
         return (
             "Học phần khóa luận tốt nghiệp thường đăng ký ở kỳ cuối; "
             f"hiện còn {ctx.unpassed_required_credits} tín chỉ học phần bắt buộc chưa hoàn thành."
         )
     if ctx.unpassed_required_unlockers > 0:
+        if is_en:
+            return (
+                "Graduation thesis is normally taken in the final semester; "
+                "required prerequisite course chains must be completed first."
+            )
         return (
             "Học phần khóa luận tốt nghiệp thường đăng ký ở kỳ cuối; "
             "hiện còn chuỗi học phần bắt buộc tiên quyết cần hoàn thành trước."
@@ -377,10 +425,18 @@ def early_thesis_reason(course: Course, ctx: TranscriptContext) -> str | None:
 def gpa_thesis_advisory(
     ctx: TranscriptContext,
     thesis_min_gpa4: float = 2.7,
+    language: str = "vi",
 ) -> str | None:
     """Trả về cảnh báo tham khảo nếu GPA tích lũy thấp hơn ngưỡng khóa luận (chỉ tư vấn)."""
     if ctx.cumulative_gpa4 is None or ctx.cumulative_gpa4 >= thesis_min_gpa4:
         return None
+    if language == "en":
+        return (
+            f"Cumulative GPA {ctx.cumulative_gpa4:.2f}/4.0 is below the reference threshold "
+            f"{thesis_min_gpa4:.2f}/4.0 for the graduation thesis "
+            "(actual threshold is published annually by the Faculty under 3585/HD-DHKHTN); "
+            "please verify the official Faculty and university regulations."
+        )
     return (
         f"GPA tích lũy {ctx.cumulative_gpa4:.2f} thấp hơn ngưỡng tham khảo "
         f"{thesis_min_gpa4:.2f} cho học phần khóa luận tốt nghiệp "
@@ -403,13 +459,43 @@ def is_early_thesis(
     )
 
 
+def course_progression_stage(course: Course) -> float | None:
+    """Ước lượng giai đoạn tiến trình học phần trên thang [0, 1]."""
+    if course.suggested_term is not None:
+        return min(1.0, max(0.0, (course.suggested_term - 1) / 7.0))
+    if course.year is not None:
+        return min(1.0, max(0.0, (course.year - 1) / 3.0))
+    return _BLOCK_STAGE.get((course.block or "").strip().lower())
+
+
+def stage_alignment_factor(course: Course, ctx: TranscriptContext) -> float:
+    """Hệ số giảm nhẹ điểm nhu cầu khi học phần vượt quá xa tiến độ tích lũy hiện tại."""
+    c_stage = course_progression_stage(course)
+    if (
+        c_stage is None
+        or course.code in ctx.failed_codes
+        or course.requirement_type == "graduation"
+    ):
+        return 1.0
+    required_credits = ctx.progress.total.required_credits
+    if required_credits is None or required_credits <= 0:
+        return 1.0
+    earned_ratio = min(1.0, max(0.0, ctx.progress.total.earned_credits / required_credits))
+    ahead = c_stage - (earned_ratio + 0.15)
+    if ahead <= 0.25:
+        return 1.0
+    return round(max(0.72, 1.0 - 0.55 * (ahead - 0.25)), 4)
+
+
 def transcript_need_score(
     course: Course,
     ctx: TranscriptContext,
+    language: str = "vi",
 ) -> tuple[float, list[str]]:
     """Chấm mức độ cần thiết theo bảng điểm thực tế [0, 1] kèm lý do giải thích."""
+    is_en = language == "en"
     signals: list[str] = []
-    thesis_block_reason = early_thesis_reason(course, ctx)
+    thesis_block_reason = early_thesis_reason(course, ctx, language=language)
     early_thesis = thesis_block_reason is not None
 
     if thesis_block_reason is not None:
@@ -418,14 +504,26 @@ def transcript_need_score(
     elif course.code in ctx.path_prereq_codes or course.requirement_type == "graduation":
         req_score = 1.0
         if course.requirement_type == "graduation":
-            signals.append("Thuộc nhóm học phần tốt nghiệp của nhánh bạn đã chọn.")
+            signals.append(
+                "Belongs to your selected graduation path."
+                if is_en
+                else "Thuộc nhóm học phần tốt nghiệp của nhánh bạn đã chọn."
+            )
         else:
-            signals.append("Là môn tiên quyết giúp mở đường cho học phần tốt nghiệp bạn đã chọn.")
+            signals.append(
+                "Prerequisite unlocking your selected graduation path."
+                if is_en
+                else "Là môn tiên quyết giúp mở đường cho học phần tốt nghiệp bạn đã chọn."
+            )
     elif course.requirement_type == "required":
-        req_score = 0.85
-        signals.append("Học phần bắt buộc còn thiếu trong chương trình đào tạo.")
+        req_score = 0.92
+        signals.append(
+            "Uncompleted required course in the curriculum."
+            if is_en
+            else "Học phần bắt buộc còn thiếu trong chương trình đào tạo."
+        )
     elif course.requirement_type == "elective":
-        req_score = 0.25
+        req_score = 0.08
     else:
         req_score = 0.0
 
@@ -434,7 +532,11 @@ def transcript_need_score(
     if ctx.target_remaining_terms is not None and ctx.target_remaining_terms <= 3 and unlocks > 0:
         unlock_score = min(1.0, unlock_score * 1.25)
     if unlocks > 0:
-        signals.append(f"Giúp mở khóa {unlocks} học phần tiếp theo trong chương trình.")
+        if is_en:
+            suffix = "" if unlocks == 1 else "s"
+            signals.append(f"Unlocks {unlocks} subsequent course{suffix} in the curriculum.")
+        else:
+            signals.append(f"Giúp mở khóa {unlocks} học phần tiếp theo trong chương trình.")
 
     group_gaps = [
         ctx.group_gap_ratios[gid]
@@ -443,27 +545,53 @@ def transcript_need_score(
     ]
     gap_score = max(group_gaps) if group_gaps else 0.0
     if gap_score > 0:
-        unmet = [
-            f"{ctx.group_names.get(gid, gid)} (còn thiếu {ctx.group_remaining[gid]} TC)"
-            for gid in course.choice_group_ids
-            if ctx.group_remaining.get(gid, 0) > 0
-        ]
-        if unmet:
-            signals.append("Bổ sung tín chỉ cho nhóm tự chọn " + ", ".join(unmet) + ".")
+        if is_en:
+            unmet = [
+                f"{gid} ({ctx.group_remaining[gid]} credits remaining)"
+                for gid in course.choice_group_ids
+                if ctx.group_remaining.get(gid, 0) > 0
+            ]
+            if unmet:
+                signals.append("Adds credits toward elective group " + ", ".join(unmet) + ".")
+        else:
+            unmet = [
+                f"{ctx.group_names.get(gid, gid)} (còn thiếu {ctx.group_remaining[gid]} TC)"
+                for gid in course.choice_group_ids
+                if ctx.group_remaining.get(gid, 0) > 0
+            ]
+            if unmet:
+                signals.append("Bổ sung tín chỉ cho nhóm tự chọn " + ", ".join(unmet) + ".")
 
     is_retake = course.code in ctx.failed_codes
     retake_score = 1.0 if is_retake else 0.0
     if is_retake:
-        signals.insert(0, "Ưu tiên học lại học phần chưa đạt ở lần học trước (điểm F).")
+        signals.insert(
+            0,
+            "Priority retake for a previously failed course (grade F)."
+            if is_en
+            else "Ưu tiên học lại học phần chưa đạt ở lần học trước (điểm F).",
+        )
 
     total = (
-        0.35 * req_score
-        + 0.30 * unlock_score
-        + 0.20 * gap_score
-        + 0.15 * retake_score
+        0.48 * req_score
+        + 0.22 * unlock_score
+        + 0.22 * gap_score
+        + 0.08 * retake_score
     )
     if early_thesis:
         total *= 0.05
+    else:
+        total *= stage_alignment_factor(course, ctx)
+        if is_retake:
+            total = max(total, 0.90)
+        elif course.code in ctx.improvement_codes:
+            total = max(total, 0.58)
+            signals.insert(
+                0,
+                "Grade improvement (D/D+) to raise cumulative GPA."
+                if is_en
+                else "Học cải thiện (D/D+) giúp nâng GPA tích lũy.",
+            )
     return round(min(1.0, max(0.0, total)), 4), signals
 
 
@@ -478,7 +606,7 @@ def preference_blend_alpha(weights: RankingWeights | None) -> float:
     ratio = pref_drive / denom
     # Khi ưu tiên tốt nghiệp (course_type cao) -> nghiêng về bảng điểm (alpha ~0.25);
     # Khi sát định hướng (topic cao) -> nghiêng về sở thích (alpha ~0.82).
-    return round(min(0.85, max(0.25, 0.20 + 0.65 * ratio)), 4)
+    return round(min(0.85, max(0.20, 0.10 + 0.75 * ratio)), 4)
 
 
 def combine_scores(
@@ -487,11 +615,21 @@ def combine_scores(
     weights: RankingWeights | None = None,
     *,
     early_thesis_penalty: bool = False,
+    is_retake: bool = False,
+    is_improvement: bool = False,
 ) -> float:
     alpha = preference_blend_alpha(weights)
     blended = alpha * pref_score + (1.0 - alpha) * need_score
     if early_thesis_penalty:
         blended *= 0.04
+    elif is_retake:
+        # Môn học lại điểm F luôn vượt trội mọi môn thường/cải thiện ở mọi chiến lược
+        # nhưng vẫn giữ thứ tự tương đối giữa nhiều môn học lại theo blended.
+        blended = 0.95 + 0.05 * min(1.0, max(0.0, blended))
+    elif is_improvement:
+        blended = min(0.92, max(blended + 0.18, 0.56))
+    else:
+        blended = min(0.94, max(0.0, blended))
     return round(min(1.0, max(0.0, blended)), 4)
 
 
@@ -505,20 +643,30 @@ def softmax_probabilities(scores: list[float], temperature: float = 0.25) -> lis
     return [round(val / total, 4) for val in exps]
 
 
-def fit_reason(course: Course, preference: StructuredPreference, score: float) -> str:
+def fit_reason(
+    course: Course,
+    preference: StructuredPreference,
+    score: float,
+    language: str = "vi",
+) -> str:
+    is_en = language == "en"
     metadata = _metadata(course)
     matches: list[str] = []
     searchable = _searchable_text(course, metadata)
     for topic in preference.interest_topics:
         if topic in (course.topics or []) or topic.casefold().replace("_", " ") in searchable:
-            matches.append(format_topic_label(topic))
+            matches.append(format_topic_label(topic, lang=language))
     if matches:
+        if is_en:
+            return f"Matches your interest topics: {', '.join(matches)}."
         return f"Phù hợp chủ đề bạn quan tâm: {', '.join(matches)}."
     if preference.career_paths and set(preference.career_paths) & set(course.career_paths or []):
         matched_careers = [
-            format_career_label(cid)
+            format_career_label(cid, lang=language)
             for cid in sorted(set(preference.career_paths) & set(course.career_paths or []))
         ]
+        if is_en:
+            return f"Aligned with your career path: {', '.join(matched_careers)}."
         return f"Gắn với định hướng nghề nghiệp: {', '.join(matched_careers)}."
     near_notes = []
     for field_name in ("orientation", "difficulty", "workload"):
@@ -530,17 +678,29 @@ def fit_reason(course: Course, preference: StructuredPreference, score: float) -
                 if field_name == "orientation"
                 else _ordinal_similarity(field_name, expected, actual)
             )
-            actual_label = format_enum_label(field_name, str(actual))
-            expected_label = format_enum_label(field_name, str(expected))
+            actual_label = format_enum_label(field_name, str(actual), lang=language)
+            expected_label = format_enum_label(field_name, str(expected), lang=language)
             if sim >= 0.99:
                 near_notes.append(actual_label)
             elif sim >= 0.45:
-                near_notes.append(f"{actual_label} (gần với {expected_label})")
+                near_notes.append(
+                    f"{actual_label} (close to {expected_label})"
+                    if is_en
+                    else f"{actual_label} (gần với {expected_label})"
+                )
     if near_notes:
+        if is_en:
+            return "Matches your preferred study style: " + ", ".join(near_notes) + "."
         return "Phù hợp phong cách học tập bạn chọn: " + ", ".join(near_notes) + "."
     if preference.course_type and metadata.get("requirement_type") == preference.course_type:
-        req_label = format_enum_label("requirement_type", preference.course_type)
+        req_label = format_enum_label("requirement_type", preference.course_type, lang=language)
+        if is_en:
+            return f"Belongs to your preferred {req_label} course type."
         return f"Thuộc nhóm học phần {req_label} đúng theo ưu tiên của bạn."
     if score > 0:
+        if is_en:
+            return "Partially related to your study goal and curriculum structure."
         return "Có nội dung liên quan một phần tới mục tiêu và cấu trúc chương trình."
+    if is_en:
+        return "Insufficient catalog metadata to determine a specific preference match."
     return "Catalog hiện chưa có metadata đủ để xác định mức độ phù hợp cụ thể cho lựa chọn này."

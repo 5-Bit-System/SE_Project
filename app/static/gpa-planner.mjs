@@ -353,7 +353,22 @@ export function whatIf(attempts, {target, assumptions = {}, futureCredits = 0, f
   return solveImprovement(ledger, target, {futureUnits, improveFailed});
 }
 
-if (typeof document !== 'undefined') {
+let gpaState = {
+  thesisMinGpa4: DEFAULT_THESIS_MIN_GPA4,
+  topImprovableCodes: [],
+  currentGpa4: null,
+};
+
+function gpaSnapshot() {
+  return {
+    thesisMinGpa4: gpaState.thesisMinGpa4,
+    topImprovableCodes: [...gpaState.topImprovableCodes],
+    currentGpa4: gpaState.currentGpa4,
+  };
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  window.workspaceGpa = {snapshot: gpaSnapshot};
   initPlanner();
 }
 
@@ -575,8 +590,19 @@ function initPlanner() {
       window.workspaceMotion?.reveal(node(unreachable ? 'gpa-warning' : 'gpa-metrics'), 'wipe');
     }
     previousProjection = projection;
-    renderGates(values);
-    const pinnedProjection = renderImprovement(result, target);
+    const gateState = renderGates(values);
+    const impState = renderImprovement(result, target);
+    const currentGpa4 = gateState.currentGpa4 ?? impState.currentGpa4 ?? null;
+    gpaState = {
+      thesisMinGpa4: gateState.thesisMinGpa4,
+      topImprovableCodes: impState.topImprovableCodes,
+      currentGpa4,
+    };
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      window.workspaceGpa = {snapshot: gpaSnapshot};
+      document.dispatchEvent(new CustomEvent('workspace:gpa-state', {detail: gpaSnapshot()}));
+    }
+    const pinnedProjection = impState.pinnedProjection;
     const enteredProjection = enteredGpa ? units(values.current, 4, MAX_GPA) / SCALE : 0;
     const projectionForMilestone = pinnedProjection ?? enteredProjection;
     const milestone = projectionForMilestone >= 3.60 ? 2 : projectionForMilestone >= 3.20 ? 1 : 0;
@@ -592,8 +618,6 @@ function initPlanner() {
   }
 
   function renderGates(values) {
-    const gatesSection = node('gpa-gates');
-    if (!gatesSection) return;
     const parsedThesis = parseThesisThreshold(thesisInput?.value);
     if (thesisInput) {
       if (parsedThesis.valid) thesisInput.removeAttribute('aria-invalid');
@@ -602,9 +626,12 @@ function initPlanner() {
     const currentVal = units(values.current, 4, MAX_GPA);
     const sourceVal = imported ? currentSource()?.current : null;
     const gpaUnits = Number.isInteger(currentVal) ? currentVal : (Number.isInteger(sourceVal) ? sourceVal : null);
+    const currentGpa4 = gpaUnits !== null ? gpaUnits / SCALE : null;
+    const gatesSection = node('gpa-gates');
+    if (!gatesSection) return {thesisMinGpa4: parsedThesis.value, currentGpa4};
     if (gpaUnits === null) {
       gatesSection.hidden = true;
-      return;
+      return {thesisMinGpa4: parsedThesis.value, currentGpa4: null};
     }
     gatesSection.hidden = false;
     const gradOk = gpaUnits >= 20_000;
@@ -628,23 +655,24 @@ function initPlanner() {
         ? copy(`Khóa luận ≥ ${thesisLabel} · Đạt ngưỡng`, `Thesis ≥ ${thesisLabel} · Meets threshold`)
         : copy(`Khóa luận ≥ ${thesisLabel} · Dưới ngưỡng`, `Thesis ≥ ${thesisLabel} · Below threshold`);
     }
+    return {thesisMinGpa4: parsedThesis.value, currentGpa4};
   }
 
   function renderImprovement(result, target) {
     const panel = node('gpa-improvement');
-    if (!panel) return;
+    if (!panel) return {topImprovableCodes: [], currentGpa4: null};
     const attempts = source?.snapshot?.attempts;
     if (!imported || !Array.isArray(attempts) || !attempts.length || !result.progress
         || !Number.isInteger(target) || target <= 0 || target > 400 || result.state === 'invalid') {
       panel.hidden = true;
-      return;
+      return {topImprovableCodes: [], currentGpa4: null};
     }
     const futureCredits = result.progress.remaining;
     const displayNames = source?.display_names ?? null;
     const baseLedger = buildGpaLedger(attempts, {futureCredits, displayNames});
     if (baseLedger.countedCredits === 0 && baseLedger.failedCredits === 0) {
       panel.hidden = true;
-      return;
+      return {topImprovableCodes: [], currentGpa4: null};
     }
 
     const knownCodes = new Set(attempts.map(r => String(r?.code ?? '').trim().toUpperCase()).filter(Boolean));
@@ -662,7 +690,7 @@ function initPlanner() {
 
     if (outlook.state === 'unknown') {
       panel.hidden = true;
-      return;
+      return {topImprovableCodes: [], currentGpa4: null};
     }
 
     panel.hidden = false;
@@ -730,6 +758,8 @@ function initPlanner() {
     const emptyNote = node('gpa-improvement-empty');
     const tbody = node('gpa-improvement-tbody');
 
+    const topImprovableCodes = (outlook.items || []).slice(0, 8).map(item => item.code).filter(Boolean);
+
     if (!candidates.length) {
       tableWrap.hidden = true;
       emptyNote.hidden = false;
@@ -738,7 +768,7 @@ function initPlanner() {
         'No D/D+ or F courses found in your transcript for grade improvement or retake.',
       );
       tbody.replaceChildren();
-      return;
+      return {topImprovableCodes, currentGpa4: outlook.currentGpa4 ?? null};
     }
 
     tableWrap.hidden = false;
@@ -868,7 +898,11 @@ function initPlanner() {
       fragment.appendChild(tr);
     }
     tbody.replaceChildren(fragment);
-    return hasAssumptions ? outlook.maxGpa4 : null;
+    return {
+      topImprovableCodes,
+      currentGpa4: outlook.currentGpa4 ?? null,
+      pinnedProjection: hasAssumptions ? outlook.maxGpa4 : null,
+    };
   }
 
   function cancelImport() {

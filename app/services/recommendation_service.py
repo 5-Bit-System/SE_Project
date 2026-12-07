@@ -7,6 +7,7 @@ from app.models import (
     Catalog,
     Course,
     EligibilityResult,
+    PlanExplanation,
     RankingWeights,
     RecommendationRequest,
     RecommendationResponse,
@@ -26,6 +27,7 @@ from app.recommendation.scoring import (
     combine_scores,
     compute_transcript_context,
     early_thesis_reason,
+    fit_reason,
     gpa_thesis_advisory,
     is_thesis_course,
     pref_fit_score,
@@ -33,7 +35,7 @@ from app.recommendation.scoring import (
     transcript_need_score,
 )
 from app.recommendation.validation import validate_ranking_output
-from app.rules import evaluate_eligibility
+from app.rules import _prepare_selection_context, evaluate_eligibility
 from app.services.study_intent_service import resolve_study_intent
 from app.transcript import resolve_program_id
 
@@ -49,6 +51,7 @@ class _CandidateEval:
     probability: float
     signals: list[str]
     is_retake: bool
+    is_improvement: bool = False
     co_prerequisite_clauses: tuple[tuple[str, ...], ...] = ()
     dag_layer: int = 0
 
@@ -58,6 +61,16 @@ def _group_allows(course, used_by_group: dict[str, int], group_required: dict[st
     if not bounded:
         return True
     return any(used_by_group.get(gid, 0) < group_required[gid] for gid in bounded)
+
+
+def _group_allows_item(
+    item: _CandidateEval,
+    used_by_group: dict[str, int],
+    group_required: dict[str, int],
+) -> bool:
+    if item.is_improvement:
+        return True
+    return _group_allows(item.course, used_by_group, group_required)
 
 
 def _is_bundle_prereq_valid(chosen: list[_CandidateEval]) -> bool:
@@ -159,9 +172,16 @@ def _expand_co_prerequisite_candidates(
     upper_credits: int,
     max_courses: int,
     course_type_only: str | None,
+    allow_co_enrollment: bool = True,
+    max_co_depth: int = 1,
+    excluded_codes: set[str] | None = None,
+    in_progress_codes: set[str] | None = None,
+    language: str = "vi",
 ) -> tuple[list[Course], dict[str, tuple[tuple[str, ...], ...]], dict[str, int], dict[str, str]]:
     """Mở rộng tập ứng viên theo đồ thị DAG cho phép học cùng kỳ với môn tiên quyết."""
     course_by_code = {c.code: c for c in catalog.courses}
+    excluded_set = excluded_codes or set()
+    in_progress_set = in_progress_codes or set()
     effective_passed = set(eligibility.completed_course_codes)
     early_thesis_reasons: dict[str, str] = {}
     active: list[Course] = []
@@ -169,7 +189,9 @@ def _expand_co_prerequisite_candidates(
     raw_missing_clauses: dict[str, list[list[str]]] = {}
 
     for course in base_eligible:
-        thesis_reason = early_thesis_reason(course, transcript_ctx)
+        if course.code in excluded_set or course.code in in_progress_set:
+            continue
+        thesis_reason = early_thesis_reason(course, transcript_ctx, language=language)
         if thesis_reason is not None:
             early_thesis_reasons[course.code] = thesis_reason
         else:
@@ -177,36 +199,41 @@ def _expand_co_prerequisite_candidates(
             dag_layers[course.code] = 0
 
     active_codes = {c.code for c in active}
-    available = effective_passed | active_codes
-    layer = 1
-    while True:
-        promoted: list[tuple[Course, list[list[str]]]] = []
-        for blocked in eligibility.blocked_courses:
-            if blocked.code in active_codes:
-                continue
-            course = course_by_code.get(blocked.code)
-            if course is None or not counts_toward_total(catalog, course):
-                continue
-            if course_type_only and course.requirement_type != course_type_only:
-                continue
-            if not blocked.reasons or any(r.kind != "missing_prerequisites" for r in blocked.reasons):
-                continue
-            thesis_reason = early_thesis_reason(course, transcript_ctx)
-            if thesis_reason is not None:
-                early_thesis_reasons[course.code] = thesis_reason
-                continue
-            clauses = [clause for r in blocked.reasons for clause in r.missing_prerequisites]
-            if clauses and all(any(req in available for req in clause) for clause in clauses):
-                promoted.append((course, clauses))
-        if not promoted:
-            break
-        for course, clauses in promoted:
-            active.append(course)
-            active_codes.add(course.code)
-            dag_layers[course.code] = layer
-            raw_missing_clauses[course.code] = clauses
-        available.update(course.code for course, _ in promoted)
-        layer += 1
+    available = effective_passed | active_codes | in_progress_set
+    if allow_co_enrollment and max_co_depth > 0:
+        layer = 1
+        while layer <= max_co_depth:
+            promoted: list[tuple[Course, list[list[str]]]] = []
+            for blocked in eligibility.blocked_courses:
+                if (
+                    blocked.code in active_codes
+                    or blocked.code in excluded_set
+                    or blocked.code in in_progress_set
+                ):
+                    continue
+                course = course_by_code.get(blocked.code)
+                if course is None or not counts_toward_total(catalog, course):
+                    continue
+                if course_type_only and course.requirement_type != course_type_only:
+                    continue
+                if not blocked.reasons or any(r.kind != "missing_prerequisites" for r in blocked.reasons):
+                    continue
+                thesis_reason = early_thesis_reason(course, transcript_ctx, language=language)
+                if thesis_reason is not None:
+                    early_thesis_reasons[course.code] = thesis_reason
+                    continue
+                clauses = [clause for r in blocked.reasons for clause in r.missing_prerequisites]
+                if clauses and all(any(req in available for req in clause) for clause in clauses):
+                    promoted.append((course, clauses))
+            if not promoted:
+                break
+            for course, clauses in promoted:
+                active.append(course)
+                active_codes.add(course.code)
+                dag_layers[course.code] = layer
+                raw_missing_clauses[course.code] = clauses
+            available.update(course.code for course, _ in promoted)
+            layer += 1
 
     co_clauses: dict[str, tuple[tuple[str, ...], ...]] = {
         code: tuple(
@@ -276,6 +303,7 @@ def _select_optimal_bundle(
     max_courses: int,
     group_earned: dict[str, int],
     group_required: dict[str, int],
+    pinned_codes: set[str] | None = None,
 ) -> list[_CandidateEval]:
     """Chọn tổ hợp môn tối ưu tổng điểm phù hợp sao cho tổng TC nằm trong [L, U]."""
     if not candidates or max_courses <= 0 or upper_credits <= 0:
@@ -283,20 +311,41 @@ def _select_optimal_bundle(
 
     # Giữ tập ứng viên có tính kiểm soát để Branch-and-Bound luôn < 5ms, đồng thời kéo theo tiên quyết bắt buộc.
     by_code = {item.course.code: item for item in candidates}
+    pinned_set = set(pinned_codes or ()) & set(by_code)
     if len(candidates) > 28:
-        top_part = candidates[:22]
-        top_codes = {item.course.code for item in top_part}
+        pinned_items = [item for item in candidates if item.course.code in pinned_set]
+        improvement_items = sorted(
+            (
+                item
+                for item in candidates
+                if item.is_improvement and item.course.code not in pinned_set
+            ),
+            key=lambda item: (-utilities[item.course.code], item.course.code),
+        )[:10]
+        reserved_codes = {item.course.code for item in pinned_items} | {
+            item.course.code for item in improvement_items
+        }
+        top_part = [
+            item for item in candidates if item.course.code not in reserved_codes
+        ][:22]
+        top_codes = reserved_codes | {item.course.code for item in top_part}
         small_fillers = sorted(
             (item for item in candidates if item.course.code not in top_codes),
             key=lambda item: (item.course.credits, -utilities[item.course.code], item.course.code),
         )[:6]
-        pool = [*top_part, *small_fillers]
+        pool = [*pinned_items, *improvement_items, *top_part, *small_fillers]
         pool_codes = {item.course.code for item in pool}
         queue_idx = 0
         while queue_idx < len(pool):
             item = pool[queue_idx]
             queue_idx += 1
             for clause in item.co_prerequisite_clauses:
+                if item.course.code in pinned_set:
+                    for req in clause:
+                        if req in by_code and req not in pool_codes:
+                            pool.append(by_code[req])
+                            pool_codes.add(req)
+                    continue
                 if any(req in pool_codes for req in clause):
                     continue
                 options = [req for req in clause if req in by_code]
@@ -309,8 +358,56 @@ def _select_optimal_bundle(
                     pool_codes.add(best_req)
     else:
         pool = list(candidates)
+        pool_codes = set(by_code)
 
     ordered_pool = _topological_order_pool(pool, utilities)
+
+    mandatory: set[str] = set(pinned_set)
+    if mandatory:
+        changed = True
+        while changed:
+            changed = False
+            for code in list(mandatory):
+                item = by_code.get(code)
+                if not item:
+                    continue
+                for clause in item.co_prerequisite_clauses:
+                    if any(req in mandatory for req in clause):
+                        continue
+                    options = [req for req in clause if req in by_code]
+                    if len(options) == 1:
+                        mandatory.add(options[0])
+                        changed = True
+
+        mandatory_feasible = (
+            mandatory <= pool_codes
+            and len(mandatory) <= max_courses
+            and sum(by_code[code].course.credits for code in mandatory) <= upper_credits
+        )
+        if mandatory_feasible:
+            sim_used = dict(group_earned)
+            for item in ordered_pool:
+                if item.course.code not in mandatory:
+                    continue
+                if not _group_allows_item(item, sim_used, group_required):
+                    mandatory_feasible = False
+                    break
+                if not item.is_improvement:
+                    for gid in item.course.choice_group_ids:
+                        if gid in group_required:
+                            sim_used[gid] = sim_used.get(gid, 0) + item.course.credits
+        if not mandatory_feasible:
+            return _select_optimal_bundle(
+                candidates,
+                utilities,
+                target_credits=target_credits,
+                lower_credits=lower_credits,
+                upper_credits=upper_credits,
+                max_courses=max_courses,
+                group_earned=group_earned,
+                group_required=group_required,
+                pinned_codes=None,
+            )
 
     def score_subset(chosen: list[_CandidateEval], credits_sum: int) -> tuple:
         total_util = sum(utilities[item.course.code] + 0.05 for item in chosen)
@@ -326,125 +423,333 @@ def _select_optimal_bundle(
     seed_used = dict(group_earned)
     seed_codes: set[str] = set()
     seed_credits = 0
-    for item in ordered_pool:
-        if len(best_chosen) >= max_courses:
-            break
-        if seed_credits + item.course.credits > upper_credits:
-            continue
-        if not _group_allows(item.course, seed_used, group_required):
-            continue
-        clauses = item.co_prerequisite_clauses
-        if clauses and not all(any(req in seed_codes for req in clause) for clause in clauses):
-            continue
-        best_chosen.append(item)
-        seed_codes.add(item.course.code)
-        seed_credits += item.course.credits
-        for gid in item.course.choice_group_ids:
-            if gid in group_required:
-                seed_used[gid] = seed_used.get(gid, 0) + item.course.credits
-    best_key = score_subset(best_chosen, seed_credits) if best_chosen else (-1, 0, 0, 0, 0)
+    if mandatory:
+        seed_must = set(mandatory)
+        changed = True
+        while changed:
+            changed = False
+            for code in list(seed_must):
+                item = by_code.get(code)
+                if not item:
+                    continue
+                for clause in item.co_prerequisite_clauses:
+                    if any(req in seed_must for req in clause):
+                        continue
+                    options = [req for req in clause if req in pool_codes]
+                    if options:
+                        best_req = max(
+                            options,
+                            key=lambda req: (utilities[req], -by_code[req].course.credits, req),
+                        )
+                        seed_must.add(best_req)
+                        changed = True
+        for item in ordered_pool:
+            if item.course.code not in seed_must:
+                continue
+            if len(best_chosen) >= max_courses:
+                break
+            if seed_credits + item.course.credits > upper_credits:
+                continue
+            if not _group_allows_item(item, seed_used, group_required):
+                continue
+            clauses = item.co_prerequisite_clauses
+            if clauses and not all(any(req in seed_codes for req in clause) for clause in clauses):
+                continue
+            best_chosen.append(item)
+            seed_codes.add(item.course.code)
+            seed_credits += item.course.credits
+            if not item.is_improvement:
+                for gid in item.course.choice_group_ids:
+                    if gid in group_required:
+                        seed_used[gid] = seed_used.get(gid, 0) + item.course.credits
+        if not (mandatory <= seed_codes):
+            best_chosen = []
+            seed_used = dict(group_earned)
+            seed_codes = set()
+            seed_credits = 0
+
+    if not mandatory or seed_codes:
+        for item in ordered_pool:
+            if item.course.code in seed_codes:
+                continue
+            if len(best_chosen) >= max_courses:
+                break
+            if seed_credits + item.course.credits > upper_credits:
+                continue
+            if not _group_allows_item(item, seed_used, group_required):
+                continue
+            clauses = item.co_prerequisite_clauses
+            if clauses and not all(any(req in seed_codes for req in clause) for clause in clauses):
+                continue
+            best_chosen.append(item)
+            seed_codes.add(item.course.code)
+            seed_credits += item.course.credits
+            if not item.is_improvement:
+                for gid in item.course.choice_group_ids:
+                    if gid in group_required:
+                        seed_used[gid] = seed_used.get(gid, 0) + item.course.credits
+    best_key = (
+        score_subset(best_chosen, seed_credits)
+        if best_chosen and (not mandatory or mandatory <= seed_codes)
+        else (-1, 0, 0, 0, 0)
+    )
 
     n = len(ordered_pool)
-    suffix_max_credits = [0] * (n + 1)
-    suffix_codes: list[set[str]] = [set() for _ in range(n + 1)]
-    for i in range(n - 1, -1, -1):
-        suffix_max_credits[i] = suffix_max_credits[i + 1] + ordered_pool[i].course.credits
-        suffix_codes[i] = suffix_codes[i + 1] | {ordered_pool[i].course.code}
+    code_to_idx = {ordered_pool[i].course.code: i for i in range(n)}
+    item_credits = [ordered_pool[i].course.credits for i in range(n)]
+    item_utils = [utilities[ordered_pool[i].course.code] + 0.05 for i in range(n)]
+    item_mandatory = [ordered_pool[i].course.code in mandatory for i in range(n)]
+    mandatory_mask = 0
+    for i in range(n):
+        if item_mandatory[i]:
+            mandatory_mask |= 1 << i
 
-    # Chuẩn bị suffix utility sắp giảm dần để ước lượng cận trên chặt.
-    used_groups = dict(group_earned)
-    chosen_codes: set[str] = set()
-    current: list[_CandidateEval] = []
+    group_ids = list(group_required.keys())
+    gid_to_idx = {gid: gi for gi, gid in enumerate(group_ids)}
+    group_rem = [group_required[gid] - group_earned.get(gid, 0) for gid in group_ids]
+    item_groups: list[tuple[int, ...]] = [
+        ()
+        if ordered_pool[i].is_improvement
+        else tuple(
+            gid_to_idx[gid]
+            for gid in ordered_pool[i].course.choice_group_ids
+            if gid in gid_to_idx
+        )
+        for i in range(n)
+    ]
+
+    item_clause_masks: list[tuple[int, ...]] = []
+    item_possible = [True] * n
+    for i in range(n):
+        clauses = ordered_pool[i].co_prerequisite_clauses
+        if not clauses:
+            item_clause_masks.append(())
+            continue
+        masks: list[int] = []
+        possible = True
+        for clause in clauses:
+            cm = 0
+            for req in clause:
+                req_idx = code_to_idx.get(req)
+                if req_idx is not None:
+                    cm |= 1 << req_idx
+            if cm == 0:
+                possible = False
+                break
+            masks.append(cm)
+        item_clause_masks.append(tuple(masks))
+        item_possible[i] = possible
+
+    suffix_max_credits = [0] * (n + 1)
+    suffix_mask = [0] * (n + 1)
+    for i in range(n - 1, -1, -1):
+        suffix_max_credits[i] = suffix_max_credits[i + 1] + item_credits[i]
+        suffix_mask[i] = suffix_mask[i + 1] | (1 << i)
+
+    # Tiền sắp xếp một lần theo utility giảm dần và dựng bảng cận trên O(1) suffix_top_util[idx][k].
+    sorted_by_util = sorted(range(n), key=lambda j: -item_utils[j])
+    max_k = min(max_courses, n)
+    suffix_top_util: list[list[float]] = [[0.0] * (max_k + 1) for _ in range(n + 1)]
+    for i in range(n - 1, -1, -1):
+        row = suffix_top_util[i]
+        acc = 0.0
+        taken = 0
+        for j in sorted_by_util:
+            if j >= i:
+                taken += 1
+                acc += item_utils[j]
+                row[taken] = acc
+                if taken == max_k:
+                    break
+        while taken < max_k:
+            taken += 1
+            row[taken] = acc
+
+    best_mask = 0
+    for item in best_chosen:
+        idx_item = code_to_idx.get(item.course.code)
+        if idx_item is not None:
+            best_mask |= 1 << idx_item
+    has_best_mask = bool(best_chosen)
     nodes = 0
     max_nodes = 35000
 
-    def dfs(idx: int, credits_sum: int, util_sum: float) -> None:
-        nonlocal best_chosen, best_key, nodes
+    def dfs(idx: int, credits_sum: int, util_sum: float, chosen_mask: int, count: int) -> None:
+        nonlocal best_mask, has_best_mask, best_key, nodes
         nodes += 1
         if nodes > max_nodes:
             return
-        if current:
-            cand_key = score_subset(current, credits_sum)
-            if cand_key > best_key and _is_bundle_prereq_valid(current):
+        if count > 0 and (chosen_mask & mandatory_mask) == mandatory_mask:
+            diff = abs(credits_sum - target_credits)
+            if lower_credits <= credits_sum <= upper_credits:
+                cand_key = (
+                    1,
+                    round(util_sum - 0.08 * diff, 6),
+                    -diff,
+                    int(credits_sum <= target_credits),
+                    round(util_sum, 6),
+                )
+            else:
+                cand_key = (0, -diff, round(util_sum, 6), credits_sum, 0)
+            if cand_key > best_key:
                 best_key = cand_key
-                best_chosen = list(current)
-        if idx >= n or len(current) >= max_courses:
+                best_mask = chosen_mask
+                has_best_mask = True
+        if idx >= n or count >= max_courses:
             return
-        if best_key[0] == 1 and credits_sum + suffix_max_credits[idx] < lower_credits:
+        if ((chosen_mask | suffix_mask[idx]) & mandatory_mask) != mandatory_mask:
             return
-        rem_slots = max_courses - len(current)
-        # Cận trên lạc quan khả chấp: chỉ xét các môn còn nhóm, đủ ngân sách và có thể thỏa tiên quyết.
-        if best_key[0] == 1:
+        best_in_band = best_key[0] == 1
+        if best_in_band and credits_sum + suffix_max_credits[idx] < lower_credits:
+            return
+        if best_in_band:
+            rem_slots = max_courses - count
+            k_cap = rem_slots if rem_slots <= max_k else max_k
+            best_obj = best_key[1]
+            # Cận trên nhanh O(1) không cần duyệt vòng lặp.
+            if round(util_sum + suffix_top_util[idx][k_cap], 6) < best_obj:
+                return
+            # Cận trên chặt hơn dùng mảng sorted_by_util tiền sắp xếp (không sort, không cấp phát set/list).
             rem_budget = upper_credits - credits_sum
-            future_avail = chosen_codes | suffix_codes[idx]
-            top_utils = sorted(
-                (
-                    utilities[ordered_pool[j].course.code] + 0.05
-                    for j in range(idx, n)
-                    if ordered_pool[j].course.credits <= rem_budget
-                    and _group_allows(ordered_pool[j].course, used_groups, group_required)
-                    and (
-                        not ordered_pool[j].co_prerequisite_clauses
-                        or all(
-                            any(req in future_avail for req in clause)
-                            for clause in ordered_pool[j].co_prerequisite_clauses
-                        )
-                    )
-                ),
-                reverse=True,
-            )[:rem_slots]
-            optimistic = util_sum + sum(top_utils)
-            if round(optimistic, 6) < best_key[1]:
+            future_avail = chosen_mask | suffix_mask[idx]
+            optimistic = util_sum
+            taken = 0
+            for j in sorted_by_util:
+                if j < idx or item_credits[j] > rem_budget or not item_possible[j]:
+                    continue
+                g_tuple = item_groups[j]
+                if g_tuple:
+                    g_ok = False
+                    for gi in g_tuple:
+                        if group_rem[gi] > 0:
+                            g_ok = True
+                            break
+                    if not g_ok:
+                        continue
+                c_masks = item_clause_masks[j]
+                if c_masks:
+                    p_ok = True
+                    for cm in c_masks:
+                        if not (future_avail & cm):
+                            p_ok = False
+                            break
+                    if not p_ok:
+                        continue
+                optimistic += item_utils[j]
+                taken += 1
+                if taken == rem_slots:
+                    break
+            if round(optimistic, 6) < best_obj:
                 return
 
-        item = ordered_pool[idx]
-        course = item.course
-        clauses = item.co_prerequisite_clauses
-        prereqs_ok = not clauses or all(
-            any(req in chosen_codes for req in clause) for clause in clauses
+        c_cred = item_credits[idx]
+        if item_possible[idx] and credits_sum + c_cred <= upper_credits:
+            c_masks = item_clause_masks[idx]
+            prereqs_ok = True
+            for cm in c_masks:
+                if not (chosen_mask & cm):
+                    prereqs_ok = False
+                    break
+            if prereqs_ok:
+                g_tuple = item_groups[idx]
+                group_ok = True
+                if g_tuple:
+                    group_ok = False
+                    for gi in g_tuple:
+                        if group_rem[gi] > 0:
+                            group_ok = True
+                            break
+                if group_ok:
+                    for gi in g_tuple:
+                        group_rem[gi] -= c_cred
+                    dfs(
+                        idx + 1,
+                        credits_sum + c_cred,
+                        util_sum + item_utils[idx],
+                        chosen_mask | (1 << idx),
+                        count + 1,
+                    )
+                    for gi in g_tuple:
+                        group_rem[gi] += c_cred
+
+        if not item_mandatory[idx]:
+            dfs(idx + 1, credits_sum, util_sum, chosen_mask, count)
+
+    dfs(0, 0, 0.0, 0, 0)
+    if has_best_mask:
+        best_chosen = [ordered_pool[i] for i in range(n) if (best_mask >> i) & 1]
+    else:
+        best_chosen = []
+    if mandatory and (not best_chosen or not (mandatory <= {item.course.code for item in best_chosen})):
+        return _select_optimal_bundle(
+            candidates,
+            utilities,
+            target_credits=target_credits,
+            lower_credits=lower_credits,
+            upper_credits=upper_credits,
+            max_courses=max_courses,
+            group_earned=group_earned,
+            group_required=group_required,
+            pinned_codes=None,
         )
-        if (
-            prereqs_ok
-            and credits_sum + course.credits <= upper_credits
-            and _group_allows(course, used_groups, group_required)
-        ):
-            bounded = [gid for gid in course.choice_group_ids if gid in group_required]
-            for gid in bounded:
-                used_groups[gid] = used_groups.get(gid, 0) + course.credits
-            chosen_codes.add(course.code)
-            current.append(item)
-            dfs(idx + 1, credits_sum + course.credits, util_sum + utilities[course.code] + 0.05)
-            current.pop()
-            chosen_codes.remove(course.code)
-            for gid in bounded:
-                used_groups[gid] -= course.credits
-
-        dfs(idx + 1, credits_sum, util_sum)
-
-    dfs(0, 0, 0.0)
     assert _is_bundle_prereq_valid(best_chosen)
     return best_chosen
 
 
-def recommend(
+@dataclass
+class _PreparedRecommendation:
+    intent: object
+    preference: object
+    effective_tolerance: int
+    target_credits: int
+    lower_credits: int
+    upper_credits: int
+    max_courses: int
+    eligibility: EligibilityResult
+    eligibility_reasons_by_code: dict[str, list[str]]
+    candidates: list[Course]
+    active_candidates: list[Course]
+    active_by_code: dict[str, Course]
+    co_clauses_by_code: dict[str, tuple[tuple[str, ...], ...]]
+    dag_layers: dict[str, int]
+    early_thesis_reasons: dict[str, str]
+    transcript_ctx: object
+    failed: set[str]
+    in_progress: set[str]
+    excluded: set[str]
+    improvement: set[str]
+    pinned_requested: set[str]
+    valid_pinned: set[str]
+    shared_warnings: list[str]
+    blocked_summary: dict[str, int]
+    thesis_min_gpa4: float
+
+
+def _prepare_recommendation_context(
     catalog: Catalog,
     request: RecommendationRequest,
-    ranker: Ranker | None = None,
+    *,
     preference_extractor: PreferenceExtractor | None = None,
-    llm_ranker: LLMRanker | None = None,
     eligibility: EligibilityResult | None = None,
-    what_if: bool = False,
-    plan_explainer: LLMPlanExplainer | None = None,
     cumulative_gpa4: float | None = None,
-) -> RecommendationResponse:
+    require_ready_intent: bool = True,
+    max_courses_override: int | None = None,
+) -> _PreparedRecommendation:
     if resolve_program_id(request.program_id) != catalog.program.program_id:
         raise ValueError("Ngành đã chọn không khớp catalog")
     known = {course.code for course in catalog.courses}
+    course_by_code = {course.code: course for course in catalog.courses}
     passed = set(request.passed_course_codes)
     unknown = passed - known
     if unknown:
         raise ValueError("Mã môn không thuộc catalog đã chọn: " + ", ".join(sorted(unknown)))
     failed = set(request.failed_course_codes) & known
+    in_progress = (set(request.in_progress_course_codes) & known) - passed
+    effective_passed = passed | in_progress
+    excluded = set(request.excluded_course_codes) & known
+    conflict_pin = set(request.pinned_course_codes) & excluded
+    pinned_requested = (set(request.pinned_course_codes) & known) - excluded
+    improvement = (set(request.improvement_course_codes) & known & passed) - in_progress - excluded
 
     intent = resolve_study_intent(
         request.goal,
@@ -462,19 +767,30 @@ def recommend(
     target_credits = intent.max_credits
     upper_credits = min(30, target_credits + effective_tolerance)
     lower_credits = max(1, target_credits - effective_tolerance)
+    max_courses_eff = max_courses_override if max_courses_override is not None else intent.max_courses
 
+    is_en = request.language == "en"
     eligibility = eligibility or evaluate_eligibility(
         catalog,
-        passed,
+        effective_passed,
         max_credits=upper_credits,
         selected_track_id=request.selected_track_id,
         selected_graduation_path_id=request.selected_graduation_path_id,
     )
+    if is_en:
+        eligibility_reasons_by_code = {
+            code: ["Not yet completed and all catalog prerequisites are satisfied."]
+            for code in eligibility.eligible_reasons
+        }
+    else:
+        eligibility_reasons_by_code = {
+            code: list(reasons) for code, reasons in eligibility.eligible_reasons.items()
+        }
     candidates = [
-        c for c in eligibility.eligible_courses
-        if counts_toward_total(catalog, c)
+        c
+        for c in eligibility.eligible_courses
+        if counts_toward_total(catalog, c) and c.code not in in_progress and c.code not in excluded
     ]
-    ranking_weights = request.ranking_weights or RankingWeights()
 
     course_type_only = (
         preference.course_type
@@ -483,43 +799,103 @@ def recommend(
     )
     if course_type_only:
         candidates = [c for c in candidates if c.requirement_type == course_type_only]
+
     warnings = intent.diagnostics.warnings.copy()
-    if intent.diagnostics.status != "ready":
-        return RecommendationResponse(
-            program_id=catalog.program.program_id,
-            catalog_status=catalog.program.catalog_status,
-            recommendations=[],
-            eligible_count=len(candidates),
-            target_credits=target_credits,
-            selected_credits=0,
-            credit_tolerance=effective_tolerance,
+    if in_progress:
+        if is_en:
+            suffix = "" if len(in_progress) == 1 else "s"
+            warnings.append(
+                f"Assuming completion of {len(in_progress)} in-progress course{suffix} this term "
+                f"({', '.join(sorted(in_progress))}) to unlock follow-up courses; "
+                "adjust the plan if any prerequisite is not passed."
+            )
+        else:
+            warnings.append(
+                f"Đang giả định hoàn thành {len(in_progress)} học phần đang học kỳ này "
+                f"({', '.join(sorted(in_progress))}) để mở khóa môn nối tiếp; "
+                "nếu không đạt môn tiên quyết, cần điều chỉnh lại kế hoạch."
+            )
+    if conflict_pin:
+        if is_en:
+            warnings.append(
+                f"Courses {', '.join(sorted(conflict_pin))} appear in both pinned and excluded lists; "
+                "exclusion takes precedence."
+            )
+        else:
+            warnings.append(
+                f"Các học phần {', '.join(sorted(conflict_pin))} vừa nằm trong danh sách ghim "
+                "vừa nằm trong danh sách loại trừ; hệ thống ưu tiên loại trừ."
+            )
+
+    blocked_summary: dict[str, int] = {}
+    for blocked in eligibility.blocked_courses:
+        for reason in blocked.reasons:
+            blocked_summary[reason.kind] = blocked_summary.get(reason.kind, 0) + 1
+
+    if request.thesis_min_gpa4 is not None:
+        thesis_min_gpa4 = float(request.thesis_min_gpa4)
+    else:
+        thesis_gate = gpa_gates(catalog.program.program_id).get("thesis")
+        thesis_min_gpa4 = float(thesis_gate.min_gpa4) if thesis_gate is not None else 2.7
+
+    if require_ready_intent and intent.diagnostics.status != "ready":
+        return _PreparedRecommendation(
+            intent=intent,
             preference=preference,
-            warnings=[*warnings, *intent.diagnostics.questions],
-            intent=intent.diagnostics,
-            plan_explanation=None,
+            effective_tolerance=effective_tolerance,
+            target_credits=target_credits,
+            lower_credits=lower_credits,
+            upper_credits=upper_credits,
+            max_courses=max_courses_eff,
+            eligibility=eligibility,
+            eligibility_reasons_by_code=eligibility_reasons_by_code,
+            candidates=candidates,
+            active_candidates=[],
+            active_by_code={},
+            co_clauses_by_code={},
+            dag_layers={},
+            early_thesis_reasons={},
+            transcript_ctx=None,
+            failed=failed,
+            in_progress=in_progress,
+            excluded=excluded,
+            improvement=improvement,
+            pinned_requested=pinned_requested,
+            valid_pinned=set(),
+            shared_warnings=warnings,
+            blocked_summary=blocked_summary,
+            thesis_min_gpa4=thesis_min_gpa4,
         )
 
     transcript_ctx = compute_transcript_context(
         catalog,
-        passed,
+        effective_passed,
         failed_codes=failed,
         selected_track_id=request.selected_track_id,
         selected_graduation_path_id=request.selected_graduation_path_id,
         target_remaining_terms=request.target_remaining_terms,
         cumulative_gpa4=cumulative_gpa4,
+        improvement_codes=improvement,
+        in_progress_codes=in_progress,
     )
     if (
         transcript_ctx.remaining_total_credits is not None
         and 0 < transcript_ctx.remaining_total_credits < lower_credits
-        and passed
+        and effective_passed
     ):
         target_credits = min(target_credits, transcript_ctx.remaining_total_credits)
         lower_credits = max(1, target_credits - effective_tolerance)
         upper_credits = min(30, target_credits + effective_tolerance)
-        warnings.append(
-            f"Bạn chỉ còn thiếu {transcript_ctx.remaining_total_credits} tín chỉ theo CTĐT; "
-            f"hệ thống đã điều chỉnh mục tiêu gợi ý sát phần tín chỉ còn lại."
-        )
+        if is_en:
+            warnings.append(
+                f"Only {transcript_ctx.remaining_total_credits} curriculum credits remain; "
+                "the target recommendation credits have been adjusted to match."
+            )
+        else:
+            warnings.append(
+                f"Bạn chỉ còn thiếu {transcript_ctx.remaining_total_credits} tín chỉ theo CTĐT; "
+                f"hệ thống đã điều chỉnh mục tiêu gợi ý sát phần tín chỉ còn lại."
+            )
 
     active_candidates, co_clauses_by_code, dag_layers, early_thesis_reasons = (
         _expand_co_prerequisite_candidates(
@@ -528,41 +904,348 @@ def recommend(
             candidates,
             transcript_ctx,
             upper_credits=upper_credits,
-            max_courses=intent.max_courses,
+            max_courses=max_courses_eff,
             course_type_only=course_type_only,
+            allow_co_enrollment=request.allow_co_enrollment,
+            max_co_depth=1,
+            excluded_codes=excluded,
+            in_progress_codes=in_progress,
+            language=request.language,
         )
     )
     active_by_code = {c.code: c for c in active_candidates}
-    if request.thesis_min_gpa4 is not None:
-        thesis_min_gpa4 = float(request.thesis_min_gpa4)
-    else:
-        thesis_gate = gpa_gates(catalog.program.program_id).get("thesis")
-        thesis_min_gpa4 = float(thesis_gate.min_gpa4) if thesis_gate is not None else 2.7
-    if early_thesis_reasons:
-        deferred_codes = ", ".join(sorted(early_thesis_reasons))
-        if transcript_ctx.target_remaining_terms is not None and transcript_ctx.target_remaining_terms > 1:
+
+    if improvement:
+        (
+            _,
+            _,
+            selected_track_groups,
+            all_track_groups,
+            _,
+            _,
+            selected_path_courses,
+            path_course_ids,
+        ) = _prepare_selection_context(
+            catalog,
+            request.selected_track_id,
+            request.selected_graduation_path_id,
+        )
+        improvement_reason = (
+            "Completed with grade D/D+ — eligible to retake for grade improvement under VNU Regulation 3626/2022."
+            if is_en
+            else "Học phần đã đạt điểm D/D+ — đủ điều kiện đăng ký học cải thiện điểm theo Quy chế VNU 3626/2022."
+        )
+        for code in sorted(improvement):
+            course = course_by_code[code]
+            if catalog.program.catalog_status != "verified" or course.source_status != "verified":
+                continue
+            if not counts_toward_total(catalog, course):
+                continue
+            if course_type_only and course.requirement_type != course_type_only:
+                continue
+            if course.requirement_type == "graduation":
+                continue
+            if course.credits > upper_credits or max_courses_eff < 1:
+                continue
+            if request.selected_track_id and course.choice_group_ids:
+                track_groups = set(course.choice_group_ids) & all_track_groups
+                if track_groups and not (track_groups & selected_track_groups):
+                    continue
+            if (
+                request.selected_graduation_path_id
+                and course.code in path_course_ids
+                and course.code not in selected_path_courses
+            ):
+                continue
+            if code not in active_by_code:
+                active_candidates.append(course)
+                active_by_code[code] = course
+                dag_layers[code] = 0
+            eligibility_reasons_by_code[code] = [improvement_reason]
+
+    for code in sorted(pinned_requested - set(active_by_code)):
+        if is_en:
             warnings.append(
-                f"Đã tạm hoãn {deferred_codes} (Khóa luận tốt nghiệp) khỏi gợi ý kỳ tới "
-                f"vì mục tiêu tốt nghiệp còn {transcript_ctx.target_remaining_terms} học kỳ."
+                f"Cannot pin {code} because the course is ineligible or outside the selected curriculum scope."
             )
         else:
             warnings.append(
-                f"Đã tạm hoãn {deferred_codes} (Khóa luận tốt nghiệp) khỏi gợi ý kỳ tới "
-                "do bảng điểm hiện chưa ở giai đoạn tốt nghiệp cuối khóa."
+                f"Không thể ghim {code} vì học phần chưa đủ điều kiện hoặc không thuộc phạm vi chương trình."
             )
-        gpa_advisory = gpa_thesis_advisory(transcript_ctx, thesis_min_gpa4=thesis_min_gpa4)
+    valid_pinned = pinned_requested & set(active_by_code)
+
+    if early_thesis_reasons:
+        deferred_codes = ", ".join(sorted(early_thesis_reasons))
+        if transcript_ctx.target_remaining_terms is not None and transcript_ctx.target_remaining_terms > 1:
+            if is_en:
+                warnings.append(
+                    f"Deferred {deferred_codes} (Graduation Thesis) from next-term recommendations "
+                    f"because {transcript_ctx.target_remaining_terms} semesters remain toward graduation."
+                )
+            else:
+                warnings.append(
+                    f"Đã tạm hoãn {deferred_codes} (Khóa luận tốt nghiệp) khỏi gợi ý kỳ tới "
+                    f"vì mục tiêu tốt nghiệp còn {transcript_ctx.target_remaining_terms} học kỳ."
+                )
+        else:
+            if is_en:
+                warnings.append(
+                    f"Deferred {deferred_codes} (Graduation Thesis) from next-term recommendations "
+                    "because the transcript is not yet at the final graduation stage."
+                )
+            else:
+                warnings.append(
+                    f"Đã tạm hoãn {deferred_codes} (Khóa luận tốt nghiệp) khỏi gợi ý kỳ tới "
+                    "do bảng điểm hiện chưa ở giai đoạn tốt nghiệp cuối khóa."
+                )
+        gpa_advisory = gpa_thesis_advisory(
+            transcript_ctx, thesis_min_gpa4=thesis_min_gpa4, language=request.language
+        )
         if gpa_advisory and gpa_advisory not in warnings:
             warnings.append(gpa_advisory)
 
+    return _PreparedRecommendation(
+        intent=intent,
+        preference=preference,
+        effective_tolerance=effective_tolerance,
+        target_credits=target_credits,
+        lower_credits=lower_credits,
+        upper_credits=upper_credits,
+        max_courses=max_courses_eff,
+        eligibility=eligibility,
+        eligibility_reasons_by_code=eligibility_reasons_by_code,
+        candidates=candidates,
+        active_candidates=active_candidates,
+        active_by_code=active_by_code,
+        co_clauses_by_code=co_clauses_by_code,
+        dag_layers=dag_layers,
+        early_thesis_reasons=early_thesis_reasons,
+        transcript_ctx=transcript_ctx,
+        failed=failed,
+        in_progress=in_progress,
+        excluded=excluded,
+        improvement=improvement,
+        pinned_requested=pinned_requested,
+        valid_pinned=valid_pinned,
+        shared_warnings=warnings,
+        blocked_summary=blocked_summary,
+        thesis_min_gpa4=thesis_min_gpa4,
+    )
+
+
+def _finalize_selected_items(
+    catalog: Catalog,
+    request: RecommendationRequest,
+    prepared: _PreparedRecommendation,
+    chosen_evals: list[_CandidateEval],
+    warnings: list[str],
+    *,
+    chosen_pinned: set[str],
+) -> tuple[list[RecommendedCourse], int, dict[str, list[str]]]:
+    is_en = request.language == "en"
+    selected_codes = {ev.course.code for ev in chosen_evals}
+    co_enrolled_prereqs: dict[str, list[str]] = {}
+    selected: list[RecommendedCourse] = []
+    total = 0
+    for ev in chosen_evals:
+        course = ev.course
+        co_prereqs: list[str] = []
+        if ev.co_prerequisite_clauses:
+            for clause in ev.co_prerequisite_clauses:
+                for req in clause:
+                    if req in selected_codes and req not in co_prereqs:
+                        co_prereqs.append(req)
+        if co_prereqs:
+            co_enrolled_prereqs[course.code] = co_prereqs
+            prereq_joined = ", ".join(co_prereqs)
+            item_eligibility_reasons = [
+                f"Eligible to co-enroll in the same term with prerequisite {prereq_joined}."
+                if is_en
+                else f"Đủ điều kiện học cùng kỳ với học phần tiên quyết {prereq_joined}."
+            ]
+            item_signals = [
+                *ev.signals,
+                f"Co-enrolled alongside prerequisite {prereq_joined} this term."
+                if is_en
+                else f"Học song hành cùng học phần tiên quyết {prereq_joined} trong học kỳ này.",
+            ]
+        else:
+            item_eligibility_reasons = prepared.eligibility_reasons_by_code.get(course.code, [])
+            item_signals = ev.signals
+        if is_en:
+            fit = fit_reason(course, prepared.preference, ev.total_score, language="en")
+            elig_text = (
+                "; ".join(item_eligibility_reasons)
+                if item_eligibility_reasons
+                else "Passed prerequisite and curriculum eligibility checks."
+            )
+            sig_text = f" Transcript progress: {' '.join(item_signals)}" if item_signals else ""
+            explanation = f"Eligible: {elig_text} Fit: {fit}{sig_text}"
+        else:
+            explanation, fit = build_grounded_explanation(
+                course,
+                prepared.preference,
+                item_eligibility_reasons,
+                ev.total_score,
+                transcript_signals=item_signals,
+            )
+        selected.append(
+            RecommendedCourse(
+                code=course.code,
+                name=course.name,
+                credits=course.credits,
+                reason=explanation,
+                rank=len(selected) + 1,
+                score=ev.total_score,
+                fit_probability=ev.probability,
+                match_score_pct=int(round(max(0.0, min(1.0, ev.total_score)) * 100)),
+                is_retake=ev.is_retake,
+                is_improvement=(course.code in prepared.improvement),
+                is_pinned=(course.code in chosen_pinned),
+                transcript_signals=item_signals,
+                eligibility_reason=item_eligibility_reasons,
+                fit_reason=fit,
+                source_status=catalog.program.catalog_status,
+                offering_status="unknown",
+            )
+        )
+        total += course.credits
+
+    if co_enrolled_prereqs:
+        if is_en:
+            warnings.append(
+                f"This bundle includes courses suggested for co-enrollment with prerequisites "
+                f"({', '.join(sorted(co_enrolled_prereqs))}); "
+                "verify Faculty and registration portal co-enrollment rules before enrolling."
+            )
+        else:
+            warnings.append(
+                f"Tổ hợp có học phần gợi ý học song hành cùng môn tiên quyết ({', '.join(sorted(co_enrolled_prereqs))}); "
+                "hãy kiểm tra quy định đăng ký song hành của Khoa và Cổng ĐKMH trước khi đăng ký."
+            )
+
+    selected_path_has_thesis = bool(
+        request.selected_graduation_path_id
+        and any(
+            p.id == request.selected_graduation_path_id
+            and any(is_thesis_course(c) for c in catalog.courses if c.code in set(p.course_codes))
+            for p in catalog.program.graduation_selection.paths
+        )
+    )
+    if (
+        prepared.early_thesis_reasons
+        or any(is_thesis_course(ev.course) for ev in chosen_evals)
+        or selected_path_has_thesis
+    ):
+        gpa_advisory = gpa_thesis_advisory(
+            prepared.transcript_ctx,
+            thesis_min_gpa4=prepared.thesis_min_gpa4,
+            language=request.language,
+        )
+        if gpa_advisory and gpa_advisory not in warnings:
+            warnings.append(gpa_advisory)
+
+    if catalog.program.catalog_status != "verified":
+        warnings.append(
+            "Catalog is not fully verified; results are for testing only and not official academic advice."
+            if is_en
+            else "Catalog chưa được xác minh đầy đủ; kết quả chỉ dùng thử, không phải tư vấn học vụ."
+        )
+    warnings.append(
+        "Course offering status for the upcoming term is unverified from available data."
+        if is_en
+        else "Trạng thái mở lớp trong học kỳ chưa được xác minh từ dữ liệu hiện có."
+    )
+    if prepared.preference.interest_topics and not any(c.topics for c in prepared.active_candidates):
+        warnings.append(
+            "Course topic metadata is missing; insufficient basis for topic-label matching."
+            if is_en
+            else "Metadata chủ đề của các môn còn thiếu; chưa đủ căn cứ chấm phù hợp theo nhãn chủ đề."
+        )
+    return selected, total, co_enrolled_prereqs
+
+
+def _build_plan_explanation_for_bundle(
+    catalog: Catalog,
+    request: RecommendationRequest,
+    prepared: _PreparedRecommendation,
+    selected: list[RecommendedCourse],
+    total: int,
+    ranking_weights: RankingWeights,
+    warnings: list[str],
+    co_enrolled_prereqs: dict[str, list[str]],
+    *,
+    plan_explainer: LLMPlanExplainer | None = None,
+    allow_llm_explanation: bool = True,
+) -> PlanExplanation:
+    omitted_eligible_count = max(0, len(prepared.active_candidates) - len(selected))
+    deterministic_plan = build_deterministic_plan_explanation(
+        catalog,
+        selected,
+        prepared.active_by_code,
+        prepared.preference,
+        prepared.transcript_ctx,
+        target_credits=prepared.target_credits,
+        selected_credits=total,
+        credit_tolerance=prepared.effective_tolerance,
+        omitted_eligible_count=omitted_eligible_count,
+        ranking_weights=ranking_weights,
+        warnings=warnings,
+        co_enrolled_prereqs=co_enrolled_prereqs,
+        thesis_min_gpa4=prepared.thesis_min_gpa4,
+        language=request.language,
+    )
+    if allow_llm_explanation and request.include_narrative and selected:
+        active_explainer = plan_explainer if plan_explainer is not None else configured_plan_explainer()
+        if active_explainer is not None:
+            return active_explainer.explain(
+                catalog,
+                selected,
+                prepared.active_by_code,
+                prepared.preference,
+                prepared.transcript_ctx,
+                target_credits=prepared.target_credits,
+                selected_credits=total,
+                credit_tolerance=prepared.effective_tolerance,
+                omitted_eligible_count=omitted_eligible_count,
+                ranking_weights=ranking_weights,
+                warnings=warnings,
+                fallback=deterministic_plan,
+                co_enrolled_prereqs=co_enrolled_prereqs,
+                thesis_min_gpa4=prepared.thesis_min_gpa4,
+                language=request.language,
+            )
+    return deterministic_plan
+
+
+def _score_and_select_bundle(
+    catalog: Catalog,
+    request: RecommendationRequest,
+    prepared: _PreparedRecommendation,
+    ranking_weights: RankingWeights,
+    need_by_code: dict[str, tuple[float, list[str]]],
+    *,
+    ranker: Ranker | None = None,
+    llm_ranker: LLMRanker | None = None,
+    what_if: bool = False,
+    plan_explainer: LLMPlanExplainer | None = None,
+    allow_llm_explanation: bool = True,
+) -> RecommendationResponse:
+    is_en = request.language == "en"
+    warnings = list(prepared.shared_warnings)
     eval_by_code: dict[str, _CandidateEval] = {}
-    for course in active_candidates:
-        p_score = pref_fit_score(course, preference, ranking_weights)
-        n_score, signals = transcript_need_score(course, transcript_ctx)
+    for course in prepared.active_candidates:
+        p_score = pref_fit_score(course, prepared.preference, ranking_weights)
+        n_score, signals = need_by_code[course.code]
+        is_retake = course.code in prepared.failed
+        is_improvement = course.code in prepared.improvement
         t_score = combine_scores(
             p_score,
             n_score,
             ranking_weights,
             early_thesis_penalty=False,
+            is_retake=is_retake,
+            is_improvement=is_improvement,
         )
         eval_by_code[course.code] = _CandidateEval(
             course=course,
@@ -571,49 +1254,60 @@ def recommend(
             total_score=t_score,
             probability=0.0,
             signals=signals,
-            is_retake=course.code in failed,
-            co_prerequisite_clauses=co_clauses_by_code.get(course.code, ()),
-            dag_layer=dag_layers.get(course.code, 0),
+            is_retake=is_retake,
+            is_improvement=is_improvement,
+            co_prerequisite_clauses=prepared.co_clauses_by_code.get(course.code, ()),
+            dag_layer=prepared.dag_layers.get(course.code, 0),
         )
 
-    ordered_evals_for_prob = [eval_by_code[c.code] for c in active_candidates]
+    ordered_evals_for_prob = [eval_by_code[c.code] for c in prepared.active_candidates]
     probs = softmax_probabilities([ev.total_score for ev in ordered_evals_for_prob])
     for ev, prob in zip(ordered_evals_for_prob, probs, strict=True):
         ev.probability = prob
 
     backend_name = "probabilistic-transcript-dp-v2"
     explicit_order: list[str] | None = None
-    if active_candidates and (ranker is not None or llm_ranker is not None):
+    if prepared.active_candidates and (ranker is not None or llm_ranker is not None):
         try:
             active_ranker = ranker or llm_ranker
             if isinstance(active_ranker, (KeywordRanker, LLMRanker)):
                 ranking = active_ranker.rank(
-                    active_candidates,
+                    prepared.active_candidates,
                     request.goal,
-                    preference=preference,
+                    preference=prepared.preference,
                     weights=ranking_weights,
                 )
             else:
-                ranking = active_ranker.rank(active_candidates, request.goal)
+                ranking = active_ranker.rank(prepared.active_candidates, request.goal)
             backend_name = (
                 f"custom:{active_ranker.__class__.__name__}"
                 if ranker is not None
                 else f"llm:{active_ranker.__class__.__name__}"
             )
-            ordered_codes, validation_warnings = validate_ranking_output(ranking, set(active_by_code))
+            ordered_codes, validation_warnings = validate_ranking_output(
+                ranking, set(prepared.active_by_code)
+            )
             warnings.extend(validation_warnings)
-            if active_candidates and not ordered_codes:
+            if prepared.active_candidates and not ordered_codes:
                 backend_name = "probabilistic-transcript-dp-v2"
-                warnings.append("Output ranking không có mã eligible hợp lệ; đã dùng toàn bộ fallback deterministic.")
+                warnings.append(
+                    "Ranking output contained no valid eligible codes; fell back to deterministic ordering."
+                    if is_en
+                    else "Output ranking không có mã eligible hợp lệ; đã dùng toàn bộ fallback deterministic."
+                )
             else:
                 explicit_order = ordered_codes
         except Exception as exc:
             logger.warning("Ranking fallback: %s", type(exc).__name__)
-            warnings.append("LLM/bộ xếp hạng gặp lỗi; đã dùng thứ tự deterministic dự phòng.")
+            warnings.append(
+                "LLM/ranker encountered an error; fell back to deterministic ordering."
+                if is_en
+                else "LLM/bộ xếp hạng gặp lỗi; đã dùng thứ tự deterministic dự phòng."
+            )
 
     if explicit_order is not None:
         fallback_rest = sorted(
-            (c.code for c in active_candidates if c.code not in explicit_order),
+            (c.code for c in prepared.active_candidates if c.code not in explicit_order),
             key=lambda code: (-eval_by_code[code].total_score, code),
         )
         ordered_codes = [*explicit_order, *fallback_rest]
@@ -632,137 +1326,283 @@ def recommend(
     chosen_evals = _select_optimal_bundle(
         ranked_evals,
         utilities,
-        target_credits=target_credits,
-        lower_credits=lower_credits,
-        upper_credits=upper_credits,
-        max_courses=intent.max_courses,
-        group_earned=transcript_ctx.group_earned,
-        group_required=transcript_ctx.group_required,
+        target_credits=prepared.target_credits,
+        lower_credits=prepared.lower_credits,
+        upper_credits=prepared.upper_credits,
+        max_courses=prepared.max_courses,
+        group_earned=prepared.transcript_ctx.group_earned,
+        group_required=prepared.transcript_ctx.group_required,
+        pinned_codes=prepared.valid_pinned or None,
     )
     chosen_evals.sort(key=lambda ev: (-utilities[ev.course.code], ev.course.code))
 
     selected_codes = {ev.course.code for ev in chosen_evals}
-    co_enrolled_prereqs: dict[str, list[str]] = {}
-    selected: list[RecommendedCourse] = []
-    total = 0
-    for ev in chosen_evals:
-        course = ev.course
-        co_prereqs: list[str] = []
-        if ev.co_prerequisite_clauses:
-            for clause in ev.co_prerequisite_clauses:
-                for req in clause:
-                    if req in selected_codes and req not in co_prereqs:
-                        co_prereqs.append(req)
-        if co_prereqs:
-            co_enrolled_prereqs[course.code] = co_prereqs
-            prereq_joined = ", ".join(co_prereqs)
-            item_eligibility_reasons = [
-                f"Đủ điều kiện học cùng kỳ với học phần tiên quyết {prereq_joined}."
-            ]
-            item_signals = [
-                *ev.signals,
-                f"Học song hành cùng học phần tiên quyết {prereq_joined} trong học kỳ này.",
-            ]
-        else:
-            item_eligibility_reasons = eligibility.eligible_reasons.get(course.code, [])
-            item_signals = ev.signals
-        explanation, fit = build_grounded_explanation(
-            course,
-            preference,
-            item_eligibility_reasons,
-            ev.total_score,
-            transcript_signals=item_signals,
-        )
-        selected.append(
-            RecommendedCourse(
-                code=course.code,
-                name=course.name,
-                credits=course.credits,
-                reason=explanation,
-                rank=len(selected) + 1,
-                score=ev.total_score,
-                fit_probability=ev.probability,
-                is_retake=ev.is_retake,
-                transcript_signals=item_signals,
-                eligibility_reason=item_eligibility_reasons,
-                fit_reason=fit,
-                source_status=catalog.program.catalog_status,
-                offering_status="unknown",
+    if prepared.valid_pinned and not (prepared.valid_pinned <= selected_codes):
+        if is_en:
+            warnings.append(
+                f"Could not retain all pinned courses ({', '.join(sorted(prepared.valid_pinned))}) "
+                "due to credit, course count, or elective group limits; selected an alternative bundle."
             )
-        )
-        total += course.credits
+        else:
+            warnings.append(
+                f"Không thể giữ toàn bộ học phần đã ghim ({', '.join(sorted(prepared.valid_pinned))}) "
+                "vì vượt quá giới hạn tín chỉ, số môn hoặc nhóm tự chọn; đã chọn tổ hợp thay thế."
+            )
+    chosen_pinned = prepared.valid_pinned & selected_codes
 
-    if any(is_thesis_course(ev.course) for ev in chosen_evals):
-        gpa_advisory = gpa_thesis_advisory(transcript_ctx, thesis_min_gpa4=thesis_min_gpa4)
-        if gpa_advisory and gpa_advisory not in warnings:
-            warnings.append(gpa_advisory)
-
-    blocked_summary: dict[str, int] = {}
-    for blocked in eligibility.blocked_courses:
-        for reason in blocked.reasons:
-            blocked_summary[reason.kind] = blocked_summary.get(reason.kind, 0) + 1
-    if catalog.program.catalog_status != "verified":
-        warnings.append("Catalog chưa được xác minh đầy đủ; kết quả chỉ dùng thử, không phải tư vấn học vụ.")
-    warnings.append("Trạng thái mở lớp trong học kỳ chưa được xác minh từ dữ liệu hiện có.")
-    if preference.interest_topics and not any(c.topics for c in active_candidates):
-        warnings.append("Metadata chủ đề của các môn còn thiếu; chưa đủ căn cứ chấm phù hợp theo nhãn chủ đề.")
-    assert total <= upper_credits and total <= 30 and len(selected) <= intent.max_courses
-
-    omitted_eligible_count = max(0, len(active_candidates) - len(selected))
-    deterministic_plan = build_deterministic_plan_explanation(
+    selected, total, co_enrolled_prereqs = _finalize_selected_items(
         catalog,
-        selected,
-        active_by_code,
-        preference,
-        transcript_ctx,
-        target_credits=target_credits,
-        selected_credits=total,
-        credit_tolerance=effective_tolerance,
-        omitted_eligible_count=omitted_eligible_count,
-        ranking_weights=ranking_weights,
-        warnings=warnings,
-        co_enrolled_prereqs=co_enrolled_prereqs,
-        thesis_min_gpa4=thesis_min_gpa4,
+        request,
+        prepared,
+        chosen_evals,
+        warnings,
+        chosen_pinned=chosen_pinned,
     )
-    if request.include_narrative and selected:
-        active_explainer = plan_explainer if plan_explainer is not None else configured_plan_explainer()
-        if active_explainer is not None:
-            plan_explanation = active_explainer.explain(
-                catalog,
-                selected,
-                active_by_code,
-                preference,
-                transcript_ctx,
-                target_credits=target_credits,
-                selected_credits=total,
-                credit_tolerance=effective_tolerance,
-                omitted_eligible_count=omitted_eligible_count,
-                ranking_weights=ranking_weights,
-                warnings=warnings,
-                fallback=deterministic_plan,
-                co_enrolled_prereqs=co_enrolled_prereqs,
-                thesis_min_gpa4=thesis_min_gpa4,
-            )
-        else:
-            plan_explanation = deterministic_plan
-    else:
-        plan_explanation = deterministic_plan
+    assert total <= prepared.upper_credits and total <= 30 and len(selected) <= prepared.max_courses
+
+    plan_explanation = _build_plan_explanation_for_bundle(
+        catalog,
+        request,
+        prepared,
+        selected,
+        total,
+        ranking_weights,
+        warnings,
+        co_enrolled_prereqs,
+        plan_explainer=plan_explainer,
+        allow_llm_explanation=allow_llm_explanation,
+    )
 
     return RecommendationResponse(
         program_id=catalog.program.program_id,
         catalog_status=catalog.program.catalog_status,
         recommendations=selected,
-        eligible_count=len(active_candidates),
-        target_credits=target_credits,
+        eligible_count=len(prepared.active_candidates),
+        target_credits=prepared.target_credits,
         selected_credits=total,
-        credit_tolerance=effective_tolerance,
+        credit_tolerance=prepared.effective_tolerance,
         warnings=warnings,
-        preference=preference,
+        preference=prepared.preference,
         ranking_backend=backend_name,
         ranking_version="v2",
-        blocked_summary=blocked_summary,
+        blocked_summary=prepared.blocked_summary,
         ranking_weights=ranking_weights,
         what_if=what_if,
-        intent=intent.diagnostics,
+        intent=prepared.intent.diagnostics,
         plan_explanation=plan_explanation,
+    )
+
+
+def recommend(
+    catalog: Catalog,
+    request: RecommendationRequest,
+    ranker: Ranker | None = None,
+    preference_extractor: PreferenceExtractor | None = None,
+    llm_ranker: LLMRanker | None = None,
+    eligibility: EligibilityResult | None = None,
+    what_if: bool = False,
+    plan_explainer: LLMPlanExplainer | None = None,
+    cumulative_gpa4: float | None = None,
+) -> RecommendationResponse:
+    prepared = _prepare_recommendation_context(
+        catalog,
+        request,
+        preference_extractor=preference_extractor,
+        eligibility=eligibility,
+        cumulative_gpa4=cumulative_gpa4,
+        require_ready_intent=True,
+    )
+    ranking_weights = request.ranking_weights or RankingWeights()
+    if prepared.intent.diagnostics.status != "ready":
+        return RecommendationResponse(
+            program_id=catalog.program.program_id,
+            catalog_status=catalog.program.catalog_status,
+            recommendations=[],
+            eligible_count=len(prepared.candidates),
+            target_credits=prepared.target_credits,
+            selected_credits=0,
+            credit_tolerance=prepared.effective_tolerance,
+            preference=prepared.preference,
+            warnings=[*prepared.shared_warnings, *prepared.intent.diagnostics.questions],
+            ranking_weights=ranking_weights,
+            what_if=what_if,
+            intent=prepared.intent.diagnostics,
+            plan_explanation=None,
+        )
+
+    need_by_code = {
+        c.code: transcript_need_score(c, prepared.transcript_ctx, language=request.language)
+        for c in prepared.active_candidates
+    }
+    return _score_and_select_bundle(
+        catalog,
+        request,
+        prepared,
+        ranking_weights,
+        need_by_code,
+        ranker=ranker,
+        llm_ranker=llm_ranker,
+        what_if=what_if,
+        plan_explainer=plan_explainer,
+        allow_llm_explanation=True,
+    )
+
+
+def recommend_variants(
+    catalog: Catalog,
+    base_request: RecommendationRequest,
+    variant_weights: dict[str, RankingWeights],
+    *,
+    primary_variant: str = "balanced",
+    preference_extractor: PreferenceExtractor | None = None,
+    plan_explainer: LLMPlanExplainer | None = None,
+    cumulative_gpa4: float | None = None,
+) -> dict[str, RecommendationResponse]:
+    """Đánh giá nhiều bộ trọng số phương án trên cùng ngữ cảnh eligibility và bảng điểm."""
+    prepared = _prepare_recommendation_context(
+        catalog,
+        base_request,
+        preference_extractor=preference_extractor,
+        eligibility=None,
+        cumulative_gpa4=cumulative_gpa4,
+        require_ready_intent=True,
+    )
+    if not variant_weights:
+        return {}
+    if prepared.intent.diagnostics.status != "ready":
+        early_warnings = [*prepared.shared_warnings, *prepared.intent.diagnostics.questions]
+        return {
+            name: RecommendationResponse(
+                program_id=catalog.program.program_id,
+                catalog_status=catalog.program.catalog_status,
+                recommendations=[],
+                eligible_count=len(prepared.candidates),
+                target_credits=prepared.target_credits,
+                selected_credits=0,
+                credit_tolerance=prepared.effective_tolerance,
+                preference=prepared.preference,
+                warnings=list(early_warnings),
+                ranking_weights=weights,
+                intent=prepared.intent.diagnostics,
+                plan_explanation=None,
+            )
+            for name, weights in variant_weights.items()
+        }
+
+    need_by_code = {
+        c.code: transcript_need_score(c, prepared.transcript_ctx, language=base_request.language)
+        for c in prepared.active_candidates
+    }
+    return {
+        name: _score_and_select_bundle(
+            catalog,
+            base_request,
+            prepared,
+            weights,
+            need_by_code,
+            plan_explainer=plan_explainer,
+            allow_llm_explanation=(name == primary_variant),
+        )
+        for name, weights in variant_weights.items()
+    }
+
+
+def explain_selected_bundle(
+    catalog: Catalog,
+    request: RecommendationRequest,
+    selected_course_codes: list[str],
+    *,
+    preference_extractor: PreferenceExtractor | None = None,
+    plan_explainer: LLMPlanExplainer | None = None,
+    cumulative_gpa4: float | None = None,
+) -> PlanExplanation:
+    """Sinh giải thích cho tổ hợp môn đã chọn sẵn sau khi xác thực điều kiện hợp lệ."""
+    known = {course.code for course in catalog.courses}
+    dedup_codes = list(dict.fromkeys(selected_course_codes))
+    unknown_selected = set(dedup_codes) - known
+    if unknown_selected:
+        raise ValueError(
+            "Mã môn không thuộc catalog đã chọn: " + ", ".join(sorted(unknown_selected))
+        )
+
+    prepared = _prepare_recommendation_context(
+        catalog,
+        request,
+        preference_extractor=preference_extractor,
+        eligibility=None,
+        cumulative_gpa4=cumulative_gpa4,
+        require_ready_intent=False,
+        max_courses_override=max(request.limit, len(dedup_codes)),
+    )
+
+    ineligible = [code for code in dedup_codes if code not in prepared.active_by_code]
+    if ineligible:
+        raise ValueError(
+            "Học phần chưa đủ điều kiện hoặc không thuộc phạm vi chương trình: "
+            + ", ".join(ineligible)
+        )
+
+    ranking_weights = request.ranking_weights or RankingWeights()
+    selected_evals: list[_CandidateEval] = []
+    for code in dedup_codes:
+        course = prepared.active_by_code[code]
+        p_score = pref_fit_score(course, prepared.preference, ranking_weights)
+        n_score, signals = transcript_need_score(
+            course, prepared.transcript_ctx, language=request.language
+        )
+        is_retake = course.code in prepared.failed
+        is_improvement = course.code in prepared.improvement
+        t_score = combine_scores(
+            p_score,
+            n_score,
+            ranking_weights,
+            early_thesis_penalty=False,
+            is_retake=is_retake,
+            is_improvement=is_improvement,
+        )
+        selected_evals.append(
+            _CandidateEval(
+                course=course,
+                pref_score=p_score,
+                need_score=n_score,
+                total_score=t_score,
+                probability=0.0,
+                signals=signals,
+                is_retake=is_retake,
+                is_improvement=is_improvement,
+                co_prerequisite_clauses=prepared.co_clauses_by_code.get(course.code, ()),
+                dag_layer=prepared.dag_layers.get(course.code, 0),
+            )
+        )
+
+    if selected_evals and not _is_bundle_prereq_valid(selected_evals):
+        raise ValueError(
+            "Tổ hợp học phần đã chọn chưa thỏa điều kiện tiên quyết song hành."
+        )
+
+    probs = softmax_probabilities([ev.total_score for ev in selected_evals])
+    for ev, prob in zip(selected_evals, probs, strict=True):
+        ev.probability = prob
+
+    warnings = list(prepared.shared_warnings)
+    chosen_pinned = prepared.valid_pinned & set(dedup_codes)
+    selected, total, co_enrolled_prereqs = _finalize_selected_items(
+        catalog,
+        request,
+        prepared,
+        selected_evals,
+        warnings,
+        chosen_pinned=chosen_pinned,
+    )
+    return _build_plan_explanation_for_bundle(
+        catalog,
+        request,
+        prepared,
+        selected,
+        total,
+        ranking_weights,
+        warnings,
+        co_enrolled_prereqs,
+        plan_explainer=plan_explainer,
+        allow_llm_explanation=True,
     )

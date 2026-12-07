@@ -173,7 +173,10 @@ def main():
         page.locator("#tab-btn-rules").click()
         search = page.locator('#course-status-board input[type=search]')
         search.fill('NO-MATCH-SYNTHETIC')
+        assert page.locator('#course-status-board .course-status-card').count() == 0
+        page.wait_for_timeout(250)
         assert page.locator('.course-status-card').count() == 0
+        assert page.locator('.list-exit-ghost').count() == 0
         search.fill('')
 
         # Loading is tied to a real mocked job; a retained/failed collection never celebrates.

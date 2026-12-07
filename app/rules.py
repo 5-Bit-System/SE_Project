@@ -268,6 +268,9 @@ def evaluate_eligibility(
         # Track membership is represented by choice groups. Courses shared by
         # multiple tracks remain available when they intersect the selected
         # track; courses belonging to another track are blocked.
+        inactive_track_groups = (
+            all_track_groups - selected_track_groups if selected_track_id else set()
+        )
         if selected_track_id and course.choice_group_ids:
             course_track_groups = set(course.choice_group_ids) & all_track_groups
             if course_track_groups and not course_track_groups & selected_track_groups:
@@ -299,13 +302,14 @@ def evaluate_eligibility(
                 )
             )
 
-        # A choice-group quota is full only when every known group attached to
-        # the course is full. This preserves OR-style membership for courses
-        # that can satisfy more than one group.
+        # A choice-group quota is full only when every active/shared known group
+        # attached to the course is full. Inactive track groups are excluded so
+        # an unselected track cannot keep a course open after its active group
+        # quota is satisfied.
         course_groups = [
             groups[group_id]
             for group_id in course.choice_group_ids
-            if group_id in groups
+            if group_id in groups and group_id not in inactive_track_groups
         ]
         if course_groups and all(
             used_by_group[group.id] >= group.required_credits

@@ -143,7 +143,7 @@
     });
     for (const scale of [1, .88, .76, .66, .56, .5]) {
       const width = 200 * scale, height = 150 * scale;
-      for (const offset of [0, 184, 340]) {
+      for (const offset of [0, 184, 340, 405, 460]) {
         const left = area.right - width - offset, top = notice.bottom + 8;
         const box = {left, top, right: left + width, bottom: top + height};
         if (left < area.left + area.width * .43 || protectedRects.some(rect => intersects(box, rect))) continue;

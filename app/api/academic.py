@@ -13,12 +13,12 @@ import logging
 import re
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.academic_context import AcademicContextError, build_context, require_ready
 from app.academic_policies import (
@@ -53,9 +53,9 @@ from app.recommendation.gpa_improvement import what_if as gpa_what_if
 from app.recommendation.llm import configured_adapters
 from app.rules import _prepare_selection_context, evaluate_eligibility
 from app.schemas.advisor import AdvisorMessage, AdvisorRequest
-from app.schemas.study_intent import FormInput
+from app.schemas.study_intent import FormInput, FormValues
+from app.services import recommendation_service, study_intent_state
 from app.services import semester_plan_service as plans
-from app.services import study_intent_state
 from app.services.advisor_service import chat_advisor, check_scope_guardrails
 from app.services.course_status_service import (
     course_board,
@@ -64,7 +64,16 @@ from app.services.course_status_service import (
 )
 from app.services.operational_metrics import measured_consultation, metrics_recorder
 from app.services.recommendation_service import recommend
-from app.services.study_intent_service import resolve_study_intent
+from app.services.study_intent_service import WORKLOAD_RANGES, resolve_study_intent
+
+try:
+    from app.services.recommendation_service import (
+        explain_selected_bundle,
+        recommend_variants,
+    )
+except ImportError:
+    explain_selected_bundle = None  # type: ignore[assignment]
+    recommend_variants = None  # type: ignore[assignment]
 
 router = APIRouter()
 # Server-reviewed policies only; no route accepts a policy or review flag from a student.
@@ -124,6 +133,33 @@ class AcademicOperation(AcademicQuery):
     reset_intent: bool = Field(default=False, strict=True)
     include_narrative: bool = Field(default=False, strict=True)
     thesis_min_gpa4: float | None = Field(default=None, ge=0.01, le=4.0)
+    allow_co_enrollment: bool = Field(default=True, strict=True)
+    in_progress_course_codes: list[str] = Field(default_factory=list, max_length=30)
+    improvement_course_codes: list[str] = Field(default_factory=list, max_length=30)
+    include_improvements: bool = Field(default=False, strict=True)
+    pinned_course_codes: list[str] = Field(default_factory=list, max_length=20)
+    excluded_course_codes: list[str] = Field(default_factory=list, max_length=50)
+    base_plan_ids: list[str] = Field(default_factory=list, max_length=10)
+    language: Literal["vi", "en"] = "vi"
+    use_shared_intent: bool = Field(default=False, strict=True)
+
+
+class VariantsOperation(AcademicOperation):
+    variants: dict[str, RankingWeights] | None = None
+    primary_variant: str = Field(default="balanced", min_length=1, max_length=32)
+
+    @model_validator(mode="after")
+    def validate_variants(self) -> VariantsOperation:
+        if self.variants is not None:
+            if not (1 <= len(self.variants) <= 6):
+                raise ValueError("variants_count_invalid")
+            if any(not key.strip() or len(key) > 32 for key in self.variants):
+                raise ValueError("variant_name_invalid")
+        return self
+
+
+class ExplainOperation(AcademicOperation):
+    course_codes: list[str] = Field(min_length=1, max_length=20)
 
 
 def parse_query(request: Request) -> AcademicQuery:
@@ -133,20 +169,24 @@ def parse_query(request: Request) -> AcademicQuery:
         raise HTTPException(422, "invalid_academic_request") from None
 
 
-async def parse_body(request: Request) -> AcademicOperation:
+async def _parse_operation_model(request: Request, model_cls: type[AcademicOperation]) -> Any:
     raw = bytearray()
     async for chunk in request.stream():
         raw.extend(chunk)
         if len(raw) > 16384:
             raise HTTPException(413, "invalid_academic_request")
     try:
-        result = AcademicOperation.model_validate_json(raw)
+        result = model_cls.model_validate_json(raw)
         if any(message.role == "system" for message in result.history):
             raise ValueError
         return result
     except (ValueError, ValidationError):
         # Never echo a submitted student payload in validation errors.
         raise HTTPException(422, "invalid_academic_request") from None
+
+
+async def parse_body(request: Request) -> AcademicOperation:
+    return await _parse_operation_model(request, AcademicOperation)
 
 
 def _catalog_context(program_id: str):
@@ -690,9 +730,40 @@ async def gpa_what_if_endpoint(request: Request):
     }
 
 
-async def _operation_with_saved(request: Request):
+_DEFAULT_VARIANT_WEIGHTS: dict[str, RankingWeights] = {
+    "balanced": RankingWeights(
+        topic=0.245, keyword=0.14, course_type=0.245, workload=0.07,
+        orientation=0.1, difficulty=0.1, career=0.1,
+    ),
+    "graduation": RankingWeights(
+        topic=0.05, keyword=0.05, course_type=0.78, workload=0.03,
+        orientation=0.03, difficulty=0.03, career=0.03,
+    ),
+    "direction": RankingWeights(
+        topic=0.455, keyword=0.175, course_type=0.035, workload=0.035,
+        orientation=0.1, difficulty=0.1, career=0.1,
+    ),
+}
+
+
+def _dedupe_codes(codes: list[str]) -> list[str]:
+    result: list[str] = []
+    seen: set[str] = set()
+    for code in codes:
+        norm = str(code or "").strip().upper()
+        if norm and norm not in seen:
+            seen.add(norm)
+            result.append(norm)
+    return result
+
+
+async def _operation_with_saved(
+    request: Request,
+    *,
+    model_cls: type[AcademicOperation] = AcademicOperation,
+):
     value = await session(request)
-    query = await parse_body(request)
+    query = await _parse_operation_model(request, model_cls)
     saved = await safe_call(store.profile, value.owner)
     catalog, context = await resolve_context(request, query, saved, source_session=value)
     passed = ready(context, query.expected_revision)
@@ -706,22 +777,203 @@ async def operation(request: Request):
     return query, catalog, context, passed
 
 
+async def _resolve_student_enhancements(
+    request: Request,
+    query: AcademicOperation,
+    catalog: Any,
+    context: dict,
+    passed: set[str],
+    saved: dict,
+    value: Any = None,
+) -> dict[str, Any]:
+    del passed
+    extra_warnings: list[str] = []
+    in_progress = _dedupe_codes(query.in_progress_course_codes)
+    seen_in_progress = set(in_progress)
+
+    if query.base_plan_ids:
+        principal = await require_account(request)
+        saved_plans = await auth_call(plans.list_plans, principal)
+        requested_ids = {str(pid).strip() for pid in query.base_plan_ids if str(pid).strip()}
+        matched_needs_review = False
+        for plan in saved_plans:
+            if (
+                str(plan.get("id")) in requested_ids
+                and plan.get("program_id") == catalog.program.program_id
+            ):
+                for code in plan.get("course_codes") or []:
+                    norm = str(code or "").strip().upper()
+                    if norm and norm not in seen_in_progress:
+                        seen_in_progress.add(norm)
+                        in_progress.append(norm)
+                if plan.get("needs_review"):
+                    matched_needs_review = True
+        if matched_needs_review:
+            extra_warnings.append(
+                "One or more selected base semester plans need review because academic data changed."
+                if query.language == "en"
+                else "Một số kế hoạch học kỳ dùng làm môn đang học đã được đánh dấu cần rà soát do dữ liệu học vụ thay đổi."
+            )
+
+    improvement: list[str] = []
+    if query.include_improvements or query.improvement_course_codes:
+        attempts = _gpa_attempts_from_snapshot(saved.get("snapshot"), catalog)
+        ledger = build_ledger(attempts)
+        catalog_codes = {course.code.upper(): course.code for course in catalog.courses}
+        improvable: list[str] = []
+        seen_improvable: set[str] = set()
+        for attempt in ledger.improvable_attempts:
+            code_upper = attempt.code.upper()
+            if (
+                attempt.letter in {"D", "D+"}
+                and code_upper in catalog_codes
+                and code_upper not in seen_improvable
+            ):
+                seen_improvable.add(code_upper)
+                improvable.append(catalog_codes[code_upper])
+        if query.improvement_course_codes:
+            requested_imp = set(_dedupe_codes(query.improvement_course_codes))
+            improvement = [code for code in improvable if code.upper() in requested_imp]
+        else:
+            improvement = improvable
+
+    effective_form_input = query.form_input
+    effective_goal = query.goal
+    if query.use_shared_intent:
+        if value is None:
+            value = await session(request)
+        shared = study_intent_state.read_shared(value, context["revision"])
+        if shared is not None:
+            shared_state = shared["state"]
+            shared_values = shared_state.values or {}
+            question_fields = {
+                q.split(":", 1)[0].strip()
+                for q in (shared_state.questions or [])
+                if ":" in q
+            }
+            base_values = (
+                effective_form_input.values.model_dump()
+                if effective_form_input is not None
+                else FormValues().model_dump()
+            )
+            explicit_fields = (
+                list(effective_form_input.explicit_fields)
+                if effective_form_input is not None
+                else []
+            )
+            explicit_set = set(explicit_fields)
+            merged_values = dict(base_values)
+            shared_target_applied = False
+            for field in FormValues.model_fields:
+                if field in explicit_set or field in question_fields:
+                    continue
+                candidate = shared_values.get(field)
+                if candidate is None or candidate == []:
+                    continue
+                if field == "interest_topics":
+                    if isinstance(candidate, list):
+                        combined = [
+                            item
+                            for item in [*(merged_values.get("interest_topics") or []), *candidate]
+                            if isinstance(item, str) and item.strip()
+                        ]
+                        merged_values["interest_topics"] = list(dict.fromkeys(combined))[:20]
+                    continue
+                if field == "target_credits" and "workload" in explicit_set:
+                    explicit_workload = merged_values.get("workload")
+                    if explicit_workload in WORKLOAD_RANGES and isinstance(candidate, int):
+                        low, high = WORKLOAD_RANGES[explicit_workload]
+                        if not (low <= candidate <= high):
+                            continue
+                if field == "workload" and "target_credits" in explicit_set:
+                    explicit_credits = merged_values.get("target_credits")
+                    if candidate in WORKLOAD_RANGES and isinstance(explicit_credits, int):
+                        low, high = WORKLOAD_RANGES[candidate]
+                        if not (low <= explicit_credits <= high):
+                            continue
+                merged_values[field] = candidate
+                if field == "target_credits":
+                    shared_target_applied = True
+            if (
+                shared_target_applied
+                and "workload" not in explicit_set
+                and merged_values.get("workload") in WORKLOAD_RANGES
+                and isinstance(merged_values.get("target_credits"), int)
+            ):
+                low, high = WORKLOAD_RANGES[merged_values["workload"]]
+                if not (low <= merged_values["target_credits"] <= high):
+                    merged_values["workload"] = None
+            try:
+                validated = FormValues.model_validate(merged_values)
+                effective_form_input = FormInput(
+                    values=validated,
+                    explicit_fields=explicit_fields,
+                )
+            except ValidationError:
+                pass
+            if not effective_goal.strip():
+                career_paths = shared_values.get("career_paths")
+                if isinstance(career_paths, list):
+                    labels = [
+                        item.strip().replace("_", " ")
+                        for item in career_paths
+                        if isinstance(item, str) and item.strip()
+                    ]
+                    if labels:
+                        effective_goal = ", ".join(dict.fromkeys(labels))[:500]
+
+    return {
+        "in_progress": in_progress,
+        "improvement": improvement,
+        "goal": effective_goal,
+        "form_input": effective_form_input,
+        "extra_warnings": extra_warnings,
+    }
+
+
+def _build_recommendation_request(
+    query: AcademicOperation,
+    catalog: Any,
+    passed: set[str],
+    failed_codes: list[str],
+    enhancements: dict[str, Any],
+) -> RecommendationRequest:
+    return RecommendationRequest(
+        **query.model_dump(include={
+            "max_credits", "credit_tolerance", "target_remaining_terms",
+            "limit", "selected_track_id", "selected_graduation_path_id",
+            "preference", "ranking_weights", "include_narrative",
+            "thesis_min_gpa4", "allow_co_enrollment",
+            "include_improvements", "language",
+        }),
+        goal=enhancements["goal"],
+        form_input=enhancements["form_input"],
+        program_id=catalog.program.program_id,
+        passed_course_codes=sorted(passed),
+        failed_course_codes=failed_codes,
+        in_progress_course_codes=enhancements["in_progress"],
+        improvement_course_codes=enhancements["improvement"],
+        pinned_course_codes=_dedupe_codes(query.pinned_course_codes),
+        excluded_course_codes=_dedupe_codes(query.excluded_course_codes),
+    )
+
+
 @router.post("/me/recommendations")
 @measured_consultation('recommendation')
 async def recommendations(request: Request):
     query, catalog, context, passed, saved = await _operation_with_saved(request)
+    value = await session(request) if query.use_shared_intent else None
+    enhancements = await _resolve_student_enhancements(
+        request, query, catalog, context, passed, saved, value
+    )
     failed_codes = sorted(
         outcome["code"] for outcome in context.get("outcomes", [])
         if outcome.get("state") == "not_completed"
     )
     cumulative_gpa4 = _extract_official_gpa4(saved.get("snapshot"))
-    internal = RecommendationRequest(**query.model_dump(include={
-        "goal", "max_credits", "credit_tolerance", "target_remaining_terms",
-        "limit", "selected_track_id", "selected_graduation_path_id",
-        "preference", "ranking_weights", "form_input", "include_narrative",
-        "thesis_min_gpa4"}),
-        program_id=catalog.program.program_id,
-        passed_course_codes=sorted(passed), failed_course_codes=failed_codes)
+    internal = _build_recommendation_request(
+        query, catalog, passed, failed_codes, enhancements
+    )
     extractor, _ = configured_adapters(catalog)
     result = await asyncio.to_thread(
         recommend,
@@ -738,7 +990,134 @@ async def recommendations(request: Request):
         [(item.code, item.score) for item in result.recommendations],
         [item.fit_reason for item in result.recommendations],
     )
-    return {**result.model_dump(mode="json"), "context_revision": context["revision"]}
+    payload = result.model_dump(mode="json")
+    if enhancements["extra_warnings"]:
+        payload["warnings"] = list(dict.fromkeys([*enhancements["extra_warnings"], *payload["warnings"]]))
+    return {**payload, "context_revision": context["revision"]}
+
+
+@router.post("/me/recommendations/variants")
+@measured_consultation('recommendation')
+async def recommendations_variants(request: Request):
+    query, catalog, context, passed, saved = await _operation_with_saved(
+        request, model_cls=VariantsOperation
+    )
+    value = await session(request) if query.use_shared_intent else None
+    enhancements = await _resolve_student_enhancements(
+        request, query, catalog, context, passed, saved, value
+    )
+    failed_codes = sorted(
+        outcome["code"] for outcome in context.get("outcomes", [])
+        if outcome.get("state") == "not_completed"
+    )
+    cumulative_gpa4 = _extract_official_gpa4(saved.get("snapshot"))
+    internal = _build_recommendation_request(
+        query, catalog, passed, failed_codes, enhancements
+    )
+    variant_weights = (
+        dict(query.variants)
+        if query.variants is not None
+        else {name: weights.model_copy() for name, weights in _DEFAULT_VARIANT_WEIGHTS.items()}
+    )
+    extractor, _ = configured_adapters(catalog)
+    variants_fn = recommend_variants or getattr(recommendation_service, "recommend_variants", None)
+    if variants_fn is None:
+        raise HTTPException(503, "recommendation_variants_unavailable")
+    try:
+        results = await asyncio.to_thread(
+            variants_fn,
+            catalog,
+            internal,
+            variant_weights,
+            primary_variant=query.primary_variant,
+            preference_extractor=extractor,
+            plan_explainer=None,
+            cumulative_gpa4=cumulative_gpa4,
+        )
+    except ValueError:
+        raise HTTPException(422, "invalid_academic_request") from None
+    await ensure_current(request, query, context)
+    principal = await require_account(request)
+    await record_activity_safely(principal['account_id'], 'recommendation')
+    primary_result = results.get(query.primary_variant) or next(iter(results.values()), None)
+    if primary_result is not None:
+        metrics_recorder.record_recommendation(
+            [(item.code, item.score) for item in primary_result.recommendations],
+            [item.fit_reason for item in primary_result.recommendations],
+        )
+    variants_payload: dict[str, Any] = {}
+    for name, variant_result in results.items():
+        item_payload = variant_result.model_dump(mode="json")
+        if enhancements["extra_warnings"]:
+            item_payload["warnings"] = list(dict.fromkeys([*enhancements["extra_warnings"], *item_payload["warnings"]]))
+        variants_payload[name] = item_payload
+    return {"context_revision": context["revision"], "variants": variants_payload}
+
+
+@router.post("/me/recommendations/explain")
+async def recommendations_explain(request: Request):
+    query, catalog, context, passed, saved = await _operation_with_saved(
+        request, model_cls=ExplainOperation
+    )
+    selected_codes = _dedupe_codes(query.course_codes)
+    if not selected_codes:
+        raise HTTPException(422, "invalid_academic_request")
+    value = await session(request) if query.use_shared_intent else None
+    enhancements = await _resolve_student_enhancements(
+        request, query, catalog, context, passed, saved, value
+    )
+    failed_codes = sorted(
+        outcome["code"] for outcome in context.get("outcomes", [])
+        if outcome.get("state") == "not_completed"
+    )
+    cumulative_gpa4 = _extract_official_gpa4(saved.get("snapshot"))
+    internal = _build_recommendation_request(
+        query, catalog, passed, failed_codes, enhancements
+    )
+    extractor, _ = configured_adapters(catalog)
+    explain_fn = explain_selected_bundle or getattr(
+        recommendation_service, "explain_selected_bundle", None
+    )
+    if explain_fn is None:
+        raise HTTPException(503, "recommendation_explain_unavailable")
+    try:
+        explanation = await asyncio.to_thread(
+            explain_fn,
+            catalog,
+            internal,
+            selected_codes,
+            preference_extractor=extractor,
+            plan_explainer=None,
+            cumulative_gpa4=cumulative_gpa4,
+        )
+    except ValueError:
+        raise HTTPException(422, "invalid_academic_request") from None
+    await ensure_current(request, query, context)
+    return {
+        "context_revision": context["revision"],
+        "plan_explanation": explanation.model_dump(mode="json"),
+    }
+
+
+@router.get("/me/study-intent")
+async def get_study_intent(request: Request):
+    value = await session(request)
+    query = parse_query(request)
+    saved = await safe_call(store.profile, value.owner)
+    _, context = await resolve_context(request, query, saved, source_session=value)
+    if context["status"] != "ready":
+        return {"context_revision": context["revision"], "shared_intent": None}
+    ready(context, None)
+    shared = study_intent_state.read_shared(value, context["revision"])
+    if shared is None:
+        return {"context_revision": context["revision"], "shared_intent": None}
+    return {
+        "context_revision": context["revision"],
+        "shared_intent": {
+            "version": shared["version"],
+            "state": shared["state"].model_dump(mode="json"),
+        },
+    }
 
 
 @router.post("/me/recommendations/what-if")

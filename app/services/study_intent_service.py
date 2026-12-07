@@ -11,6 +11,16 @@ from app.schemas.study_intent import FormInput, IntentDiagnostics, StudyIntentSt
 
 LIMITS = {"target_credits": 30, "target_course_count": 20}
 WORKLOAD_RANGES = {"light": (14, 17), "moderate": (18, 20), "heavy": (21, 30)}
+_TOKEN_PUNCT = " \t\r\n.,;:!?\"'()[]{}"
+
+
+def _normalize_label_tokens(values: list[str] | None) -> list[str]:
+    cleaned: list[str] = []
+    for item in values or ():
+        token = str(item).strip(_TOKEN_PUNCT)
+        if token and token not in cleaned:
+            cleaned.append(token)
+    return cleaned
 # Folded text that does not, by itself, carry a study goal.
 _NOOP_PREFIX = re.compile(
     r"^\s*(?:chao|cam on|thanks|thank you|ok|oke|uh|u|vang|da|duoc|hello|hi|hey|help|giup)\b")
@@ -90,6 +100,7 @@ def resolve_study_intent(message: str, catalog: Catalog, *, form_input: FormInpu
                 if value is None or value == []:
                     continue
                 if field in {"interest_topics", "career_paths"}:
+                    value = _normalize_label_tokens(value)
                     allowed = preference_vocabulary(catalog)["topics" if field == "interest_topics" else "career_paths"]
                     if not set(value) <= set(allowed):
                         raise ValueError("Unknown label")
@@ -172,13 +183,14 @@ def resolve_study_intent(message: str, catalog: Catalog, *, form_input: FormInpu
                 state.field_sources[field] = "form_default"
     vocab = preference_vocabulary(catalog)
     for field, key in (("interest_topics", "topics"), ("career_paths", "career_paths")):
-        unknown = set(state.values.get(field, []) or []) - set(vocab[key])
+        normalized_vals = _normalize_label_tokens(state.values.get(field, []) or [])
+        unknown = set(normalized_vals) - set(vocab[key])
         if unknown and state.field_sources.get(field) == "explicit_form":
             diagnostics.questions.append(f"{field}: lựa chọn có nhãn chưa được hỗ trợ; hãy chọn lại hoặc mô tả bằng câu nhập.")
         elif unknown:
             diagnostics.warnings.append(f"{field}: đã bỏ nhãn không thuộc từ điển hiện tại.")
-        state.values[field] = list(dict.fromkeys(v for v in state.values.get(field, []) if v in vocab[key]))[:20]
-    folded_message = fold(message).strip()
+        state.values[field] = list(dict.fromkeys(v for v in normalized_vals if v in vocab[key]))[:20]
+    folded_message = fold(message).strip(_TOKEN_PUNCT)
     if (not applied_any and not state.values.get("interest_topics")
             and not state.values.get("career_paths") and folded_message
             and not _NOOP_PREFIX.match(folded_message)
