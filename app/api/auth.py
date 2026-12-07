@@ -48,8 +48,10 @@ async def throttle(request, action, normalized='', limit=10, window=900):
 
 def set_session(response, raw):
     config = settings()
-    response.set_cookie(COOKIE, raw, httponly=True, secure=config.base_url.startswith('https:'),
-                        samesite='lax', max_age=config.absolute_seconds, path='/')
+    samesite = getattr(config, 'cookie_samesite', 'lax')
+    secure = config.base_url.startswith('https:') or samesite == 'none'
+    response.set_cookie(COOKIE, raw, httponly=True, secure=secure,
+                        samesite=samesite, max_age=config.absolute_seconds, path='/')
     response.delete_cookie('study_portal_session')
 
 
@@ -116,9 +118,12 @@ async def logout(request: Request):
     await asyncio.gather(*(job['task'] for job in runtime.jobs.values()
                            if job['state'] == 'saving' and job['session'].app_session_id in session_ids),
                          return_exceptions=True)
+    config = settings()
+    samesite = getattr(config, 'cookie_samesite', 'lax')
+    secure = config.base_url.startswith('https:') or samesite == 'none'
     response = JSONResponse({'logged_out': True})
-    response.delete_cookie(COOKIE)
-    response.delete_cookie('study_portal_session')
+    response.delete_cookie(COOKIE, path='/', samesite=samesite, secure=secure)
+    response.delete_cookie('study_portal_session', path='/')
     return response
 
 
