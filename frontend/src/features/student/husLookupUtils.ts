@@ -132,7 +132,7 @@ export function displayReply(text: string, citations?: HUSCitation[]): string {
   return cleaned || text;
 }
 
-export function citationURL(cit: HUSCitation | null | undefined): string | null {
+export function citationURL(cit: HUSCitation | null | undefined, baseUrl?: string): string | null {
   if (!cit || isAICitation(cit) || typeof cit.open_url !== 'string') return null;
   const raw = cit.open_url;
   if (!raw || /\s|[\u0000-\u001f\u007f]/u.test(raw)) return null;
@@ -162,8 +162,12 @@ export function citationURL(cit: HUSCitation | null | undefined): string | null 
     if (match[2] && match[3] && match[2] !== match[3]) return null;
     if (cit.pdf_page != null && String(cit.pdf_page) !== (match[2] || match[3])) return null;
 
-    const resolved = apiUrl(raw);
-    const parsed = new URL(resolved);
+    const resolved = apiUrl(raw, baseUrl);
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'http://127.0.0.1';
+    const parsed = new URL(resolved, origin);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
     return resolved;
   } catch {
@@ -176,7 +180,7 @@ export function citationSourcePageURL(cit: HUSCitation | null | undefined): stri
   const raw = cit.metadata?.source_page_url;
   if (typeof raw !== 'string' || !raw || /\s|[\u0000-\u001f\u007f]/u.test(raw)) return null;
   if (
-    !/^https:\/\//i.test(raw) ||
+    !/^https?:\/\//i.test(raw) ||
     /[?#]/.test(raw) ||
     raw.includes('@') ||
     raw.includes('..') ||
@@ -187,7 +191,7 @@ export function citationSourcePageURL(cit: HUSCitation | null | undefined): stri
 
   try {
     const url = new URL(raw);
-    if (url.protocol !== 'https:') return null;
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
     if (url.hostname !== OFFICIAL_PROGRAM_PAGE_HOST) return null;
     if (url.username || url.password || url.port) return null;
     if (!OFFICIAL_PROGRAM_PAGE_PATHS.has(url.pathname)) return null;
@@ -270,6 +274,20 @@ export function isFollowUpCourseQuery(text: string): boolean {
   return true;
 }
 
+function citationCourseCode(cit: HUSCitation | null | undefined): string | null {
+  if (!cit || cit.metadata?.citation_role === 'prerequisite_reference') return null;
+  const meta = cit.metadata as Record<string, unknown> | undefined;
+  const courseMeta = meta?.course_metadata as Record<string, unknown> | undefined;
+  const portable = (meta?.provenance as Record<string, unknown> | undefined)?.portable_record as
+    | Record<string, unknown>
+    | undefined;
+  return (
+    strictCourseCode(meta?.course_code) ??
+    strictCourseCode(courseMeta?.code) ??
+    strictCourseCode(portable?.course_code)
+  );
+}
+
 export function confirmedCourse(answer: {
   status?: string;
   dataset?: string | null;
@@ -285,9 +303,7 @@ export function confirmedCourse(answer: {
     facts.course_values && typeof facts.course_values === 'object'
       ? Object.keys(facts.course_values as Record<string, unknown>)
       : [];
-  const citedCodes = (answer.citations ?? [])
-    .filter((item) => item?.metadata?.citation_role !== 'prerequisite_reference')
-    .map((item) => item?.metadata?.course_code);
+  const citedCodes = (answer.citations ?? []).map(citationCourseCode);
 
   const codes = new Set(
     [facts.course_code, ...usedCodes, ...courseValues, ...citedCodes]
@@ -309,10 +325,7 @@ export function lastResolvedCourseFromMessages(
       return null;
     }
     const citedCodes = new Set(
-      citations
-        .filter((item) => item?.metadata?.citation_role !== 'prerequisite_reference')
-        .map((item) => strictCourseCode(item?.metadata?.course_code))
-        .filter((code): code is string => Boolean(code)),
+      citations.map(citationCourseCode).filter((code): code is string => Boolean(code)),
     );
     if (citedCodes.size === 1) return citedCodes.values().next().value ?? null;
     if (citedCodes.size > 1) return null;

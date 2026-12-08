@@ -77,6 +77,7 @@ describe('husLookupUtils', () => {
     expect(citationURL(validPdf)).toBe(
       `${API_BASE_URL}/hus/sources/${VALID_SHA}?page=12#page=12`,
     );
+    expect(citationURL(validPdf, '')).toBe(`/hus/sources/${VALID_SHA}?page=12#page=12`);
 
     expect(citationURL(makeCitation({ availability: 'missing' }))).toBeNull();
     expect(citationURL(makeCitation({ document_sha256: 'not-a-sha' }))).toBeNull();
@@ -111,12 +112,13 @@ describe('husLookupUtils', () => {
     expect(citationURL(aiCit)).toBeNull();
   });
 
-  it('citationSourcePageURL allows only allowlisted MIM faculty HTTPS paths and blocks others', () => {
+  it('citationSourcePageURL allows only allowlisted MIM faculty HTTP/HTTPS paths and blocks others', () => {
     const allowedPaths = [
       'https://mim.hus.vnu.edu.vn/vi/toanhoc',
       'https://mim.hus.vnu.edu.vn/vi/toantin',
       'https://mim.hus.vnu.edu.vn/vi/khmt-tt',
       'https://mim.hus.vnu.edu.vn/vi/khoa-hoc-du-lieu',
+      'http://mim.hus.vnu.edu.vn/vi/khmt-tt',
     ];
     for (const url of allowedPaths) {
       expect(
@@ -125,7 +127,7 @@ describe('husLookupUtils', () => {
     }
 
     const blockedUrls = [
-      'http://mim.hus.vnu.edu.vn/vi/khmt-tt',
+      'ftp://mim.hus.vnu.edu.vn/vi/khmt-tt',
       'https://mim.hus.vnu.edu.vn/vi/khmt-tt?ref=1',
       'https://mim.hus.vnu.edu.vn/vi/khmt-tt#top',
       'https://mim.hus.vnu.edu.vn:8443/vi/khmt-tt',
@@ -197,6 +199,23 @@ describe('husLookupUtils', () => {
       { role: 'assistant', reply: 'MAT3507 là Lập trình hướng đối tượng [1].', citations: [makeCitation()] },
     ];
     expect(lastResolvedCourseFromMessages(f2History)).toBe('MAT3507');
+
+    const courseRowHistory: HUSChatMessage[] = [
+      { role: 'user', reply: 'MAT3507 là môn gì?', citations: [] },
+      {
+        role: 'assistant',
+        reply: 'MAT3507 — Cơ sở dữ liệu. Tiên quyết: MAT2400.',
+        citations: [
+          makeCitation({
+            metadata: {
+              course_metadata: { code: 'MAT3507' },
+              provenance: { portable_record: { course_code: 'MAT3507' } },
+            },
+          }),
+        ],
+      },
+    ];
+    expect(lastResolvedCourseFromMessages(courseRowHistory)).toBe('MAT3507');
 
     const switchedToF1: HUSChatMessage[] = [
       ...f2History,
