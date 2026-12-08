@@ -87,3 +87,85 @@ def test_cookie_samesite_none_valid_with_https(monkeypatch: pytest.MonkeyPatch):
     cfg = auth_settings()
     assert cfg.cookie_samesite == "none"
     assert "https://app.sohoctap.example" in cfg.allowed_origins
+
+
+def test_hus_endpoints_enforce_cors_preflight_and_cross_origin_headers(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from langgraph.checkpoint.memory import MemorySaver
+
+    from app.hus import router as hus_router_mod
+    from app.hus.rag_loader import HUSRAGData
+    from app.services.hus_service import build_hus_runtime
+
+    monkeypatch.setenv("AUTH_ALLOWED_ORIGINS", "http://127.0.0.1:8000")
+    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", "http://127.0.0.1:5173")
+    auth_settings.cache_clear()
+
+    runtime = build_hus_runtime(
+        data=HUSRAGData.load_current(),
+        chat_model=None,
+        checkpointer=MemorySaver(),
+    )
+    mock_auth = MagicMock()
+    mock_auth.require_account = AsyncMock(return_value={"account_id": "cors-stu", "role": "student"})
+
+    with (
+        patch.object(hus_router_mod, "get_hus_runtime", lambda: runtime),
+        patch.dict("sys.modules", {"app.auth.dependencies": mock_auth}),
+    ):
+        client = TestClient(app, base_url="http://127.0.0.1:8000")
+
+        preflight = client.options(
+            "/hus/chat",
+            headers={
+                "Origin": "http://127.0.0.1:5173",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "Content-Type, X-CSRF-Token",
+            },
+        )
+        assert preflight.status_code == 204
+        assert preflight.headers["access-control-allow-origin"] == "http://127.0.0.1:5173"
+        assert preflight.headers["access-control-allow-credentials"] == "true"
+
+        blocked = client.post(
+            "/hus/chat",
+            headers={"Origin": "https://evil.example"},
+            json={"question": "Xin chào", "major": "computer_science"},
+        )
+        assert blocked.status_code == 403
+        assert blocked.json() == {"detail": "origin_rejected"}
+
+        chat_resp = client.post(
+            "/hus/chat",
+            headers={"Origin": "http://127.0.0.1:5173"},
+            json={
+                "question": "MAT3507 có bao nhiêu tín chỉ?",
+                "major": "computer_science",
+                "version": "QD3568-2023",
+            },
+        )
+        assert chat_resp.status_code == 200
+        assert chat_resp.headers["access-control-allow-origin"] == "http://127.0.0.1:5173"
+        assert chat_resp.headers["access-control-allow-credentials"] == "true"
+        assert chat_resp.json()["hus_answer"]["facts"]["value"] == 4
+
+        hist_resp = client.get(
+            "/hus/chat/history",
+            params={"major": "computer_science"},
+            headers={"Origin": "http://127.0.0.1:5173"},
+        )
+        assert hist_resp.status_code == 200
+        assert hist_resp.headers["access-control-allow-origin"] == "http://127.0.0.1:5173"
+        assert len(hist_resp.json()["messages"]) == 2
+
+        del_resp = client.delete(
+            "/hus/chat/history",
+            params={"major": "computer_science"},
+            headers={"Origin": "http://127.0.0.1:5173"},
+        )
+        assert del_resp.status_code == 200
+        assert del_resp.headers["access-control-allow-origin"] == "http://127.0.0.1:5173"
+        assert del_resp.json() == {"status": "cleared"}
