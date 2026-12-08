@@ -351,11 +351,6 @@ export interface HUSConfigResponse {
   majors: Array<{ id: HUSMajor; label: string; version: string }>;
   release_id?: string;
   release_sha256?: string;
-  llm_rewrite_available: boolean;
-  llm_rewrite_provider?: string | null;
-  answer_policy?: string;
-  llm_auto?: boolean;
-  llm_quota_exhausted?: boolean;
 }
 
 export interface HUSQuestionCatalogItem {
@@ -363,6 +358,7 @@ export interface HUSQuestionCatalogItem {
   question: string;
   scope_label?: string;
   course_label?: string;
+  requires_ai?: boolean;
   request?: Record<string, unknown>;
 }
 
@@ -374,6 +370,10 @@ export interface HUSQuestionCatalogGroup {
 }
 
 export interface HUSQuestionCatalogResponse {
+  major?: HUSMajor;
+  version?: string;
+  release_id?: string;
+  release_sha256?: string;
   groups: HUSQuestionCatalogGroup[];
 }
 
@@ -401,33 +401,16 @@ export interface HUSCitation {
   media_type?: string | null;
 }
 
-export interface HUSSourceChoice {
-  source_id: string;
-  version: string;
-  program_variant?: string | null;
-  label: string;
-  review_status: string;
-}
-
-export interface HUSConversationTurnContext {
-  major: HUSMajor;
-  version: string;
-  release_id: string;
-  dataset?: HUSDataset | null;
-  course_code?: string | null;
-  evidence_ids?: string[];
-}
-
-export interface HUSConversationTurn {
+export interface HUSQuestionPayload {
   question: string;
-  reply: string;
-  context: HUSConversationTurnContext;
-}
-
-export interface HUSCourseContext {
   major: HUSMajor;
-  version: string;
-  course_code: string;
+  dataset?: 'auto' | 'f1' | 'f2' | 'f3';
+  version?: string;
+  course_code?: string;
+  field?: string;
+  group_key?: string;
+  program_variant?: string;
+  allow_generated_reference?: boolean;
 }
 
 export interface HUSAnswer {
@@ -443,61 +426,27 @@ export interface HUSAnswer {
   release_sha256?: string | null;
   generated_reference_allowed?: boolean;
   diagnostic?: Record<string, unknown> | null;
-  source_choices?: HUSSourceChoice[];
 }
 
 export interface HUSChatReply {
-  mode?: 'basic_chat' | 'hus_rag';
+  mode: 'basic_chat' | 'hus_rag';
   reply: string;
   hus_answer?: HUSAnswer | null;
-  generation?: {
-    mode?: string;
-    provider?: string | null;
-    model?: string | null;
-    fallback_reason?: string | null;
-    [key: string]: unknown;
-  } | null;
-  interpretation?: Record<string, unknown> | null;
-  status?: 'answered' | 'no_information' | 'needs_clarification';
-  dataset?: HUSDataset | null;
-  major?: HUSMajor;
-  version?: string | null;
-  citations?: HUSCitation[];
-  facts?: Record<string, unknown>;
-  warnings?: string[];
-  release_id?: string | null;
-  generation_mode?: string | null;
-  source_choices?: HUSSourceChoice[];
-  turn_context?: HUSConversationTurnContext | null;
+  generation_mode?: 'grounded_llm' | 'extractive' | null;
 }
 
-export interface HUSChatSessionSummary {
-  session_id: string;
-  major: HUSMajor;
-  title: string;
-  message_count: number;
-  created_at: string;
-  updated_at: string;
-  preview: string;
-}
-
-export interface HUSChatSessionMessage {
+export interface HUSChatMessage {
   role: 'user' | 'assistant';
-  text: string;
+  reply: string;
   citations: HUSCitation[];
   generation_mode?: string | null;
   timestamp?: string | null;
-  context?: HUSConversationTurnContext | null;
 }
 
-export interface HUSChatSessionDetail {
-  account_id: string;
-  session_id: string;
+export interface HUSChatHistoryResponse {
+  account_id?: string | null;
   major: HUSMajor;
-  title: string;
-  created_at: string;
-  updated_at: string;
-  messages: HUSChatSessionMessage[];
+  messages: HUSChatMessage[];
 }
 
 export interface AnnouncementItem {

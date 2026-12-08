@@ -3,20 +3,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE_URL } from '../api/client';
 import { husApi } from '../api/hus';
 import type {
+  HUSChatHistoryResponse,
+  HUSChatMessage,
   HUSChatReply,
-  HUSChatSessionMessage,
   HUSCitation,
   HUSConfigResponse,
 } from '../api/types';
 import { I18nProvider } from '../contexts/I18nContext';
 import { HusLookupTab } from '../features/student/HusLookupTab';
 import {
-  buildRecentTurns,
-  buildTurnContextFromResponse,
   citationSourcePageURL,
   citationURL,
+  confirmedCourse,
   displayReply,
   groupCitations,
+  isFollowUpCourseQuery,
+  lastResolvedCourseFromMessages,
   normalizeChatResponse,
 } from '../features/student/husLookupUtils';
 
@@ -76,11 +78,8 @@ describe('husLookupUtils', () => {
       `${API_BASE_URL}/hus/sources/${VALID_SHA}?page=12#page=12`,
     );
 
-    const unavailablePdf = makeCitation({ availability: 'missing' });
-    expect(citationURL(unavailablePdf)).toBeNull();
-
-    const badHashPdf = makeCitation({ document_sha256: 'not-a-sha' });
-    expect(citationURL(badHashPdf)).toBeNull();
+    expect(citationURL(makeCitation({ availability: 'missing' }))).toBeNull();
+    expect(citationURL(makeCitation({ document_sha256: 'not-a-sha' }))).toBeNull();
 
     const githubF2 = makeCitation({
       evidence_kind: 'web',
@@ -160,70 +159,19 @@ describe('husLookupUtils', () => {
     expect(grouped[0].citation_id).toBe('1, 2');
   });
 
-  it('buildRecentTurns caps at 2 turns, strips verified boilerplate, and excludes f3_* evidence_ids', () => {
-    const mkTurn = (idx: number): HUSChatSessionMessage[] => [
-      {
-        role: 'user',
-        text: `Câu hỏi ${idx}`,
-        citations: [],
-      },
-      {
-        role: 'assistant',
-        text: `Trả lời ${idx}\nTrạng thái xác minh: verified`,
-        citations: [],
-        context: {
-          major: 'computer_science',
-          version: '2022',
-          release_id: 'hus-data-v4',
-          dataset: 'f2',
-          course_code: 'MAT3507',
-          evidence_ids: [
-            `f3_${idx}`,
-            'f2_chunk_1',
-            'f2_chunk_2',
-            'f2_chunk_3',
-            'f2_chunk_4',
-            'f2_chunk_5',
-            'f2_chunk_6',
-            'f2_chunk_7',
-          ],
-        },
-      },
-    ];
-
-    const history: HUSChatSessionMessage[] = [...mkTurn(1), ...mkTurn(2), ...mkTurn(3)];
-    const recent = buildRecentTurns(history, 'computer_science', '2022', 'hus-data-v4');
-
-    expect(recent).toHaveLength(2);
-    expect(recent[0].question).toBe('Câu hỏi 2');
-    expect(recent[1].question).toBe('Câu hỏi 3');
-    expect(recent[1].reply).toBe('Trả lời 3');
-    expect(recent[1].context.evidence_ids).toEqual([
-      'f2_chunk_1',
-      'f2_chunk_2',
-      'f2_chunk_3',
-      'f2_chunk_4',
-      'f2_chunk_5',
-      'f2_chunk_6',
-    ]);
-  });
-
-  it('normalizeChatResponse and buildTurnContextFromResponse extract wrapped hus_answer safely', () => {
+  it('normalizeChatResponse and confirmedCourse extract LangGraph HUSChatReply safely', () => {
     const wrapped: HUSChatReply = {
       mode: 'hus_rag',
       reply: 'Dòng 1\nDòng 2',
-      generation: { mode: 'grounded_llm', used: true },
+      generation_mode: 'grounded_llm',
       hus_answer: {
         reply: 'Dòng 1\nDòng 2',
         status: 'answered',
         dataset: 'f2',
         major: 'computer_science',
-        version: '2022',
+        version: 'QD3568-2023',
         release_id: 'hus-data-v4',
-        citations: [
-          makeCitation({ metadata: { chunk_id: 'f3_9', course_code: 'MAT3507' } }),
-          makeCitation({ metadata: { chunk_id: 'f2_mat3507_main', course_code: 'MAT3507' } }),
-        ],
+        citations: [makeCitation()],
         facts: { course_code: 'MAT3507' },
         warnings: [],
       },
@@ -231,34 +179,49 @@ describe('husLookupUtils', () => {
 
     const norm = normalizeChatResponse(wrapped);
     expect(norm.generation_mode).toBe('grounded_llm');
-    expect(norm.citations).toHaveLength(2);
+    expect(norm.citations).toHaveLength(1);
+    expect(confirmedCourse(norm)).toBe('MAT3507');
+    expect(
+      confirmedCourse({
+        status: 'answered',
+        dataset: 'f1',
+        facts: { program_id: 'khmtt' },
+        citations: [makeCitation()],
+      }),
+    ).toBeNull();
+  });
 
-    const ctx = buildTurnContextFromResponse(wrapped, {
-      major: 'computer_science',
-      version: '2022',
-      release_id: 'hus-data-v4',
-    });
-    expect(ctx).toEqual({
-      major: 'computer_science',
-      version: '2022',
-      release_id: 'hus-data-v4',
-      dataset: 'f2',
-      course_code: 'MAT3507',
-      evidence_ids: ['f2_mat3507_main'],
-    });
+  it('lastResolvedCourseFromMessages restores single course and resets after F1 or multi-course turns', () => {
+    const f2History: HUSChatMessage[] = [
+      { role: 'user', reply: 'Giới thiệu MAT3507', citations: [] },
+      { role: 'assistant', reply: 'MAT3507 là Lập trình hướng đối tượng [1].', citations: [makeCitation()] },
+    ];
+    expect(lastResolvedCourseFromMessages(f2History)).toBe('MAT3507');
+
+    const switchedToF1: HUSChatMessage[] = [
+      ...f2History,
+      { role: 'user', reply: 'Giới thiệu ngành KHMT&TT', citations: [] },
+      {
+        role: 'assistant',
+        reply: 'Ngành KHMT&TT đào tạo về khoa học máy tính [1].',
+        citations: [makeCitation({ dataset: 'f1', metadata: { program_id: 'khmtt' } })],
+      },
+    ];
+    expect(lastResolvedCourseFromMessages(switchedToF1)).toBeNull();
+
+    expect(isFollowUpCourseQuery('Môn đó mấy tín chỉ?')).toBe(true);
+    expect(isFollowUpCourseQuery('MAT3507 mấy tín chỉ?')).toBe(false);
   });
 });
 
 describe('HusLookupTab component', () => {
   const mockConfig: HUSConfigResponse = {
     majors: [
-      { id: 'computer_science', label: 'Khoa học máy tính và thông tin', version: '2022' },
-      { id: 'data_science', label: 'Khoa học dữ liệu', version: '2022' },
+      { id: 'computer_science', label: 'Khoa học máy tính và thông tin', version: 'QD3568-2023' },
+      { id: 'data_science', label: 'Khoa học dữ liệu', version: 'QD3569-2023' },
     ],
     release_id: 'hus-data-v4',
-    llm_rewrite_available: true,
-    llm_rewrite_provider: 'Gemini',
-    answer_policy: 'grounded_rag',
+    release_sha256: 'b'.repeat(64),
   };
 
   beforeEach(() => {
@@ -269,95 +232,56 @@ describe('HusLookupTab component', () => {
     vi.restoreAllMocks();
   });
 
-  it('passes major to getSession/deleteSession, renders wrapped hus_answer with <br> and dual links, and sends recent_turns on follow-up', async () => {
+  it('loads single-thread history, sends strict LangGraph payload, renders <br> + dual links, and clears on + New Chat', async () => {
     vi.spyOn(husApi, 'getConfig').mockResolvedValue(mockConfig);
     vi.spyOn(husApi, 'getQuestions').mockResolvedValue({ groups: [] });
-    vi.spyOn(husApi, 'listSessions').mockResolvedValue({
+    vi.spyOn(husApi, 'getHistory').mockResolvedValue({
       account_id: 'acc-1',
       major: 'computer_science',
-      sessions: [
+      messages: [
+        { role: 'user', reply: 'Học phần MAT3507 tên là gì?', citations: [] },
         {
-          session_id: 'sess-existing',
-          major: 'computer_science',
-          title: 'Hỏi về MAT3507',
-          message_count: 2,
-          created_at: '2026-12-07T00:00:00Z',
-          updated_at: '2026-12-07T00:00:00Z',
-          preview: 'MAT3507',
+          role: 'assistant',
+          reply: 'MAT3507 là Lập trình hướng đối tượng [1].',
+          citations: [makeCitation()],
+          generation_mode: 'extractive',
         },
       ],
     });
-
-    const getSessionSpy = vi.spyOn(husApi, 'getSession').mockResolvedValue({
-      account_id: 'acc-1',
-      session_id: 'sess-existing',
-      major: 'computer_science',
-      title: 'Hỏi về MAT3507',
-      created_at: '2026-12-07T00:00:00Z',
-      updated_at: '2026-12-07T00:00:00Z',
-      messages: [],
-    });
-    const deleteSessionSpy = vi
-      .spyOn(husApi, 'deleteSession')
-      .mockResolvedValue({ deleted: true });
-    vi.spyOn(husApi, 'createSession').mockResolvedValue({
-      session: {
-        session_id: 'sess-new',
-        major: 'computer_science',
-        title: 'MAT3507 có mấy tín chỉ?',
-        message_count: 0,
-        created_at: '2026-12-07T00:00:00Z',
-        updated_at: '2026-12-07T00:00:00Z',
-        preview: '',
-      },
-    });
-    const appendSpy = vi.spyOn(husApi, 'appendSessionMessage').mockResolvedValue({
-      status: 'saved',
-      session_id: 'sess-new',
-      title: 'MAT3507 có mấy tín chỉ?',
-      count: 2,
-    });
+    const clearHistorySpy = vi
+      .spyOn(husApi, 'clearHistory')
+      .mockResolvedValue({ status: 'cleared' });
 
     const chatSpy = vi
       .spyOn(husApi, 'chat')
       .mockResolvedValueOnce({
         mode: 'hus_rag',
-        reply: [
-          'Học phần MAT3507 gồm 3 tín chỉ [1].',
-          'Không yêu cầu môn tiên quyết.',
-          'Trạng thái xác minh: verified',
-          'Nguồn [1]: QĐ 3568 CTĐT KHMT&TT',
-        ].join('\n'),
-        generation: { mode: 'grounded_llm', used: true },
+        generation_mode: 'extractive',
+        reply:
+          'Học phần MAT3507 gồm 3 tín chỉ [1].\nKhông yêu cầu môn tiên quyết.\nTrạng thái xác minh: verified',
         hus_answer: {
-          reply: [
-            'Học phần MAT3507 gồm 3 tín chỉ [1].',
-            'Không yêu cầu môn tiên quyết.',
-            'Trạng thái xác minh: verified',
-            'Nguồn [1]: QĐ 3568 CTĐT KHMT&TT',
-          ].join('\n'),
+          reply:
+            'Học phần MAT3507 gồm 3 tín chỉ [1].\nKhông yêu cầu môn tiên quyết.\nTrạng thái xác minh: verified',
           status: 'answered',
           dataset: 'f2',
           major: 'computer_science',
-          version: '2022',
+          version: 'QD3568-2023',
           release_id: 'hus-data-v4',
           citations: [makeCitation()],
-          facts: { course_code: 'MAT3507' },
+          facts: { course_code: 'MAT3507', field: 'credits' },
           warnings: [],
         },
       })
       .mockResolvedValueOnce({
         mode: 'hus_rag',
-        reply: 'Môn đó thuộc khối cơ sở ngành.',
+        generation_mode: 'extractive',
+        reply: 'Hãy nêu rõ mã hoặc tên học phần cần hỏi.',
         hus_answer: {
-          reply: 'Môn đó thuộc khối cơ sở ngành.',
-          status: 'answered',
-          dataset: 'f2',
+          reply: 'Hãy nêu rõ mã hoặc tên học phần cần hỏi.',
+          status: 'needs_clarification',
           major: 'computer_science',
-          version: '2022',
-          release_id: 'hus-data-v4',
           citations: [],
-          facts: { course_code: 'MAT3507' },
+          facts: {},
           warnings: [],
         },
       });
@@ -368,117 +292,108 @@ describe('HusLookupTab component', () => {
       </I18nProvider>,
     );
 
-    // Wait for existing session to appear and verify getSession/deleteSession pass major
-    const existingBtn = await screen.findByRole('button', { name: 'Hỏi về MAT3507' });
-    fireEvent.click(existingBtn);
-    await waitFor(() => {
-      expect(getSessionSpy).toHaveBeenCalledWith('sess-existing', 'computer_science');
-    });
+    // Restored history from GET /hus/chat/history is displayed
+    expect(await screen.findByText(/MAT3507 là Lập trình hướng đối tượng/)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
 
-    const deleteBtn = screen.getByRole('button', { name: 'Delete session' });
-    fireEvent.click(deleteBtn);
-    await waitFor(() => {
-      expect(deleteSessionSpy).toHaveBeenCalledWith('sess-existing', 'computer_science');
-    });
-
-    // Turn 1: send a question
+    // Follow-up immediately after page load uses restored MAT3507 without legacy extra fields
     const textarea = screen.getByRole('textbox');
-    fireEvent.change(textarea, { target: { value: 'MAT3507 có mấy tín chỉ?' } });
+    fireEvent.change(textarea, { target: { value: 'Môn đó mấy tín chỉ?' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
 
-    // Verify wrapped hus_answer rendered with <br> soft break, boilerplate stripped, and dual links
     await waitFor(() => {
       expect(screen.getByText(/Học phần MAT3507 gồm 3 tín chỉ/)).toBeInTheDocument();
     });
 
+    const firstPayload = chatSpy.mock.calls[0][0];
+    expect(firstPayload).toMatchObject({
+      question: 'Môn đó mấy tín chỉ?',
+      major: 'computer_science',
+      dataset: 'auto',
+      version: 'QD3568-2023',
+      course_code: 'MAT3507',
+      allow_generated_reference: true,
+    });
+    expect(firstPayload).not.toHaveProperty('allow_llm_rewrite');
+    expect(firstPayload).not.toHaveProperty('recent_turns');
+    expect(firstPayload).not.toHaveProperty('course_context');
+    expect(firstPayload).not.toHaveProperty('source_id');
+
+    // Verify <br> soft break, boilerplate stripped, and dual PDF + Faculty links
     const para = screen.getByText(/Học phần MAT3507 gồm 3 tín chỉ/).closest('p');
-    expect(para).not.toBeNull();
     expect(para?.querySelector('br')).not.toBeNull();
     expect(para?.textContent).toContain('Không yêu cầu môn tiên quyết.');
     expect(screen.queryByText(/Trạng thái xác minh: verified/)).not.toBeInTheDocument();
 
-    const pdfLink = screen.getByRole('link', { name: /Mở nguồn/i });
-    expect(pdfLink).toHaveAttribute(
-      'href',
-      `${API_BASE_URL}/hus/sources/${VALID_SHA}?page=12#page=12`,
-    );
-    const facultyLink = screen.getByRole('link', {
+    const pdfLinks = screen.getAllByRole('link', { name: /Mở nguồn/i });
+    expect(pdfLinks).toHaveLength(2);
+    for (const pdfLink of pdfLinks) {
+      expect(pdfLink).toHaveAttribute(
+        'href',
+        `${API_BASE_URL}/hus/sources/${VALID_SHA}?page=12#page=12`,
+      );
+    }
+    const facultyLinks = screen.getAllByRole('link', {
       name: /Trang chương trình trên website Khoa/i,
     });
-    expect(facultyLink).toHaveAttribute('href', 'https://mim.hus.vnu.edu.vn/vi/khmt-tt');
+    expect(facultyLinks).toHaveLength(2);
+    for (const facultyLink of facultyLinks) {
+      expect(facultyLink).toHaveAttribute('href', 'https://mim.hus.vnu.edu.vn/vi/khmt-tt');
+    }
 
-    // Verify assistant context saved via appendSessionMessage
+    // Click + Đoạn chat mới -> DELETE /hus/chat/history?major=computer_science and resets course context
+    fireEvent.click(screen.getByRole('button', { name: /\+ Đoạn chat mới/i }));
     await waitFor(() => {
-      expect(appendSpy).toHaveBeenCalledWith(
-        'sess-new',
-        expect.objectContaining({
-          role: 'assistant',
-          major: 'computer_science',
-          context: expect.objectContaining({
-            major: 'computer_science',
-            version: '2022',
-            release_id: 'hus-data-v4',
-            course_code: 'MAT3507',
-            evidence_ids: ['f2_cs_mat3507'],
-          }),
-        }),
-      );
+      expect(clearHistorySpy).toHaveBeenCalledWith('computer_science');
     });
+    expect(screen.queryByText(/Học phần MAT3507 gồm 3 tín chỉ/)).not.toBeInTheDocument();
 
-    // Turn 2: send follow-up question and verify recent_turns + course_context
-    fireEvent.change(textarea, { target: { value: 'Môn đó thuộc khối nào?' } });
+    // Next pronoun question after clearing must NOT carry over MAT3507
+    fireEvent.change(textarea, { target: { value: 'Môn đó mấy tín chỉ?' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-
     await waitFor(() => {
       expect(chatSpy).toHaveBeenCalledTimes(2);
     });
-
-    const secondCallPayload = chatSpy.mock.calls[1][0];
-    expect(secondCallPayload.course_context).toEqual({
-      major: 'computer_science',
-      version: '2022',
-      course_code: 'MAT3507',
-    });
-    expect(secondCallPayload.recent_turns).toHaveLength(1);
-    expect(secondCallPayload.recent_turns?.[0]).toMatchObject({
-      question: 'MAT3507 có mấy tín chỉ?',
-      reply: 'Học phần MAT3507 gồm 3 tín chỉ [1].\nKhông yêu cầu môn tiên quyết.',
-      context: {
-        major: 'computer_science',
-        version: '2022',
-        release_id: 'hus-data-v4',
-        course_code: 'MAT3507',
-        evidence_ids: ['f2_cs_mat3507'],
-      },
-    });
+    expect(chatSpy.mock.calls[1][0].course_code).toBeUndefined();
   });
 
-  it('ignores stale getSession responses after handleNewChat and disables context switches while sending', async () => {
+  it('switches majors cleanly, ignores stale history responses, and isolates course context', async () => {
     vi.spyOn(husApi, 'getConfig').mockResolvedValue(mockConfig);
     vi.spyOn(husApi, 'getQuestions').mockResolvedValue({ groups: [] });
-    vi.spyOn(husApi, 'listSessions').mockResolvedValue({
-      account_id: 'acc-1',
-      major: 'computer_science',
-      sessions: [
-        {
-          session_id: 'sess-slow',
-          major: 'computer_science',
-          title: 'Phiên chậm',
-          message_count: 1,
-          created_at: '2026-12-07T00:00:00Z',
-          updated_at: '2026-12-07T00:00:00Z',
-          preview: 'MAT3507',
-        },
-      ],
-    });
+    const clearSpy = vi.spyOn(husApi, 'clearHistory').mockResolvedValue({ status: 'cleared' });
 
-    let resolveSlowSession!: (val: Awaited<ReturnType<typeof husApi.getSession>>) => void;
-    vi.spyOn(husApi, 'getSession').mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveSlowSession = resolve;
-        }),
-    );
+    let resolveSlowCsHistory!: (val: HUSChatHistoryResponse) => void;
+    vi.spyOn(husApi, 'getHistory').mockImplementation((major) => {
+      if (major === 'computer_science') {
+        return new Promise((resolve) => {
+          resolveSlowCsHistory = resolve;
+        });
+      }
+      return Promise.resolve({
+        account_id: 'acc-1',
+        major: 'data_science',
+        messages: [
+          {
+            role: 'assistant',
+            reply: 'Ngành Khoa học dữ liệu có 138 tín chỉ.',
+            citations: [],
+          },
+        ],
+      });
+    });
+    const chatSpy = vi.spyOn(husApi, 'chat').mockResolvedValue({
+      mode: 'hus_rag',
+      generation_mode: 'extractive',
+      reply: 'Hãy nêu rõ tên hoặc mã học phần cần hỏi.',
+      hus_answer: {
+        reply: 'Hãy nêu rõ tên hoặc mã học phần cần hỏi.',
+        status: 'needs_clarification',
+        major: 'data_science',
+        citations: [],
+        facts: {},
+        warnings: [],
+      },
+    });
 
     render(
       <I18nProvider>
@@ -486,28 +401,36 @@ describe('HusLookupTab component', () => {
       </I18nProvider>,
     );
 
-    const slowBtn = await screen.findByRole('button', { name: 'Phiên chậm' });
-    fireEvent.click(slowBtn);
-    fireEvent.click(screen.getByRole('button', { name: /\+ Đoạn chat mới/i }));
+    const majorSelect = await screen.findByLabelText('Chọn ngành học');
+    fireEvent.change(majorSelect, { target: { value: 'data_science' } });
 
-    resolveSlowSession({
+    expect(await screen.findByText(/Ngành Khoa học dữ liệu có 138 tín chỉ/)).toBeInTheDocument();
+    expect(clearSpy).not.toHaveBeenCalled();
+
+    // Late computer_science response must not overwrite data_science state
+    resolveSlowCsHistory({
       account_id: 'acc-1',
-      session_id: 'sess-slow',
       major: 'computer_science',
-      title: 'Phiên chậm',
-      created_at: '2026-12-07T00:00:00Z',
-      updated_at: '2026-12-07T00:00:00Z',
       messages: [
         {
           role: 'assistant',
-          text: 'Nội dung cũ không được ghi đè',
-          citations: [],
+          reply: 'Nội dung cũ của KHMT&TT không được ghi đè',
+          citations: [makeCitation()],
         },
       ],
     });
 
     await waitFor(() => {
-      expect(screen.queryByText('Nội dung cũ không được ghi đè')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Nội dung cũ của KHMT&TT/)).not.toBeInTheDocument();
     });
+
+    // Follow-up in data_science must not bleed MAT3507 from computer_science
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Môn đó mấy tín chỉ?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => {
+      expect(chatSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(chatSpy.mock.calls[0][0].major).toBe('data_science');
+    expect(chatSpy.mock.calls[0][0].course_code).toBeUndefined();
   });
 });

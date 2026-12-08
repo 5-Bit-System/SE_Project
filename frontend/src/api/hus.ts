@@ -1,68 +1,34 @@
 import { apiFetch } from './client';
 import type {
+  HUSChatHistoryResponse,
   HUSChatReply,
-  HUSChatSessionDetail,
-  HUSChatSessionSummary,
   HUSConfigResponse,
-  HUSConversationTurn,
-  HUSConversationTurnContext,
-  HUSCourseContext,
   HUSMajor,
   HUSQuestionCatalogResponse,
+  HUSQuestionPayload,
 } from './types';
 
 export const husApi = {
   getConfig: () => apiFetch<HUSConfigResponse>('/hus/config'),
-  getQuestions: (major: HUSMajor, version: string) => {
+  getQuestions: (major: HUSMajor, version: string, options?: { signal?: AbortSignal }) => {
     const sp = new URLSearchParams({ major, version });
-    return apiFetch<HUSQuestionCatalogResponse>(`/hus/questions?${sp.toString()}`);
+    return apiFetch<HUSQuestionCatalogResponse>(`/hus/questions?${sp.toString()}`, {
+      signal: options?.signal,
+    });
   },
-  chat: (payload: {
-    question: string;
-    major: HUSMajor;
-    dataset?: 'auto' | 'f1' | 'f2' | 'f3';
-    version?: string;
-    course_code?: string;
-    field?: string;
-    group_key?: string;
-    program_variant?: string;
-    allow_generated_reference?: boolean;
-    allow_llm_rewrite?: boolean;
-    source_id?: string;
-    recent_turns?: HUSConversationTurn[];
-    course_context?: HUSCourseContext;
-  }) => apiFetch<HUSChatReply>('/hus/chat', { method: 'POST', body: payload }),
-  listSessions: (major: HUSMajor) =>
-    apiFetch<{ account_id: string; major: HUSMajor; sessions: HUSChatSessionSummary[] }>(
-      `/hus/chat/sessions?major=${encodeURIComponent(major)}`,
-    ),
-  getSession: (sessionId: string, major: HUSMajor) =>
-    apiFetch<HUSChatSessionDetail>(
-      `/hus/chat/sessions/${encodeURIComponent(sessionId)}?major=${encodeURIComponent(major)}`,
-    ),
-  createSession: (payload: { major: HUSMajor; title?: string }) =>
-    apiFetch<{ session: HUSChatSessionSummary }>('/hus/chat/sessions', {
+  chat: (payload: HUSQuestionPayload, options?: { signal?: AbortSignal }) =>
+    apiFetch<HUSChatReply>('/hus/chat', {
       method: 'POST',
       body: payload,
+      signal: options?.signal,
     }),
-  appendSessionMessage: (
-    sessionId: string,
-    payload: {
-      major: HUSMajor;
-      role: 'user' | 'assistant';
-      text: string;
-      citations?: unknown[];
-      generation_mode?: string | null;
-      context?: HUSConversationTurnContext | null;
-    },
-  ) =>
-    apiFetch<{ status: string; session_id: string; title: string; count: number }>(
-      `/hus/chat/sessions/${encodeURIComponent(sessionId)}/messages`,
-      { method: 'POST', body: payload },
-    ),
-  deleteSession: (sessionId: string, major: HUSMajor) =>
-    apiFetch<{ deleted?: boolean }>(
-      `/hus/chat/sessions/${encodeURIComponent(sessionId)}?major=${encodeURIComponent(major)}`,
+  getHistory: (major: HUSMajor, options?: { signal?: AbortSignal }) =>
+    apiFetch<HUSChatHistoryResponse>(`/hus/chat/history?major=${encodeURIComponent(major)}`, {
+      signal: options?.signal,
+    }),
+  clearHistory: (major?: HUSMajor) =>
+    apiFetch<{ status: string }>(
+      major ? `/hus/chat/history?major=${encodeURIComponent(major)}` : '/hus/chat/history',
       { method: 'DELETE' },
     ),
 };
