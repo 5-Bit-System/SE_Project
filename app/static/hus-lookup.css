@@ -31,7 +31,7 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .main-content {
 body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-sidebar {
   position: static;
   max-height: 100%;
-  align-self: stretch;
+  align-self: start;
   overflow-y: auto;
   overscroll-behavior-y: contain;
 }

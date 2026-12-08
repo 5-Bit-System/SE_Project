@@ -1,16 +1,27 @@
 """One resolver for form/text/model/history; no course facts or storage writes."""
 
 import re
-from dataclasses import dataclass
+import unicodedata
+from dataclasses import dataclass, field
 
 from app.models import Catalog, StructuredPreference
 from app.recommendation.constraint_parser import fold, parse_constraints
 from app.recommendation.preference import preference_updates
-from app.recommendation.vocabulary import preference_vocabulary
+from app.recommendation.vocabulary import CAREER_ALIASES, TOPIC_ALIASES, preference_vocabulary
 from app.schemas.study_intent import FormInput, IntentDiagnostics, StudyIntentState
 
 LIMITS = {"target_credits": 30, "target_course_count": 20}
 WORKLOAD_RANGES = {"light": (14, 17), "moderate": (18, 20), "heavy": (21, 30)}
+_TOKEN_PUNCT = " \t\r\n.,;:!?\"'()[]{}"
+
+
+def _normalize_label_tokens(values: list[str] | None) -> list[str]:
+    cleaned: list[str] = []
+    for item in values or ():
+        token = str(item).strip(_TOKEN_PUNCT)
+        if token and token not in cleaned:
+            cleaned.append(token)
+    return cleaned
 # Folded text that does not, by itself, carry a study goal.
 _NOOP_PREFIX = re.compile(
     r"^\s*(?:chao|cam on|thanks|thank you|ok|oke|uh|u|vang|da|duoc|hello|hi|hey|help|giup)\b")
@@ -18,6 +29,132 @@ _GENERIC_REQUEST = re.compile(r"\b(?:goi y|recommend|suggest|tu van|help|giup)\b
 _STUDY_HINT = re.compile(
     r"\b(?:hoc|mon|tin chi|ky toi|ki toi|dinh huong|nganh|chuong trinh|"
     r"xay dung|he thong|muon|thich|career|course|credit|study|learn|build|system)\b")
+
+_BARE_ALIASES = {
+    fold(a) for vals in (*TOPIC_ALIASES.values(), *CAREER_ALIASES.values()) for a in vals
+} | {fold(k) for k in (*TOPIC_ALIASES, *CAREER_ALIASES)}
+_EXPLICIT_COURSE_CODE_RE = re.compile(r"[a-z]{2,}\d{2,}[a-z0-9]*")
+_GENERIC_COURSE_TITLES = frozenset({
+    "tu chon", "bat buoc", "elective", "required",
+    "co ban", "nang cao", "thuc hanh", "ly thuyet", "nghien cuu",
+})
+_COURSE_PREFIX_RE = re.compile(r"(?<!\w)(?:mon|hoc\s+phan|course)\s+$")
+_CLAUSE_SPLIT_RE = re.compile(r"[,.;!?]|\bnhung\b|\bbut\b")
+_COURSE_NEGATION_RE = re.compile(
+    r"(?:khong con|khong|chua|tranh|bo|loai tru|loai|not|avoid|don't|exclude|skip|drop)(?:\s+\w+){0,3}\s*$"
+)
+_SUBSTANTIVE_FILLER_WORDS = frozenset({
+    "toi", "minh", "em", "ban", "muon", "can", "thich", "hoc", "dang", "ky",
+    "uu", "tien", "mon", "phan", "bo", "loai", "tru", "tranh", "khong",
+    "chua", "va", "them", "cung", "cho", "voi", "di", "nhe", "nha", "a",
+    "i", "want", "to", "take", "study", "learn", "course", "courses",
+    "prefer", "exclude", "skip", "drop", "avoid", "not", "and", "also", "please",
+})
+
+
+def _fold_with_index_map(text: str) -> tuple[str, list[int]]:
+    nfc = unicodedata.normalize("NFC", text)
+    folded_chars: list[str] = []
+    index_map: list[int] = []
+    for idx, ch in enumerate(nfc):
+        for out_ch in fold(ch):
+            folded_chars.append(out_ch)
+            index_map.append(idx)
+    return "".join(folded_chars), index_map
+
+
+def _extract_course_mentions(message: str, catalog: Catalog) -> tuple[list[str], list[str], str]:
+    if not message or not catalog.courses:
+        return [], [], message
+    nfc_message = unicodedata.normalize("NFC", message)
+    folded_message, index_map = _fold_with_index_map(nfc_message)
+    if not folded_message:
+        return [], [], message
+
+    candidates: list[tuple[int, str, str, bool]] = []
+    seen_candidates: set[tuple[str, str, bool]] = set()
+    for course in catalog.courses:
+        folded_code = fold(course.code).strip()
+        if _EXPLICIT_COURSE_CODE_RE.fullmatch(folded_code):
+            pattern = rf"(?<!\w){re.escape(folded_code)}(?!\w)"
+            key = (pattern, course.code, False)
+            if key not in seen_candidates:
+                seen_candidates.add(key)
+                candidates.append((len(folded_code), pattern, course.code, False))
+
+        for raw_name in (course.name, course.name_en):
+            if not raw_name:
+                continue
+            words = [w for w in fold(raw_name).split() if w]
+            folded_name = " ".join(words)
+            if (
+                course.requirement_type != "graduation"
+                and len(words) >= 3
+                and len(folded_name) >= 12
+                and folded_name not in _BARE_ALIASES
+            ):
+                pattern = r"(?<!\w)" + r"\s+".join(re.escape(w) for w in words) + r"(?!\w)"
+                key = (pattern, course.code, False)
+                if key not in seen_candidates:
+                    seen_candidates.add(key)
+                    candidates.append((len(folded_name), pattern, course.code, False))
+            elif len(words) >= 2 and len(folded_name) >= 6 and folded_name not in _GENERIC_COURSE_TITLES:
+                pattern = (
+                    r"(?<!\w)(?:mon|hoc\s+phan|course)\s+("
+                    + r"\s+".join(re.escape(w) for w in words)
+                    + r")(?!\w)"
+                )
+                key = (pattern, course.code, True)
+                if key not in seen_candidates:
+                    seen_candidates.add(key)
+                    candidates.append((len(folded_name), pattern, course.code, True))
+
+    candidates.sort(key=lambda item: (-item[0], item[3], item[2]))
+
+    requested_course_codes: list[str] = []
+    excluded_course_codes: list[str] = []
+    matched_spans: list[tuple[int, int]] = []
+    remove_spans: list[tuple[int, int]] = []
+
+    for _, pattern, course_code, requires_prefix in candidates:
+        for match in re.finditer(pattern, folded_message):
+            span_start, span_end = (match.start(1), match.end(1)) if requires_prefix else match.span()
+            if any(not (span_end <= ms or span_start >= me) for ms, me in matched_spans):
+                continue
+            matched_spans.append((span_start, span_end))
+
+            remove_start = span_start
+            prefix_match = _COURSE_PREFIX_RE.search(folded_message[:span_start])
+            if prefix_match:
+                remove_start = prefix_match.start()
+            elif requires_prefix:
+                remove_start = match.start(0)
+            remove_spans.append((remove_start, span_end))
+
+            clause_prefix = _CLAUSE_SPLIT_RE.split(folded_message[:remove_start])[-1]
+            if _COURSE_NEGATION_RE.search(clause_prefix):
+                if course_code not in excluded_course_codes:
+                    excluded_course_codes.append(course_code)
+            elif course_code not in requested_course_codes:
+                requested_course_codes.append(course_code)
+
+    if not remove_spans:
+        return [], [], message
+
+    nfc_chars = list(nfc_message)
+    for f_start, f_end in remove_spans:
+        if f_start < f_end:
+            nfc_start = index_map[f_start]
+            nfc_end = index_map[f_end - 1] + 1
+            for idx in range(nfc_start, nfc_end):
+                nfc_chars[idx] = " "
+    return requested_course_codes, excluded_course_codes, "".join(nfc_chars)
+
+
+def _has_substantive_intent_text(text: str) -> bool:
+    cleaned = re.sub(r"[^\w\s]", " ", fold(text))
+    tokens = [tok for tok in cleaned.split() if tok]
+    return any(tok not in _SUBSTANTIVE_FILLER_WORDS for tok in tokens)
 
 
 @dataclass
@@ -27,6 +164,8 @@ class ResolvedStudyIntent:
     max_courses: int
     diagnostics: IntentDiagnostics
     state: StudyIntentState
+    requested_course_codes: list[str] = field(default_factory=list)
+    excluded_course_codes: list[str] = field(default_factory=list)
 
 
 def resolve_study_intent(message: str, catalog: Catalog, *, form_input: FormInput | None = None,
@@ -47,8 +186,11 @@ def resolve_study_intent(message: str, catalog: Catalog, *, form_input: FormInpu
                                           max_credits=max_credits, max_courses=max_courses)
             state = replay.state
     previous = StructuredPreference.model_validate(state.values)
-    rules = preference_updates(message)
-    constraints = parse_constraints(message)
+    requested_courses, excluded_courses, remaining_message = _extract_course_mentions(message, catalog)
+    has_course_mentions = bool(requested_courses or excluded_courses)
+    parse_text = remaining_message if has_course_mentions else message
+    rules = preference_updates(parse_text)
+    constraints = parse_constraints(parse_text)
     ruled_fields = {u.field for u in [*rules, *constraints.updates]}
     excluded = set(state.excluded_topics)
     if legacy_preference is not None and previous_state is None:
@@ -67,11 +209,11 @@ def resolve_study_intent(message: str, catalog: Catalog, *, form_input: FormInpu
             state.questions = [q for q in state.questions if not q.startswith(field + ":")]
 
     applied_any = False
-    if extractor:
+    if extractor and ((not has_course_mentions) or _has_substantive_intent_text(remaining_message)):
         before_proposal = state.model_copy(deep=True)
         try:
-            proposed = (extractor.extract_update(message, previous) if hasattr(extractor, "extract_update")
-                        else extractor.extract(message))
+            proposed = (extractor.extract_update(parse_text, previous) if hasattr(extractor, "extract_update")
+                        else extractor.extract(parse_text))
             if isinstance(proposed, dict):
                 from app.recommendation.feature_extractor import ChatFeatures
                 proposed = ChatFeatures.model_validate(proposed)
@@ -90,6 +232,7 @@ def resolve_study_intent(message: str, catalog: Catalog, *, form_input: FormInpu
                 if value is None or value == []:
                     continue
                 if field in {"interest_topics", "career_paths"}:
+                    value = _normalize_label_tokens(value)
                     allowed = preference_vocabulary(catalog)["topics" if field == "interest_topics" else "career_paths"]
                     if not set(value) <= set(allowed):
                         raise ValueError("Unknown label")
@@ -100,9 +243,10 @@ def resolve_study_intent(message: str, catalog: Catalog, *, form_input: FormInpu
                     if form_input and field in form_input.explicit_fields:
                         form_value = getattr(form_input.values, field) or []
                         extra = [v for v in value if v not in form_value]
-                        if extra and not re.search(r"\b(?:thêm|cũng|và|them|cung|va|also|and)\b", message.casefold()):
-                            diagnostics.questions.append(
-                                f"{field}: câu nhập bổ sung lựa chọn khác biểu mẫu; hãy xác nhận lại.")
+                        if extra and not re.search(r"\b(?:thêm|cũng|và|them|cung|va|also|and)\b", parse_text.casefold()):
+                            if not any(q.startswith(f"{field}:") for q in diagnostics.questions):
+                                diagnostics.questions.append(
+                                    f"{field}: câu nhập bổ sung lựa chọn khác biểu mẫu; hãy xác nhận lại.")
                             continue
                     merged = list(dict.fromkeys([*(state.values.get(field) or []), *value]))[:20]
                     if merged != (state.values.get(field) or []):
@@ -113,7 +257,8 @@ def resolve_study_intent(message: str, catalog: Catalog, *, form_input: FormInpu
                 if field in ruled_fields:
                     continue
                 if form_input and field in form_input.explicit_fields and getattr(form_input.values, field) != value:
-                    diagnostics.questions.append(f"{field}: câu nhập và lựa chọn biểu mẫu khác nhau; hãy chọn lại.")
+                    if not any(q.startswith(f"{field}:") for q in diagnostics.questions):
+                        diagnostics.questions.append(f"{field}: câu nhập và lựa chọn biểu mẫu khác nhau; hãy chọn lại.")
                     continue
                 state.values[field] = value
                 state.field_sources[field] = "llm"
@@ -125,6 +270,9 @@ def resolve_study_intent(message: str, catalog: Catalog, *, form_input: FormInpu
             diagnostics.extraction_source = "fallback"
             diagnostics.warnings.append(f"Bộ trích xuất không khả dụng ({type(exc).__name__}); đã dùng quy tắc và trạng thái trước.")
 
+    if has_course_mentions:
+        applied_any = True
+
     for update in [*rules, *constraints.updates]:
         field, value = update.field, update.value
         if form_input and field in form_input.explicit_fields:
@@ -133,8 +281,8 @@ def resolve_study_intent(message: str, catalog: Catalog, *, form_input: FormInpu
             if update.operation == "remove":
                 conflict = bool(set(form_value or []) & set(value)) if isinstance(value, list) else form_value == value
             if update.operation == "add" and form_value and set(value) != set(form_value):
-                conflict = not bool(re.search(r"\b(?:thêm|cũng|và|them|cung|va|also|and)\b", message.casefold()))
-            if conflict:
+                conflict = not bool(re.search(r"\b(?:thêm|cũng|và|them|cung|va|also|and)\b", parse_text.casefold()))
+            if conflict and not any(q.startswith(f"{field}:") for q in diagnostics.questions):
                 diagnostics.questions.append(f"{field}: lựa chọn biểu mẫu mâu thuẫn câu nhập; hãy xác nhận lại.")
         before = state.values.get(field)
         if update.operation == "clear":
@@ -172,13 +320,14 @@ def resolve_study_intent(message: str, catalog: Catalog, *, form_input: FormInpu
                 state.field_sources[field] = "form_default"
     vocab = preference_vocabulary(catalog)
     for field, key in (("interest_topics", "topics"), ("career_paths", "career_paths")):
-        unknown = set(state.values.get(field, []) or []) - set(vocab[key])
+        normalized_vals = _normalize_label_tokens(state.values.get(field, []) or [])
+        unknown = set(normalized_vals) - set(vocab[key])
         if unknown and state.field_sources.get(field) == "explicit_form":
             diagnostics.questions.append(f"{field}: lựa chọn có nhãn chưa được hỗ trợ; hãy chọn lại hoặc mô tả bằng câu nhập.")
         elif unknown:
             diagnostics.warnings.append(f"{field}: đã bỏ nhãn không thuộc từ điển hiện tại.")
-        state.values[field] = list(dict.fromkeys(v for v in state.values.get(field, []) if v in vocab[key]))[:20]
-    folded_message = fold(message).strip()
+        state.values[field] = list(dict.fromkeys(v for v in normalized_vals if v in vocab[key]))[:20]
+    folded_message = fold(message).strip(_TOKEN_PUNCT)
     if (not applied_any and not state.values.get("interest_topics")
             and not state.values.get("career_paths") and folded_message
             and not _NOOP_PREFIX.match(folded_message)
@@ -199,5 +348,12 @@ def resolve_study_intent(message: str, catalog: Catalog, *, form_input: FormInpu
     if missing:
         diagnostics.warnings.append("Catalog thiếu metadata tư vấn cho các trường: " + ", ".join(missing)
                                     + "; chưa đủ căn cứ đánh giá mức phù hợp theo các trường này.")
-    return ResolvedStudyIntent(preference, min(max_credits, preference.target_credits or max_credits),
-                               min(max_courses, preference.target_course_count or max_courses), diagnostics, state)
+    return ResolvedStudyIntent(
+        preference,
+        min(max_credits, preference.target_credits or max_credits),
+        min(max_courses, preference.target_course_count or max_courses),
+        diagnostics,
+        state,
+        requested_course_codes=requested_courses,
+        excluded_course_codes=excluded_courses,
+    )

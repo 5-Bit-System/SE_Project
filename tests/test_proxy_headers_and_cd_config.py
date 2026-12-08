@@ -124,6 +124,8 @@ def test_dockerfile_production_contract() -> None:
     text = dockerfile.read_text(encoding="utf-8")
 
     assert "python:3.11-slim-bookworm" in text
+    assert "frontend-builder" in text
+    assert "SERVE_REACT_FRONTEND=true" in text
     assert "requirements-portal.txt" in text
     assert "requirements-lock.txt" in text
     assert re.search(r"playwright\s+install\s+--with-deps\s+chrome\b", text)
@@ -265,3 +267,59 @@ def test_cd_azure_workflow_contract() -> None:
         assert "< /dev/null" in line, (
             f"docker compose run inside SSH heredoc must redirect stdin from /dev/null: {line}"
         )
+
+
+def test_react_frontend_default_unset_serves_legacy_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SERVE_REACT_FRONTEND", raising=False)
+    monkeypatch.delenv("REACT_FRONTEND_DIST", raising=False)
+
+    client = TestClient(app)
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert resp.headers.get("cache-control") == "no-store"
+    assert "/static/theme.js" in resp.text
+
+    assert client.get("/assets/app.js").status_code == 404
+    assert client.get("/fonts/test.woff2").status_code == 404
+    assert client.get("/favicon.svg").status_code == 404
+
+
+def test_react_frontend_enabled_serves_dist_and_blocks_traversal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    dist_dir = tmp_path / "dist"
+    (dist_dir / "assets").mkdir(parents=True)
+    (dist_dir / "fonts").mkdir(parents=True)
+    (dist_dir / "index.html").write_text("<!doctype html><div id='root'>react-spa</div>", encoding="utf-8")
+    (dist_dir / "assets" / "app.js").write_text("console.log('ok');", encoding="utf-8")
+    (dist_dir / "fonts" / "test.woff2").write_bytes(b"wOF2test")
+    (dist_dir / "favicon.svg").write_text("<svg></svg>", encoding="utf-8")
+    (tmp_path / "secret.txt").write_text("top-secret", encoding="utf-8")
+
+    monkeypatch.setenv("SERVE_REACT_FRONTEND", "true")
+    monkeypatch.setenv("REACT_FRONTEND_DIST", str(dist_dir))
+
+    client = TestClient(app)
+
+    index_resp = client.get("/")
+    assert index_resp.status_code == 200
+    assert index_resp.headers.get("cache-control") == "no-store"
+    assert "react-spa" in index_resp.text
+
+    asset_resp = client.get("/assets/app.js")
+    assert asset_resp.status_code == 200
+    assert "immutable" in (asset_resp.headers.get("cache-control") or "")
+    assert "console.log('ok');" in asset_resp.text
+
+    font_resp = client.get("/fonts/test.woff2")
+    assert font_resp.status_code == 200
+    assert "immutable" in (font_resp.headers.get("cache-control") or "")
+    assert font_resp.content == b"wOF2test"
+
+    favicon_resp = client.get("/favicon.svg")
+    assert favicon_resp.status_code == 200
+    assert "max-age=86400" in (favicon_resp.headers.get("cache-control") or "")
+
+    assert client.get("/assets/%2e%2e/secret.txt").status_code == 404
+    assert client.get("/assets/sub/%2e%2e/%2e%2e/%2e%2e/secret.txt").status_code == 404
+    assert client.get("/fonts/%2e%2e/%2e%2e/secret.txt").status_code == 404

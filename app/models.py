@@ -165,6 +165,13 @@ class RecommendationRequest(BaseModel):
     form_input: FormInput | None = None
     include_narrative: bool = Field(default=False, strict=True)
     thesis_min_gpa4: float | None = Field(default=None, ge=0.01, le=4.0)
+    allow_co_enrollment: bool = Field(default=True, strict=True)
+    in_progress_course_codes: list[str] = Field(default_factory=list, max_length=30)
+    improvement_course_codes: list[str] = Field(default_factory=list, max_length=30)
+    include_improvements: bool = Field(default=False, strict=True)
+    pinned_course_codes: list[str] = Field(default_factory=list, max_length=20)
+    excluded_course_codes: list[str] = Field(default_factory=list, max_length=50)
+    language: Literal["vi", "en"] = "vi"
 
 
 class WhatIfRequest(RecommendationRequest):
@@ -193,7 +200,10 @@ class RecommendedCourse(BaseModel):
     rank: int = Field(default=0, ge=0)
     score: float = Field(default=0.0, ge=0.0, le=1.0)
     fit_probability: float | None = Field(default=None, ge=0.0, le=1.0)
+    match_score_pct: int | None = Field(default=None, ge=0, le=100)
     is_retake: bool = False
+    is_improvement: bool = False
+    is_pinned: bool = False
     transcript_signals: list[str] = Field(default_factory=list)
     eligibility_reason: list[str] = Field(default_factory=list)
     fit_reason: str = "Chưa có dữ liệu đủ để xác định mức độ phù hợp chi tiết."

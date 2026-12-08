@@ -34,8 +34,12 @@ def main():
     metadata['G600']['prerequisites'] = [['B200']]
     metadata['A100'] = {**course('A100', 'Môn nền tảng đã hoàn thành', 3), 'prerequisites': []}
     source = {'subject': 'synthetic-only', 'profile': {'program': 'Chương trình minh họa', 'cohort': '68'},
-              'snapshot': {'digest': 'synthetic-snapshot', 'completeness': 'complete', 'attempts': []}}
-    plans, requests, errors, pending, rec_payloads = [], [], [], [], []
+              'snapshot': {'digest': 'synthetic-snapshot', 'completeness': 'complete', 'attempts': [],
+                           'source_summary': [
+                               ['Điểm trung bình tích lũy hệ 4', '3,45'],
+                               ['Tổng tín chỉ tích lũy', '90'],
+                           ]}}
+    plans, requests, errors, pending, variants_payloads, explain_payloads = [], [], [], [], [], []
     mode = 'ready'
     save_mode = 'saved'
     enhance_mode = 'llm'
@@ -43,6 +47,64 @@ def main():
 
     def revision(query):
         return 'synthetic-' + query.get('selected_track_id', ['none'])[0] + '-' + query.get('selected_graduation_path_id', ['none'])[0]
+
+    def build_plan_explanation(variant_id, selected_codes, *, use_llm=False):
+        strategy_label = {'graduation': 'Ưu tiên tốt nghiệp', 'direction': 'Sát định hướng'}.get(variant_id, 'Cân bằng')
+        if use_llm:
+            return {
+                'headline': f'Phương án {strategy_label.lower()} với B200 và C300 <img src=x onerror=alert(1)>',
+                'bundle_rationale': 'Tổ hợp ưu tiên môn bắt buộc B200 cùng hướng Học máy để giữ cân bằng tiến độ.',
+                'highlights': [
+                    'Ưu tiên hoàn thành B200 trước các học phần tiếp theo.',
+                    'Giữ tổng tín chỉ ở mức hợp lý cho kỳ tới.',
+                ],
+                'caveats': ['Trạng thái mở lớp kỳ tới chưa được xác minh; hãy đối chiếu thời khóa biểu chính thức khi đăng ký.'],
+                'explanation_source': 'llm_grounded',
+            }
+        return {
+            'headline': f'Đề xuất {len(selected_codes)} môn (10 TC) — {strategy_label}',
+            'bundle_rationale': f'Tổ hợp gồm {len(selected_codes)} học phần với tổng 10 TC (mục tiêu 20 TC, biên ±2 TC) theo chiến lược {strategy_label}. Nội dung gắn với chủ đề: Học máy.',
+            'highlights': [
+                'Học lại điểm F: B200 được ưu tiên đưa vào kế hoạch kỳ này.',
+                'Cân đối tải học kỳ ở mức 10/20 TC (còn thiếu 117 TC theo CTĐT).',
+            ],
+            'caveats': ['Trạng thái mở lớp kỳ tới chưa được xác minh; hãy đối chiếu thời khóa biểu chính thức khi đăng ký.'],
+            'explanation_source': 'deterministic_fallback',
+        }
+
+    def build_variant_response(variant_id, expected_revision, *, use_llm=False):
+        # In graduation variant, G600 (dependent on B200) deliberately precedes B200 to test order-independence.
+        selected_codes = (
+            ['G600', 'B200', 'E400'] if variant_id == 'graduation'
+            else ['C300', 'D301', 'F500'] if variant_id == 'direction'
+            else ['B200', 'C300', 'E400']
+        )
+        return {
+            'context_revision': expected_revision,
+            'catalog_status': 'verified',
+            'recommendations': [{**next(row for row in rows if row['code'] == code),
+                'fit_probability': 0.42,
+                'match_score_pct': 88,
+                'eligibility_reason': (
+                    ['Đủ điều kiện học cùng kỳ với học phần tiên quyết B200.']
+                    if code == 'G600'
+                    else ['Chưa hoàn thành môn này và đã thỏa các prerequisite trong catalog.']
+                ),
+                'transcript_signals': (
+                    ['Học phần bắt buộc còn thiếu trong chương trình đào tạo.',
+                     'Học song hành cùng học phần tiên quyết B200 trong học kỳ này.']
+                    if code == 'G600'
+                    else ['Học phần bắt buộc còn thiếu trong chương trình đào tạo.']
+                ),
+                'fit_reason': 'Phù hợp chủ đề bạn quan tâm: Học máy.',
+                'reason': (
+                    'Đủ điều kiện: Đủ điều kiện học cùng kỳ với học phần tiên quyết B200. Phù hợp: Phù hợp chủ đề bạn quan tâm: Học máy. Tiến độ bảng điểm: Học song hành cùng học phần tiên quyết B200 trong học kỳ này.'
+                    if code == 'G600'
+                    else 'Đủ điều kiện: Chưa hoàn thành môn này và đã thỏa các prerequisite trong catalog. Phù hợp: Phù hợp chủ đề bạn quan tâm: Học máy. Tiến độ bảng điểm: Học phần bắt buộc còn thiếu trong chương trình đào tạo.'
+                )} for code in selected_codes],
+            'warnings': ['Lịch mở lớp chưa xác nhận.'],
+            'plan_explanation': build_plan_explanation(variant_id, selected_codes, use_llm=use_llm),
+        }
 
     def intercept(route):
         nonlocal mode
@@ -76,7 +138,9 @@ def main():
         elif path == '/me/academic-context':
             route.fulfill(json={'status': 'needs_policy_review' if mode == 'unready' else 'ready',
                 'revision': revision(query), 'completed_course_codes': ['A100']})
-        elif path == '/me/recommendations':
+        elif path == '/me/study-intent':
+            route.fulfill(json={'context_revision': revision(query), 'shared_intent': None})
+        elif path == '/me/recommendations/variants':
             payload = request.post_data_json
             assert request.headers['x-csrf-token'] == 'synthetic-browser-csrf'
             assert payload['max_credits'] == 20
@@ -84,72 +148,73 @@ def main():
             assert payload['selected_graduation_path_id'] == 'thesis'
             assert 'preference' not in payload
             assert payload['form_input']['values']['workload'] == 'moderate'
-            assert payload['ranking_weights']['workload'] > 0
+            assert payload.get('language') in {'vi', 'en'}
+            assert set(payload['variants'].keys()) == {'balanced', 'graduation', 'direction'}
+            for variant_weights in payload['variants'].values():
+                assert variant_weights['workload'] > 0
             assert 'passed_course_codes' not in payload and 'owner' not in payload
             assert isinstance(payload['include_narrative'], bool)
-            rec_payloads.append(payload)
+            variants_payloads.append(payload)
             if mode == 'clarification':
-                route.fulfill(json={'context_revision': payload['expected_revision'], 'recommendations': [],
+                route.fulfill(json={
+                    'context_revision': payload['expected_revision'],
                     'intent': {'status': 'needs_clarification',
-                               'questions': ['interest_topics: câu nhập bổ sung lựa chọn khác biểu mẫu; hãy xác nhận lại.']}})
+                               'questions': ['interest_topics: câu nhập bổ sung lựa chọn khác biểu mẫu; hãy xác nhận lại.']},
+                    'variants': {},
+                })
                 return
             if mode == 'pending':
                 pending.append(route)
                 return
-            if mode == 'failed' or (mode == 'partial' and payload['ranking_weights']['topic'] > .4):
+            if mode == 'failed':
                 route.fulfill(status=503, json={'detail': 'temporary_failure'})
                 return
-            if payload['include_narrative'] and enhance_mode == 'error':
+            if mode == 'partial':
+                route.fulfill(json={
+                    'context_revision': payload['expected_revision'],
+                    'variants': {
+                        'balanced': build_variant_response('balanced', payload['expected_revision']),
+                        'graduation': build_variant_response('graduation', payload['expected_revision']),
+                        'direction': {'status': 'error', 'status_code': 503, 'error': 'temporary_failure'},
+                    },
+                })
+                return
+            primary = payload.get('primary_variant', 'balanced')
+            route.fulfill(json={
+                'context_revision': payload['expected_revision'],
+                'variants': {
+                    variant_id: build_variant_response(
+                        variant_id,
+                        payload['expected_revision'],
+                        use_llm=(payload['include_narrative'] and enhance_mode == 'llm' and variant_id == primary),
+                    )
+                    for variant_id in ('balanced', 'graduation', 'direction')
+                },
+            })
+        elif path == '/me/recommendations/explain':
+            payload = request.post_data_json
+            assert request.headers['x-csrf-token'] == 'synthetic-browser-csrf'
+            assert isinstance(payload.get('course_codes'), list) and len(payload['course_codes']) > 0
+            assert payload.get('language') in {'vi', 'en'}
+            explain_payloads.append(payload)
+            if enhance_mode == 'error':
                 route.fulfill(status=503, json={'detail': 'narrative_temporarily_unavailable'})
                 return
             weights = payload['ranking_weights']
-            # In graduation variant, G600 (dependent on B200) deliberately precedes B200 to test order-independence.
-            selected = ['G600', 'B200', 'E400'] if weights['course_type'] > .4 else ['C300', 'D301', 'F500'] if weights['topic'] > .4 else ['B200', 'C300', 'E400']
-            strategy_label = 'Ưu tiên tốt nghiệp' if weights['course_type'] > .4 else 'Sát định hướng' if weights['topic'] > .4 else 'Cân bằng'
-            if payload['include_narrative'] and enhance_mode == 'llm':
-                plan_explanation = {
-                    'headline': f'Phương án {strategy_label.lower()} với B200 và C300 <img src=x onerror=alert(1)>',
-                    'bundle_rationale': 'Tổ hợp ưu tiên môn bắt buộc B200 cùng hướng Học máy để giữ cân bằng tiến độ.',
-                    'highlights': [
-                        'Ưu tiên hoàn thành B200 trước các học phần tiếp theo.',
-                        'Giữ tổng tín chỉ ở mức hợp lý cho kỳ tới.',
-                    ],
-                    'caveats': ['Trạng thái mở lớp kỳ tới chưa được xác minh; hãy đối chiếu thời khóa biểu chính thức khi đăng ký.'],
-                    'explanation_source': 'llm_grounded',
-                }
-            else:
-                plan_explanation = {
-                    'headline': f'Đề xuất {len(selected)} môn (10 TC) — {strategy_label}',
-                    'bundle_rationale': f'Tổ hợp gồm {len(selected)} học phần với tổng 10 TC (mục tiêu 20 TC, biên ±2 TC) theo chiến lược {strategy_label}. Nội dung gắn với chủ đề: Học máy.',
-                    'highlights': [
-                        'Học lại điểm F: B200 được ưu tiên đưa vào kế hoạch kỳ này.',
-                        'Cân đối tải học kỳ ở mức 10/20 TC (còn thiếu 117 TC theo CTĐT).',
-                    ],
-                    'caveats': ['Trạng thái mở lớp kỳ tới chưa được xác minh; hãy đối chiếu thời khóa biểu chính thức khi đăng ký.'],
-                    'explanation_source': 'deterministic_fallback',
-                }
-            route.fulfill(json={'context_revision': payload['expected_revision'], 'catalog_status': 'verified',
-                'recommendations': [{**next(row for row in rows if row['code'] == code),
-                    'fit_probability': 0.42,
-                    'eligibility_reason': (
-                        ['Đủ điều kiện học cùng kỳ với học phần tiên quyết B200.']
-                        if code == 'G600'
-                        else ['Chưa hoàn thành môn này và đã thỏa các prerequisite trong catalog.']
-                    ),
-                    'transcript_signals': (
-                        ['Học phần bắt buộc còn thiếu trong chương trình đào tạo.',
-                         'Học song hành cùng học phần tiên quyết B200 trong học kỳ này.']
-                        if code == 'G600'
-                        else ['Học phần bắt buộc còn thiếu trong chương trình đào tạo.']
-                    ),
-                    'fit_reason': 'Phù hợp chủ đề bạn quan tâm: Học máy.',
-                    'reason': (
-                        'Đủ điều kiện: Đủ điều kiện học cùng kỳ với học phần tiên quyết B200. Phù hợp: Phù hợp chủ đề bạn quan tâm: Học máy. Tiến độ bảng điểm: Học song hành cùng học phần tiên quyết B200 trong học kỳ này.'
-                        if code == 'G600'
-                        else 'Đủ điều kiện: Chưa hoàn thành môn này và đã thỏa các prerequisite trong catalog. Phù hợp: Phù hợp chủ đề bạn quan tâm: Học máy. Tiến độ bảng điểm: Học phần bắt buộc còn thiếu trong chương trình đào tạo.'
-                    )} for code in selected],
-                'warnings': ['Lịch mở lớp chưa xác nhận.'],
-                'plan_explanation': plan_explanation})
+            variant_id = 'graduation' if weights['course_type'] > .4 else 'direction' if weights['topic'] > .4 else 'balanced'
+            route.fulfill(json={
+                'context_revision': payload['expected_revision'],
+                'plan_explanation': build_plan_explanation(variant_id, payload['course_codes'], use_llm=(enhance_mode == 'llm')),
+            })
+        elif path == '/me/recommendations':
+            payload = request.post_data_json
+            weights = payload['ranking_weights']
+            variant_id = 'graduation' if weights['course_type'] > .4 else 'direction' if weights['topic'] > .4 else 'balanced'
+            route.fulfill(json=build_variant_response(
+                variant_id,
+                payload['expected_revision'],
+                use_llm=(bool(payload.get('include_narrative')) and enhance_mode == 'llm'),
+            ))
         elif path == '/me/semester-plans' and request.method == 'GET':
             route.fulfill(json={'plans': plans})
         elif path == '/me/semester-plans' and request.method == 'POST':
@@ -185,20 +250,38 @@ def main():
         page.route('**/*', intercept)
         page.goto('http://127.0.0.1:8000/#recommend')
         expect(page.locator('[data-rec-direction="track-ai"]')).to_be_visible()
+        expect(page.locator('.rec-source-status')).to_have_count(0)
+        expect(page.locator('.rec-algorithm-guide')).to_have_count(0)
+        expect(page.locator('#academic-plan-tools')).to_be_hidden()
+        results_modal = page.locator('#rec-results-modal')
+        course_subview = results_modal.locator('[data-rec-subview="course"]')
+        compare_subview = results_modal.locator('[data-rec-subview="compare"]')
+        save_subview = results_modal.locator('[data-rec-subview="save"]')
+        reopen_btn = page.locator('#rec-reopen-results')
+
+        def close_results_modal():
+            if results_modal.count() > 0 and results_modal.is_visible():
+                results_modal.locator('#rec-results-close').click()
+                expect(results_modal).not_to_be_visible()
         page.screenshot(path=str(evidence / 'landing-light-1440.png'), full_page=True)
         expect(page.locator('#rec-goal')).to_have_count(0)
+        expect(page.locator('#rec-step-next')).to_be_disabled()
+        page.locator('[data-rec-direction="track-ai"]').click()
+        expect(page.locator('[data-rec-direction="track-ai"]')).to_have_attribute('aria-pressed', 'true')
+        expect(page.locator('.rec-question')).to_have_attribute('data-step', 'direction')
+        expect(page.locator('#rec-step-next')).to_be_enabled()
         page.locator('[data-rec-direction="custom"]').click()
         expect(page.locator('#rec-custom-direction')).to_be_focused()
         expect(page.locator('#rec-goal')).to_have_count(0)
         page.locator('#rec-custom-direction').fill('An toàn thông tin')
-        page.get_by_role('button', name='Dùng định hướng này', exact=True).click()
+        page.locator('#rec-step-next').click()
         expect(page.locator('#rec-custom-direction')).to_be_visible()  # Required curriculum track is still missing.
         page.locator('#rec-custom-track').select_option('track-ai')
         page.locator('#rec-custom-direction').fill('   ')
-        page.get_by_role('button', name='Dùng định hướng này', exact=True).click()
+        page.locator('#rec-step-next').click()
         expect(page.locator('#rec-custom-direction')).to_be_visible()
         page.locator('#rec-custom-direction').fill('An toàn thông tin')
-        page.get_by_role('button', name='Dùng định hướng này', exact=True).click()
+        page.locator('#rec-step-next').click()
         assert page.locator('.rec-flying-chip').count() == 1
         expect(page.locator('.rec-answer').first).to_contain_text('An toàn thông tin')
         expect(page.locator('#rec-goal')).to_have_count(0)
@@ -206,7 +289,7 @@ def main():
         expect(page.locator('#rec-credit-budget')).to_have_attribute('min', '18')
         expect(page.locator('#rec-credit-budget')).to_have_attribute('max', '20')
         page.locator('#rec-credit-budget').fill('0')
-        page.get_by_role('button', name='Đúng nhịp của mình', exact=True).click()
+        page.locator('#rec-step-next').click()
         expect(page.locator('#rec-credit-budget')).to_be_visible()
         page.locator('[data-rec-load="light"]').click()
         expect(page.locator('#rec-credit-budget')).to_have_value('17')
@@ -217,7 +300,7 @@ def main():
         page.keyboard.press('Home')
         expect(page.locator('#rec-credit-budget')).to_have_value('14')
         page.locator('#rec-credit-budget').fill('13')
-        page.get_by_role('button', name='Đúng nhịp của mình', exact=True).click()
+        page.locator('#rec-step-next').click()
         expect(page.locator('#rec-credit-budget')).to_be_visible()
         page.locator('[data-rec-load="heavy"]').click()
         expect(page.locator('#rec-credit-budget')).to_have_value('21')
@@ -235,15 +318,28 @@ def main():
         page.keyboard.press('End')
         expect(page.locator('#rec-credit-budget')).to_have_value('20')
         page.screenshot(path=str(evidence / 'credit-ranges.png'))
-        page.get_by_role('button', name='Đúng nhịp của mình', exact=True).click()
+        page.locator('#rec-step-next').click()
         expect(page.locator('#rec-goal')).to_have_count(0)
         assert page.locator('#rec-target-semester option').evaluate_all('nodes => nodes.map(node => node.value)') == ['1', '2']
         assert page.locator('#rec-target-year option').evaluate_all('nodes => nodes.map(node => node.value)') == ['2026', '2027', '2028']
         expect(page.locator('.rec-question')).to_contain_text('K68 vào học năm 2023')
         page.screenshot(path=str(evidence / 'cohort-window.png'))
-        page.get_by_role('button', name='Ghi nhận mục tiêu', exact=True).click()
+        page.locator('#rec-step-next').click()
         expect(page.locator('#rec-goal')).to_have_count(0)
-        page.locator('[data-rec-path="thesis"]').click()
+        thesis_option = page.locator('[data-rec-path="thesis"]')
+        assert 'is-recommended' in (thesis_option.get_attribute('class') or '')
+        expect(thesis_option.locator('.rec-choice-badge.is-recommended')).to_contain_text('Đề xuất')
+        expect(thesis_option.locator('.rec-choice-badge.is-recommended')).to_contain_text('3,45')
+        expect(page.locator('#rec-step-next')).to_be_disabled()
+        thesis_option.click()
+        expect(thesis_option).to_have_attribute('aria-pressed', 'true')
+        expect(page.locator('#rec-goal')).to_have_count(0)
+        page.locator('#rec-step-next').click()
+        expect(page.locator('#rec-goal')).to_be_visible()
+        page.locator('#rec-step-back').click()
+        expect(page.locator('#rec-goal')).to_have_count(0)
+        expect(page.locator('[data-rec-path="thesis"]')).to_have_attribute('aria-pressed', 'true')
+        page.locator('#rec-step-next').click()
         expect(page.locator('#rec-goal')).to_be_visible()
         assert plans == []
         expect(page.locator('#rec-include-narrative')).not_to_be_checked()
@@ -251,11 +347,19 @@ def main():
         page.locator('.rec-send').click()
         expect(page.locator('.rec-free-goal')).to_contain_text('ưu tiên học máy')
         page.locator('#rec-generate').click()
-        expect(page.locator('#rec-save')).to_be_enabled(timeout=15000)
+        expect(results_modal).to_be_visible(timeout=15000)
+        expect(results_modal.locator('#rec-save')).to_be_visible()
+        expect(results_modal.locator('#rec-save')).to_be_enabled(timeout=15000)
+        expect(results_modal.locator('#rec-compare')).to_be_visible()
+        expect(results_modal.locator('#rec-compare')).to_be_enabled()
+        expect(results_modal.locator('#rec-results-close')).to_be_visible()
+        assert page.locator('.rec-dialog').count() == 1
         assert page.locator('.rec-course').first.evaluate("element => element.getAnimations().some(animation => animation.playState === 'running')")
-        assert len([item for item in requests if item == ('/me/recommendations', 'POST')]) == 3
-        assert len(rec_payloads) == 3 and all(item['include_narrative'] is False for item in rec_payloads)
+        assert len([item for item in requests if item == ('/me/recommendations/variants', 'POST')]) == 1
+        assert ('/me/recommendations', 'POST') not in requests
+        assert len(variants_payloads) == 1 and variants_payloads[0]['include_narrative'] is False
         expect(page.locator('.rec-course')).to_have_count(3)
+        expect(page.locator('.rec-course').first).to_contain_text('Phù hợp 88%')
         assert page.locator('.rec-course img').count() == 0
         assert '10 / 20 tín chỉ' in page.locator('.rec-plan-caption').inner_text()
         expect(page.locator('.rec-plan-explanation')).to_be_visible()
@@ -277,39 +381,116 @@ def main():
         expect(page.locator('#rec-enhance-explanation')).to_have_count(0)
         expect(page.locator('.rec-plan-enhance-notice')).to_have_count(0)
         assert page.locator('.rec-plan-explanation img').count() == 0
-        expect(page.locator('.rec-algorithm-guide')).to_be_visible()
-        page.locator('.rec-algorithm-guide > summary').click()
-        expect(page.locator('.rec-algorithm-steps li')).to_have_count(4)
-        expect(page.locator('.rec-algorithm-guide')).to_contain_text('T ± 2 TC')
+        expect(page.locator('.rec-algorithm-guide')).to_have_count(0)
         page.screenshot(path=str(evidence / 'results-light-1440.png'), full_page=True)
-        page.locator('.rec-course').first.get_by_role('button', name='Vì sao môn này?', exact=True).click()
-        expect(page.locator('.rec-dialog')).to_be_visible()
-        dialog_text = page.locator('.rec-dialog').inner_text()
+        assert len(explain_payloads) == 2
+        modal_body = results_modal.locator('.rec-results-modal-body')
+        modal_header = results_modal.locator('.rec-results-modal-header')
+        last_course = results_modal.locator('.rec-course').last
+        last_why_btn = last_course.get_by_role('button', name='Vì sao môn này?', exact=True)
+        edit_plan_btn = results_modal.get_by_role('button', name='Chỉnh sửa phương án', exact=True)
+        for viewport_label, viewport_size in (
+            ('desktop', {'width': 1366, 'height': 640}),
+            ('mobile', {'width': 390, 'height': 640}),
+        ):
+            page.set_viewport_size(viewport_size)
+            modal_body.evaluate('el => { el.scrollTop = 0; }')
+            page.wait_for_timeout(100)
+            metrics_before = modal_body.evaluate('el => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight })')
+            assert metrics_before['scrollHeight'] > metrics_before['clientHeight'], (viewport_label, metrics_before)
+            header_top_before = modal_header.evaluate('el => el.getBoundingClientRect().top')
+            page_scroll_before = page.evaluate('window.scrollY')
+            body_box = modal_body.bounding_box()
+            assert body_box is not None, viewport_label
+            page.mouse.move(body_box['x'] + body_box['width'] / 2, body_box['y'] + body_box['height'] / 2)
+            page.mouse.wheel(0, 600)
+            page.wait_for_timeout(150)
+            last_course.scroll_into_view_if_needed()
+            page.wait_for_timeout(100)
+            scroll_top_after = modal_body.evaluate('el => el.scrollTop')
+            assert scroll_top_after > 0, (viewport_label, scroll_top_after)
+            body_box_after = modal_body.bounding_box()
+            assert body_box_after is not None, viewport_label
+            body_top = body_box_after['y']
+            body_bottom = body_box_after['y'] + body_box_after['height']
+            for target_label, target_locator in (
+                ('last_course', last_course),
+                ('last_why_btn', last_why_btn),
+            ):
+                target_box = target_locator.bounding_box()
+                assert target_box is not None, (viewport_label, target_label)
+                assert target_box['y'] >= body_top - 2 and target_box['y'] + target_box['height'] <= body_bottom + 2, (
+                    viewport_label,
+                    target_label,
+                    target_box,
+                    body_box_after,
+                )
+            edit_plan_btn.scroll_into_view_if_needed()
+            page.wait_for_timeout(100)
+            edit_box = edit_plan_btn.bounding_box()
+            assert edit_box is not None, (viewport_label, 'edit_plan_btn')
+            assert edit_box['y'] >= body_top - 2 and edit_box['y'] + edit_box['height'] <= body_bottom + 2, (
+                viewport_label,
+                'edit_plan_btn',
+                edit_box,
+                body_box_after,
+            )
+            header_top_after = modal_header.evaluate('el => el.getBoundingClientRect().top')
+            assert abs(header_top_after - header_top_before) < 2, (viewport_label, header_top_before, header_top_after)
+            assert page.evaluate('window.scrollY') == page_scroll_before, (viewport_label, page_scroll_before)
+        page.set_viewport_size({'width': 1440, 'height': 1000})
+        modal_body.evaluate('el => { el.scrollTop = 0; }')
+        page.wait_for_timeout(100)
+        page.locator('[data-rec-pin="B200"]').click()
+        expect(page.locator('.rec-constraint-bar')).to_be_visible()
+        expect(page.locator('.rec-constraint-bar')).to_contain_text('Ghim: B200')
+        expect(page.locator('.rec-stale-banner')).to_be_visible()
+        expect(page.locator('.rec-course')).to_have_count(3)
+        page.locator('[data-rec-pin="B200"]').click()
+        expect(page.locator('.rec-constraint-bar')).to_have_count(0)
+        results_modal.locator('.rec-course').first.get_by_role('button', name='Vì sao môn này?', exact=True).click()
+        expect(results_modal).to_be_visible()
+        expect(course_subview).to_be_visible()
+        assert page.locator('.rec-dialog').count() == 1
+        dialog_text = course_subview.inner_text()
         assert 'A100: Môn nền tảng đã hoàn thành' in dialog_text
         assert dialog_text.count('Phù hợp chủ đề bạn quan tâm: Học máy.') == 1
         assert dialog_text.count('Học phần bắt buộc còn thiếu trong chương trình đào tạo.') == 1
         page.keyboard.press('Escape')
-        expect(page.locator('.rec-dialog')).not_to_be_visible()
-        page.locator('[data-rec-variant="direction"]').click()
+        expect(course_subview).not_to_be_visible()
+        expect(results_modal).to_be_visible()
+        expect(results_modal.locator('[data-rec-variant]')).to_have_count(3)
+        results_modal.locator('[data-rec-variant="direction"]').click()
         expect(page.locator('.rec-course')).to_have_count(1)
         assert 'C300' in page.locator('.rec-course').inner_text()
         expect(page.locator('.rec-plan-explanation')).to_have_attribute('data-explanation-source', 'deterministic_fallback')
         expect(page.locator('#rec-enhance-explanation')).to_be_visible()
-        page.locator('#rec-compare').click()
-        expect(page.locator('.rec-compare-dialog table')).to_be_visible()
-        assert 'E400' in page.locator('.rec-compare-dialog table').inner_text()
+        results_modal.locator('#rec-compare').click()
+        expect(results_modal).to_be_visible()
+        expect(compare_subview).to_be_visible()
+        assert page.locator('.rec-dialog').count() == 1
+        expect(compare_subview.locator('table')).to_be_visible()
+        assert 'E400' in compare_subview.locator('table').inner_text()
         page.keyboard.press('Escape')
-        page.locator('[data-rec-variant="balanced"]').click()
+        expect(compare_subview).not_to_be_visible()
+        expect(results_modal).to_be_visible()
+        expect(results_modal.locator('[data-rec-variant]')).to_have_count(3)
+        results_modal.locator('[data-rec-variant="balanced"]').click()
         expect(page.locator('.rec-plan-explanation')).to_have_attribute('data-explanation-source', 'llm_grounded')
         # Co-enrolled bundle (G600 + B200 + E400) where dependent G600 precedes B200:
-        page.locator('[data-rec-variant="graduation"]').click()
+        results_modal.locator('[data-rec-variant="graduation"]').click()
         expect(page.locator('.rec-course')).to_have_count(3)
         assert page.locator('[data-rec-course]').nth(0).get_attribute('data-rec-course') == 'G600'
-        page.locator('[data-rec-course="G600"]').get_by_role('button', name='Vì sao môn này?', exact=True).click()
-        expect(page.locator('.rec-dialog')).to_contain_text('Đủ điều kiện học cùng kỳ với học phần tiên quyết B200.')
-        expect(page.locator('.rec-dialog')).to_contain_text('B200: Môn bắt buộc minh họa (học cùng kỳ)')
+        results_modal.locator('[data-rec-course="G600"]').get_by_role('button', name='Vì sao môn này?', exact=True).click()
+        expect(course_subview).to_be_visible()
+        assert page.locator('.rec-dialog').count() == 1
+        expect(course_subview).to_contain_text('Đủ điều kiện học cùng kỳ với học phần tiên quyết B200.')
+        expect(course_subview).to_contain_text('B200: Môn bắt buộc minh họa (học cùng kỳ)')
         page.keyboard.press('Escape')
-        page.get_by_role('button', name='Chỉnh sửa phương án', exact=True).click()
+        expect(course_subview).not_to_be_visible()
+        expect(results_modal).to_be_visible()
+        expect(results_modal.locator('[data-rec-variant]')).to_have_count(3)
+        results_modal.get_by_role('button', name='Chỉnh sửa phương án', exact=True).click()
         expect(page.locator('#academic-plan-tools')).to_have_attribute('open', '')
         expect(page.locator('#semester-plans [data-plan-course="G600"]')).to_be_visible()
         assert 'Cần kiểm tra' not in page.locator('#semester-plans [data-plan-course="G600"]').inner_text()
@@ -317,87 +498,144 @@ def main():
         expect(page.locator('#semester-plans [data-plan-course="G600"]')).to_contain_text('Cần kiểm tra')
         page.locator('#semester-plan-form button[type=submit]').click()
         expect(page.locator('#semester-plans')).to_contain_text('Có môn không còn đủ điều kiện')
-        page.locator('[data-rec-variant="graduation"]').click()
+        variants_req_count = requests.count(('/me/recommendations/variants', 'POST'))
+        if not results_modal.is_visible():
+            reopen_btn.click()
+            expect(results_modal).to_be_visible()
+            assert requests.count(('/me/recommendations/variants', 'POST')) == variants_req_count
+        results_modal.locator('[data-rec-variant="graduation"]').click()
         save_mode = 'saved'
-        page.locator('#rec-save').click()
-        page.get_by_role('button', name='Xác nhận lưu', exact=True).click()
+        results_modal.locator('#rec-save').click()
+        expect(save_subview).to_be_visible()
+        assert page.locator('.rec-dialog').count() == 1
+        save_subview.get_by_role('button', name='Xác nhận lưu', exact=True).click()
         expect(page.locator('.rec-save-success')).to_contain_text('Đã lưu phương án')
         assert set(plans[-1]['course_codes']) == {'G600', 'B200', 'E400'}
         page.keyboard.press('Escape')
+        expect(save_subview).not_to_be_visible()
+        expect(results_modal).to_be_visible()
+        expect(results_modal.locator('[data-rec-variant]')).to_have_count(3)
         plans.clear()
-        page.locator('[data-rec-variant="balanced"]').click()
+        results_modal.locator('[data-rec-variant="balanced"]').click()
         save_mode = 'failed'
-        page.locator('#rec-save').click()
-        page.get_by_role('button', name='Xác nhận lưu', exact=True).click()
+        results_modal.locator('#rec-save').click()
+        expect(save_subview).to_be_visible()
+        save_subview.get_by_role('button', name='Xác nhận lưu', exact=True).click()
         expect(page.locator('#rec-save-status')).to_contain_text('đã thay đổi')
         assert not plans and page.locator('.rec-save-success').count() == 0
         page.keyboard.press('Escape')
+        expect(save_subview).not_to_be_visible()
+        expect(results_modal).to_be_visible()
         save_mode = 'saved'
-        page.locator('#rec-save').click()
-        page.get_by_role('button', name='Xác nhận lưu', exact=True).click()
+        results_modal.locator('#rec-save').click()
+        expect(save_subview).to_be_visible()
+        save_subview.get_by_role('button', name='Xác nhận lưu', exact=True).click()
         expect(page.locator('.rec-save-success')).to_contain_text('Đã lưu phương án')
         assert len(plans) == 1
         page.screenshot(path=str(evidence / 'saved.png'))
         page.keyboard.press('Escape')
+        expect(save_subview).not_to_be_visible()
+        expect(results_modal).to_be_visible()
         save_mode = 'uncertain'
-        page.locator('[data-rec-variant="direction"]').click()
-        page.locator('#rec-save').click()
-        page.get_by_role('button', name='Xác nhận lưu', exact=True).click()
+        results_modal.locator('[data-rec-variant="direction"]').click()
+        results_modal.locator('#rec-save').click()
+        expect(save_subview).to_be_visible()
+        save_subview.get_by_role('button', name='Xác nhận lưu', exact=True).click()
         expect(page.locator('#rec-save-status')).to_contain_text('Chưa xác nhận được kết quả lưu')
         assert len(plans) == 2 and page.locator('.rec-save-success').count() == 0
-        assert page.get_by_role('button', name='Xác nhận lưu', exact=True).is_disabled()
+        assert save_subview.get_by_role('button', name='Xác nhận lưu', exact=True).is_disabled()
         page.keyboard.press('Escape')
-        expect(page.locator('#rec-save')).to_have_text('Kiểm tra kết quả lưu')
+        expect(save_subview).not_to_be_visible()
+        expect(results_modal).to_be_visible()
+        expect(results_modal.locator('#rec-save')).to_have_text('Kiểm tra kết quả lưu')
         post_count = requests.count(('/me/semester-plans', 'POST'))
-        page.locator('#rec-save').click()
+        results_modal.locator('#rec-save').click()
         assert page.locator('#academic-plan-tools').evaluate('element => element.open')
         assert requests.count(('/me/semester-plans', 'POST')) == post_count
         page.locator('#academic-plan-tools > summary').click()
-        page.locator('[data-rec-variant="balanced"]').click()
+        variants_req_count = requests.count(('/me/recommendations/variants', 'POST'))
+        if results_modal.is_visible():
+            results_modal.locator('#rec-results-close').click()
+            expect(results_modal).not_to_be_visible()
+        expect(reopen_btn).to_be_visible()
+        expect(reopen_btn).to_contain_text('Xem lại 3 phương án vừa tạo')
+        reopen_btn.click()
+        expect(results_modal).to_be_visible()
+        expect(results_modal.locator('[data-rec-variant]')).to_have_count(3)
+        assert requests.count(('/me/recommendations/variants', 'POST')) == variants_req_count
+        results_modal.locator('[data-rec-variant="balanced"]').click()
+        results_modal.locator('#rec-results-close').click()
+        expect(results_modal).not_to_be_visible()
+        expect(reopen_btn).to_be_visible()
+        expect(reopen_btn).to_contain_text('Xem lại 3 phương án vừa tạo')
+        reopen_btn.click()
+        expect(results_modal).to_be_visible()
+        assert requests.count(('/me/recommendations/variants', 'POST')) == variants_req_count
+        page.keyboard.press('Escape')
+        expect(results_modal).not_to_be_visible()
+        expect(reopen_btn).to_be_visible()
+        expect(reopen_btn).to_contain_text('Xem lại 3 phương án vừa tạo')
+        assert requests.count(('/me/recommendations/variants', 'POST')) == variants_req_count
         save_mode = 'saved'
         for width in (1440, 1024, 390):
             page.set_viewport_size({'width': width, 'height': 1000})
             for theme in ('light', 'dark'):
+                close_results_modal()
                 page.locator(f'[data-theme-choice="{theme}"]').click()
                 page.wait_for_timeout(300)
-                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, theme)
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, theme, 'closed')
+                reopen_btn.click()
+                expect(results_modal).to_be_visible()
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, theme, 'open')
+                assert results_modal.evaluate('element => element.scrollWidth <= element.clientWidth + 1'), (width, theme, 'modal')
                 page.screenshot(path=str(evidence / f'results-{theme}-{width}.png'), full_page=True)
+                close_results_modal()
         page.locator('.rec-mobile-roadmap').click()
         expect(page.locator('.rec-roadmap-sheet')).to_be_visible()
         page.keyboard.press('Escape')
         page.locator('[data-language-choice=en]').click()
         expect(page.get_by_role('heading', name='Next-term suggestions', exact=True)).to_be_visible()
-        expect(page.locator('.rec-algorithm-guide')).to_contain_text('How course recommendations work')
-        expect(page.locator('.rec-plan-source-badge')).to_contain_text('AI summary · data-grounded (VI)')
+        expect(page.locator('.rec-algorithm-guide')).to_have_count(0)
+        reopen_btn.click()
+        expect(results_modal).to_be_visible()
+        expect(page.locator('.rec-plan-source-badge')).to_contain_text('AI summary · data-grounded (EN)')
         expect(page.locator('.rec-plan-headline')).to_contain_text('Phương án cân bằng với B200 và C300')
         expect(page.locator('.rec-plan-caveats')).to_contain_text('Next-term course offerings are not verified; check the official timetable when registering.')
         expect(page.locator('.rec-course-reason').first).to_contain_text('Matches your focus topics: Machine Learning.')
-        page.locator('.rec-course').first.get_by_role('button', name='Why this course?', exact=True).click()
-        expect(page.locator('.rec-dialog')).to_contain_text('Goal alignment:')
-        expect(page.locator('.rec-dialog')).to_contain_text('Remaining required course in your curriculum.')
+        results_modal.locator('.rec-course').first.get_by_role('button', name='Why this course?', exact=True).click()
+        expect(course_subview).to_be_visible()
+        expect(course_subview).to_contain_text('Goal alignment:')
+        expect(course_subview).to_contain_text('Remaining required course in your curriculum.')
         page.keyboard.press('Escape')
-        page.locator('[data-rec-variant="graduation"]').click()
-        page.locator('[data-rec-course="G600"]').get_by_role('button', name='Why this course?', exact=True).click()
-        expect(page.locator('.rec-dialog')).to_contain_text('Eligible to co-enroll in the same term with prerequisite(s) B200.')
-        expect(page.locator('.rec-dialog')).to_contain_text('Co-enrolled in the same term alongside prerequisite(s) B200.')
-        expect(page.locator('.rec-dialog')).to_contain_text('(co-enrolled)')
+        expect(course_subview).not_to_be_visible()
+        results_modal.locator('[data-rec-variant="graduation"]').click()
+        results_modal.locator('[data-rec-course="G600"]').get_by_role('button', name='Why this course?', exact=True).click()
+        expect(course_subview).to_be_visible()
+        expect(course_subview).to_contain_text('Eligible to co-enroll in the same term with prerequisite(s) B200.')
+        expect(course_subview).to_contain_text('Co-enrolled in the same term alongside prerequisite(s) B200.')
+        expect(course_subview).to_contain_text('(co-enrolled)')
         page.keyboard.press('Escape')
+        expect(course_subview).not_to_be_visible()
         page.emulate_media(reduced_motion='reduce')
-        page.locator('[data-rec-variant="direction"]').click()
+        results_modal.locator('[data-rec-variant="direction"]').click()
         expect(page.locator('.rec-plan-source-badge')).to_contain_text('Curriculum & transcript summary')
         expect(page.locator('.rec-plan-headline')).to_contain_text('Suggested 3 courses (10 cr) — Interest focus')
         expect(page.locator('.rec-plan-rationale')).to_contain_text('Bundle of 3 courses totaling 10 cr (target 20 cr, ±2 cr band) under the Interest focus strategy.')
         expect(page.locator('.rec-plan-highlights')).to_contain_text('F-grade retake: B200 prioritized in this term plan.')
         assert page.locator('.rec-flying-chip').count() == 0
+        results_modal.locator('[data-rec-variant="balanced"]').click()
+        close_results_modal()
         page.locator('[data-language-choice=vi]').click()
         page.set_viewport_size({'width': 1440, 'height': 1000})
-        page.locator('[data-rec-variant="balanced"]').click()
-        rec_payloads.clear()
+        variants_payloads.clear()
         page.locator('#rec-include-narrative').check()
         page.locator('#rec-generate').click()
+        expect(results_modal).to_be_visible(timeout=15000)
         expect(page.locator('.rec-plan-explanation.is-llm')).to_be_visible(timeout=15000)
-        assert len(rec_payloads) == 3
-        assert sum(1 for item in rec_payloads if item['include_narrative']) == 1
+        assert len(variants_payloads) == 1
+        assert variants_payloads[0]['include_narrative'] is True
+        assert variants_payloads[0]['primary_variant'] == 'balanced'
+        close_results_modal()
         page.locator('#rec-include-narrative').uncheck()
         # A cohort refresh in the same session must invalidate the old graduation goal.
         page.evaluate("""() => {
@@ -411,54 +649,75 @@ def main():
           const value = window.workspacePlanning.snapshot(); value.profile.cohort = '68';
           document.dispatchEvent(new CustomEvent('workspace:planning-state', {detail: value}));
         }""")
-        page.get_by_role('button', name='Ghi nhận mục tiêu', exact=True).click()
+        page.locator('#rec-step-next').click()
         expect(page.locator('#rec-goal')).to_be_visible()
         mode = 'unready'
         page.locator('#rec-generate').click()
         expect(page.locator('.rec-error')).to_contain_text('chưa đủ xác minh')
         assert page.locator('.rec-course').count() == 0
+        close_results_modal()
         mode = 'partial'
         page.locator('#rec-generate').click()
-        expect(page.locator('[data-rec-variant="balanced"]')).to_be_visible()
-        page.locator('[data-rec-variant="balanced"]').click()
-        expect(page.locator('#rec-save')).to_be_enabled()
-        page.locator('[data-rec-variant="direction"]').click()
+        expect(results_modal).to_be_visible()
+        expect(results_modal.locator('[data-rec-variant="balanced"]')).to_be_visible()
+        results_modal.locator('[data-rec-variant="balanced"]').click()
+        expect(results_modal.locator('#rec-save')).to_be_enabled()
+        results_modal.locator('[data-rec-variant="direction"]').click()
         expect(page.locator('#rec-plan-content .rec-error')).to_be_visible()
         assert page.locator('.rec-course').count() == 0
-        assert page.locator('#rec-compare').is_enabled()
+        assert results_modal.locator('#rec-compare').is_enabled()
+        close_results_modal()
         mode = 'failed'
         page.locator('#rec-generate').click()
         expect(page.locator('#rec-plan-content .rec-error')).to_be_visible()
         assert page.locator('.rec-course').count() == 0
+        close_results_modal()
         mode = 'clarification'
         page.locator('#rec-generate').click()
         expect(page.locator('#rec-plan-content .rec-error')).to_contain_text('Chủ đề quan tâm: câu nhập bổ sung lựa chọn khác biểu mẫu; hãy xác nhận lại.')
         expect(page.locator('#rec-plan-content .rec-error')).to_contain_text('Gợi ý:')
-        expect(page.locator('#rec-roadmap')).to_contain_text('Cần xem thông báo bên dưới')
-        assert page.evaluate("Boolean(document.getElementById('rec-results').compareDocumentPosition(document.querySelector('.rec-algorithm-guide')) & Node.DOCUMENT_POSITION_FOLLOWING)")
+        expect(page.locator('#rec-plan-content .rec-error #rec-resolve-combine')).to_be_visible()
+        expect(page.locator('#rec-plan-content .rec-error #rec-resolve-note')).to_be_visible()
         assert page.locator('.rec-course').count() == 0
         assert not page.locator('#rec-save').count() or not page.locator('#rec-save').is_enabled()
+        close_results_modal()
+        expect(page.locator('#rec-roadmap')).to_contain_text('Cần xác nhận lại trong cửa sổ kết quả')
+        page.locator('#rec-roadmap .rec-roadmap-empty-status.is-action').click()
+        expect(results_modal).to_be_visible()
+        mode = 'ready'
+        variants_payloads.clear()
+        results_modal.locator('#rec-resolve-combine').click()
+        expect(results_modal.locator('.rec-course').first).to_be_visible(timeout=15000)
+        assert len(variants_payloads) == 1
+        assert 'Thêm' in variants_payloads[0]['goal']
+        close_results_modal()
+        expect(page.locator('.rec-algorithm-guide')).to_have_count(0)
         page.emulate_media(reduced_motion='no-preference')
         mode = 'pending'
-        page.locator('#rec-generate').click()
+        with page.expect_request('**/me/recommendations/variants'):
+            page.locator('#rec-generate').click()
         page.wait_for_function("document.querySelector('.rec-loading') !== null")
         assert pending
         before_motion = page.locator('.rec-loading-papers i').first.evaluate('element => getComputedStyle(element).transform')
         page.wait_for_timeout(180)
         after_motion = page.locator('.rec-loading-papers i').first.evaluate('element => getComputedStyle(element).transform')
         assert before_motion != after_motion
-        page.locator('#tab-btn-dashboard').click()
-        assert page.locator('.rec-loading-papers i').first.evaluate("element => getComputedStyle(element).animationPlayState === 'paused'")
-        page.locator('#tab-btn-recommend').click()
+        page.evaluate("document.getElementById('tab-btn-dashboard').click()")
+        if page.locator('.rec-loading-papers i').count() > 0:
+            assert page.locator('.rec-loading-papers i').first.evaluate("element => getComputedStyle(element).animationPlayState === 'paused'")
+        else:
+            assert page.locator('#recommendation-workspace').get_attribute('data-paused') == 'true'
+        page.evaluate("document.getElementById('tab-btn-recommend').click()")
         page.evaluate("document.dispatchEvent(new Event('workspace:session-expired'))")
         for route in pending:
             try:
-                route.fulfill(json={'context_revision': 'old', 'recommendations': [{'code': 'PRIVATE-OLD'}]})
+                route.fulfill(json={'context_revision': 'old', 'variants': {'balanced': {'context_revision': 'old', 'recommendations': [{'code': 'PRIVATE-OLD'}]}}})
             except Exception:
                 pass  # Browser cancellation may already have closed this route.
         page.wait_for_timeout(150)
         assert page.locator('.rec-course').count() == 0
         assert 'PRIVATE-OLD' not in page.locator('#recommendation-workspace').inner_text()
+        assert not results_modal.is_visible()
         assert page.locator('.rec-dialog').count() == 1
         # Ordinary curricula have exactly the three requested intake stages.
         mode = 'ready'
@@ -470,17 +729,17 @@ def main():
         page.locator('[data-rec-direction="custom"]').click()
         expect(page.locator('#rec-custom-track')).to_have_count(0)
         page.locator('#rec-custom-direction').fill('Thiết kế sản phẩm số')
-        page.get_by_role('button', name='Dùng định hướng này', exact=True).click()
+        page.locator('#rec-step-next').click()
         expect(page.locator('#rec-goal')).to_have_count(0)
-        page.get_by_role('button', name='Đúng nhịp của mình', exact=True).click()
+        page.locator('#rec-step-next').click()
         expect(page.locator('#rec-goal')).to_have_count(0)
-        page.get_by_role('button', name='Ghi nhận mục tiêu', exact=True).click()
+        page.locator('#rec-step-next').click()
         expect(page.locator('#rec-goal')).to_be_visible()
         expect(page.locator('.rec-step-dot')).to_have_count(3)
         page.screenshot(path=str(evidence / 'final-chat-three-stages.png'), full_page=True)
         page.locator('#rec-roadmap [data-rec-answer="direction"]').click()
         page.locator('#rec-custom-direction').fill('A' * 120)
-        page.get_by_role('button', name='Dùng định hướng này', exact=True).click()
+        page.locator('#rec-step-next').click()
         page.set_viewport_size({'width': 390, 'height': 1000})
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.locator('.rec-mobile-roadmap').click()
@@ -490,14 +749,23 @@ def main():
         source['profile']['cohort'] = ''
         page.reload()
         page.locator('[data-rec-direction="ai"]').click()
-        page.get_by_role('button', name='Đúng nhịp của mình', exact=True).click()
-        expect(page.get_by_role('button', name='Ghi nhận mục tiêu', exact=True)).to_be_disabled()
+        page.locator('#rec-step-next').click()
+        page.locator('#rec-step-next').click()
+        expect(page.locator('#rec-step-next')).to_be_disabled()
         expect(page.locator('.rec-question')).to_contain_text('Chưa đọc được khóa tuyển sinh')
         expect(page.locator('#rec-goal')).to_have_count(0)
         assert not errors, errors
-        assert not {path for path, _ in requests} & {'/recommendations', '/advisor/chat', '/me/recommendations/what-if'}
-        (evidence / 'verification.json').write_text(json.dumps({'passed': True, 'api_intercepted': True,
-            'viewports': [1440, 1024, 390], 'themes': ['light', 'dark'], 'no_real_personal_data': True}, indent=2), encoding='utf-8')
+        assert not {path for path, _ in requests} & {'/recommendations', '/advisor/chat', '/me/recommendations/what-if', '/me/recommendations'}
+        assert ('/me/study-intent', 'GET') in requests
+        (evidence / 'verification.json').write_text(json.dumps({
+            'passed': True,
+            'api_intercepted': True,
+            'viewports': [1440, 1024, 390],
+            'themes': ['light', 'dark'],
+            'overflow_states': ['closed', 'open'],
+            'modal_subflows': ['course', 'compare', 'save'],
+            'no_real_personal_data': True,
+        }, indent=2), encoding='utf-8')
         video = page.video
         context.close()
         shutil.copyfile(video.path(), evidence / 'recommendation-preview.webm')

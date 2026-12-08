@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f5ff">
+  <meta name="color-scheme" content="light dark">
   <script src="/static/theme.js"></script>
   <title>Sổ học tập | Kế hoạch học tập cá nhân</title>
   <meta name="description" content="Hệ thống gợi ý môn học cá nhân hóa và giải thích minh bạch theo chuẩn CTĐT ĐHKHTN - ĐHQGHN với Rule Engine và AI Advisor.">
@@ -1638,11 +1639,15 @@
         <div class="profile-identity-strip"><div class="profile-account"><span data-portal-copy="account"></span><h3 id="portal-identity"></h3></div><p id="portal-updated"></p><span class="subtle-tag" data-portal-copy="source"></span></div>
         <div class="profile-facts"><div class="profile-fact-name"><span data-portal-copy="name"></span><strong id="portal-name"></strong></div><div class="profile-fact-program"><span data-portal-copy="program"></span><strong id="portal-program"></strong></div><div class="profile-fact-cohort"><span data-portal-copy="cohort"></span><strong id="portal-cohort"></strong></div><div class="profile-fact-credits"><span data-portal-copy="earnedCredits"></span><strong id="portal-earned-credits"></strong></div><div class="profile-fact-gpa"><span data-portal-copy="gpa4"></span><strong id="portal-gpa4"></strong></div></div>
       </div>
-      <div class="profile-transcript-heading"><div><h3 data-portal-copy="transcript"></h3><p data-portal-copy="newest"></p></div><span id="portal-row-count" class="subtle-tag" role="status" aria-live="polite" aria-atomic="true"></span></div>
-      <div class="profile-table-tools"><label for="portal-search"><span data-portal-copy="search"></span><input id="portal-search" type="search" autocomplete="off"></label><label for="portal-term"><span data-portal-copy="term"></span><select id="portal-term"></select></label></div>
-      <div id="portal-grade-filter" class="portal-grade-filter" hidden><span id="portal-grade-filter-label"></span><button type="button" id="portal-grade-filter-clear" class="portal-button" data-portal-copy="clearGradeFilter"></button></div>
-      <div class="portal-table-scroll" tabindex="0" role="region" aria-label="Bảng điểm nguồn">
-        <table class="portal-transcript-table" id="portal-table"></table>
+      <div class="profile-transcript-card">
+        <div class="profile-transcript-header">
+          <div class="profile-transcript-heading"><h3 data-portal-copy="transcript"></h3><span id="portal-row-count" class="subtle-tag" role="status" aria-live="polite" aria-atomic="true"></span></div>
+          <div class="profile-table-tools"><label for="portal-search"><span data-portal-copy="search"></span><input id="portal-search" type="search" autocomplete="off"></label><label for="portal-term"><span data-portal-copy="term"></span><select id="portal-term"></select></label></div>
+          <div id="portal-grade-filter" class="portal-grade-filter" hidden><span id="portal-grade-filter-label"></span><button type="button" id="portal-grade-filter-clear" class="portal-button" data-portal-copy="clearGradeFilter"></button></div>
+        </div>
+        <div class="portal-table-scroll" tabindex="0" role="region" aria-label="Bảng điểm nguồn">
+          <table class="portal-transcript-table" id="portal-table"></table>
+        </div>
       </div>
       <details id="portal-source-details" class="profile-source-details" hidden><summary data-portal-copy="sourceSummary"></summary><div id="portal-summary" class="portal-source"></div></details>
       <details id="portal-unparsed" hidden><summary data-portal-copy="unparsed"></summary><pre class="portal-source"></pre></details>
@@ -1786,7 +1791,6 @@
         <summary><span data-rec-tools-label>Dữ liệu học vụ & phương án đã lưu</span><span aria-hidden="true">↗</span></summary>
         <div id="course-planning-panel" class="course-status"></div>
       </details>
-      <div class="source-notice"><span aria-hidden="true">ⓘ</span><p>Dữ liệu điều kiện học có thể thay đổi; kết quả là thông tin tham khảo. Hãy xác nhận lịch mở lớp với nhà trường.</p></div>
     </section>
     <section id="tab-lookup" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-lookup">
       <div class="lookup-topbar workspace-page-header">

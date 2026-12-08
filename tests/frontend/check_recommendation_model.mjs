@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {comparePlans, constrainRecommendations, creditLimits, creditsForWorkload,
-  defaultGraduationGoal, defaultTerm, estimateRemainingTerms, graduationWindow,
-  normalizePlanExplanation, recommendationPayload, validGraduationGoal} from '../../app/static/recommendation-model.mjs';
+  defaultGraduationGoal, defaultTerm, estimateRemainingTerms, explainPayload, graduationWindow,
+  normalizePlanExplanation, recommendationPayload, validGraduationGoal, variantsPayload} from '../../app/static/recommendation-model.mjs';
 
 const group = {id: 'elective', required_credits: 3, earned_credits: 0};
 const course = (code, credits = 3, extra = {}) => ({code, credits, name: `Catalog ${code}`, groups: [], counted_in_total: true, ...extra});
@@ -163,3 +163,68 @@ const coCycle = constrainRecommendations({
   recommendations: [{code: 'LOOP1', credits: 3}, {code: 'LOOP2', credits: 3}],
 }, coBoard, 20);
 assert.deepEqual(coCycle.rows, []);
+
+// Batch variantsPayload, explainPayload, and improvement/pin/match_score_pct preservation
+const vp = variantsPayload(board, answers, 'invented-revision', {
+  primaryVariant: 'graduation',
+  includeNarrative: true,
+  language: 'en',
+  pinnedCourseCodes: ['A'],
+  excludedCourseCodes: ['B'],
+  thesisMinGpa4: 2.8,
+});
+assert.equal(vp.primary_variant, 'graduation');
+assert.equal(vp.ranking_weights, undefined);
+assert.equal(vp.include_narrative, true);
+assert.equal(vp.language, 'en');
+assert.deepEqual(vp.pinned_course_codes, ['A']);
+assert.deepEqual(vp.excluded_course_codes, ['B']);
+assert.equal(vp.thesis_min_gpa4, 2.8);
+assert.equal(vp.expected_revision, 'invented-revision');
+for (const variant of ['balanced', 'graduation', 'direction']) {
+  assert.deepEqual(
+    vp.variants[variant],
+    recommendationPayload(board, answers, variant, 'invented-revision', {
+      primaryVariant: 'graduation',
+      includeNarrative: true,
+      language: 'en',
+      pinnedCourseCodes: ['A'],
+      excludedCourseCodes: ['B'],
+      thesisMinGpa4: 2.8,
+    }).ranking_weights,
+  );
+}
+assert.equal(variantsPayload(board, answers, 'invented-revision', {primaryVariant: 'unknown'}).primary_variant, 'balanced');
+
+const ep = explainPayload(board, answers, 'balanced', 'invented-revision', ['A', 'A', 'B', '  '], {language: 'vi'});
+assert.deepEqual(ep.course_codes, ['A', 'B']);
+assert.equal(ep.include_narrative, true);
+assert.equal(ep.language, 'vi');
+assert.deepEqual(ep.ranking_weights, recommendationPayload(board, answers, 'balanced', 'invented-revision').ranking_weights);
+
+const impBoard = {
+  program_id: 'imp-test',
+  courses: {
+    completed: [course('IMP', 3, {groups: [group]}), course('COMP_NO', 3)],
+    eligible: [course('B', 3, {groups: [group]}), course('C', 3, {groups: [group]})],
+  },
+};
+const impResult = constrainRecommendations({
+  credit_tolerance: 0,
+  recommendations: [
+    {code: 'IMP', credits: 3, is_improvement: true, match_score_pct: 91, is_pinned: true},
+    {code: 'COMP_NO', credits: 3, is_improvement: false, match_score_pct: 70},
+    {code: 'B', credits: 3, match_score_pct: 88, is_pinned: false},
+    {code: 'C', credits: 3, match_score_pct: 60},
+  ],
+}, impBoard, 9);
+assert.deepEqual(impResult.rows.map(row => row.code), ['IMP', 'B']);
+assert.equal(impResult.credits, 6);
+assert.equal(impResult.rows[0].match_score_pct, 91);
+assert.equal(impResult.rows[0].is_pinned, true);
+assert.equal(impResult.rows[0].is_improvement, true);
+assert.equal(impResult.rows[1].match_score_pct, 88);
+assert.equal(impResult.rows[1].is_pinned, false);
+assert.equal('is_improvement' in impResult.rows[1], false);
+assert.ok(impResult.omitted.includes('COMP_NO') && impResult.omitted.includes('C'));
+console.log('Recommendation model: variantsPayload, explainPayload, improvement quota exemption & match_score_pct/pin preservation passed');
