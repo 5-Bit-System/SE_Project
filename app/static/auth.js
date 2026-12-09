@@ -9,7 +9,7 @@
   let restoringSession = true;
   let account = null, csrfToken = '', mode = 'student', busy = false, epoch = 0, noticeKey = '', noticeError = false, adminPage = 1, adminTotal = 0, adminRows = [];
   let adminCurrentTab = 'overview';
-  const adminTabs = ['overview', 'curriculum', 'crawler', 'users', 'audit', 'announcements'];
+  const adminTabs = ['overview', 'curriculum', 'crawler', 'users', 'audit', 'beta-feedback', 'announcements'];
   Object.assign(copy.vi, {accountMenu: 'Menu tài khoản'});
   Object.assign(copy.en, {accountMenu: 'Account menu'});
   const headerControls = $('system-header-controls');

@@ -6,9 +6,11 @@ import argparse
 from pathlib import Path
 
 from alembic.config import Config
+from alembic.migration import MigrationContext
 from dotenv import load_dotenv
 
 from alembic import command
+from database.hus_db.connection import connect
 
 
 def config() -> Config:
@@ -18,14 +20,36 @@ def config() -> Config:
     return cfg
 
 
+def rollback_beta(config: Config) -> None:
+    """Rewind only the beta revision marker; the additive tables keep their data."""
+    previous, beta = "hus_20261105_13", "hus_20261209_14"
+    engine = connect()
+    try:
+        with engine.begin() as conn:
+            current = MigrationContext.configure(
+                conn, opts={"version_table": "hus_alembic_version"}
+            ).get_current_revision()
+            if current == previous:
+                return
+            if current != beta:
+                raise RuntimeError("Refusing to rewind a non-beta migration revision")
+            config.attributes["connection"] = conn
+            command.downgrade(config, previous)
+    finally:
+        config.attributes.pop("connection", None)
+        engine.dispose()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Migrate the HUS database")
-    parser.add_argument("action", choices=("upgrade", "current", "heads"))
+    parser.add_argument("action", choices=("upgrade", "current", "heads", "rollback-beta"))
     args = parser.parse_args()
     load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
     cfg = config()
     if args.action == "upgrade":
         command.upgrade(cfg, "head")
+    elif args.action == "rollback-beta":
+        rollback_beta(cfg)
     elif args.action == "current":
         command.current(cfg)
     else:

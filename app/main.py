@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api.academic import router as academic_router
 from app.api.admin import router as admin_router
 from app.api.auth import router as auth_router
+from app.api.beta_feedback import router as beta_feedback_router
 from app.api.hus import router as hus_router
 from app.api.portal import router as portal_router
 from app.api.routes import router as api_router
@@ -205,6 +206,7 @@ def _safe_dist_file(base_dir: Path, rel_path: str) -> Path:
 app.mount("/static", StaticFiles(directory=STATIC_ROOT), name="static")
 app.include_router(api_router)
 app.include_router(auth_router)
+app.include_router(beta_feedback_router)
 app.include_router(portal_router)
 app.include_router(academic_router)
 app.include_router(admin_router)

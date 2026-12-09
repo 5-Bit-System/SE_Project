@@ -15,6 +15,7 @@
   <script src="/static/i18n.js" defer></script>
   <link rel="stylesheet" href="/static/auth.css">
   <script src="/static/auth.js" defer></script>
+  <script type="module" src="/static/beta-feedback-legacy.mjs"></script>
   <script src="/static/admin.js" defer></script>
   <script src="/static/admin-dashboard.js" defer></script>
   <script src="/static/workspace.js" defer></script>
@@ -316,6 +317,10 @@
         </svg>
         <span class="admin-tab-text">Nhật ký kiểm toán</span>
       </button>
+      <button id="admin-tab-beta-feedback" type="button" class="admin-tab-btn" role="tab" aria-selected="false" aria-controls="admin-panel-beta-feedback" tabindex="-1" data-admin-tab="beta-feedback">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="8" y="6" width="8" height="13" rx="4"/><path d="M10 6 8 3m6 3 2-3M12 10v9M4 8l4 3m-4 3h4m-4 5 4-2m12-9-4 3m4 3h-4m4 5-4-2"/></svg>
+        <span id="beta-nav-label">Báo lỗi beta</span>
+      </button>
       <button id="admin-tab-announcements" class="admin-tab-btn" role="tab" aria-selected="false" aria-controls="admin-panel-announcements" tabindex="-1" data-admin-tab="announcements">
         <svg viewBox="0 0 20 20" fill="none" class="admin-tab-icon" aria-hidden="true">
           <path d="M15 6.5A5.5 5.5 0 0 0 4 6.5v4L2.5 13h15L16 10.5v-4z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -332,6 +337,7 @@
     <p id="admin-notice" class="admin-notice-bar" role="status" aria-live="polite"></p>
 
     <!-- 1. Overview Panel -->
+    <section id="admin-panel-beta-feedback" class="admin-tab-panel" role="tabpanel" aria-labelledby="admin-tab-beta-feedback" hidden></section>
     <section id="admin-panel-overview" class="admin-tab-panel active" role="tabpanel" aria-labelledby="admin-tab-overview">
       <div class="admin-panel-header admin-panel-header-actions">
         <div>
@@ -1871,5 +1877,6 @@
       <p class="footer-sub">Hồ sơ và bảng điểm VNU được lưu theo tài khoản. Bạn có thể cập nhật hoặc xóa trong Hồ sơ của tôi.</p>
     </div>
   </footer>
+  <div id="beta-student-host"></div>
 </body>
 </html>

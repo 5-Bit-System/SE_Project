@@ -140,7 +140,7 @@ Model mặc định: `nvidia/nemotron-3-ultra-550b-a55b:free` qua Kilo/anonymous
 Mở <http://127.0.0.1:8000/>. `/health` kiểm tra tiến trình; `/ready` kiểm tra
 schema/catalog. Sau pull có migration mới, sao lưu DB rồi chạy
 `python -m database.tools.migrate upgrade`. Kiểm tra trạng thái DB trước khi
-chạy migration. Revision HUS mới nhất trong repository là `hus_20261105_13`.
+chạy migration. Revision HUS mới nhất trong repository là `hus_20261209_14`.
 Giữ nguyên cấu hình và khóa đã có; không seed/publish lại chỉ để chạy app.
 Worker VNU dùng Google Chrome chạy nền. Dùng một worker; restart/reload mất
 cookie VNU trong RAM. Tắt LLM bằng `RECOMMENDATION_LLM_ENABLED=false` nếu cần.
