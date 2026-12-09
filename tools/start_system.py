@@ -25,7 +25,6 @@ from sqlalchemy.exc import ArgumentError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-VALID_ANSWER_POLICIES = frozenset({"legacy", "focused", "grounded_rag"})
 PROGRAM_ID_TO_MAJOR: dict[str, str] = {
     "toan_hoc_7460101_2022": "mathematics",
     "toan_tin_7460117_2022": "mathematics_informatics",
@@ -301,7 +300,6 @@ def _poll_ready_until_warmed(
 
 def gate_1_environment(state: LauncherState) -> tuple[bool, str]:
     from app.config import get_settings
-    from app.hus.llm.config import HUSLLMSettings
 
     settings = get_settings()
     if settings.storage_backend not in {"postgres", "json"}:
@@ -316,22 +314,15 @@ def gate_1_environment(state: LauncherState) -> tuple[bool, str]:
         except (ArgumentError, ValueError):
             return False, "DATABASE_URL syntax is invalid"
 
-    policy = os.environ.get("HUS_ANSWER_POLICY", "legacy").strip()
-    if policy not in VALID_ANSWER_POLICIES:
-        return False, f"Invalid HUS_ANSWER_POLICY={policy!r}"
-
-    llm_enabled = HUSLLMSettings.read_enabled()
-    if llm_enabled:
-        llm_cfg = HUSLLMSettings.from_env()
-        llm_summary = f"enabled(model={llm_cfg.model})"
-    else:
-        llm_summary = "disabled"
+    llm_enabled = bool(getattr(settings, "hus_rag_llm_enabled", False) and getattr(settings, "gemini_api_key", ""))
+    llm_model = getattr(settings, "hus_rag_llm_model", "gemini-3.5-flash-lite")
+    llm_summary = f"enabled(model={llm_model})" if llm_enabled else "disabled"
 
     state.settings = settings
     return (
         True,
         f"backend={settings.storage_backend}, model={settings.database_model}, "
-        f"policy={policy}, hus_llm={llm_summary}",
+        f"pipeline=langgraph, hus_llm={llm_summary}",
     )
 
 
@@ -409,15 +400,14 @@ def gate_4_catalogs(state: LauncherState) -> tuple[bool, str]:
 
 def gate_5_hus_rag(state: LauncherState) -> tuple[bool, str]:
     if state.args.check_only:
-        from app.services.hus_service import get_hus_answerer, workspace_answerer
+        from app.services.hus_service import get_hus_runtime
 
-        answerer = get_hus_answerer()
-        ws = workspace_answerer(answerer)
-        release = getattr(getattr(answerer, "data", None), "release_identity", {}) or {}
+        runtime = get_hus_runtime()
+        release = getattr(getattr(runtime, "data", None), "release_identity", {}) or {}
         release_id = release.get("release_id") or release.get("dataset_version") or "loaded"
         return (
             True,
-            f"in-process warm-up ready (release={release_id}, workspace={type(ws).__name__})",
+            f"in-process warm-up ready (release={release_id}, runtime={type(runtime).__name__})",
         )
 
     host = state.args.host
@@ -437,13 +427,14 @@ def gate_5_hus_rag(state: LauncherState) -> tuple[bool, str]:
 
 
 def gate_6_llm_and_integrations(state: LauncherState) -> tuple[bool, str]:
-    from app.hus.llm.auto import auto_enabled
-    from app.hus.llm.config import llm_rewrite_provider
+    settings = state.settings
+    if settings is None:
+        from app.config import get_settings
 
-    provider = llm_rewrite_provider(allow_local_ofm=True)
-    policy = os.environ.get("HUS_ANSWER_POLICY", "legacy").strip()
-    is_auto = auto_enabled()
-    parts = [f"provider={provider or 'none'}", f"policy={policy}", f"auto={is_auto}"]
+        settings = get_settings()
+    llm_ready = bool(getattr(settings, "hus_rag_llm_enabled", False) and getattr(settings, "gemini_api_key", ""))
+    provider = "google_ai_studio" if llm_ready else "none"
+    parts = [f"provider={provider}", "pipeline=langgraph", f"auto={llm_ready}"]
 
     if state.args.check_vnu:
         from tools.run_local import check_portal

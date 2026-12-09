@@ -21,6 +21,10 @@ def _fake_settings(
         storage_backend=backend,
         database_model=model,
         database_url=database_url,
+        gemini_api_key="",
+        hus_rag_llm_enabled=False,
+        hus_rag_llm_model="gemini-3.5-flash-lite",
+        hus_embedding_dimensions=1024,
     )
 
 
@@ -91,9 +95,6 @@ def _default_smoke_responses() -> dict[str, _FakeResponse]:
 
 def _patch_happy_path(monkeypatch: pytest.MonkeyPatch, *, backend: str = "postgres") -> dict[str, object]:
     """Patch all external boundaries for fast offline execution."""
-    monkeypatch.setenv("HUS_ANSWER_POLICY", "grounded_rag")
-    monkeypatch.setenv("HUS_LLM_ENABLED", "false")
-
     fake_cfg = _fake_settings(backend=backend)
     monkeypatch.setattr("app.config.get_settings", lambda: fake_cfg)
     monkeypatch.setattr("app.main.check_storage_ready", lambda: None)
@@ -111,12 +112,8 @@ def _patch_happy_path(monkeypatch: pytest.MonkeyPatch, *, backend: str = "postgr
     monkeypatch.setattr("app.infrastructure.repositories.postgres_repository", lambda: fake_repo)
     monkeypatch.setattr("app.catalog.list_catalogs", lambda: _fake_catalogs())
 
-    fake_answerer = SimpleNamespace(data=SimpleNamespace(release_identity={"release_id": "v4-test"}))
-    monkeypatch.setattr("app.services.hus_service.get_hus_answerer", lambda: fake_answerer)
-    monkeypatch.setattr("app.services.hus_service.workspace_answerer", lambda ans: ans)
-
-    monkeypatch.setattr("app.hus.llm.config.llm_rewrite_provider", lambda **kwargs: "gemini")
-    monkeypatch.setattr("app.hus.llm.auto.auto_enabled", lambda: False)
+    fake_runtime = SimpleNamespace(data=SimpleNamespace(release_identity={"release_id": "v4-test"}))
+    monkeypatch.setattr("app.services.hus_service.get_hus_runtime", lambda: fake_runtime)
 
     monkeypatch.setattr(start_system, "is_port_listening", lambda host, port, timeout=0.5: True)
 

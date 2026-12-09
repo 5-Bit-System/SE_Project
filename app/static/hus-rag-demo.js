@@ -358,11 +358,6 @@
   const question = document.getElementById('rag-question');
   const send = document.getElementById('rag-send');
   const generated = document.getElementById('rag-generated');
-  const rewrite = document.getElementById('rag-rewrite');
-  const rewriteUnavailable = document.getElementById('rag-rewrite-unavailable');
-  const autoNote = document.getElementById('rag-auto-note');
-  const disclosure = document.getElementById('rag-rewrite-disclosure');
-  const manualDisclosure = disclosure.textContent;
   const messages = document.getElementById('rag-messages');
   const status = document.getElementById('rag-status');
   const form = document.getElementById('rag-form');
@@ -390,24 +385,10 @@
 
   function updateControls() {
     const unavailable = !currentMajor();
-    const auto = config?.llm_auto === true;
-    rewrite.parentElement.hidden = auto;
-    autoNote.hidden = !auto;
-    const policyTag = config?.answer_policy === 'grounded_rag' ? ' (grounded_rag)' : '';
-    autoNote.textContent = config?.llm_quota_exhausted
-      ? 'Gemini đã báo chạm hạn mức (429); đang trả lời offline từ RAG. Khởi động lại server để thử Gemini khi hạn mức được khôi phục.'
-      : 'Tự động dùng Gemini' + policyTag + '. Chỉ chuyển sang RAG offline khi dịch vụ báo chạm hạn mức (429); lỗi khác sẽ được thông báo.';
-    disclosure.textContent = auto
-      ? 'Khi hỏi, câu hỏi và bằng chứng phù hợp sẽ được gửi tới Google Gemini. Khi cần hiểu ý hỏi, AI cũng nhận ngành/phiên bản và danh mục mã/tên môn. Không gửi lịch sử hội thoại, tài khoản hay bảng điểm. Đổi ngành tắt quyền F3; chế độ Gemini tự động vẫn giữ.'
-      : manualDisclosure;
     major.disabled = unavailable;
     newChat.disabled = unavailable;
     question.disabled = unavailable || busy;
     generated.disabled = unavailable || busy;
-    rewrite.disabled = unavailable || busy || config?.llm_rewrite_available !== true;
-    rewriteUnavailable.hidden = auto || config?.llm_rewrite_available === true;
-    rewrite.setAttribute('aria-describedby', 'rag-rewrite-disclosure'
-      + (rewriteUnavailable.hidden ? '' : ' rag-rewrite-unavailable'));
     send.disabled = unavailable || busy || !question.value.trim();
     send.firstChild.textContent = busy ? 'Đang trả lời ' : 'Gửi ';
     form.setAttribute('aria-busy', String(busy));
@@ -672,7 +653,6 @@
     busy = false;
     courseContext = null;
     generated.checked = false;
-    rewrite.checked = false;
     catalogSearch.value = '';
     question.value = '';
     messages.replaceChildren();
@@ -729,12 +709,9 @@
       courseContext = null;
     }
     delete payload.course_context;
+    delete payload.allow_llm_rewrite;
     if (!catalogRequest && courseContext) payload.course_context = courseContext;
-    const wantsRewrite = config.llm_auto === true
-      || (rewrite.checked === true && config.llm_rewrite_available === true);
-    // Catalog requests supply scope hints, never permission to send data externally.
-    if (wantsRewrite) payload.allow_llm_rewrite = true;
-    else delete payload.allow_llm_rewrite;
+    const wantsRewrite = false;
     appendMessage('user', text);
     question.value = '';
     busy = true;

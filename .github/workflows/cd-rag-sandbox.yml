@@ -184,7 +184,7 @@ jobs:
           fi
 
           "$APP_DIR/.venv/bin/python" -m pip install --upgrade pip
-          "$APP_DIR/.venv/bin/python" -m pip install -r "$APP_DIR/requirements-rag.txt" -c "$APP_DIR/requirements-lock.txt"
+          "$APP_DIR/.venv/bin/python" -m pip install -r "$APP_DIR/requirements.txt" -c "$APP_DIR/requirements-lock.txt"
           "$APP_DIR/.venv/bin/python" -m pip check
 
           echo "Running pre-restart gate: tools.run_hus_rag --check"

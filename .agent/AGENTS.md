@@ -11,6 +11,20 @@
   - Trước khi merge PR: phải chờ toàn bộ check CI trên PR hoàn tất và đạt `success`.
   - Sau khi merge vào `main`: phải tiếp tục theo dõi workflow CI `push` trên nhánh đích (`main`) cho đến khi tất cả các job đều xanh; nếu có bất kỳ job nào đỏ/flake thì phải kiểm tra log, xử lý hoặc chạy lại cho đến khi xanh toàn bộ mới được báo cáo hoàn tất `100%`.
 
+## Full HUS RAG Migration to LangGraph + LangChain + `pgvector` 1024d + `PostgresSaver` (Issue `#204`) — 2026-12-06
+
+Migrated the HUS Academic RAG pipeline cleanly onto LangGraph + LangChain on branch `feat/hus-rag-langgraph` (21 atomic commits under GitHub Issue `#204` ahead of `21efb9d`, net `-7,800+` LOC; committed locally, awaiting user approval to push & open PR):
+1. **Architecture & Dependencies (`5256512`..`e1b4e5a`, `6fb28a4`):**
+   - Direct Google AI Studio only via `langchain-google-genai` (`ChatGoogleGenerativeAI` + `.with_fallbacks(...)`, `HUSGeminiEmbeddings` locked to `output_dimensionality=1024` with `RETRIEVAL_DOCUMENT`/`RETRIEVAL_QUERY` `task_type`; no `langchain-openai` / proxy branch in HUS RAG).
+   - Single `StateGraph(HUSRAGState)` (`app/hus/graph/{state,schemas,llm,vector_store,retriever,nodes,workflow}.py`): `input_guard` → `llm_router` (`with_structured_output(RouteDecision)`, `temperature=0.0`) → deterministic `f2_lookup` (`app/hus/f2_lookup.py`, `app/hus/text_utils.py`) OR hybrid `HUSBM25Retriever` + `HUSPGVectorRetriever` (`PGVector` 1024d `DistanceStrategy.COSINE`, RRF `k=60`) → batched `grade_documents` → bounded 1-rewrite loop (`MAX_REWRITES=1`) → `generate_answer` (`temperature=0.3` with Gemini v4 content-block text extraction & extractive fallback) → `finalize_citations` (`CitationResolver` PDF SHA-256 + AI label).
+   - Mandatory auth (`require_account` + `asyncio.to_thread` non-blocking handlers) on `/hus/chat`, `/hus/retrieve`, `/hus/chat/history`, `portal_boundary` Origin check on mutating `/hus/` routes (`app/main.py`), `PostgresSaver` threads `hus:{account_id}:{major}` (`MemorySaver` offline), zero-LLM `POST /hus/retrieve`, atomic `sync_release_to_pgvector` + CLI `tools/index_hus_pgvector.py`, and official `pgvector/pgvector:pg16` in Docker/CI.
+2. **Dead-Code Removal & UI Cleanup (`dc7f9e7`, `57e70d2`, `e7f8f7a`, `8f0eb4b`, `fb38fe4`):**
+   - Deleted 16 legacy `app/hus/` modules (`-4,788` LOC), 20 obsolete scripts/files (`tools/`, `requirements-rag.txt`, `-3,814` LOC), and 18 legacy test files while preserving offline crawler/extractors and `tools/prepare_hus_corpus.py`.
+   - Removed `#lookup-rewrite`, `allow_llm_rewrite`, `llm_rewrite_available`, `POST /hus/chat/history`, and guest `localStorage`; hardened `app/static/hus-lookup.js` with `await DELETE`, `AbortController` on major history sync, and CSRF reset on auth change.
+3. **Final Review Fixes & Post-Edit Verification (`d0d90fc`..`fb38fe4`):**
+   - Resolved all 2 Critical + 4 Important Final Code Review findings and 2 live Google AI Studio E2E catches (Gemini v4 `list[dict]` content blocks, F2 `unknown`/`unresolved`/OR-AND/`conflict` prerequisite fidelity & `HUSAnswer.facts`, group course listing when router selects `program_course_list` + `group_key`, `asyncio.to_thread` router offload, atomic `sync_release_to_pgvector`, `hus_service.py` pool/engine disposal & credential redaction, and `hus-lookup.js` race conditions).
+   - Post-edit verification: `ruff check` all tracked `.py` (**All checks passed!**), `node --check` & `tests/frontend/chat.test.cjs` (**14/14 passed**), `tools/build_catalogs.py --check` (**5/5 passed**), `tools.prepare_hus_corpus build/verify` (**120 files byte-identical**), `pytest -q -m "not postgres and not hus_postgres and not full_catalog_acceptance"` (**1436 passed, 0 failed**), `pytest -q -m hus_postgres` on real `se_hus_db` `pgvector/pgvector:pg16` (**124 passed, 0 failed**), and live Google AI Studio E2E Q&A across all 4 majors (**16/16 passed**).
+
 ## Session Wrap-Up: VNU Portal Login Fix, F2 PDF/Faculty Citations & UI Cleanup — 2026-12-05
 
 - **Branch & Working Tree:** `feat/hus-lookup-paraphrase-pipeline-20261203` (`HEAD 1e29ef9`, `76` uncommitted local entries; no commit, push, or PR performed).

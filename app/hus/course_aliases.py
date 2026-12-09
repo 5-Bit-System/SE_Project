@@ -6,7 +6,13 @@ from collections.abc import Iterable
 from functools import lru_cache
 
 from app.hus.rag_loader import F2Course
-from app.hus.retrieval import COURSE_CODE, _tokens
+from app.hus.text_utils import (
+    COURSE_CODE,
+    COURSE_FIELD_TERMS,
+    CREDIT_TERMS,
+    _tokens,
+    requested_text,
+)
 
 # Fuzzy fallback policy. A title prefix must be distinctive (>=3 tokens, or
 # >=2 when the question carries a numeral, and >=8 compact characters) so a
@@ -294,8 +300,6 @@ def _match_scoped_phrases(
 ) -> tuple[set[str], set[str], set[str], set[str]]:
     """Consume longest phrases first and return
     (matched_codes, alias_tokens_used, name_matched_codes, fuzzy_codes)."""
-    from app.hus.question_routing import COURSE_FIELD_TERMS, CREDIT_TERMS, requested_text
-
     active_major_aliases = DEFAULT_MAJOR_ALIASES if major_aliases is None else major_aliases
     active_field_terms = COURSE_FIELD_TERMS if field_terms is None else field_terms
 
@@ -430,8 +434,6 @@ def resolve_course_details(
     **kwargs,
 ) -> list[dict[str, str]]:
     """Return sorted details (`course_code`, `course_name`, `match_type`) for matched courses in `courses`."""
-    from app.hus.question_routing import requested_text
-
     scoped_courses = tuple(courses)
     if not scoped_courses:
         return []

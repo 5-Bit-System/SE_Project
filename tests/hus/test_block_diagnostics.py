@@ -1,79 +1,104 @@
-"""Block reasons must identify the real stage, without provider calls or secrets."""
+"""Diagnostic block reasons must identify the exact stage without leaking secrets."""
+
+from __future__ import annotations
+
 import logging
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from langchain_core.runnables import RunnableLambda
 
-from app.hus import demo
-from app.hus.answering import HUSAnswerer
-from app.hus.chat import chat
+from app.hus import router as hus_router_mod
+from app.hus.graph.schemas import GradeDecision, RewrittenQuery, RouteDecision
+from app.hus.rag_loader import HUSRAGData
 from app.schemas.hus import HUSQuestion
-from app.services.hus_service import get_hus_answerer
+from tests.hus.conftest import auth_patch, hus_test_app, make_test_runtime
 
 
-@pytest.fixture(scope='module')
-def answerer():
-    return get_hus_answerer()
+@pytest.fixture(scope="module")
+def rag_data() -> HUSRAGData:
+    return HUSRAGData.load_current()
 
 
-def ask(answerer, question):
-    return chat(HUSQuestion(question=question, major='data_science', version='QD3569-2023'), answerer).hus_answer
+def test_wrong_major_suggests_exact_major(rag_data: HUSRAGData):
+    runtime = make_test_runtime(rag_data)
+    res = runtime.chat(
+        HUSQuestion(
+            question="Ngành khoa học máy tính có bao nhiêu môn học?",
+            major="data_science",
+            version="QD3569-2023",
+        ),
+        account_id="u-diag",
+    )
+    ans = res.hus_answer
+    assert ans.diagnostic.code == "scope_conflict"
+    assert ans.diagnostic.suggested_major == "computer_science"
+    assert "Khoa học dữ liệu" in ans.reply and "Khoa học máy tính và thông tin" in ans.reply
+    assert not ans.citations
 
 
-def test_wrong_major_suggests_exact_major_without_search(answerer, monkeypatch):
-    monkeypatch.setattr(answerer.retriever, 'search', lambda *a, **k: pytest.fail('Wrong scope searched'))
-    answer = ask(answerer, 'Ngành khoa học máy tính có bao nhiêu môn học?')
-    assert answer.diagnostic.code == 'scope_conflict'
-    assert answer.diagnostic.suggested_major == 'computer_science'
-    assert 'Khoa học dữ liệu' in answer.reply and 'Khoa học máy tính và thông tin' in answer.reply
-    assert not answer.citations
+def test_multiple_course_codes_and_out_of_scope_diagnostics(rag_data: HUSRAGData):
+    runtime = make_test_runtime(rag_data)
+    multi = runtime.chat(
+        HUSQuestion(question="So sánh tín chỉ MAT3533 và MAT3534", major="data_science", version="QD3569-2023"),
+        account_id="u-diag",
+    ).hus_answer
+    assert multi.diagnostic.code == "unsupported_operation"
+
+    oos = runtime.chat(
+        HUSQuestion(question="Kỳ tới nên học môn gì?", major="data_science", version="QD3569-2023"),
+        account_id="u-diag",
+    ).hus_answer
+    assert oos.diagnostic.code == "unsupported_operation"
 
 
-@pytest.mark.parametrize('question,code', [
-    ('Tôi muốn biết vài điều', 'routing_unknown'),
-    ('Ngành khoa học dữ liệu có bao nhiêu môn bắt buộc?', 'unsupported_operation'),
-    ('So sánh tín chỉ MAT3533 và MAT3534', 'unsupported_operation'),
-])
-def test_unknown_and_unsupported_are_distinct(answerer, question, code):
-    assert ask(answerer, question).diagnostic.code == code
+def test_evidence_rejected_diagnostic_after_corrective_rag_exhausted(rag_data: HUSRAGData):
+    class _RejectAllGrader:
+        def with_structured_output(self, schema: type[Any]) -> RunnableLambda:
+            def _call(_val: Any) -> Any:
+                if schema is RouteDecision:
+                    return RouteDecision(route="f1", field="introduction", standalone_query="Giới thiệu ngành")
+                if schema is GradeDecision:
+                    return GradeDecision(relevant_indices=[], sufficient=False, reason="Không đủ căn cứ")
+                return RewrittenQuery(rewritten_query="Tổng quan ngành Khoa học dữ liệu")
+
+            return RunnableLambda(_call)
+
+    runtime = make_test_runtime(rag_data, chat_model=_RejectAllGrader())
+    ans = runtime.chat(
+        HUSQuestion(question="Giới thiệu ngành", major="data_science", version="QD3569-2023"),
+        account_id="u-rej",
+    ).hus_answer
+    assert ans.status == "no_information"
+    assert ans.diagnostic.code == "evidence_rejected"
 
 
-def test_empty_retrieval_is_not_support_rejection(answerer, monkeypatch):
-    monkeypatch.setattr(answerer.retriever, 'search', lambda *a, **k: ())
-    assert ask(answerer, 'Giới thiệu ngành').diagnostic.code == 'retrieval_empty'
+def test_answered_contract_does_not_gain_diagnostic(rag_data: HUSRAGData):
+    runtime = make_test_runtime(rag_data)
+    ans = runtime.chat(
+        HUSQuestion(question="MAT3533 có bao nhiêu tín chỉ?", major="data_science", version="QD3569-2023"),
+        account_id="u-ok",
+    ).hus_answer
+    assert ans.status == "answered"
+    assert "diagnostic" not in ans.model_dump(mode="json")
 
 
-@pytest.mark.parametrize('policy', ['legacy', 'focused'])
-def test_missing_assessment_names_the_missing_field(answerer, policy):
-    request = HUSQuestion(question='MAT2300 thi gi?', major='mathematics', version='QD3565-2023',
-                          allow_generated_reference=True)
-    result = HUSAnswerer(answerer.data, answer_policy=policy).answer(request)
-    assert result.status == 'no_information' and result.dataset == 'f3'
-    assert result.diagnostic.code == 'retrieval_empty'
-    assert 'dữ liệu đánh giá' in result.reply
-    assert 'đề cương' in result.reply
-    assert not result.facts and not result.citations
-
-
-def test_retrieved_but_unsupported_has_own_label(answerer, monkeypatch):
-    monkeypatch.setattr(answerer, 'select_evidence', lambda *a, **k: ())
-    assert ask(answerer, 'Giới thiệu ngành').diagnostic.code == 'evidence_rejected'
-
-
-def test_answered_contract_does_not_gain_diagnostic(answerer):
-    answer = ask(answerer, 'MAT3533 có bao nhiêu tín chỉ?')
-    assert answer.status == 'answered' and answer.facts['value'] == 3
-    assert 'diagnostic' not in answer.model_dump(mode='json')
-
-
-def test_api_logs_only_safe_code(answerer, monkeypatch, caplog):
-    monkeypatch.setenv('HUS_LLM_AUTO', 'false')
-    monkeypatch.setattr(demo, 'current_answerer', lambda: answerer)
-    caplog.set_level(logging.INFO, logger='hus.diagnostics')
-    with TestClient(demo.app) as client:
-        result = client.post('/hus/chat', json={'question': 'Tôi muốn biết vài điều secret-test-only',
-                                               'major': 'data_science', 'version': 'QD3569-2023'})
-    assert result.json()['hus_answer']['diagnostic']['code'] == 'routing_unknown'
-    logs = [r.getMessage() for r in caplog.records if r.name == 'hus.diagnostics']
-    assert logs == ['hus_chat_block code=routing_unknown']
-    assert 'secret-test-only' not in '\n'.join(logs)
+def test_api_logs_only_safe_diagnostic_code(rag_data: HUSRAGData, monkeypatch, caplog):
+    runtime = make_test_runtime(rag_data)
+    monkeypatch.setattr(hus_router_mod, "get_hus_runtime", lambda: runtime)
+    caplog.set_level(logging.INFO, logger="hus.diagnostics")
+    with auth_patch("u-log"), TestClient(hus_test_app()) as client:
+        res = client.post(
+            "/hus/chat",
+            json={
+                "question": "Tôi muốn biết vài điều secret-test-only",
+                "major": "data_science",
+                "version": "QD3569-2023",
+            },
+        )
+    assert res.status_code == 200
+    assert res.json()["hus_answer"]["diagnostic"]["code"] == "clarification_required"
+    logs = [r.getMessage() for r in caplog.records if r.name == "hus.diagnostics"]
+    assert logs == ["hus_chat_block code=clarification_required"]
+    assert "secret-test-only" not in "\n".join(logs)

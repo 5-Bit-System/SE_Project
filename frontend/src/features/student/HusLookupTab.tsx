@@ -1,13 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ExternalLink, FileText, MessageSquarePlus, Send, Trash2 } from 'lucide-react';
+import { ExternalLink, FileText, MessageSquarePlus, Send } from 'lucide-react';
 import { ApiError } from '../../api/client';
 import { husApi } from '../../api/hus';
 import type {
-  HUSChatSessionMessage,
-  HUSChatSessionSummary,
+  HUSChatMessage,
   HUSCitation,
   HUSConfigResponse,
-  HUSCourseContext,
   HUSMajor,
   HUSQuestionCatalogGroup,
   HUSQuestionCatalogItem,
@@ -17,16 +15,15 @@ import { useI18n } from '../../contexts/I18nContext';
 import {
   OFFICIAL_PROGRAM_PAGE_LABEL_EN,
   OFFICIAL_PROGRAM_PAGE_LABEL_VI,
-  buildRecentTurns,
-  buildTurnContextFromResponse,
   citationLabel,
   citationSourcePageURL,
   citationURL,
   confirmedCourse,
   displayReply,
   groupCitations,
+  isFollowUpCourseQuery,
+  lastResolvedCourseFromMessages,
   normalizeChatResponse,
-  normalizeTurnContext,
 } from './husLookupUtils';
 
 /** Render inline bold (**text**), `code`, and [n] citations safely via React nodes. */
@@ -171,40 +168,53 @@ function FormattedReply({ text, citations }: { text: string; citations?: HUSCita
   );
 }
 
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException
+    ? err.name === 'AbortError'
+    : Boolean(err && typeof err === 'object' && (err as { name?: string }).name === 'AbortError');
+}
+
 export function HusLookupTab() {
   const { lang } = useI18n();
   const [config, setConfig] = useState<HUSConfigResponse | null>(null);
   const [major, setMajor] = useState<HUSMajor>('computer_science');
   const [catalogSearch, setCatalogSearch] = useState('');
   const [questionGroups, setQuestionGroups] = useState<HUSQuestionCatalogGroup[]>([]);
-
-  const [sessions, setSessions] = useState<HUSChatSessionSummary[]>([]);
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<HUSChatSessionMessage[]>([]);
+  const [messages, setMessages] = useState<HUSChatMessage[]>([]);
   const [lastResolvedCourseCode, setLastResolvedCourseCode] = useState<string | null>(null);
 
   const [input, setInput] = useState('');
-  const [allowRewrite, setAllowRewrite] = useState(false);
   const [sending, setSending] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const feedRef = useRef<HTMLDivElement | null>(null);
-  const sessionOpSeqRef = useRef(0);
+  const opSeqRef = useRef(0);
   const majorRef = useRef<HUSMajor>(major);
+  const chatControllerRef = useRef<AbortController | null>(null);
   majorRef.current = major;
+  const busy = sending || clearing;
 
   useEffect(() => {
+    let active = true;
     void (async () => {
       try {
         const cfg = await husApi.getConfig();
+        if (!active) return;
         setConfig(cfg);
         if (cfg.majors.length > 0) {
-          setMajor(cfg.majors[0].id);
+          const nextMajor = cfg.majors[0].id;
+          majorRef.current = nextMajor;
+          setMajor(nextMajor);
         }
       } catch (err) {
+        if (!active) return;
         setError(err instanceof ApiError ? err.detail : 'Failed to load HUS RAG config');
       }
     })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const activeMajorMeta = config?.majors.find((m) => m.id === major);
@@ -212,22 +222,38 @@ export function HusLookupTab() {
   useEffect(() => {
     const version = activeMajorMeta?.version;
     if (!version) return;
-    let active = true;
+    const seq = ++opSeqRef.current;
+    const reqMajor = major;
+    const controller = new AbortController();
+    setMessages([]);
+    setLastResolvedCourseCode(null);
+
     void (async () => {
       try {
-        const [qRes, sRes] = await Promise.all([
-          husApi.getQuestions(major, version).catch(() => ({ groups: [] })),
-          husApi.listSessions(major).catch(() => ({ sessions: [] })),
+        const [qRes, hRes] = await Promise.all([
+          husApi.getQuestions(reqMajor, version, { signal: controller.signal }).catch(() => ({
+            groups: [],
+          })),
+          husApi
+            .getHistory(reqMajor, { signal: controller.signal })
+            .catch(() => ({ major: reqMajor, messages: [] })),
         ]);
-        if (!active) return;
+        if (controller.signal.aborted || opSeqRef.current !== seq || majorRef.current !== reqMajor) {
+          return;
+        }
         setQuestionGroups(Array.isArray(qRes.groups) ? qRes.groups : []);
-        setSessions(sRes.sessions ?? []);
-      } catch {
-        // ignore secondary errors
+        const restored = Array.isArray(hRes.messages) ? hRes.messages : [];
+        setMessages(restored);
+        setLastResolvedCourseCode(lastResolvedCourseFromMessages(restored));
+      } catch (err) {
+        if (!isAbortError(err) && opSeqRef.current === seq) {
+          setError(err instanceof ApiError ? err.detail : 'Failed to load HUS Lookup');
+        }
       }
     })();
+
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [major, activeMajorMeta?.version]);
 
@@ -252,169 +278,113 @@ export function HusLookupTab() {
       .filter((g) => g.questions.length > 0);
   }, [questionGroups, catalogSearch]);
 
-  const openSession = async (sessionId: string) => {
-    if (sending) return;
-    const opSeq = ++sessionOpSeqRef.current;
-    const reqMajor = major;
-    setError(null);
-    try {
-      const detail = await husApi.getSession(sessionId, reqMajor);
-      if (sessionOpSeqRef.current !== opSeq || majorRef.current !== reqMajor) return;
-      const loadedMessages = detail.messages ?? [];
-      setActiveSessionId(detail.session_id);
-      setMessages(loadedMessages);
-      let restoredCourse: string | null = null;
-      for (let i = loadedMessages.length - 1; i >= 0; i--) {
-        const m = loadedMessages[i];
-        if (m.role === 'assistant' && m.context) {
-          const normalizedCtx = normalizeTurnContext(m.context);
-          if (normalizedCtx?.course_code) {
-            restoredCourse = normalizedCtx.course_code;
-            break;
-          }
-        }
-      }
-      setLastResolvedCourseCode(restoredCourse);
-    } catch (err) {
-      if (sessionOpSeqRef.current !== opSeq || majorRef.current !== reqMajor) return;
-      setError(err instanceof ApiError ? err.detail : 'Failed to load chat session');
-    }
-  };
-
-  const handleNewChat = () => {
-    sessionOpSeqRef.current += 1;
-    setActiveSessionId(null);
+  const handleMajorChange = (nextMajor: HUSMajor) => {
+    if (busy || nextMajor === major) return;
+    chatControllerRef.current?.abort();
+    chatControllerRef.current = null;
+    opSeqRef.current += 1;
+    majorRef.current = nextMajor;
+    setMajor(nextMajor);
     setMessages([]);
     setLastResolvedCourseCode(null);
-    setSending(false);
     setError(null);
   };
 
-  const handleDeleteSession = async (sessionId: string) => {
-    if (sending) return;
-    const opSeq = ++sessionOpSeqRef.current;
+  const handleNewChat = async () => {
+    if (busy) return;
+    chatControllerRef.current?.abort();
+    chatControllerRef.current = null;
+    const seq = ++opSeqRef.current;
     const reqMajor = major;
+    setClearing(true);
+    setMessages([]);
+    setLastResolvedCourseCode(null);
+    setError(null);
     try {
-      await husApi.deleteSession(sessionId, reqMajor);
-      if (majorRef.current !== reqMajor) return;
-      setSessions((prev) => prev.filter((s) => s.session_id !== sessionId));
-      if (sessionOpSeqRef.current === opSeq && activeSessionId === sessionId) {
-        handleNewChat();
-      }
+      await husApi.clearHistory(reqMajor);
     } catch (err) {
-      if (sessionOpSeqRef.current !== opSeq || majorRef.current !== reqMajor) return;
-      setError(err instanceof ApiError ? err.detail : 'Delete session failed');
+      if (opSeqRef.current === seq && majorRef.current === reqMajor) {
+        setError(err instanceof ApiError ? err.detail : 'Failed to clear chat history');
+      }
+    } finally {
+      if (opSeqRef.current === seq) {
+        setClearing(false);
+      }
     }
   };
 
   const sendQuestion = async (questionText: string, item?: HUSQuestionCatalogItem) => {
     const trimmed = questionText.trim();
-    if (!trimmed || sending) return;
-    const opSeq = sessionOpSeqRef.current;
+    if (!trimmed || busy) return;
+    const seq = ++opSeqRef.current;
     const reqMajor = major;
+    const controller = new AbortController();
+    chatControllerRef.current = controller;
     setSending(true);
     setError(null);
     setInput('');
 
-    const priorMessages = messages;
     const version = (item?.request?.version as string | undefined) ?? activeMajorMeta?.version;
-    const recentTurns = version
-      ? buildRecentTurns(priorMessages, reqMajor, version, config?.release_id ?? null)
-      : [];
-
-    const userMsg: HUSChatSessionMessage = {
+    const userMsg: HUSChatMessage = {
       role: 'user',
-      text: trimmed,
+      reply: trimmed,
       citations: [],
       timestamp: new Date().toISOString(),
     };
     setMessages((prev) => [...prev, userMsg]);
 
     try {
-      let sid = activeSessionId;
-      if (!sid) {
-        const created = await husApi.createSession({
-          major: reqMajor,
-          title: trimmed.slice(0, 80),
-        });
-        if (sessionOpSeqRef.current !== opSeq || majorRef.current !== reqMajor) return;
-        sid = created.session.session_id;
-        setActiveSessionId(sid);
-        setSessions((prev) => [created.session, ...prev]);
-      }
-
-      await husApi.appendSessionMessage(sid, {
-        major: reqMajor,
-        role: 'user',
-        text: trimmed,
-      });
-      if (sessionOpSeqRef.current !== opSeq || majorRef.current !== reqMajor) return;
-
       const scopedReq = item?.request ?? {};
-      const explicitCourseCode = scopedReq.course_code as string | undefined;
-      const courseContext: HUSCourseContext | undefined =
-        !explicitCourseCode && lastResolvedCourseCode && version
-          ? {
-              major: reqMajor,
-              version,
-              course_code: lastResolvedCourseCode,
-            }
+      const explicitCourseCode =
+        typeof scopedReq.course_code === 'string' ? scopedReq.course_code : undefined;
+      const followUpCourseCode =
+        !explicitCourseCode && lastResolvedCourseCode && isFollowUpCourseQuery(trimmed)
+          ? lastResolvedCourseCode
           : undefined;
 
-      const rawReply = await husApi.chat({
-        question: trimmed,
-        major: reqMajor,
-        dataset: (scopedReq.dataset as 'auto' | 'f1' | 'f2' | 'f3' | undefined) ?? 'auto',
-        version,
-        course_code: explicitCourseCode,
-        field: scopedReq.field as string | undefined,
-        group_key: scopedReq.group_key as string | undefined,
-        program_variant: scopedReq.program_variant as string | undefined,
-        allow_generated_reference: true,
-        allow_llm_rewrite: allowRewrite && Boolean(config?.llm_rewrite_available),
-        ...(recentTurns.length > 0 ? { recent_turns: recentTurns } : {}),
-        ...(courseContext ? { course_context: courseContext } : {}),
-      });
-      if (sessionOpSeqRef.current !== opSeq || majorRef.current !== reqMajor) return;
+      const rawReply = await husApi.chat(
+        {
+          question: trimmed,
+          major: reqMajor,
+          dataset: (scopedReq.dataset as 'auto' | 'f1' | 'f2' | 'f3' | undefined) ?? 'auto',
+          ...(version ? { version } : {}),
+          ...(explicitCourseCode || followUpCourseCode
+            ? { course_code: explicitCourseCode ?? followUpCourseCode }
+            : {}),
+          ...(typeof scopedReq.field === 'string' ? { field: scopedReq.field } : {}),
+          ...(typeof scopedReq.group_key === 'string' ? { group_key: scopedReq.group_key } : {}),
+          ...(typeof scopedReq.program_variant === 'string'
+            ? { program_variant: scopedReq.program_variant }
+            : {}),
+          allow_generated_reference: true,
+        },
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted || opSeqRef.current !== seq || majorRef.current !== reqMajor) {
+        return;
+      }
 
       const normalized = normalizeChatResponse(rawReply);
-      const turnContext = version
-        ? buildTurnContextFromResponse(rawReply, {
-            major: reqMajor,
-            version,
-            release_id: config?.release_id ?? null,
-          })
-        : null;
-
       if (normalized.status === 'answered') {
         setLastResolvedCourseCode(confirmedCourse(normalized));
       }
 
-      const assistantMsg: HUSChatSessionMessage = {
+      const assistantMsg: HUSChatMessage = {
         role: 'assistant',
-        text: normalized.reply,
+        reply: normalized.reply,
         citations: normalized.citations,
         generation_mode: normalized.generation_mode ?? normalized.status ?? null,
         timestamp: new Date().toISOString(),
-        context: turnContext,
       };
       setMessages((prev) => [...prev, assistantMsg]);
-
-      await husApi
-        .appendSessionMessage(sid, {
-          major: reqMajor,
-          role: 'assistant',
-          text: normalized.reply,
-          citations: normalized.citations,
-          generation_mode: normalized.generation_mode ?? undefined,
-          context: turnContext,
-        })
-        .catch(() => undefined);
     } catch (err) {
-      if (sessionOpSeqRef.current !== opSeq || majorRef.current !== reqMajor) return;
+      if (isAbortError(err) || opSeqRef.current !== seq || majorRef.current !== reqMajor) return;
       setError(err instanceof ApiError ? err.detail : 'Chat request failed');
     } finally {
-      if (sessionOpSeqRef.current === opSeq) {
+      if (chatControllerRef.current === controller) {
+        chatControllerRef.current = null;
+      }
+      if (opSeqRef.current === seq) {
         setSending(false);
       }
     }
@@ -439,16 +409,12 @@ export function HusLookupTab() {
 
         <div className="row">
           <select
+            aria-label={lang === 'vi' ? 'Chọn ngành học' : 'Select major'}
             className="select"
             style={{ width: 'auto', minWidth: 220 }}
             value={major}
-            disabled={sending}
-            onChange={(e) => {
-              const nextMajor = e.target.value as HUSMajor;
-              majorRef.current = nextMajor;
-              setMajor(nextMajor);
-              handleNewChat();
-            }}
+            disabled={busy}
+            onChange={(e) => handleMajorChange(e.target.value as HUSMajor)}
           >
             {(config?.majors ?? []).map((m) => (
               <option key={m.id} value={m.id}>
@@ -459,8 +425,8 @@ export function HusLookupTab() {
           <button
             type="button"
             className="btn btn-sm"
-            disabled={sending}
-            onClick={handleNewChat}
+            disabled={busy}
+            onClick={() => void handleNewChat()}
           >
             <MessageSquarePlus size={14} />
             <span>{lang === 'vi' ? '+ Đoạn chat mới' : '+ New Chat'}</span>
@@ -471,54 +437,8 @@ export function HusLookupTab() {
       {error && <div className="alert alert-danger">{error}</div>}
 
       <div className="lookup-grid">
-        {/* Left sidebar: Sessions + Accordion Question Groups */}
+        {/* Left sidebar: Accordion Question Groups */}
         <aside className="card stack" style={{ padding: 14 }}>
-          {sessions.length > 0 && (
-            <div className="stack" style={{ gap: 6 }}>
-              <strong style={{ fontSize: 13 }}>
-                {lang === 'vi' ? 'Lịch sử hội thoại' : 'Recent Sessions'}
-              </strong>
-              <div className="stack" style={{ gap: 4, maxHeight: 165, overflowY: 'auto' }}>
-                {sessions.map((s) => (
-                  <div
-                    key={s.session_id}
-                    className="row-between card-soft"
-                    style={{
-                      padding: '7px 10px',
-                      borderColor: activeSessionId === s.session_id ? 'var(--primary)' : undefined,
-                    }}
-                  >
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      disabled={sending}
-                      style={{
-                        border: 0,
-                        textAlign: 'left',
-                        cursor: sending ? 'not-allowed' : 'pointer',
-                        flex: 1,
-                        fontSize: 12,
-                        fontWeight: activeSessionId === s.session_id ? 700 : 500,
-                      }}
-                      onClick={() => void openSession(s.session_id)}
-                    >
-                      {s.title}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost"
-                      disabled={sending}
-                      onClick={() => void handleDeleteSession(s.session_id)}
-                      aria-label="Delete session"
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
           <div className="stack" style={{ gap: 8 }}>
             <strong style={{ fontSize: 13 }}>
               {lang === 'vi' ? 'Câu hỏi gợi ý' : 'Suggested Questions'}
@@ -550,9 +470,10 @@ export function HusLookupTab() {
                         key={item.id}
                         type="button"
                         className="card-soft"
+                        disabled={busy}
                         style={{
                           textAlign: 'left',
-                          cursor: 'pointer',
+                          cursor: busy ? 'not-allowed' : 'pointer',
                           padding: '7px 9px',
                           fontSize: 12,
                         }}
@@ -591,9 +512,9 @@ export function HusLookupTab() {
                 return (
                   <div key={idx} className={`chat-bubble ${msg.role} card-lift`}>
                     {msg.role === 'assistant' ? (
-                      <FormattedReply text={msg.text} citations={msg.citations} />
+                      <FormattedReply text={msg.reply} citations={msg.citations} />
                     ) : (
-                      <div>{msg.text}</div>
+                      <div>{msg.reply}</div>
                     )}
 
                     {groupedCitations.length > 0 && (
@@ -707,12 +628,12 @@ export function HusLookupTab() {
                     ? 'Nhắn tin cho Trợ lý HUS (Ví dụ: MAT3507 cần học môn gì trước?)…'
                     : 'Message HUS Assistant (e.g. What are the prerequisites for MAT3507?)…'
                 }
-                disabled={sending}
+                disabled={busy}
               />
               <button
                 type="submit"
                 className="btn btn-primary btn-sm"
-                disabled={sending || !input.trim()}
+                disabled={busy || !input.trim()}
                 aria-label="Send"
               >
                 <Send size={14} />
@@ -720,23 +641,11 @@ export function HusLookupTab() {
               </button>
             </div>
             <div className="row-between" style={{ fontSize: 12 }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <input
-                  type="checkbox"
-                  checked={allowRewrite}
-                  onChange={(e) => setAllowRewrite(e.target.checked)}
-                  disabled={!config?.llm_rewrite_available}
-                />
-                <span className="muted">
-                  {config?.llm_rewrite_available
-                    ? lang === 'vi'
-                      ? `Bật diễn đạt lại bằng AI (${config.llm_rewrite_provider ?? 'LLM'})`
-                      : `Enable AI rewrite (${config.llm_rewrite_provider ?? 'LLM'})`
-                    : lang === 'vi'
-                      ? 'Gemini chưa được bật trên server'
-                      : 'AI rewrite disabled on server'}
-                </span>
-              </label>
+              <span className="muted">
+                {lang === 'vi'
+                  ? 'Hội thoại được lưu riêng theo từng ngành học.'
+                  : 'Conversation history is stored separately per major.'}
+              </span>
               <span className="muted">
                 {config?.release_id ? `Release: ${config.release_id}` : ''}
               </span>

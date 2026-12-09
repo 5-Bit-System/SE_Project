@@ -10,18 +10,16 @@ from collections import Counter
 from dataclasses import dataclass
 import math
 from pathlib import Path
-import re
-import unicodedata
 
 from app.hus.rag_loader import (
     ChunkDataset, DEFAULT_RAG_ROOT, HUSRAGData, RAGChunk, RAGDataError,
 )
+from app.hus.text_utils import COURSE_CODE, _tokens
 
 
 # Keep domain words (including 'hoc', 'may', 'toan') searchable. These are query glue.
 STOP_WORDS = frozenset("a an the is are of and for to la gi nao nhung cac ve cua cho voi va hay "
                        "toi minh ban xin cho biet co the duoc khong trong o mot".split())
-COURSE_CODE = re.compile(r"[a-z]{3}\d{4}[a-z]?")
 FIELD_LABELS = {
     "introduction": "giới thiệu tổng quan",
     "careers": "nghề nghiệp việc làm",
@@ -30,12 +28,6 @@ FIELD_LABELS = {
     "content": "nội dung chủ đề",
     "suggested_assessment": "gợi ý đánh giá thi kiểm tra",
 }
-
-
-def _tokens(value: str) -> tuple[str, ...]:
-    normalized = unicodedata.normalize("NFD", value.casefold()).replace("đ", "d")
-    normalized = "".join(c for c in normalized if unicodedata.category(c) != "Mn")
-    return tuple(re.findall(r"[a-z0-9]+", normalized))
 
 
 def _body(chunk: RAGChunk) -> str:

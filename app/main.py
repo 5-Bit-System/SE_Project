@@ -61,18 +61,17 @@ def get_readiness_state() -> dict[str, Any]:
 
 
 def warmup_hus_rag() -> dict[str, Any]:
-    from app.services.hus_service import get_hus_answerer, workspace_answerer
+    from app.services.hus_service import get_hus_runtime
 
     started = time.perf_counter()
-    answerer = get_hus_answerer()
-    workspace_answerer(answerer)
+    runtime = get_hus_runtime()
     elapsed_ms = (time.perf_counter() - started) * 1000.0
     return {
         "ready": True,
         "warmed": True,
         "skipped": False,
         "warmup_ms": round(elapsed_ms, 2),
-        "release_id": answerer.data.release_identity.get("release_id"),
+        "release_id": runtime.data.release_identity.get("release_id"),
         "detail": None,
     }
 
@@ -117,9 +116,12 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     _readiness_state["subsystems"]["auth"]["ready"] = True
 
     from app.integrations.daotao.runtime import startup
+    from app.services.hus_service import shutdown_hus_runtime, startup_hus_runtime
 
     startup()
     settings = get_settings()
+    if not settings.hus_warmup_on_startup:
+        startup_hus_runtime()
     if settings.auto_sync_document_reviews and settings.storage_backend == "postgres":
         try:
             from app.api.admin import engine as admin_engine
@@ -160,14 +162,12 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             "detail": "skipped_by_config",
         }
 
-    from app.hus.llm.auto import auto_enabled
-    from app.hus.llm.config import llm_rewrite_provider
-
+    llm_configured = bool(settings.hus_rag_llm_enabled and settings.gemini_api_key)
     _readiness_state["subsystems"]["llm"] = {
         "ready": True,
-        "provider": llm_rewrite_provider(allow_local_ofm=True),
-        "answer_policy": os.environ.get("HUS_ANSWER_POLICY", "legacy"),
-        "llm_auto": auto_enabled(),
+        "provider": "google_ai_studio" if llm_configured else None,
+        "answer_policy": "langgraph",
+        "llm_auto": llm_configured,
     }
     _readiness_state["startup_ms"] = round((time.perf_counter() - startup_t0) * 1000.0, 2)
     _readiness_state["ready"] = True
@@ -175,6 +175,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         _readiness_state["ready"] = False
+        shutdown_hus_runtime()
         from app.integrations.daotao.runtime import shutdown
 
         await shutdown()
@@ -217,7 +218,11 @@ app.include_router(hus_router)
 async def portal_boundary(request: Request, call_next):
     legacy = request.url.path.startswith('/profiles') or request.url.path in {
         '/recommendations', '/recommendations/what-if', '/eligibility', '/transcript/summary', '/advisor/chat'}
-    protected = legacy or request.url.path.startswith(("/auth/", "/me/", "/admin/"))
+    hus_mutating = (
+        request.url.path in {"/hus/chat", "/hus/chat/history", "/hus/retrieve"}
+        and request.method not in {"GET", "HEAD"}
+    )
+    protected = legacy or hus_mutating or request.url.path.startswith(("/auth/", "/me/", "/admin/"))
     if protected:
         from app.auth.settings import settings as auth_settings
         allowed = set(auth_settings().allowed_origins)

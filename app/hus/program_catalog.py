@@ -2,8 +2,7 @@
 import re
 
 from app.hus.citations import citation_line
-from app.hus.question_routing import requested_text
-from app.hus.retrieval import _tokens
+from app.hus.text_utils import _tokens, requested_text
 from app.schemas.hus import HUSAnswer
 
 

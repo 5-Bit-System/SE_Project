@@ -1814,42 +1814,29 @@
             <span class="sr-only">Phiên bản dữ liệu</span>
             <output id="lookup-version" for="lookup-major" class="lookup-version-badge" title="Phiên bản dữ liệu">Đang tải…</output>
           </div>
-          <div class="lookup-toolbar-actions">
-            <button id="lookup-history-toggle" type="button" class="lookup-toolbar-btn" aria-expanded="false" aria-controls="lookup-history">
-              <svg viewBox="0 0 20 20" fill="none" class="lookup-btn-icon" aria-hidden="true">
-                <path d="M3.5 10a6.5 6.5 0 1 0 1.9-4.6L3.5 7.2M3.5 4v3.2h3.2M10 6.5V10l2.4 1.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-              <span>Lịch sử</span>
-              <span id="lookup-history-count" class="lookup-count-badge" hidden>0</span>
-            </button>
-            <button id="lookup-new-chat" type="button" class="lookup-new-chat-btn" title="Bắt đầu đoạn chat mới">+ Đoạn chat mới</button>
-          </div>
+          <button id="lookup-new-chat" type="button" class="lookup-new-chat-btn" title="Bắt đầu đoạn chat mới">+ Đoạn chat mới</button>
         </div>
       </div>
       <div class="lookup-workspace workspace-surface">
-        <div id="lookup-body" class="lookup-body">
-          <div id="lookup-drawer-backdrop" class="lookup-drawer-backdrop" hidden></div>
-          <aside id="lookup-history" class="lookup-history" aria-label="Lịch sử phiên chat" hidden>
-            <div class="lookup-panel-header">
-              <div class="lookup-panel-title-group">
-                <h3>Lịch sử phiên chat</h3>
-                <p id="lookup-history-status" class="lookup-panel-status" role="status" aria-live="polite">Chưa có phiên nào</p>
-              </div>
-              <button id="lookup-history-close" type="button" class="lookup-panel-close" aria-label="Đóng lịch sử phiên chat">×</button>
+        <div class="lookup-body">
+          <aside id="lookup-catalog" class="lookup-catalog" aria-label="Danh mục câu hỏi">
+            <div class="lookup-catalog-header">
+              <h3>Câu hỏi gợi ý</h3>
+              <p id="lookup-catalog-status" class="lookup-catalog-status" role="status" aria-live="polite">Đang tải…</p>
             </div>
-            <div class="lookup-history-actions">
-              <button id="lookup-history-new" type="button" class="lookup-history-new-btn">+ Đoạn chat mới</button>
-              <button id="lookup-history-clear-all" type="button" class="lookup-history-clear-btn" hidden>Xóa tất cả</button>
+            <div class="lookup-catalog-search-wrap">
+              <label for="lookup-catalog-search" class="sr-only">Tìm câu hỏi, tên hoặc mã môn</label>
+              <input id="lookup-catalog-search" type="search" placeholder="Tìm câu hỏi, mã môn…" disabled>
             </div>
-            <ul id="lookup-history-list" class="lookup-history-list" role="list"></ul>
-            <p id="lookup-history-empty" class="lookup-history-empty">Chưa có đoạn chat nào được lưu cho ngành này. Gửi câu hỏi để bắt đầu phiên mới.</p>
+            <button id="lookup-catalog-retry" type="button" class="portal-button" hidden>Tải lại danh mục</button>
+            <div id="lookup-catalog-groups" class="lookup-catalog-groups"></div>
           </aside>
           <div class="lookup-chat-panel">
             <div id="lookup-messages" class="lookup-messages" role="log" aria-label="Hội thoại tra cứu" aria-live="polite" aria-relevant="additions text"></div>
             <form id="lookup-form" class="lookup-composer">
               <label class="sr-only" for="lookup-question">Câu hỏi của bạn</label>
               <div class="lookup-composer-box">
-                <textarea id="lookup-question" rows="1" maxlength="1000" aria-describedby="lookup-single-turn" placeholder="Nhắn tin cho Trợ lý HUS" required disabled></textarea>
+                <textarea id="lookup-question" rows="1" maxlength="1000" aria-describedby="lookup-single-turn" placeholder="Nhắn tin cho Trợ lý HUS (Ví dụ: MAT3507 cần học môn gì trước?)..." required disabled></textarea>
                 <button id="lookup-send" type="submit" class="lookup-send-btn" title="Gửi câu hỏi" disabled aria-label="Gửi">
                   <svg viewBox="0 0 20 20" fill="none" class="lookup-send-icon" aria-hidden="true">
                     <path d="M3.5 10L16.5 3.5L10 16.5L8.5 11.5L3.5 10Z" fill="currentColor"/>

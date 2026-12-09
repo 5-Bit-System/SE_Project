@@ -208,3 +208,21 @@ docker compose -f docker-compose.prod.yml up -d --remove-orphans app caddy
   ```bash
   docker compose -f docker-compose.prod.yml logs --tail=100 caddy
   ```
+
+---
+
+## 7. Nâng cấp `pgvector/pgvector:pg16`, Index HNSW & Warmup cho HUS RAG
+
+- **Chuyển đổi 1 lần từ `postgres:16-alpine` (musl) sang `pgvector/pgvector:pg16` (Debian glibc) trên volume `se_prod_pgdata` hiện có:**
+  1. Sao lưu trước khi chuyển image: `docker compose -f docker-compose.prod.yml exec -T db pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" > ~/se-backup-pre-pgvector.sql`.
+  2. Chạy deploy bình thường (`db` chuyển sang `pgvector/pgvector:pg16`), sau đó làm mới collation để tránh lệch musl/glibc:
+     ```bash
+     docker compose -f docker-compose.prod.yml exec -T db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "REINDEX DATABASE \"$POSTGRES_DB\"; ALTER DATABASE \"$POSTGRES_DB\" REFRESH COLLATION VERSION; CREATE EXTENSION IF NOT EXISTS vector;"
+     ```
+- **Index `1,818` chunks F1+F3 (1024d + HNSW cosine) tách khỏi luồng SSH deploy:**
+  - Không chạy index đồng bộ trong `cd-azure.yml` để tránh timeout SSH khi dùng Gemini Free Tier (`100 embed/phút`). Khi chưa index xong, `HUSHybridRetriever` tự degrade an toàn sang BM25.
+  - Chạy lệnh idempotent (có tự động backoff `429` và tạo HNSW cosine index):
+    ```bash
+    docker compose -f docker-compose.prod.yml run --rm -T --no-deps app python -X utf8 -m tools.index_hus_pgvector
+    ```
+- **Warmup khi khởi động trên Azure VM:** Mã nguồn mặc định `HUS_WARMUP_ON_STARTUP=true` (~1–2s khi boot, không gọi API LLM) để request chat đầu tiên trên VM không bị trễ lạnh (`tests/conftest.py` tự tắt về `false` khi chạy unit test). Nếu cần giảm thời gian boot cục bộ, có thể đặt `HUS_WARMUP_ON_STARTUP=false` trong `.env`.
