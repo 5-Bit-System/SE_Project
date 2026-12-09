@@ -216,7 +216,8 @@ def test_gpa_draft_gate_banner_thresholds():
         browser.close()
 
 
-def test_gpa_improvement_three_states_what_if_and_i18n():
+@pytest.mark.parametrize("responsive", [False, True], ids=["existing-flow", "responsive"])
+def test_gpa_improvement_three_states_what_if_and_i18n(responsive):
     xss_name = 'Giải tích <img src=x onerror="window.__gpaXss=1">'
     profile = {
         "subject": "synthetic-improvement",
@@ -334,6 +335,31 @@ def test_gpa_improvement_three_states_what_if_and_i18n():
 
         # What-if: pin MAT1001 to C, then B, then A+ -> impact & max-with-what-if change while A+ ceiling stays 3,24.
         select_m1 = page.locator('select.gpa-whatif-select[data-course-code="MAT1001"]')
+        if responsive:
+            assert row_m1.evaluate("(el) => getComputedStyle(el).display") == "table-row"
+            expect(row_m1.locator(".gpa-course-field-label").last).to_be_hidden()
+            for width in (320, 390, 680):
+                page.set_viewport_size({"width": width, "height": 844})
+                table = page.get_by_role("table").filter(has=select_m1)
+                expect(table).to_be_visible()
+                expect(table.get_by_role("columnheader", name="Ghim giả định")).to_have_count(1)
+                expect(row_m1.locator(".gpa-course-field-label").last).to_be_visible()
+                expect(row_m1.locator(".gpa-course-field-label").last).to_have_text("Ghim giả định")
+                assert row_m1.evaluate("(el) => getComputedStyle(el).display") == "grid"
+                assert table.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
+                assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+                assert select_m1.evaluate("(el) => el.getBoundingClientRect().height >= 44")
+
+            select_m1.focus()
+            select_m1.select_option("C")
+            expect(select_m1).to_be_focused()
+            expect(row_m1).to_contain_text("Đã ghim: C")
+            page.locator('button[data-language-choice="en"]').click()
+            expect(row_m1.locator(".gpa-course-field-label").last).to_have_text("What-if grade")
+            assert not errors
+            browser.close()
+            return
+
         select_m1.select_option("C")
         impact_c = row_m1.locator(".gpa-impact-cell").text_content()
         max_c = page.locator("#gpa-imp-max").text_content()
@@ -345,11 +371,11 @@ def test_gpa_improvement_three_states_what_if_and_i18n():
         assert max_c != max_ap
         expect(page.locator("#gpa-imp-max-all")).to_have_text("3,24")
 
-        # Pin MAT1001 to B -> MAT1002 must now reach A+!
+        # Pin MAT1001 to B; assert only the required-grade cell, not the adjacent +0,07 impact.
         select_m1.select_option("B")
         expect(reset_btn).to_be_visible()
         expect(row_m1).to_contain_text("Đã ghim: B")
-        expect(row_m2).to_contain_text("≥ A+")
+        assert row_m2.locator("td").nth(3).inner_text() == "≥ A"
         expect(page.locator("#gpa-imp-current")).to_have_text("2,94")
         expect(page.locator("#gpa-imp-max-all")).to_have_text("3,24")
 

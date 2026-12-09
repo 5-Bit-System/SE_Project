@@ -877,8 +877,9 @@ body:not([data-auth-state="admin"]) .app-header .admin-header { display: none; }
 }
 
 @media(max-width: 850px) {
-  .system-auth-page { grid-template-columns: 1fr; gap: 24px; padding-block: 24px; }
-  .auth-intro { padding-top: 0; }
+  .system-auth-page { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-block: 24px; }
+  .system-auth-page > .auth-card { grid-row: 1; min-width: 0; }
+  .system-auth-page > .auth-intro { grid-row: 2; min-width: 0; padding-top: 0; }
   #system-account:not([hidden]) { flex-direction: column; align-items: flex-start; gap: 6px; flex-basis: 100%; }
   #system-account-name { white-space: normal; overflow-wrap: anywhere; }
   .system-account-actions { justify-content: start; }

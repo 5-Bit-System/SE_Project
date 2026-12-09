@@ -39,6 +39,7 @@
   <link rel="stylesheet" href="/static/scene-backgrounds.css">
   <link rel="stylesheet" href="/static/interaction-motion.css">
   <link rel="stylesheet" href="/static/ambient-flight.css">
+  <link rel="stylesheet" href="/static/workspace-hero.css">
   <script src="/static/ambient-flight.js" defer></script>
   <script src="/static/hus-lookup.js" defer></script>
 </head>
@@ -1566,7 +1567,7 @@
         <div class="transcript-refresh-actions"><button type="button" id="portal-sync" class="portal-button primary-action" data-portal-copy="sync"></button><button type="button" id="portal-cancel" class="portal-button" hidden data-portal-copy="cancel"></button></div>
       </section>
     <section id="tab-dashboard" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-dashboard">
-      <div id="dashboard-content" class="dashboard-heading workspace-page-header">
+      <div id="dashboard-content" class="dashboard-heading workspace-page-header workspace-hero">
         <div class="workspace-page-intro"><h2>Dashboard học tập</h2><p>Kết quả đã ghi nhận, những lựa chọn phía trước.</p></div>
         <div class="dashboard-actions">
           <button type="button" class="portal-button dashboard-gpa-action" data-navigate="tab-gpa">
@@ -1613,7 +1614,7 @@
       </section>
     </section>
   <section id="portal-dialog" class="tab-panel profile-page" role="tabpanel" aria-labelledby="tab-btn-profile">
-    <div class="portal-top workspace-page-header">
+    <div class="portal-top workspace-page-header workspace-hero">
       <div class="workspace-page-intro"><h2 id="portal-heading" tabindex="-1">Hồ sơ học tập</h2><p id="portal-status" role="status" aria-live="polite"></p></div>
       <button type="button" id="portal-close" class="portal-button">Về Dashboard</button>
     </div>
@@ -1669,17 +1670,17 @@
     </form>
   </section>
   <section id="tab-gpa" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-gpa">
-    <section id="gpa-planner" class="workspace-surface gpa-planner" aria-labelledby="gpa-heading">
-      <header class="gpa-heading">
-        <div class="gpa-title-group">
-          <span class="gpa-motion-mark" data-motion-shared="gpa" aria-hidden="true"><i></i><i></i><i></i></span>
-          <div>
-            <h3 id="gpa-heading" tabindex="-1" data-gpa-en="GPA target">GPA mục tiêu</h3>
-            <p data-gpa-en="Estimate the grades you need on your remaining credits.">Dự tính điểm cần đạt trên phần tín chỉ còn lại.</p>
+      <header class="gpa-heading workspace-page-header workspace-hero">
+        <div class="workspace-page-intro">
+          <div class="gpa-title-group">
+            <h2 id="gpa-heading" tabindex="-1" data-gpa-en="GPA target">GPA mục tiêu</h2>
+            <span class="gpa-motion-mark" data-motion-shared="gpa" aria-hidden="true"><i></i><i></i><i></i></span>
           </div>
+          <p data-gpa-en="Estimate the grades you need on your remaining credits.">Dự tính điểm cần đạt trên phần tín chỉ còn lại.</p>
         </div>
         <button type="button" id="gpa-import" class="portal-button" disabled data-gpa-en="Use VNU transcript">Dùng bảng điểm VNU</button>
       </header>
+    <section id="gpa-planner" class="workspace-surface gpa-planner" aria-labelledby="gpa-heading">
       <p id="gpa-source" class="gpa-source" role="status"></p>
       <section id="gpa-gates" class="gpa-gates" aria-labelledby="gpa-gates-label" hidden>
         <div class="gpa-gates-head">
@@ -1799,10 +1800,10 @@
       </details>
     </section>
     <section id="tab-lookup" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-lookup">
-      <div class="lookup-topbar workspace-page-header">
+      <div class="lookup-topbar workspace-page-header workspace-hero">
         <div class="lookup-topbar-title workspace-page-intro">
           <h2>Tra cứu thông tin</h2>
-          <span class="lookup-scope-pill"><span class="pulse-dot" aria-hidden="true"></span>Trợ lý HUS</span>
+          <p>Hỏi đáp chương trình &amp; môn học</p>
         </div>
         <div class="lookup-context">
           <div class="lookup-major-field">

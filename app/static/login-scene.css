@@ -419,8 +419,12 @@ html[data-motion-paused="true"] .login-study-scene { --scene-play-state: paused;
   :root[data-login-scene] body[data-auth-state="auth"] .auth-card { padding: 24px; }
 }
 @media (max-width: 900px) {
+  :root[data-login-scene] body[data-auth-state="auth"] { height: auto; }
   :root[data-login-scene] body[data-auth-state="auth"] .header-container { width: calc(100% - 40px); padding-block: 12px; }
-  :root[data-login-scene] body[data-auth-state="auth"] #system-auth { width: min(700px, calc(100% - 40px)); grid-template-columns: 1fr; justify-items: center; align-content: start; gap: 24px; padding-block: 28px; }
+  :root[data-login-scene] body[data-auth-state="auth"] #system-auth { width: min(700px, calc(100% - 40px)); grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; justify-items: center; align-items: start; align-content: start; gap: 24px; padding-block: 28px; }
+  /* In the single-column scene, keep the sign-in action above the non-interactive introduction. */
+  :root[data-login-scene] body[data-auth-state="auth"] #system-auth > .auth-card { grid-row: 1; min-width: 0; }
+  :root[data-login-scene] body[data-auth-state="auth"] #system-auth > .auth-intro { grid-row: 2; min-width: 0; }
   :root[data-login-scene] body[data-auth-state="auth"] .auth-intro { width: 100%; max-width: 620px; transform: none; }
   :root[data-login-scene] body[data-auth-state="auth"] .auth-intro .page-context { display: flex; margin-bottom: 14px; font-size: 11px; }
   :root[data-login-scene] body[data-auth-state="auth"] .auth-intro h2 { max-width: 600px; font-size: clamp(38px, 7vw, 54px); }
@@ -448,6 +452,9 @@ html[data-motion-paused="true"] .login-study-scene { --scene-play-state: paused;
   :root[data-login-scene] body[data-auth-state="auth"] .auth-feature-list { gap: 10px 16px; }
   :root[data-login-scene] body[data-auth-state="auth"] .auth-feature-list li { font-size: 12px; }
   :root[data-login-scene] body[data-auth-state="auth"] .auth-card { padding: 24px 21px 20px; border-radius: 18px; }
+  :root[data-login-scene] body[data-auth-state="auth"] .auth-switch { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :root[data-login-scene] body[data-auth-state="auth"] .auth-switch button { overflow-wrap: anywhere; }
+  :root[data-login-scene] body[data-auth-state="auth"] .auth-card .auth-input-wrap input { font-size: 16px; }
 }
 @media (max-width: 360px) {
   :root[data-login-scene] body[data-auth-state="auth"] .badge-eyebrow { display: none; }

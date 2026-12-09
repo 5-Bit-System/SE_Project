@@ -21,6 +21,9 @@ services:
     env_file:
       - "${SE_ENV_FILE:-.env}"
       - "${SE_AUTH_ENV_FILE:-.env.auth}"
+    environment:
+      # The official web serves the same study workspace as local port 8000.
+      SERVE_REACT_FRONTEND: "false"
     ports:
       - "127.0.0.1:8000:8000"
     shm_size: "512m"
