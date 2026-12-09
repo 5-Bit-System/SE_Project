@@ -91,6 +91,7 @@
   }
 
   const navigation = document.querySelector('.nav-tabs');
+  const panelOrder = Array.from(navigation.querySelectorAll('.tab-btn'), button => button.dataset.tab);
   const indicator = document.createElement('span');
   indicator.className = 'navigation-indicator'; indicator.setAttribute('aria-hidden', 'true');
   navigation.prepend(indicator);
@@ -387,6 +388,24 @@
       if (entrance) sceneAnimations.push(entrance);
     }
   }, {threshold: .05});
+  function slideScene(panel, parts, direction, flight) {
+    if (reduced.matches || document.hidden) return [];
+    const visible = parts.filter(node => {
+      const {width, height, top, bottom} = node.getBoundingClientRect();
+      return width && height && top < innerHeight && bottom > 0 && (!flight || !node.querySelector(sharedMark));
+    });
+    const targets = visible.length || flight ? visible : [panel];
+    const mobile = compact.matches;
+    const motion = {
+      transform: `translate(${direction * (mobile ? 7 : 20)}px, ${mobile ? 6 : 9}px)`,
+      duration: mobile ? 340 : 480,
+      opacity: .55,
+    };
+    return targets.slice(0, 8).map((node, index) => {
+      const delay = Math.min(index * (mobile ? 34 : 52), mobile ? 102 : 156);
+      return reveal(node, 'lift', delay, motion);
+    }).filter(Boolean);
+  }
   function navigate(id, initial = false) {
     moveIndicator();
     if (id === lastPanel && !initial) return;
@@ -395,6 +414,7 @@
     scrollReveals.disconnect();
     sharedFade?.cancel();
     clearTransientFeedback(); positionBook();
+    const direction = panelOrder.indexOf(id) < panelOrder.indexOf(lastPanel) ? -1 : 1;
     lastPanel = id;
     const panel = document.getElementById(id);
     if (!panel) return;
@@ -402,6 +422,9 @@
     const revision = ++transitionRevision;
     const flight = moveGpaMark(panel);
     const parts = [...panel.querySelectorAll(sceneParts[id] || ':scope > header')];
+    if (!reduced.matches) parts.forEach(node => {
+      if (node.getClientRects().length && node.getBoundingClientRect().top >= innerHeight) scrollReveals.observe(node);
+    });
     sceneAnimations = [];
     if (initial && id === 'tab-dashboard') {
       const targets = panel.querySelectorAll('.dashboard-heading, .analytics-toolbar, .analytics-grid > section, .portal-top, .profile-login-layout, .course-mode-controls, .course-status-heading, .reference-heading, .academic-readiness');
@@ -411,8 +434,7 @@
         if (entrance) sceneAnimations.push(entrance);
       });
     } else if (!initial) {
-      const entrance = animate(panel, [{opacity: .35, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 220});
-      if (entrance) sceneAnimations.push(entrance);
+      sceneAnimations = slideScene(panel, parts, direction, flight);
     } else {
       sceneAnimations = revealGroup(parts.filter(node => !flight || !node.querySelector(sharedMark)), id === 'tab-lookup' ? 'pop' : 'lift');
       if (!sceneAnimations.length && !flight) {
@@ -420,9 +442,6 @@
         if (entrance) sceneAnimations.push(entrance);
       }
     }
-    if (!reduced.matches) parts.forEach(node => {
-      if (node.getClientRects().length && node.getBoundingClientRect().top >= innerHeight) scrollReveals.observe(node);
-    });
     if (flight) sceneAnimations.push(flight);
     Promise.allSettled(sceneAnimations.map(animation => animation.finished)).then(() => {
       if (revision === transitionRevision) { bookSettling = false; positionBook(); }
