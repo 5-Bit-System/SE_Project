@@ -69,13 +69,13 @@
     wipe: {clipPath: 'inset(0 10% 0 0 round 10px)', transform: 'translateY(5px)'},
     message: {transform: 'translateY(9px) scale(.985)'},
   };
-  function reveal(node, style = 'lift', delay = 0) {
+  function reveal(node, style = 'lift', delay = 0, {transform, duration, opacity = .3} = {}) {
     if (reduced.matches || document.hidden || !node?.getClientRects().length) return null;
     reveals.get(node)?.cancel();
-    const start = compact.matches ? {transform: 'translateY(5px)'} : entranceStyles[style];
+    const start = transform ? {transform} : compact.matches ? {transform: 'translateY(5px)'} : entranceStyles[style];
     const end = {opacity: 1, transform: 'none', ...(start.clipPath ? {clipPath: 'inset(0)'} : {})};
-    const animation = animate(node, [{opacity: .3, ...start}, end], {
-      duration: compact.matches ? 210 : style === 'wipe' ? 280 : 360,
+    const animation = animate(node, [{opacity, ...start}, end], {
+      duration: duration ?? (compact.matches ? 210 : style === 'wipe' ? 280 : 360),
       delay,
       fill: 'backwards',
     });
