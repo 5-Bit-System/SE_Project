@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import UUID
 
 import pytest
 from fastapi import FastAPI
@@ -105,6 +106,45 @@ def test_authenticated_chat_persists_and_clears_via_checkpointer(rag_data: HUSRA
             cleared = client.delete("/hus/chat/history", params={"major": "computer_science"})
             assert cleared.status_code == 200
             assert client.get("/hus/chat/history", params={"major": "computer_science"}).json()["messages"] == []
+
+
+def test_named_conversations_remain_separate_after_new_chat(rag_data: HUSRAGData, monkeypatch):
+    runtime = build_hus_runtime(data=rag_data, chat_model=_FakeModel(), checkpointer=MemorySaver())
+    monkeypatch.setattr(hus_router_mod, "get_hus_runtime", lambda: runtime)
+    first = UUID(int=1)
+    second = UUID(int=2)
+    major = "computer_science"
+    owner = {"account_id": "acc-owner", "role": "student"}
+    mock_auth = MagicMock()
+    mock_auth.require_account = AsyncMock(return_value=owner)
+    with (
+        patch.dict("sys.modules", {"app.auth.dependencies": mock_auth}),
+        TestClient(_test_app_with_runtime(runtime)) as client,
+    ):
+        for text, conversation in (("Xin chào", None), ("MAT3507 mấy tín?", first),
+                                   ("Chào bạn", second), ("Xin chào", second)):
+            assert client.post(
+                "/hus/chat", params={"conversation_id": str(conversation)} if conversation else {},
+                json={"question": text, "major": major},
+            ).status_code == 200
+        listed = client.get("/hus/chat/sessions", params={"major": major})
+        assert listed.headers["cache-control"] == "no-store"
+        assert {item["id"]: item["title"] for item in listed.json()} == {
+            str(second): "Chào bạn", str(first): "MAT3507 mấy tín?", None: "Xin chào",
+        }
+        first_params = {"major": major, "conversation_id": str(first)}
+        second_params = {"major": major, "conversation_id": str(second)}
+        assert len(client.get("/hus/chat/history", params=first_params).json()["messages"]) == 2
+        assert len(client.get("/hus/chat/history", params=second_params).json()["messages"]) == 4
+        assert client.get("/hus/chat/sessions", params={"major": "mathematics"}).json() == []
+        mock_auth.require_account.return_value = {"account_id": "another-account", "role": "student"}
+        assert client.get("/hus/chat/history", params=first_params).json()["messages"] == []
+        assert client.get("/hus/chat/sessions", params={"major": major}).json() == []
+        assert client.delete("/hus/chat/history", params=first_params).status_code == 200
+        mock_auth.require_account.return_value = owner
+        assert len(client.get("/hus/chat/history", params=first_params).json()["messages"]) == 2
+        assert client.delete("/hus/chat/history", params=first_params).status_code == 200
+        assert len(client.get("/hus/chat/history", params=second_params).json()["messages"]) == 4
 
 
 def test_hus_chat_falls_back_when_api_key_missing_or_router_429_and_403_on_foreign_origin(

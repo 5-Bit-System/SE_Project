@@ -24,6 +24,7 @@ from app.hus.graph.workflow import (
     clear_thread_history,
     get_thread_history,
     invoke_chat,
+    list_thread_history,
 )
 from app.hus.rag_loader import HUSRAGData
 from app.schemas.hus import HUSQuestion
@@ -101,6 +102,7 @@ def test_postgres_saver_persists_isolates_and_deletes_threads():
     resolver = CitationResolver(data)
     acc_a = f"pg-user-a-{uuid.uuid4().hex[:8]}"
     acc_b = f"pg-user-b-{uuid.uuid4().hex[:8]}"
+    conversation_id = uuid.uuid4()
 
     with ConnectionPool(
         conninfo=normalize_psycopg_url(conn_url, sqlalchemy_driver=False),
@@ -146,8 +148,22 @@ def test_postgres_saver_persists_isolates_and_deletes_threads():
             assert get_thread_history(g2, account_id=acc_b, major="computer_science") == []
             assert get_thread_history(g2, account_id=acc_a, major="data_science") == []
 
+            invoke_chat(
+                g1,
+                HUSQuestion(question="Xin chào", major="computer_science"),
+                account_id=acc_a,
+                conversation_id=conversation_id,
+            )
+            sessions = list_thread_history(g2, saver, account_id=acc_a, major="computer_science")
+            assert [session.id for session in sessions] == [conversation_id, None]
+            assert sessions[0].title == "Xin chào"
+            assert not list_thread_history(g2, saver, account_id=acc_b, major="computer_science")
             clear_thread_history(saver, account_id=acc_a, major="computer_science")
             assert get_thread_history(g2, account_id=acc_a, major="computer_science") == []
+            assert len(get_thread_history(
+                g2, account_id=acc_a, major="computer_science", conversation_id=conversation_id
+            )) == 2
         finally:
+            clear_thread_history(saver, account_id=acc_a, major="computer_science", conversation_id=conversation_id)
             clear_thread_history(saver, account_id=acc_a, major=None)
             clear_thread_history(saver, account_id=acc_b, major=None)
