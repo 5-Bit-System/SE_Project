@@ -103,7 +103,7 @@ def main():
             assert tab_curriculum.get_attribute('aria-selected') == 'true'
             assert panel_curriculum.is_visible()
 
-            for name in ('crawler', 'users', 'audit', 'announcements'):
+            for name in ('crawler', 'users', 'audit', 'beta-feedback', 'announcements'):
                 page.keyboard.press('ArrowRight')
                 assert page.locator(f'#admin-tab-{name}').get_attribute('aria-selected') == 'true'
                 assert page.locator(f'#admin-panel-{name}').is_visible()
