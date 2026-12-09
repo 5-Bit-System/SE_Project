@@ -525,7 +525,7 @@
     saveDraft();
     root.replaceChildren(); root.setAttribute('aria-busy', String(loading));
     planningRoot.replaceChildren(); planningRoot.setAttribute('aria-busy', String(loading));
-    const heading = el('div', undefined, 'course-status-heading workspace-page-header');
+    const heading = el('div', undefined, 'course-status-heading workspace-page-header workspace-hero');
     const intro = el('div', undefined, 'workspace-page-intro'); intro.append(el('h2', copy('Điều kiện học', 'Eligibility')), el('p', copy('Xem môn đã hoàn thành, có thể học và điều kiện còn thiếu.', 'See completed courses, available courses and remaining requirements.')));
     const refresh = el('button', copy('Cập nhật', 'Refresh'), 'portal-button'); refresh.type = 'button'; refresh.disabled = !source || loading || planBusy;
     refresh.dataset.courseStatusFocus = 'refresh';

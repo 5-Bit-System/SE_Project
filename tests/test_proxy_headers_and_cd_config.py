@@ -175,6 +175,7 @@ def test_docker_compose_prod_contract() -> None:
         "app service must bind 127.0.0.1:8000:8000"
     )
     assert app_service.get("shm_size"), "app service must configure shm_size for Chromium"
+    assert app_service["environment"]["SERVE_REACT_FRONTEND"] == "false"
 
     caddy_service = services["caddy"]
     caddy_ports = caddy_service.get("ports") or []

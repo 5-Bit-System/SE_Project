@@ -498,6 +498,8 @@
   background: var(--selected-surface);
 }
 
+.gpa-course-field-label { display: none; }
+
 .gpa-improvement-footnote {
   margin: 10px 0 0;
   color: var(--text-muted);
@@ -507,6 +509,81 @@
 
 @media (max-width: 1020px) {
   .gpa-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 680px) {
+  /* Wrapped presets must not inherit the animated ring's previous desktop position. */
+  .gpa-planner .gpa-preset-ring { display: none; }
+  .gpa-planner .gpa-presets.has-active-preset button[aria-pressed="true"] {
+    border-color: var(--accent-purple);
+  }
+
+  .gpa-improvement-table-wrap {
+    overflow-x: visible;
+    border: 0;
+    background: transparent;
+  }
+
+  .gpa-improvement-table,
+  .gpa-improvement-table tbody { display: block; }
+
+  .gpa-improvement-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .gpa-improvement-table tbody {
+    display: grid;
+    gap: 10px;
+  }
+
+  .gpa-improvement-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-control);
+    background: var(--bg-card);
+  }
+
+  .gpa-improvement-table tbody td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .gpa-improvement-table tbody td:first-child,
+  .gpa-improvement-table tbody td:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .gpa-improvement-table tbody td:first-child {
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .gpa-course-field-label {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+  }
+
+  .gpa-improvement-table .gpa-whatif-select {
+    width: 100%;
+    min-height: 44px;
+    font-size: 1rem;
+  }
 }
 
 @media (max-width: 540px) {

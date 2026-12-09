@@ -396,7 +396,7 @@ function render(transition = false) {
   const previousUpcoming = root.querySelector('.rec-milestone-next');
   const previousDirection = root.querySelector('[data-rec-answer="direction"] strong')?.textContent;
   cancelMotion();
-  const heading = node('header', undefined, 'rec-heading workspace-page-header');
+  const heading = node('header', undefined, 'rec-heading workspace-page-header workspace-hero');
   const intro = node('div', undefined, 'workspace-page-intro');
   intro.append(node('h2', copy('Gợi ý kỳ tới', 'Next-term suggestions')),
     node('p', copy('Chọn định hướng, tải học và mốc tốt nghiệp để nhận 3 phương án phù hợp.', 'Set your direction, study load, and milestone to get three tailored options.')));

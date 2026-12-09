@@ -246,3 +246,64 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); opacity: 1; 
     scrollbar-gutter: stable;
   }
 }
+
+
+/* Keep the GPA tools close to the workspace navigation on small screens. */
+@media (max-width: 600px) {
+  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .workspace-sidebar {
+    min-width: 0;
+    padding: 8px;
+    margin-bottom: 12px;
+  }
+
+  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .sidebar-profile {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 4px 10px;
+    padding: 0 4px 6px;
+    margin-bottom: 6px;
+  }
+
+  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .sidebar-profile > div {
+    min-width: 0;
+  }
+
+  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .workspace-selectors {
+    gap: 6px;
+    padding-bottom: 6px;
+    margin-bottom: 6px;
+  }
+
+  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .nav-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    overflow: visible;
+    padding-bottom: 0;
+  }
+
+  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .nav-tabs .tab-btn {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    justify-content: center;
+    padding: 5px 3px;
+  }
+
+  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .nav-tabs .tab-label {
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.2;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .nav-tabs :is(.tab-icon, .tab-label small) {
+    display: none;
+  }
+
+  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .nav-tabs #tab-btn-gpa {
+    box-shadow: inset 0 0 0 1px var(--nav-active-text);
+  }
+}

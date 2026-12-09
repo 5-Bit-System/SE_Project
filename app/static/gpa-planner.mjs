@@ -387,6 +387,13 @@ function initPlanner() {
   const ariaLabels = new Map([...planner.querySelectorAll('[data-gpa-aria-en]')].map(el => [el, el.getAttribute('aria-label') || '']));
   const en = () => window.workspaceI18n?.language === 'en';
   const copy = (vi, english) => en() ? english : vi;
+  const improvementTable = node('gpa-improvement-table');
+  const mobileHeaders = [...improvementTable.querySelectorAll('thead th')];
+  // Keep the accessibility tree a table when the mobile stylesheet visually lays it out as cards.
+  improvementTable.setAttribute('role', 'table');
+  for (const group of improvementTable.querySelectorAll('thead, tbody')) group.setAttribute('role', 'rowgroup');
+  improvementTable.querySelector('thead tr').setAttribute('role', 'row');
+  for (const header of mobileHeaders) header.setAttribute('role', 'columnheader');
   const format = (number, maximumFractionDigits = 2) => new Intl.NumberFormat(copy('vi-VN', 'en-GB'), {
     minimumFractionDigits: 2, maximumFractionDigits, useGrouping: false,
   }).format(number);
@@ -809,6 +816,7 @@ function initPlanner() {
     for (const {attempt, solved, impact, pinned} of rows) {
       const tr = document.createElement('tr');
       tr.dataset.courseCode = attempt.code;
+      tr.setAttribute('role', 'row');
 
       const tdCourse = document.createElement('td');
       const codeEl = document.createElement('span');
@@ -890,11 +898,27 @@ function initPlanner() {
       select.addEventListener('change', () => {
         if (select.value) whatIfAssumptions[attempt.code] = select.value;
         else delete whatIfAssumptions[attempt.code];
+        const hadFocus = document.activeElement === select;
         render(Boolean(select.value));
+        if (hadFocus) {
+          [...tbody.querySelectorAll('.gpa-whatif-select')]
+            .find(control => control.dataset.courseCode === attempt.code)
+            ?.focus({preventScroll: true});
+        }
       });
       tdWhatIf.appendChild(select);
       tr.appendChild(tdWhatIf);
 
+      Array.from(tr.cells).forEach((cell, index) => {
+        cell.setAttribute('role', 'cell');
+        const header = mobileHeaders[index];
+        if (!header || index === 0) return;
+        const label = document.createElement('span');
+        label.className = 'gpa-course-field-label';
+        label.setAttribute('aria-hidden', 'true');
+        label.textContent = copy(translated.get(header), header.dataset.gpaEn);
+        cell.prepend(label);
+      });
       fragment.appendChild(tr);
     }
     tbody.replaceChildren(fragment);
