@@ -53,6 +53,8 @@ def common_route(route, *, authenticated=True):
             'release_sha256': 'synthetic-sha256',
             'groups': [],
         })
+    elif path == '/hus/chat/sessions':
+        route.fulfill(json=[])
     elif path == '/hus/chat/history':
         qs = parse_qs(urlsplit(route.request.url).query)
         major = qs.get('major', ['data_science'])[0]

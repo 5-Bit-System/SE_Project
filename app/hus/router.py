@@ -6,6 +6,7 @@ import asyncio
 import logging
 import sys
 from typing import Any
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
@@ -17,6 +18,7 @@ from app.hus.source_response import source_response
 from app.schemas.hus import (
     HUSChatHistoryResponse,
     HUSChatReply,
+    HUSChatSessionSummary,
     HUSMajor,
     HUSQuestion,
     HUSRetrievalBundle,
@@ -78,12 +80,15 @@ async def reply(
     payload: HUSQuestion,
     request: Request,
     response: Response,
+    conversation_id: UUID | None = Query(default=None),
 ) -> HUSChatReply:
     response.headers["Cache-Control"] = "no-store"
     account_id = await _resolve_account_id(request)
     try:
         runtime = current_runtime()
-        result = await asyncio.to_thread(runtime.chat, payload, account_id=account_id)
+        result = await asyncio.to_thread(
+            runtime.chat, payload, account_id=account_id, conversation_id=conversation_id
+        )
         if result.hus_answer and result.hus_answer.diagnostic:
             log_block(result.hus_answer.diagnostic)
         return result
@@ -93,17 +98,29 @@ async def reply(
         raise HTTPException(503, "Dữ liệu hỏi đáp chưa sẵn sàng.") from None
 
 
+@router.get("/chat/sessions", response_model=list[HUSChatSessionSummary])
+async def list_chat_sessions(
+    request: Request, response: Response, major: HUSMajor = Query(...)
+) -> list[HUSChatSessionSummary]:
+    response.headers["Cache-Control"] = "no-store"
+    account_id = await _resolve_account_id(request)
+    return await asyncio.to_thread(current_runtime().list_sessions, account_id, major=major)
+
+
 @router.get("/chat/history", response_model=HUSChatHistoryResponse)
 async def get_chat_history(
     request: Request,
     response: Response,
     major: HUSMajor = Query(...),
+    conversation_id: UUID | None = Query(default=None),
 ) -> HUSChatHistoryResponse:
     response.headers["Cache-Control"] = "no-store"
     account_id = await _resolve_account_id(request)
     try:
         runtime = current_runtime()
-        messages = await asyncio.to_thread(runtime.get_history, account_id, major=major)
+        messages = await asyncio.to_thread(
+            runtime.get_history, account_id, major=major, conversation_id=conversation_id
+        )
         return HUSChatHistoryResponse(account_id=account_id, major=major, messages=messages)
     except ValueError as exc:
         raise HTTPException(400, detail=str(exc)) from exc
@@ -114,12 +131,13 @@ async def delete_chat_history(
     request: Request,
     response: Response,
     major: HUSMajor | None = Query(default=None),
+    conversation_id: UUID | None = Query(default=None),
 ) -> dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
     account_id = await _resolve_account_id(request)
     try:
         runtime = current_runtime()
-        await asyncio.to_thread(runtime.clear_history, account_id, major=major)
+        await asyncio.to_thread(runtime.clear_history, account_id, major=major, conversation_id=conversation_id)
         return {"status": "cleared"}
     except ValueError as exc:
         raise HTTPException(400, detail=str(exc)) from exc

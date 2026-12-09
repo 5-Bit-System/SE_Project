@@ -24,6 +24,72 @@ def _launch_browser(p):
         return p.chromium.launch(channel="chrome", headless=True)
 
 
+@pytest.mark.parametrize("width", [1440, 390])
+def test_lookup_restores_full_width_chat_and_session_drawer(width):
+    previous_id = "f753d267-e923-4e84-ba20-fdcfc71220f1"
+    previous_title = "Thông tin của đoạn chat trước"
+    conversations = {
+        previous_id: [{"role": "user", "reply": previous_title}],
+    }
+
+    def intercept(route):
+        url = urlsplit(route.request.url)
+        scope = parse_qs(url.query)
+        conversation = scope.get("conversation_id", [None])[0]
+        if url.path == "/hus/chat/sessions":
+            route.fulfill(json=[{"id": key, "title": messages[0]["reply"]}
+                                for key, messages in conversations.items()])
+        elif url.path == "/hus/chat/history":
+            assert route.request.method == "GET"
+            route.fulfill(json={"messages": conversations.get(conversation, [])})
+        elif url.path == "/hus/chat":
+            assert conversation and conversation != previous_id
+            text = json.loads(route.request.post_data)["question"]
+            conversations[conversation] = [{"role": "user", "reply": text}]
+            route.fulfill(json={"mode": "basic_chat", "reply": "Đã trả lời đoạn chat mới."})
+        elif url.path.startswith("/me/"):
+            route.fulfill(json={})
+        else:
+            assert common_route(route), route.request.url
+
+    with sync_playwright() as p:
+        browser = _launch_browser(p)
+        page = browser.new_page(viewport={"width": width, "height": 900}, reduced_motion="reduce")
+        page.route("**/*", intercept)
+        page.goto("http://127.0.0.1:8000/#lookup", wait_until="domcontentloaded")
+
+        drawer = page.locator("#lookup-history")
+        toggle = page.locator("#lookup-history-toggle")
+        expect(toggle).to_contain_text("1")
+        expect(drawer).to_be_hidden()
+        expect(page.locator("#lookup-catalog")).to_have_count(0)
+        expect(page.locator(".rag-message-user")).to_contain_text(previous_title)
+
+        page.locator("#lookup-new-chat").click()
+        expect(page.locator(".rag-message-assistant > .rag-message-content ul li")).to_have_count(4)
+        expect(page.locator(".rag-message-user")).to_have_count(0)
+        composer = page.locator("#lookup-question")
+        expect(composer).to_have_attribute("placeholder", "Nhắn tin cho Trợ lý HUS")
+        expect(composer).to_be_in_viewport()
+        body = page.locator("#lookup-body").bounding_box()
+        chat = page.locator(".lookup-chat-panel").bounding_box()
+        assert body and chat and abs(body["width"] - chat["width"]) < 1
+        composer.fill("Câu hỏi cho đoạn mới")
+        page.locator("#lookup-send").click()
+        expect(page.locator(".rag-message-assistant").last).to_contain_text("Đã trả lời đoạn chat mới")
+        expect(toggle).to_contain_text("2")
+        toggle.click()
+        expect(drawer).to_be_visible()
+        backdrop = page.locator("#lookup-drawer-backdrop")
+        if width < 1100:
+            expect(backdrop).to_be_visible()
+        else:
+            expect(backdrop).to_be_hidden()
+        page.get_by_role("button", name=previous_title).click()
+        expect(page.locator(".rag-message-user")).to_contain_text(previous_title)
+        browser.close()
+
+
 def test_lookup_history_persists_across_f5_reload():
     server_history: dict[str, list[dict]] = {}
 
@@ -293,5 +359,5 @@ def test_in_page_account_switch_isolation_without_reload():
         }"""
         )
         expect(page.locator("#lookup-messages")).not_to_contain_text("Tin mật User 1")
-        expect(page.locator(".rag-message-assistant").first).to_contain_text("Xin chào!")
+        expect(page.locator(".rag-message-assistant").first).to_contain_text("Chào bạn!")
         browser.close()

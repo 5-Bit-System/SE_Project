@@ -7,6 +7,7 @@ import os
 import threading
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import MemorySaver
@@ -30,10 +31,17 @@ from app.hus.graph.workflow import (
     clear_thread_history,
     get_thread_history,
     invoke_chat,
+    list_thread_history,
     retrieve_hybrid_bundle,
 )
 from app.hus.rag_loader import HUSRAGData
-from app.schemas.hus import HUSChatMessage, HUSChatReply, HUSQuestion, HUSRetrievalBundle
+from app.schemas.hus import (
+    HUSChatMessage,
+    HUSChatReply,
+    HUSChatSessionSummary,
+    HUSQuestion,
+    HUSRetrievalBundle,
+)
 
 LOGGER = logging.getLogger(__name__)
 _UNSET: Any = object()
@@ -80,19 +88,23 @@ class HUSRAGRuntime:
             checkpointer=checkpointer,
         )
 
-    def chat(self, request: HUSQuestion, *, account_id: str) -> HUSChatReply:
+    def chat(self, request: HUSQuestion, *, account_id: str, conversation_id: UUID | None = None) -> HUSChatReply:
         return invoke_chat(
             self._graph,
             request,
             account_id=account_id,
+            conversation_id=conversation_id,
             release_identity=self.data.release_identity,
         )
 
-    def get_history(self, account_id: str, *, major: str) -> list[HUSChatMessage]:
-        return get_thread_history(self._graph, account_id=account_id, major=major)
+    def get_history(self, account_id: str, *, major: str, conversation_id: UUID | None = None) -> list[HUSChatMessage]:
+        return get_thread_history(self._graph, account_id=account_id, major=major, conversation_id=conversation_id)
 
-    def clear_history(self, account_id: str, *, major: str | None = None) -> None:
-        clear_thread_history(self.checkpointer, account_id=account_id, major=major)
+    def list_sessions(self, account_id: str, *, major: str) -> list[HUSChatSessionSummary]:
+        return list_thread_history(self._graph, self.checkpointer, account_id=account_id, major=major)
+
+    def clear_history(self, account_id: str, *, major: str | None = None, conversation_id: UUID | None = None) -> None:
+        clear_thread_history(self.checkpointer, account_id=account_id, major=major, conversation_id=conversation_id)
 
     def retrieve_context(self, request: HUSQuestion, *, top_k: int = 5) -> HUSRetrievalBundle:
         return retrieve_hybrid_bundle(
