@@ -12,6 +12,7 @@ import {
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
 import { useI18n } from '../../contexts/I18nContext';
+import './AuthPage.css';
 
 function formatAuthError(err: unknown, lang: 'vi' | 'en'): string {
   if (err instanceof ApiError) {
@@ -244,77 +245,22 @@ export function AuthPage() {
   };
 
   return (
-    <>
-      <LoginStudyScene />
-      <main className="container auth-layout panel-enter">
-        <section className="stack">
+    <main className="study-login">
+      <div className="container study-login-grid">
+        <section className="card stack study-login-card" aria-labelledby="study-login-title">
           <div>
-            <span className="badge badge-primary">
-              {lang === 'vi' ? 'ĐHKHTN · ĐHQG Hà Nội' : 'HUS · VNU Hanoi'}
-            </span>
-            <h2 className="auth-hero-title">
-              {lang === 'vi'
-                ? 'Kế hoạch học tập cá nhân hóa theo chuẩn CTĐT'
-                : 'Personalized Academic Planning & Course Advisor'}
-            </h2>
-            <p className="muted" style={{ margin: 0, maxWidth: 540 }}>
-              {lang === 'vi'
-                ? 'Đăng nhập bằng tài khoản Cổng đào tạo ĐHQGHN để đồng bộ bảng điểm chính thức, theo dõi tiến độ tín chỉ, kiểm tra điều kiện tiên quyết và nhận gợi ý học phần có giải thích.'
-                : 'Sign in with your VNU training portal account to sync your official transcript, track credit progress, check prerequisites, and receive explainable course recommendations.'}
-            </p>
-          </div>
-
-          <div className="auth-preview-card">
-            <div className="auth-preview-row">
-              <div>
-                <strong>{lang === 'vi' ? 'Bảng điểm & GPA' : 'Transcript & GPA'}</strong>
-                <div className="muted" style={{ fontSize: 12 }}>
-                  {lang === 'vi'
-                    ? 'Thống kê điểm hệ 10 / hệ 4 qua từng học kỳ'
-                    : 'Scale 10 & Scale 4 trends across semesters'}
-                </div>
-              </div>
-              <span className="badge badge-neutral">VNU</span>
-            </div>
-            <div className="auth-preview-row">
-              <div>
-                <strong>{lang === 'vi' ? 'Điều kiện tiên quyết' : 'Prerequisite Rules'}</strong>
-                <div className="muted" style={{ fontSize: 12 }}>
-                  {lang === 'vi'
-                    ? 'Lọc môn đủ điều kiện học tiếp theo đúng CTĐT'
-                    : 'Filter eligible courses against official catalog'}
-                </div>
-              </div>
-              <span className="badge badge-success">
-                <CheckCircle2 size={12} /> CTĐT
-              </span>
-            </div>
-            <div className="auth-preview-row">
-              <div>
-                <strong>{lang === 'vi' ? 'Gợi ý & Trợ lý HUS' : 'Advisor & HUS RAG'}</strong>
-                <div className="muted" style={{ fontSize: 12 }}>
-                  {lang === 'vi'
-                    ? 'Xếp hạng tổ hợp môn tối ưu và tra cứu QĐ PDF gốc'
-                    : 'Optimal semester bundles & cited HUS curriculum Q&A'}
-                </div>
-              </div>
-              <span className="badge badge-primary">AI</span>
-            </div>
-          </div>
-        </section>
-
-        <section className="card stack">
-          <div>
-            <h2 className="card-title" style={{ fontSize: 21 }}>
+            <p className="study-login-kicker">{lang === 'vi' ? 'KHÔNG GIAN DÀNH CHO SINH VIÊN VNU' : 'YOUR VNU STUDY SPACE'}</p>
+            <h1 id="study-login-title" className="card-title">
               {t('loginTitle')}
-            </h2>
+            </h1>
             <p className="card-subtitle">{t('loginSubtitle')}</p>
           </div>
 
-          <div className="subtabs">
+          <div className="subtabs study-login-modes" role="group" aria-label={lang === 'vi' ? 'Loại tài khoản' : 'Account type'}>
             <button
               type="button"
               className={`subtab-btn ${mode === 'student' ? 'active' : ''}`}
+              aria-pressed={mode === 'student'}
               onClick={() => {
                 setMode('student');
                 setError(null);
@@ -326,6 +272,7 @@ export function AuthPage() {
             <button
               type="button"
               className={`subtab-btn ${mode === 'admin' ? 'active' : ''}`}
+              aria-pressed={mode === 'admin'}
               onClick={() => {
                 setMode('admin');
                 setError(null);
@@ -384,7 +331,7 @@ export function AuthPage() {
                   type="button"
                   className="btn-ghost"
                   onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-label={showPassword ? (lang === 'vi' ? 'Ẩn mật khẩu' : 'Hide password') : (lang === 'vi' ? 'Hiện mật khẩu' : 'Show password')}
                   style={{
                     position: 'absolute',
                     right: 6,
@@ -413,7 +360,44 @@ export function AuthPage() {
             </button>
           </form>
         </section>
-      </main>
-    </>
+        <section className="study-login-intro" aria-labelledby="study-login-hero">
+          <p className="study-login-kicker">
+            {lang === 'vi' ? 'SỔ HỌC TẬP · ĐHKHTN' : 'STUDY NOTEBOOK · HUS'}
+          </p>
+          <h2 id="study-login-hero">
+            {lang === 'vi' ? 'Mỗi học kỳ,' : 'Every semester,'}
+            <br />
+            {lang === 'vi' ? 'một bước tiến rõ ràng.' : 'a clear step forward.'}
+          </h2>
+          <p className="study-login-summary">
+            {lang === 'vi'
+              ? 'Xem bảng điểm, theo dõi tiến độ và chủ động chọn môn cho kỳ tiếp theo.'
+              : 'See your grades, track your progress and choose courses for your next semester.'}
+          </p>
+
+          <div className="study-login-preview">
+            <p className="study-login-kicker">{lang === 'vi' ? 'KHÁM PHÁ SỔ HỌC TẬP' : 'EXPLORE STUDY NOTEBOOK'}</p>
+            <ul>
+              <li>
+                <CheckCircle2 size={16} aria-hidden="true" />
+                <span><strong>{lang === 'vi' ? 'Bảng điểm & GPA' : 'Transcript & GPA'}</strong>
+                  <small>{lang === 'vi' ? 'Theo dõi kết quả từng học kỳ' : 'Track grades by semester'}</small></span>
+              </li>
+              <li>
+                <CheckCircle2 size={16} aria-hidden="true" />
+                <span><strong>{lang === 'vi' ? 'Điều kiện tiên quyết' : 'Prerequisites'}</strong>
+                  <small>{lang === 'vi' ? 'Xem môn đủ điều kiện học tiếp' : 'See which courses you can take next'}</small></span>
+              </li>
+              <li>
+                <CheckCircle2 size={16} aria-hidden="true" />
+                <span><strong>{lang === 'vi' ? 'Gợi ý & Trợ lý HUS' : 'Course suggestions & HUS assistant'}</strong>
+                  <small>{lang === 'vi' ? 'Lập kế hoạch và tra cứu tài liệu có nguồn' : 'Plan your semester and find cited HUS resources'}</small></span>
+              </li>
+            </ul>
+            <div className="study-login-bars" aria-hidden="true"><i /><i /><i /><i /><i /></div>
+          </div>
+        </section>
+      </div>
+    </main>
   );
 }
