@@ -317,7 +317,7 @@
     }
   }
   let dashboardRevision;
-  function animateDashboard(force = false) {
+  function animateDashboard({force = false, replayEntrance = true} = {}) {
     if (document.documentElement.dataset.view !== 'tab-dashboard' || reduced.matches) return;
     const cards = [...document.querySelectorAll('.analytics-kpi-card')];
     const revision = JSON.stringify([document.getElementById('analytics-year')?.value, ...cards.map(card => card.textContent)]);
@@ -325,7 +325,7 @@
     dashboardRevision = revision;
     cards.forEach((card, index) => {
       const delay = index * 60;
-      reveal(card, 'lift', delay);
+      if (replayEntrance) reveal(card, 'lift', delay);
       rollNumber(card.querySelector('.analytics-kpi-value'), {delay, count: index === 3 ? 2 : 1, localized: true});
     });
   }
@@ -448,7 +448,7 @@
     });
     if (id === 'tab-dashboard') chartRevisions.clear();
     animateCharts();
-    if (id === 'tab-dashboard') animateDashboard(true);
+    if (id === 'tab-dashboard') animateDashboard({force: true, replayEntrance: initial});
     if (id === 'portal-dialog') ['portal-earned-credits', 'portal-gpa4'].forEach(key => rollNumber(document.getElementById(key)));
   }
   document.addEventListener('workspace:navigate', event => navigate(event.detail));
