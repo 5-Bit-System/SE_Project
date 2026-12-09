@@ -69,13 +69,13 @@
     wipe: {clipPath: 'inset(0 10% 0 0 round 10px)', transform: 'translateY(5px)'},
     message: {transform: 'translateY(9px) scale(.985)'},
   };
-  function reveal(node, style = 'lift', delay = 0) {
+  function reveal(node, style = 'lift', delay = 0, {transform, duration, opacity = .3} = {}) {
     if (reduced.matches || document.hidden || !node?.getClientRects().length) return null;
     reveals.get(node)?.cancel();
-    const start = compact.matches ? {transform: 'translateY(5px)'} : entranceStyles[style];
+    const start = transform ? {transform} : compact.matches ? {transform: 'translateY(5px)'} : entranceStyles[style];
     const end = {opacity: 1, transform: 'none', ...(start.clipPath ? {clipPath: 'inset(0)'} : {})};
-    const animation = animate(node, [{opacity: .3, ...start}, end], {
-      duration: compact.matches ? 210 : style === 'wipe' ? 280 : 360,
+    const animation = animate(node, [{opacity, ...start}, end], {
+      duration: duration ?? (compact.matches ? 210 : style === 'wipe' ? 280 : 360),
       delay,
       fill: 'backwards',
     });
@@ -91,6 +91,7 @@
   }
 
   const navigation = document.querySelector('.nav-tabs');
+  const panelOrder = Array.from(navigation.querySelectorAll('.tab-btn'), button => button.dataset.tab);
   const indicator = document.createElement('span');
   indicator.className = 'navigation-indicator'; indicator.setAttribute('aria-hidden', 'true');
   navigation.prepend(indicator);
@@ -316,7 +317,7 @@
     }
   }
   let dashboardRevision;
-  function animateDashboard(force = false) {
+  function animateDashboard({force = false, replayEntrance = true} = {}) {
     if (document.documentElement.dataset.view !== 'tab-dashboard' || reduced.matches) return;
     const cards = [...document.querySelectorAll('.analytics-kpi-card')];
     const revision = JSON.stringify([document.getElementById('analytics-year')?.value, ...cards.map(card => card.textContent)]);
@@ -324,7 +325,7 @@
     dashboardRevision = revision;
     cards.forEach((card, index) => {
       const delay = index * 60;
-      reveal(card, 'lift', delay);
+      if (replayEntrance) reveal(card, 'lift', delay);
       rollNumber(card.querySelector('.analytics-kpi-value'), {delay, count: index === 3 ? 2 : 1, localized: true});
     });
   }
@@ -341,8 +342,8 @@
   });
   const sceneParts = {
     'tab-dashboard': '.dashboard-heading, .analytics-topbar, .analytics-kpis > *, .analytics-grid > section',
-    'portal-dialog': '.portal-top, .profile-identity-strip, .profile-facts, .profile-login-layout, .profile-transcript-heading, .portal-table-scroll',
-    'tab-gpa': '.gpa-heading, .gpa-gates, #gpa-form, .gpa-results',
+    'portal-dialog': '.portal-top, .profile-identity-strip, .profile-facts, .profile-login-layout, .profile-transcript-card',
+    'tab-gpa': '.gpa-heading, .gpa-gates, #gpa-form, .gpa-results, .gpa-improvement',
     'tab-rules': '.course-mode-controls, .course-status-heading, .reference-heading, .course-status-toolbar, .course-status-column, .reference-selectors, .reference-plan',
     'tab-recommend': '.rec-question, .rec-results-heading, .rec-roadmap, .rec-existing-tools',
     'tab-lookup': '.lookup-topbar, .lookup-workspace',
@@ -387,6 +388,24 @@
       if (entrance) sceneAnimations.push(entrance);
     }
   }, {threshold: .05});
+  function slideScene(panel, parts, direction, flight) {
+    if (reduced.matches || document.hidden) return [];
+    const visible = parts.filter(node => {
+      const {width, height, top, bottom} = node.getBoundingClientRect();
+      return width && height && top < innerHeight && bottom > 0 && (!flight || !node.querySelector(sharedMark));
+    });
+    const targets = visible.length || flight ? visible : [panel];
+    const mobile = compact.matches;
+    const motion = {
+      transform: `translate(${direction * (mobile ? 7 : 20)}px, ${mobile ? 6 : 9}px)`,
+      duration: mobile ? 340 : 480,
+      opacity: .55,
+    };
+    return targets.slice(0, 8).map((node, index) => {
+      const delay = Math.min(index * (mobile ? 34 : 52), mobile ? 102 : 156);
+      return reveal(node, 'lift', delay, motion);
+    }).filter(Boolean);
+  }
   function navigate(id, initial = false) {
     moveIndicator();
     if (id === lastPanel && !initial) return;
@@ -395,6 +414,7 @@
     scrollReveals.disconnect();
     sharedFade?.cancel();
     clearTransientFeedback(); positionBook();
+    const direction = panelOrder.indexOf(id) < panelOrder.indexOf(lastPanel) ? -1 : 1;
     lastPanel = id;
     const panel = document.getElementById(id);
     if (!panel) return;
@@ -402,6 +422,9 @@
     const revision = ++transitionRevision;
     const flight = moveGpaMark(panel);
     const parts = [...panel.querySelectorAll(sceneParts[id] || ':scope > header')];
+    if (!reduced.matches) parts.forEach(node => {
+      if (node.getClientRects().length && node.getBoundingClientRect().top >= innerHeight) scrollReveals.observe(node);
+    });
     sceneAnimations = [];
     if (initial && id === 'tab-dashboard') {
       const targets = panel.querySelectorAll('.dashboard-heading, .analytics-toolbar, .analytics-grid > section, .portal-top, .profile-login-layout, .course-mode-controls, .course-status-heading, .reference-heading, .academic-readiness');
@@ -411,8 +434,7 @@
         if (entrance) sceneAnimations.push(entrance);
       });
     } else if (!initial) {
-      const entrance = animate(panel, [{opacity: .35, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 220});
-      if (entrance) sceneAnimations.push(entrance);
+      sceneAnimations = slideScene(panel, parts, direction, flight);
     } else {
       sceneAnimations = revealGroup(parts.filter(node => !flight || !node.querySelector(sharedMark)), id === 'tab-lookup' ? 'pop' : 'lift');
       if (!sceneAnimations.length && !flight) {
@@ -420,16 +442,13 @@
         if (entrance) sceneAnimations.push(entrance);
       }
     }
-    if (!reduced.matches) parts.forEach(node => {
-      if (node.getClientRects().length && node.getBoundingClientRect().top >= innerHeight) scrollReveals.observe(node);
-    });
     if (flight) sceneAnimations.push(flight);
     Promise.allSettled(sceneAnimations.map(animation => animation.finished)).then(() => {
       if (revision === transitionRevision) { bookSettling = false; positionBook(); }
     });
     if (id === 'tab-dashboard') chartRevisions.clear();
     animateCharts();
-    if (id === 'tab-dashboard') animateDashboard(true);
+    if (id === 'tab-dashboard') animateDashboard({force: true, replayEntrance: initial});
     if (id === 'portal-dialog') ['portal-earned-credits', 'portal-gpa4'].forEach(key => rollNumber(document.getElementById(key)));
   }
   document.addEventListener('workspace:navigate', event => navigate(event.detail));
