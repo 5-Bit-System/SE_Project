@@ -342,8 +342,8 @@
   });
   const sceneParts = {
     'tab-dashboard': '.dashboard-heading, .analytics-topbar, .analytics-kpis > *, .analytics-grid > section',
-    'portal-dialog': '.portal-top, .profile-identity-strip, .profile-facts, .profile-login-layout, .profile-transcript-heading, .portal-table-scroll',
-    'tab-gpa': '.gpa-heading, .gpa-gates, #gpa-form, .gpa-results',
+    'portal-dialog': '.portal-top, .profile-identity-strip, .profile-facts, .profile-login-layout, .profile-transcript-card',
+    'tab-gpa': '.gpa-heading, .gpa-gates, #gpa-form, .gpa-results, .gpa-improvement',
     'tab-rules': '.course-mode-controls, .course-status-heading, .reference-heading, .course-status-toolbar, .course-status-column, .reference-selectors, .reference-plan',
     'tab-recommend': '.rec-question, .rec-results-heading, .rec-roadmap, .rec-existing-tools',
     'tab-lookup': '.lookup-topbar, .lookup-workspace',
