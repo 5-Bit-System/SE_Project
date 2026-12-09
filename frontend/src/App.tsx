@@ -6,6 +6,7 @@ import { I18nProvider, useI18n } from './contexts/I18nContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { AdminShell } from './features/admin/AdminShell';
 import { AuthPage } from './features/auth/AuthPage';
+import { BetaFeedback } from './features/feedback/BetaFeedback';
 import { StudentShell } from './features/student/StudentShell';
 
 function AppContent() {
@@ -35,7 +36,10 @@ function AppContent() {
       ) : account.role === 'admin' ? (
         <AdminShell />
       ) : (
-        <StudentShell />
+        <>
+          <StudentShell />
+          <BetaFeedback />
+        </>
       )}
       <footer className="app-footer">
         <div>

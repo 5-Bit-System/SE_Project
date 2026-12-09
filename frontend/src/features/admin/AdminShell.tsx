@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import {
   Activity,
   BookOpenCheck,
+  Bug,
   FileSearch,
   History,
   Megaphone,
   Users,
 } from 'lucide-react';
 import { useI18n } from '../../contexts/I18nContext';
+import { BetaFeedback } from '../feedback/BetaFeedback';
 import { AdminCurriculumTab } from './AdminCurriculumTab';
 import {
   AdminAnnouncementsTab,
@@ -17,7 +19,7 @@ import {
 } from './AdminOperationsTabs';
 import { AdminOverviewTab } from './AdminOverviewTab';
 
-type AdminTab = 'overview' | 'curriculum' | 'crawler' | 'users' | 'audit' | 'announcements';
+type AdminTab = 'overview' | 'curriculum' | 'crawler' | 'users' | 'audit' | 'announcements' | 'beta-feedback';
 
 export function AdminShell() {
   const { lang, t } = useI18n();
@@ -29,6 +31,7 @@ export function AdminShell() {
     { id: 'crawler', label: t('adminCrawler'), icon: <FileSearch size={16} /> },
     { id: 'users', label: t('adminUsers'), icon: <Users size={16} /> },
     { id: 'audit', label: t('adminAudit'), icon: <History size={16} /> },
+    { id: 'beta-feedback', label: lang === 'vi' ? 'Báo lỗi beta' : 'Beta feedback', icon: <Bug size={16} /> },
     { id: 'announcements', label: t('adminAnnouncements'), icon: <Megaphone size={16} /> },
   ];
 
@@ -72,6 +75,7 @@ export function AdminShell() {
           {activeTab === 'crawler' && <AdminCrawlerTab />}
           {activeTab === 'users' && <AdminUsersTab />}
           {activeTab === 'audit' && <AdminAuditTab />}
+          {activeTab === 'beta-feedback' && <BetaFeedback admin />}
           {activeTab === 'announcements' && <AdminAnnouncementsTab />}
         </section>
       </div>

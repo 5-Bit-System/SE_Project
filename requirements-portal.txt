@@ -1,3 +1,4 @@
 # Optional browser connector, isolated from the core dependency lock.
 -r requirements.txt
 playwright>=1.58,<2
+Pillow>=12,<14

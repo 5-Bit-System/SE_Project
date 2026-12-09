@@ -168,13 +168,22 @@ jobs:
 
           docker compose -f docker-compose.prod.yml build app < /dev/null
           docker compose -f docker-compose.prod.yml up -d --wait db < /dev/null
-          docker compose -f docker-compose.prod.yml run --rm -T --no-deps app python -m database.tools.migrate upgrade < /dev/null
-          docker compose -f docker-compose.prod.yml run --rm -T --no-deps app python -m database.tools.publish_catalogs < /dev/null
-          docker compose -f docker-compose.prod.yml up -d --remove-orphans app caddy < /dev/null
 
           rollback_deploy() {
             echo "Last 80 lines of app and caddy logs:" >&2
             docker compose -f docker-compose.prod.yml logs --tail=80 app caddy < /dev/null >&2 || true
+
+            # The first beta deploy advances an additive schema. Older code insists
+            # on the previous revision marker, so rewind just that marker before
+            # restoring the old image. The feedback tables and rows stay intact.
+            if [[ "$HAS_ROLLBACK_IMAGE" -eq 1 && -n "$PREV_SHA" ]] \
+                && git show "${PREV_SHA}:app/infrastructure/hus_repository.py" | grep -Fx 'HEAD = "hus_20261105_13"' >/dev/null \
+                && grep -Fxq 'HEAD = "hus_20261209_14"' app/infrastructure/hus_repository.py; then
+              docker compose -f docker-compose.prod.yml run --rm -T --no-deps app python -m database.tools.migrate rollback-beta < /dev/null || {
+                echo "ERROR: Beta schema marker rewind failed; not starting an incompatible image." >&2
+                exit 1
+              }
+            fi
 
             if [[ "$HAS_ROLLBACK_IMAGE" -eq 1 ]] && docker image inspect se-project-app:rollback >/dev/null 2>&1; then
               echo "Restoring rollback image se-project-app:rollback -> se-project-app:latest..." >&2
@@ -190,6 +199,10 @@ jobs:
             docker compose -f docker-compose.prod.yml up -d --remove-orphans app caddy < /dev/null || true
             exit 1
           }
+
+          docker compose -f docker-compose.prod.yml run --rm -T --no-deps app python -m database.tools.migrate upgrade < /dev/null || rollback_deploy
+          docker compose -f docker-compose.prod.yml run --rm -T --no-deps app python -m database.tools.publish_catalogs < /dev/null || rollback_deploy
+          docker compose -f docker-compose.prod.yml up -d --remove-orphans app caddy < /dev/null || rollback_deploy
 
           LOCAL_HEALTHY=0
           for attempt in $(seq 1 40); do
