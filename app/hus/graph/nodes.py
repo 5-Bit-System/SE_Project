@@ -27,10 +27,10 @@ from app.hus.graph.llm import (
     redact_api_key,
 )
 from app.hus.graph.retriever import HUSHybridRetriever, HUSRetrievalScope
-from app.hus.release_text import strip_page_markers
 from app.hus.graph.schemas import RouteDecision
 from app.hus.graph.state import PROMPT_HISTORY_WINDOW, HUSRAGState
 from app.hus.rag_loader import HUSRAGData, RAGChunk
+from app.hus.release_text import strip_page_markers
 from app.hus.retrieval import _body
 from app.hus.text_utils import (
     COURSE_CODE,
