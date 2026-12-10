@@ -14,7 +14,7 @@ from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.hus import router as hus_router_mod
-from app.hus.graph.schemas import GradeDecision, RouteDecision
+from app.hus.graph.schemas import RouteDecision
 from app.hus.rag_loader import HUSRAGData
 from app.services.hus_service import build_hus_runtime
 
@@ -29,7 +29,7 @@ class _FakeModel:
                     course_code="MAT3507",
                     standalone_query="MAT3507 có bao nhiêu tín chỉ?",
                 )
-            return GradeDecision(relevant_indices=[1], sufficient=True, reason="ok")
+            raise AssertionError(f"Unexpected schema {schema}")
 
         return RunnableLambda(_call)
 
