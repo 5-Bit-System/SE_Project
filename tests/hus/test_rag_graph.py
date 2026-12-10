@@ -1,4 +1,4 @@
-"""End-to-end LangGraph workflow, Corrective RAG loop, checkpointer, and zero-LLM retrieve tests."""
+"""End-to-end LangGraph workflow, linear retrieve-to-answer, checkpointer, and zero-LLM retrieve tests."""
 
 from __future__ import annotations
 
@@ -11,7 +11,8 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from app.hus.citations import CitationResolver
 from app.hus.graph.nodes import HUSGraphNodes
-from app.hus.graph.schemas import GradeDecision, RewrittenQuery, RouteDecision
+from app.hus.graph.retriever import HUSHybridRetriever
+from app.hus.graph.schemas import RouteDecision
 from app.hus.graph.workflow import (
     build_hus_rag_graph,
     clear_thread_history,
@@ -25,10 +26,8 @@ from app.schemas.hus import HUSQuestion
 
 
 class _ScriptedLLM:
-    def __init__(self, *, routes=None, grades=None, rewrites=None, replies=None):
+    def __init__(self, *, routes=None, replies=None):
         self._routes = iter(routes or [])
-        self._grades = iter(grades or [])
-        self._rewrites = iter(rewrites or [])
         self._replies = iter(replies or [])
         self.calls: list[str] = []
         self.router_histories: list[str] = []
@@ -39,10 +38,6 @@ class _ScriptedLLM:
             if schema is RouteDecision:
                 self.router_histories.append(str(prompt_value))
                 val = next(self._routes)
-            elif schema is GradeDecision:
-                val = next(self._grades)
-            elif schema is RewrittenQuery:
-                val = next(self._rewrites)
             else:
                 raise AssertionError(schema)
             if isinstance(val, Exception):
@@ -129,53 +124,47 @@ def test_f2_course_lookup_grounded_generation_and_fallback(rag_data: HUSRAGData,
     assert "4 tín chỉ" in res2.reply
 
 
-def test_corrective_rag_rewrites_once_and_succeeds(rag_data: HUSRAGData, resolver: CitationResolver):
+def test_f1_retrieves_and_generates_directly_without_grading_or_rewrite(
+    rag_data: HUSRAGData, resolver: CitationResolver
+):
     llm = _ScriptedLLM(
         routes=[
             RouteDecision(
                 route="f1",
                 field="careers",
-                standalone_query="ra trường làm gì ngành Khoa học dữ liệu",
+                standalone_query="cơ hội nghề nghiệp ngành Khoa học dữ liệu",
             )
         ],
-        grades=[
-            GradeDecision(relevant_indices=[], sufficient=False, reason="Thiếu từ khóa nghề nghiệp"),
-            GradeDecision(relevant_indices=[1], sufficient=True, reason="Khớp cơ hội việc làm"),
-        ],
-        rewrites=[RewrittenQuery(rewritten_query="cơ hội nghề nghiệp việc làm ngành Khoa học dữ liệu")],
         replies=["Sinh viên tốt nghiệp Khoa học dữ liệu có thể làm chuyên viên phân tích dữ liệu [1]."],
     )
     graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=llm), checkpointer=MemorySaver())
     res = invoke_chat(
         graph,
         HUSQuestion(question="Học KHDL ra trường làm gì?", major="data_science", version="QD3569-2023"),
-        account_id="acc-crag",
+        account_id="acc-linear",
     )
     assert res.generation_mode == "grounded_llm"
-    assert llm.calls.count("RewrittenQuery") == 1
-    assert llm.calls.count("GradeDecision") == 2
+    assert llm.calls == ["RouteDecision", "generate"]
     assert res.hus_answer and res.hus_answer.citations
 
 
-def test_corrective_rag_stops_after_one_rewrite(rag_data: HUSRAGData, resolver: CitationResolver):
+def test_empty_retrieval_routes_directly_to_no_information(
+    rag_data: HUSRAGData, resolver: CitationResolver, monkeypatch
+):
+    monkeypatch.setattr(HUSHybridRetriever, "invoke", lambda self, _query: [])
     llm = _ScriptedLLM(
         routes=[RouteDecision(route="f1", field="introduction", standalone_query="Giới thiệu ngành Khoa học dữ liệu")],
-        grades=[
-            GradeDecision(relevant_indices=[], sufficient=False, reason="Lượt 1 chưa đạt"),
-            GradeDecision(relevant_indices=[], sufficient=False, reason="Lượt 2 vẫn chưa đạt"),
-        ],
-        rewrites=[RewrittenQuery(rewritten_query="Tổng quan chương trình Khoa học dữ liệu")],
     )
     graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=llm), checkpointer=MemorySaver())
     res = invoke_chat(
         graph,
         HUSQuestion(question="Giới thiệu KHDL", major="data_science", version="QD3569-2023"),
-        account_id="acc-stop",
+        account_id="acc-empty",
     )
-    assert llm.calls.count("RewrittenQuery") == 1
-    assert llm.calls.count("GradeDecision") == 2
+    assert llm.calls == ["RouteDecision"]
     assert res.hus_answer and res.hus_answer.status == "no_information"
-    assert res.hus_answer.diagnostic and res.hus_answer.diagnostic.code == "evidence_rejected"
+    assert res.hus_answer.diagnostic and res.hus_answer.diagnostic.code == "retrieval_empty"
+    assert res.hus_answer.citations == []
 
 
 def test_python_guardrails_override_llm_router_f3_and_invalid_course(
@@ -224,7 +213,6 @@ def test_ephemeral_state_resets_between_turns_and_isolates_threads(
         routes=[
             RouteDecision(route="f1", field="introduction", standalone_query="Giới thiệu ngành Khoa học máy tính"),
         ],
-        grades=[GradeDecision(relevant_indices=[1], sufficient=True, reason="khớp")],
         replies=[
             "Ngành Khoa học máy tính và thông tin đào tạo kiến thức nền tảng [1].",
         ],
