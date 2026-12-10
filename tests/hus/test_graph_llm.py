@@ -104,3 +104,15 @@ def test_structured_schemas_and_prompt_templates():
     assert rd.route == "f2" and rd.course_code == "MAT3507"
     for tmpl in (ROUTER_PROMPT, ANSWER_PROMPT):
         assert tmpl.input_variables
+
+
+def test_answer_prompt_treats_page_labels_as_metadata_not_answer_text():
+    system, _ = ANSWER_PROMPT.format_messages(
+        major_label="Khoa học máy tính", version="QD3568-2023", history="",
+        question="Mục tiêu của chương trình là gì?", context="[1] Mục tiêu đào tạo.",
+        format_instruction="Trả lời ngắn gọn.",
+    )
+    assert "Không chép" in system.content
+    assert "`<!-- Page N -->`" in system.content
+    assert "`Page N`" in system.content
+    assert "trích dẫn dạng [1], [2]" in system.content
