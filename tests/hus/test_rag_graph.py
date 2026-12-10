@@ -1,8 +1,9 @@
-"""End-to-end LangGraph workflow, Corrective RAG loop, checkpointer, and zero-LLM retrieve tests."""
+"""End-to-end LangGraph workflow, linear retrieve-to-answer, checkpointer, and zero-LLM retrieve tests."""
 
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -11,7 +12,8 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from app.hus.citations import CitationResolver
 from app.hus.graph.nodes import HUSGraphNodes
-from app.hus.graph.schemas import GradeDecision, RewrittenQuery, RouteDecision
+from app.hus.graph.retriever import HUSHybridRetriever
+from app.hus.graph.schemas import RouteDecision
 from app.hus.graph.workflow import (
     build_hus_rag_graph,
     clear_thread_history,
@@ -25,10 +27,8 @@ from app.schemas.hus import HUSQuestion
 
 
 class _ScriptedLLM:
-    def __init__(self, *, routes=None, grades=None, rewrites=None, replies=None):
+    def __init__(self, *, routes=None, replies=None):
         self._routes = iter(routes or [])
-        self._grades = iter(grades or [])
-        self._rewrites = iter(rewrites or [])
         self._replies = iter(replies or [])
         self.calls: list[str] = []
         self.router_histories: list[str] = []
@@ -39,10 +39,6 @@ class _ScriptedLLM:
             if schema is RouteDecision:
                 self.router_histories.append(str(prompt_value))
                 val = next(self._routes)
-            elif schema is GradeDecision:
-                val = next(self._grades)
-            elif schema is RewrittenQuery:
-                val = next(self._rewrites)
             else:
                 raise AssertionError(schema)
             if isinstance(val, Exception):
@@ -129,53 +125,126 @@ def test_f2_course_lookup_grounded_generation_and_fallback(rag_data: HUSRAGData,
     assert "4 tín chỉ" in res2.reply
 
 
-def test_corrective_rag_rewrites_once_and_succeeds(rag_data: HUSRAGData, resolver: CitationResolver):
+def test_f1_retrieves_and_generates_directly_without_grading_or_rewrite(
+    rag_data: HUSRAGData, resolver: CitationResolver
+):
     llm = _ScriptedLLM(
         routes=[
             RouteDecision(
                 route="f1",
                 field="careers",
-                standalone_query="ra trường làm gì ngành Khoa học dữ liệu",
+                standalone_query="cơ hội nghề nghiệp ngành Khoa học dữ liệu",
             )
         ],
-        grades=[
-            GradeDecision(relevant_indices=[], sufficient=False, reason="Thiếu từ khóa nghề nghiệp"),
-            GradeDecision(relevant_indices=[1], sufficient=True, reason="Khớp cơ hội việc làm"),
-        ],
-        rewrites=[RewrittenQuery(rewritten_query="cơ hội nghề nghiệp việc làm ngành Khoa học dữ liệu")],
         replies=["Sinh viên tốt nghiệp Khoa học dữ liệu có thể làm chuyên viên phân tích dữ liệu [1]."],
     )
     graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=llm), checkpointer=MemorySaver())
     res = invoke_chat(
         graph,
         HUSQuestion(question="Học KHDL ra trường làm gì?", major="data_science", version="QD3569-2023"),
-        account_id="acc-crag",
+        account_id="acc-linear",
     )
     assert res.generation_mode == "grounded_llm"
-    assert llm.calls.count("RewrittenQuery") == 1
-    assert llm.calls.count("GradeDecision") == 2
+    assert llm.calls == ["RouteDecision", "generate"]
     assert res.hus_answer and res.hus_answer.citations
 
 
-def test_corrective_rag_stops_after_one_rewrite(rag_data: HUSRAGData, resolver: CitationResolver):
+def test_empty_retrieval_routes_directly_to_no_information(
+    rag_data: HUSRAGData, resolver: CitationResolver, monkeypatch
+):
+    monkeypatch.setattr(HUSHybridRetriever, "invoke", lambda self, _query: [])
     llm = _ScriptedLLM(
         routes=[RouteDecision(route="f1", field="introduction", standalone_query="Giới thiệu ngành Khoa học dữ liệu")],
-        grades=[
-            GradeDecision(relevant_indices=[], sufficient=False, reason="Lượt 1 chưa đạt"),
-            GradeDecision(relevant_indices=[], sufficient=False, reason="Lượt 2 vẫn chưa đạt"),
-        ],
-        rewrites=[RewrittenQuery(rewritten_query="Tổng quan chương trình Khoa học dữ liệu")],
     )
     graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=llm), checkpointer=MemorySaver())
     res = invoke_chat(
         graph,
         HUSQuestion(question="Giới thiệu KHDL", major="data_science", version="QD3569-2023"),
-        account_id="acc-stop",
+        account_id="acc-empty",
     )
-    assert llm.calls.count("RewrittenQuery") == 1
-    assert llm.calls.count("GradeDecision") == 2
+    assert llm.calls == ["RouteDecision"]
     assert res.hus_answer and res.hus_answer.status == "no_information"
-    assert res.hus_answer.diagnostic and res.hus_answer.diagnostic.code == "evidence_rejected"
+    assert res.hus_answer.diagnostic and res.hus_answer.diagnostic.code == "retrieval_empty"
+    assert res.hus_answer.citations == []
+
+
+@pytest.mark.parametrize(
+    ("question", "consent", "dataset", "diagnostic"),
+    [
+        ("giải tích 3 học như thế nào", True, "f3", None),
+        ("giải tích 3 học như thế nào", False, None, "permission_required"),
+        ("Giải tích 3 có bao nhiêu tín chỉ?", True, "f2", None),
+        ("Lịch học Giải tích 3 như thế nào?", True, None, "unsupported_operation"),
+        ("Tỷ lệ điểm Giải tích 3 như thế nào?", True, None, "evidence_unavailable"),
+    ],
+)
+def test_scoped_course_content_routing(rag_data, resolver, question, consent, dataset, diagnostic):
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=None), checkpointer=MemorySaver())
+    answer = invoke_chat(
+        graph,
+        HUSQuestion(question=question, major="computer_science", version="QD3568-2023",
+                    allow_generated_reference=consent),
+        account_id="beta",
+    ).hus_answer
+    assert answer and answer.dataset == dataset
+    if diagnostic:
+        assert answer.diagnostic and answer.diagnostic.code == diagnostic
+    else:
+        assert answer.status == "answered" and answer.facts["course_code"] == "MAT2503"
+        assert answer.citations
+
+
+@pytest.mark.parametrize("route", [
+    RouteDecision(route="f2", field="course_info", course_code="MAT2503", standalone_query="Giải tích 3"),
+    RuntimeError("provider unavailable"),
+])
+def test_scoped_content_does_not_depend_on_router(rag_data, resolver, route):
+    llm = _ScriptedLLM(routes=[route], replies=[RuntimeError("provider unavailable")])
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=llm), checkpointer=MemorySaver())
+    answer = invoke_chat(
+        graph,
+        HUSQuestion(question="giải tích 3 học như thế nào", major="computer_science", version="QD3568-2023",
+                    allow_generated_reference=True),
+        account_id="beta",
+    ).hus_answer
+    assert answer and answer.dataset == "f3" and answer.status == "answered"
+    assert answer.facts["course_code"] == "MAT2503" and answer.citations
+    assert llm.calls == ["generate"]
+
+
+@pytest.mark.parametrize("question", [
+    "môn đại số tuyến tính bao nhiêu tín chỉ, môn tiên quyết là gì",
+    "MAT2400 bao nhiêu tín chỉ, môn tiên quyết là gì?",
+    "Tiên quyết của MAT2400 là gì, và có bao nhiêu tín chỉ?",
+])
+def test_credits_and_prerequisite_on_one_course(rag_data, resolver, question):
+    llm = _ScriptedLLM()
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=llm), checkpointer=MemorySaver())
+    answer = invoke_chat(
+        graph, HUSQuestion(question=question, major="computer_science", version="QD3568-2023"), account_id="beta"
+    ).hus_answer
+    assert answer and answer.dataset == "f2" and answer.status == "answered"
+    assert answer.facts["course_code"] == "MAT2400"
+    assert answer.facts["value"] == {"credits": 5, "prerequisites": [None]}
+    assert answer.facts["prerequisite_status"] == "unknown"
+    assert "5 tín chỉ" in answer.reply and "Chưa rõ từ nguồn" in answer.reply
+    assert len(answer.citations) == 1 and "MAT2400" in answer.citations[0].quote
+    assert llm.calls == []
+
+
+@pytest.mark.parametrize("question", [
+    "MAT2400 bao nhiêu tín chỉ, MAT3507 tiên quyết gì?",
+    "Đại số tuyến tính bao nhiêu tín chỉ, tiên quyết của Cơ sở dữ liệu là gì?",
+    "MAT2400 bao nhiêu tín chỉ, tiên quyết của Cơ sở dữ liệu là gì?",
+    "MAT2400 có tên gì, bao nhiêu tín chỉ và tiên quyết gì?",
+])
+def test_course_pair_must_have_one_subject_and_only_two_fields(rag_data, resolver, question):
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=None), checkpointer=MemorySaver())
+    answer = invoke_chat(
+        graph, HUSQuestion(question=question, major="computer_science", version="QD3568-2023"), account_id="beta"
+    ).hus_answer
+    assert answer and answer.status == "needs_clarification" and not answer.citations
+    assert answer.diagnostic and answer.diagnostic.code == "unsupported_operation"
 
 
 def test_python_guardrails_override_llm_router_f3_and_invalid_course(
@@ -224,7 +293,6 @@ def test_ephemeral_state_resets_between_turns_and_isolates_threads(
         routes=[
             RouteDecision(route="f1", field="introduction", standalone_query="Giới thiệu ngành Khoa học máy tính"),
         ],
-        grades=[GradeDecision(relevant_indices=[1], sufficient=True, reason="khớp")],
         replies=[
             "Ngành Khoa học máy tính và thông tin đào tạo kiến thức nền tảng [1].",
         ],
@@ -258,6 +326,83 @@ def test_ephemeral_state_resets_between_turns_and_isolates_threads(
 
     clear_thread_history(saver, account_id="user-A", major="computer_science")
     assert get_thread_history(graph, account_id="user-A", major="computer_science") == []
+
+
+@pytest.mark.parametrize("question", [
+    "môn tiên quyết là gì",
+    "môn đó có điều kiện tiên quyết không?",
+    "môn này có bao nhiêu tín chỉ?",
+])
+def test_course_followup_at_history_boundary(rag_data, resolver, question):
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=None), checkpointer=MemorySaver())
+
+    def ask(text, account):
+        return invoke_chat(graph, HUSQuestion(
+            question=text, major="computer_science", version="QD3568-2023",
+        ), account_id=account).hus_answer
+
+    for account, intervening_turns in [("recent", 2), ("expired", 3)]:
+        ask("Đại số tuyến tính có mấy tín chỉ?", account)
+        for _ in range(intervening_turns):
+            ask("Xin chào", account)
+        answer = ask(question, account)
+        assert answer
+        if account == "recent":
+            assert answer.dataset == "f2" and answer.facts["course_code"] == "MAT2400"
+            assert answer.facts["prerequisite_status"] == "unknown"
+        else:
+            assert answer.status == "needs_clarification" and not answer.citations
+
+
+def test_course_followup_does_not_cross_context(rag_data, resolver):
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=None), checkpointer=MemorySaver())
+
+    def ask(text, *, version="QD3568-2023", major="computer_science", account="beta", conversation_id=None):
+        return invoke_chat(graph, HUSQuestion(question=text, major=major, version=version),
+                           account_id=account, conversation_id=conversation_id).hus_answer
+
+    assert ask("Đại số tuyến tính có mấy tín chỉ?").facts["course_code"] == "MAT2400"
+    for options in [
+        {"account": "other"}, {"conversation_id": UUID(int=1)},
+        {"major": "data_science", "version": "QD3569-2023"}, {"version": "QD3568-2022"},
+    ]:
+        answer = ask("môn tiên quyết là gì", **options)
+        assert answer and answer.status == "needs_clarification" and not answer.citations
+
+    assert ask("MAT3507 bao nhiêu tín chỉ?").facts["course_code"] == "MAT3507"
+    assert ask("môn tiên quyết là gì").facts["course_code"] == "MAT3507"
+    ask("MAT2400 và MAT3507 bao nhiêu tín chỉ?")
+    answer = ask("môn tiên quyết là gì")
+    assert answer and answer.status == "needs_clarification" and not answer.citations
+
+
+def test_curriculum_structure_uses_source_groups(rag_data, resolver):
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=None), checkpointer=MemorySaver())
+    scope = {"major": "computer_science", "version": "QD3568-2023"}
+    req = HUSQuestion(question="cho tôi biết khung chương trình gồm những gì", **scope)
+    result = invoke_chat(graph, req, account_id="beta")
+    answer = result.hus_answer
+    assert answer and answer.dataset == "f2" and answer.facts["field"] == "program_groups"
+    source = rag_data.f2_group_rules(**scope)[0]
+    assert answer.facts["value"][0]["group_key"] == source["group_key"]
+    assert source["group_title"] in answer.reply
+    assert answer.citations and all(c.dataset == "f2" for c in answer.citations)
+
+    objectives = invoke_chat(graph, req.model_copy(update={"question": "Mục tiêu của chương trình đào tạo"}),
+                             account_id="beta").hus_answer
+    assert objectives and objectives.dataset == "f1"
+
+
+def test_f1_page_markers_stay_out_of_answer_and_context(rag_data, resolver):
+    nodes = HUSGraphNodes(rag_data, resolver, chat_model=None)
+    req = HUSQuestion(question="Mục tiêu của chương trình đào tạo", major="computer_science", version="QD3568-2023")
+    state = {"request": req.model_dump(), "route": "f1", "version": req.version, "field": "objectives"}
+    state.update(nodes.hybrid_retrieve(state))
+    citations, context, _ = nodes._build_citations_and_context(state)
+    reply = nodes.generate_answer(state)["reply"]
+    assert "<!-- Page " not in context and "<!-- Page " not in reply
+    assert "Mục tiêu" in reply and citations
+    assert all(c.locator for c in citations)
 
 
 def test_retrieve_hybrid_bundle_uses_zero_chat_llm_calls(rag_data: HUSRAGData, resolver: CitationResolver):

@@ -1,4 +1,4 @@
-"""Unit tests for LangGraph HUSRAGState and Corrective RAG nodes."""
+"""Unit tests for LangGraph HUSRAGState and simplified linear HUS RAG nodes."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from langchain_core.runnables import RunnableLambda
 
 from app.hus.citations import CitationResolver
 from app.hus.graph.nodes import HUSGraphNodes
-from app.hus.graph.schemas import GradeDecision, RewrittenQuery, RouteDecision
+from app.hus.graph.schemas import RouteDecision
 from app.hus.graph.state import MAX_HISTORY_MESSAGES, bounded_add_messages
 from app.hus.rag_loader import HUSRAGData
 from app.schemas.hus import HUSQuestion
@@ -20,10 +20,8 @@ from app.schemas.hus import HUSQuestion
 class _ScriptedModel:
     """Minimal fake chat model supporting both invoke() and with_structured_output()."""
 
-    def __init__(self, *, routes=None, grades=None, rewrites=None, replies=None):
+    def __init__(self, *, routes=None, replies=None):
         self._routes = iter(routes or [])
-        self._grades = iter(grades or [])
-        self._rewrites = iter(rewrites or [])
         self._replies = iter(replies or [])
         self.calls: list[str] = []
         self.prompts: list[str] = []
@@ -33,10 +31,6 @@ class _ScriptedModel:
             self.calls.append(schema.__name__)
             if schema is RouteDecision:
                 val = next(self._routes)
-            elif schema is GradeDecision:
-                val = next(self._grades)
-            elif schema is RewrittenQuery:
-                val = next(self._rewrites)
             else:
                 raise AssertionError(f"Unexpected schema {schema}")
             if isinstance(val, Exception):
@@ -81,14 +75,12 @@ def test_input_guard_resets_ephemeral_handles_basic_chat_and_scope_conflict(
     state = {
         "request": req.model_dump(),
         "course_code": "MAT3533",
-        "rewrite_count": 1,
         "retrieved_docs": [Document(page_content="stale")],
     }
     out = nodes.input_guard(state)
     assert out["mode"] == "basic_chat"
     assert out["route"] == "basic"
     assert out["course_code"] is None
-    assert out["rewrite_count"] == 0
     assert out["retrieved_docs"] == []
     assert model.calls == []
 
@@ -147,14 +139,12 @@ def test_llm_router_enforces_f3_opt_in_and_invalid_course_guardrails(
     assert r2["status"] == "no_information"
 
 
-def test_grade_rewrite_and_finalize_citations_clean_ephemeral(
+def test_generate_answer_and_finalize_citations_clean_ephemeral(
     rag_data: HUSRAGData, resolver: CitationResolver
 ):
     f1_chunk = rag_data.chunks("f1", major="data_science")[0]
     doc = Document(page_content=f1_chunk.text, metadata={"chunk_id": f1_chunk.chunk_id, "dataset": "f1", "major": "data_science"})
     model = _ScriptedModel(
-        grades=[GradeDecision(relevant_indices=[1], sufficient=True, reason="khớp")],
-        rewrites=[RewrittenQuery(rewritten_query="Giới thiệu ngành Khoa học dữ liệu HUS")],
         replies=["Ngành Khoa học dữ liệu đào tạo chuyên sâu về dữ liệu [1]."],
     )
     nodes = HUSGraphNodes(rag_data, resolver, chat_model=model)
@@ -166,31 +156,28 @@ def test_grade_rewrite_and_finalize_citations_clean_ephemeral(
         "field": "introduction",
         "course_code": None,
         "retrieved_docs": [doc],
-        "graded_docs": [],
-        "rewrite_count": 0,
         "structured_facts": {},
         "messages": [],
     }
-    graded = nodes.grade_documents(base)
-    assert len(graded["graded_docs"]) == 1
 
-    rewritten = nodes.rewrite_query({**base, "grade_reason": "thiếu từ khóa"})
-    assert rewritten["rewrite_count"] == 1
-    assert "Khoa học dữ liệu" in rewritten["standalone_query"]
-
-    gen = nodes.generate_answer({**base, **graded})
+    gen = nodes.generate_answer(base)
     assert gen["generation_mode"] == "grounded_llm"
     assert "[1]" in gen["reply"]
 
-    fin = nodes.finalize_citations({**base, **graded, **gen})
+    fin = nodes.finalize_citations({**base, **gen})
     assert len(fin["citations"]) >= 1
     assert fin["retrieved_docs"] == []
-    assert fin["graded_docs"] == []
     assert fin["structured_facts"] == {}
     assert len(fin["messages"]) == 2
     assert isinstance(fin["messages"][0], HumanMessage)
     assert isinstance(fin["messages"][1], AIMessage)
     assert fin["messages"][1].additional_kwargs["generation_mode"] == "grounded_llm"
+
+    offline_nodes = HUSGraphNodes(rag_data, resolver, chat_model=None)
+    ext = offline_nodes.generate_answer(base)
+    assert ext["status"] == "answered"
+    assert ext["generation_mode"] == "extractive"
+    assert len(ext["citations"]) >= 1
 
 
 def test_generate_answer_extracts_list_content_blocks(rag_data: HUSRAGData, resolver: CitationResolver):
@@ -207,7 +194,7 @@ def test_generate_answer_extracts_list_content_blocks(rag_data: HUSRAGData, reso
             "standalone_query": "Giới thiệu KHDL",
             "route": "f1",
             "field": "introduction",
-            "graded_docs": [doc],
+            "retrieved_docs": [doc],
             "structured_facts": {},
             "messages": [],
         }
@@ -293,7 +280,7 @@ def test_generate_answer_isolates_f1_prompt_from_f2_course_header(rag_data: HUSR
             "standalone_query": req_f1.question,
             "route": "f1",
             "field": "introduction",
-            "graded_docs": [f1_doc],
+            "retrieved_docs": [f1_doc],
             "structured_facts": {},
             "messages": [],
         }

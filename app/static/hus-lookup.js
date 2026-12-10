@@ -454,6 +454,8 @@
     const trimmed = text.trim();
     if (/^(?:co )?kho(?: lam)? (?:khong|k|ko|kh|hong|hok|ha|a)[\s?!]*$/.test(searchable(trimmed))) return true;
     if (!FOLLOW_UP_PRONOUN_PATTERN.test(trimmed)) return false;
+    // Exact F2 facts use the server's bounded checkpoint, not UI memory.
+    if (/\b(?:tien quyet|tin chi|(?:may|bao nhieu) (?:tin|tc))\b/.test(searchable(trimmed))) return false;
     if (COURSE_CODE_PATTERN.test(trimmed.toUpperCase())) return false;
     if (NAMED_COURSE_PATTERN.test(trimmed)) return false;
     return true;

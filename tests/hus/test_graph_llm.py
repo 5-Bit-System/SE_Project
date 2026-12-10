@@ -13,15 +13,13 @@ from langchain_core.outputs import ChatResult
 
 from app.hus.graph.llm import (
     ANSWER_PROMPT,
-    GRADER_PROMPT,
-    REWRITER_PROMPT,
     ROUTER_PROMPT,
     LLMUnavailableError,
     build_chat_model,
     build_embeddings,
     redact_api_key,
 )
-from app.hus.graph.schemas import GradeDecision, RewrittenQuery, RouteDecision
+from app.hus.graph.schemas import RouteDecision
 
 
 class _AlwaysFailChatModel(BaseChatModel):
@@ -104,9 +102,17 @@ def test_structured_schemas_and_prompt_templates():
         standalone_query="MAT3507 có bao nhiêu tín chỉ?",
     )
     assert rd.route == "f2" and rd.course_code == "MAT3507"
-    gd = GradeDecision(relevant_indices=[1, 2], sufficient=True, reason="Matches topic")
-    assert gd.sufficient is True
-    rq = RewrittenQuery(rewritten_query="Nội dung học phần MAT3533 Học máy")
-    assert "MAT3533" in rq.rewritten_query
-    for tmpl in (ROUTER_PROMPT, GRADER_PROMPT, REWRITER_PROMPT, ANSWER_PROMPT):
+    for tmpl in (ROUTER_PROMPT, ANSWER_PROMPT):
         assert tmpl.input_variables
+
+
+def test_answer_prompt_treats_page_labels_as_metadata_not_answer_text():
+    system, _ = ANSWER_PROMPT.format_messages(
+        major_label="Khoa học máy tính", version="QD3568-2023", history="",
+        question="Mục tiêu của chương trình là gì?", context="[1] Mục tiêu đào tạo.",
+        format_instruction="Trả lời ngắn gọn.",
+    )
+    assert "Không chép" in system.content
+    assert "`<!-- Page N -->`" in system.content
+    assert "`Page N`" in system.content
+    assert "trích dẫn dạng [1], [2]" in system.content
