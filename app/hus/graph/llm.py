@@ -130,39 +130,6 @@ ROUTER_PROMPT = ChatPromptTemplate.from_messages(
     ]
 )
 
-GRADER_PROMPT = ChatPromptTemplate.from_messages(
-    [
-        (
-            "system",
-            "Bạn là bộ chấm điểm mức độ liên quan của tài liệu học vụ HUS.\n"
-            "Kiểm tra các đoạn tài liệu đánh số [1]..[N] và chọn đúng các chỉ số THỰC SỰ chứa căn cứ trả lời câu hỏi.\n"
-            "Loại bỏ đoạn lệch ngành, sai môn hoặc không trả lời đúng khía cạnh câu hỏi yêu cầu.",
-        ),
-        (
-            "human",
-            "Câu hỏi: {query}\n"
-            "Ngành: {major} | Mã môn mục tiêu: {course_code}\n\n"
-            "Các đoạn tài liệu:\n{documents}",
-        ),
-    ]
-)
-
-REWRITER_PROMPT = ChatPromptTemplate.from_messages(
-    [
-        (
-            "system",
-            "Viết lại câu hỏi học vụ HUS thành truy vấn tìm kiếm tiếng Việt ngắn gọn, rõ từ khóa chuyên môn, "
-            "giữ nguyên mã môn/tên môn nếu có. Không bịa thông tin mới.",
-        ),
-        (
-            "human",
-            "Ngành: {major_label} | Mã môn: {course_code}\n"
-            "Câu hỏi gốc: {query}\n"
-            "Lý do lượt tìm trước chưa đạt: {reason}",
-        ),
-    ]
-)
-
 ANSWER_PROMPT = ChatPromptTemplate.from_messages(
     [
         (
