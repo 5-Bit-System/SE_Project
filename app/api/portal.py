@@ -9,11 +9,19 @@ import time
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from app.api.auth import COOKIE, revoke_connections, set_session, throttle
+from app.api.auth import (
+    COOKIE,
+    _audit_failure_safely,
+    resolve_client_ip,
+    revoke_connections,
+    set_session,
+    throttle,
+)
 from app.auth import portal as account_portal
 from app.auth import repository as auth_repository
 from app.auth.dependencies import call as auth_call
 from app.auth.dependencies import require_account
+from app.auth.turnstile import verify_turnstile
 from app.integrations.daotao import runtime, store
 from app.integrations.daotao.snapshot import PortalFailure, collection_review
 from app.integrations.daotao.text import repair_source_text
@@ -39,9 +47,12 @@ async def credentials(request, *, subject=None):
             raise HTTPException(413, "invalid_credentials")
     try:
         value = json.loads(raw)
-        if subject is None and (not isinstance(value, dict) or set(value) != {'username', 'password'}):
-            raise ValueError
-        if subject is not None and (not isinstance(value, dict) or set(value) != {"password"}):
+        if subject is None:
+            if (not isinstance(value, dict)
+                    or not {'username', 'password'} <= set(value)
+                    or set(value) - {'username', 'password', 'turnstile_token'}):
+                raise ValueError
+        elif not isinstance(value, dict) or set(value) != {"password"}:
             raise ValueError
         username = subject if subject is not None else value["username"]
         password = value["password"]
@@ -49,7 +60,13 @@ async def credentials(request, *, subject=None):
             raise ValueError
         if not username.strip() or not password or len(username) > 128 or len(password) > 512:
             raise ValueError
-        return {"username": username.strip(), "password": password}
+        parsed = {"username": username.strip(), "password": password}
+        if subject is None and "turnstile_token" in value:
+            ts_token = value["turnstile_token"]
+            if not isinstance(ts_token, str) or len(ts_token) > 2048:
+                raise ValueError
+            parsed["turnstile_token"] = ts_token
+        return parsed
     except (ValueError, TypeError, KeyError, UnicodeError):
         raise HTTPException(400, "invalid_credentials") from None
 
@@ -72,19 +89,34 @@ async def retired_login():
 async def student_login(request: Request):
     submitted = await credentials(request)
     submitted['mode'] = 'signin'
-    await throttle(request, 'vnu_login', submitted['username'].casefold(), 10, 900)
+    normalized = submitted['username'].casefold()
+    turnstile_token = submitted.pop('turnstile_token', None)
     try:
-        result = await runtime.collect(submitted)
-    except PortalFailure as exc:
-        code = str(exc)
-        status = {'identity_unverified': 401, 'timeout': 504, 'busy': 429,
-                  'browser_unavailable': 503, 'network_access_denied': 503,
-                  'interaction_required': 409}.get(code, 502)
-        raise HTTPException(status, code) from None
-    except Exception:
-        raise HTTPException(502, 'portal_unavailable') from None
+        try:
+            await throttle(request, 'vnu_login', normalized, window=900)
+            await auth_call(auth_repository.check_lockout, 'vnu_login', normalized)
+            client_ip = getattr(getattr(request, 'state', None), 'client_ip', None) or resolve_client_ip(request)
+            await verify_turnstile(turnstile_token, remote_ip=client_ip)
+            result = await runtime.collect(submitted)
+        except HTTPException as exc:
+            reason = str(exc.detail) if exc.detail else f'http_{exc.status_code}'
+            await _audit_failure_safely(request, 'login_vnu_failed', reason)
+            raise
+        except PortalFailure as exc:
+            code = str(exc)
+            if code == 'identity_unverified':
+                await auth_call(auth_repository.record_auth_failure, 'vnu_login', normalized)
+            await _audit_failure_safely(request, 'login_vnu_failed', code)
+            status = {'identity_unverified': 401, 'timeout': 504, 'busy': 429,
+                      'browser_unavailable': 503, 'network_access_denied': 503,
+                      'interaction_required': 409}.get(code, 502)
+            raise HTTPException(status, code) from None
+        except Exception:
+            await _audit_failure_safely(request, 'login_vnu_failed', 'portal_unavailable')
+            raise HTTPException(502, 'portal_unavailable') from None
     finally:
         submitted.clear()
+    await auth_call(auth_repository.clear_auth_failures, 'vnu_login', normalized)
     raw, link, warning = await auth_call(account_portal.signin, result)
     try:
         principal = await auth_call(auth_repository.session_from_token, raw)
