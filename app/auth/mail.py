@@ -12,6 +12,23 @@ from app.auth.settings import settings
 logger = logging.getLogger(__name__)
 
 
+def _deliver(message: EmailMessage, *, stage: str = 'delivery') -> None:
+    config = settings()
+    if config.mail_backend == 'fake':
+        return
+    try:
+        client = smtplib.SMTP_SSL if config.mail_security == 'tls' else smtplib.SMTP
+        kwargs = {'context': ssl.create_default_context()} if config.mail_security == 'tls' else {}
+        with client(config.mail_host, config.mail_port, timeout=10, **kwargs) as smtp:
+            if config.mail_security == 'starttls':
+                smtp.starttls(context=ssl.create_default_context())
+            if config.mail_user:
+                smtp.login(config.mail_user, config.mail_password)
+            smtp.send_message(message)
+    except (OSError, smtplib.SMTPException):
+        logger.warning('Auth mail stage=%s code=smtp_unavailable', stage)
+
+
 def send_verification(recipient, value):
     config = settings()
     if config.mail_backend == 'fake':
@@ -27,14 +44,87 @@ def send_verification(recipient, value):
     message.add_alternative('<h1>Xác thực email Sổ học tập</h1><p>Liên kết hết hạn sau 30 phút.</p>'
                             '<p><a href="' + escape(link, quote=True) + '">Xác thực email / Verify email</a></p>'
                             '<p>Nếu không đăng ký, hãy bỏ qua thư này. Không chia sẻ liên kết.</p>', subtype='html')
-    try:
-        client = smtplib.SMTP_SSL if config.mail_security == 'tls' else smtplib.SMTP
-        kwargs = {'context': ssl.create_default_context()} if config.mail_security == 'tls' else {}
-        with client(config.mail_host, config.mail_port, timeout=10, **kwargs) as smtp:
-            if config.mail_security == 'starttls':
-                smtp.starttls(context=ssl.create_default_context())
-            if config.mail_user:
-                smtp.login(config.mail_user, config.mail_password)
-            smtp.send_message(message)
-    except (OSError, smtplib.SMTPException):
-        logger.warning('Auth mail stage=delivery code=smtp_unavailable')
+    _deliver(message, stage='verification')
+
+
+_ALERT_REASON_LABELS = {
+    'new_ip': ('Địa chỉ IP mới', 'New IP address'),
+    'new_device': ('Thiết bị/trình duyệt mới', 'New device/browser'),
+    'new_ip_and_device': ('Địa chỉ IP và thiết bị mới', 'New IP address and device'),
+}
+
+
+def build_admin_login_alert_message(
+    recipient: str,
+    *,
+    client_ip: str | None,
+    device_label: str,
+    user_agent: str | None,
+    login_time_utc: str,
+    reason: str = 'new_ip_and_device',
+    mail_from: str | None = None,
+    base_url: str | None = None,
+) -> EmailMessage:
+    config = settings()
+    sender = mail_from or config.mail_from
+    origin = (base_url or config.base_url).rstrip('/')
+    sessions_link = origin + '/#admin/users'
+    reason_vi, reason_en = _ALERT_REASON_LABELS.get(reason, _ALERT_REASON_LABELS['new_ip_and_device'])
+    ip_display = client_ip or 'Không xác định / Unknown'
+    ua_display = user_agent or device_label
+
+    message = EmailMessage()
+    message['From'], message['To'] = sender, recipient
+    message['Subject'] = 'Cảnh báo đăng nhập quản trị mới / New admin sign-in alert'
+    message.set_content(
+        f'Hệ thống Sổ học tập phát hiện lượt đăng nhập tài khoản quản trị từ {reason_vi.lower()}.\n\n'
+        f'- Thời gian (UTC): {login_time_utc}\n'
+        f'- Thiết bị: {device_label}\n'
+        f'- Địa chỉ IP: {ip_display}\n'
+        f'- User-Agent: {ua_display}\n\n'
+        f'Nếu đây là bạn, bạn có thể bỏ qua email này.\n'
+        f'Nếu KHÔNG phải bạn, hãy truy cập ngay trang quản trị để thu hồi phiên đăng nhập lạ và đổi mật khẩu:\n'
+        f'{sessions_link}\n\n'
+        f'---\n'
+        f'New administrator sign-in detected ({reason_en}).\n'
+        f'Time (UTC): {login_time_utc} | Device: {device_label} | IP: {ip_display}\n'
+        f'If this was not you, revoke unfamiliar sessions and change your password immediately: {sessions_link}'
+    )
+    message.add_alternative(
+        '<h2>Cảnh báo đăng nhập quản trị mới / New admin sign-in alert</h2>'
+        f'<p>Hệ thống phát hiện lượt đăng nhập tài khoản quản trị từ <strong>{escape(reason_vi)}</strong> '
+        f'({escape(reason_en)}).</p>'
+        '<ul>'
+        f'<li><strong>Thời gian (UTC):</strong> {escape(login_time_utc)}</li>'
+        f'<li><strong>Thiết bị:</strong> {escape(device_label)}</li>'
+        f'<li><strong>Địa chỉ IP:</strong> {escape(ip_display)}</li>'
+        f'<li><strong>User-Agent:</strong> {escape(ua_display)}</li>'
+        '</ul>'
+        '<p>Nếu <strong>không phải bạn</strong>, hãy thu hồi ngay phiên đăng nhập lạ và đổi mật khẩu tại '
+        f'<a href="{escape(sessions_link, quote=True)}">Bảng điều khiển quản trị</a>.</p>',
+        subtype='html',
+    )
+    return message
+
+
+def send_admin_login_alert(
+    recipient: str,
+    *,
+    client_ip: str | None,
+    device_label: str,
+    user_agent: str | None,
+    login_time_utc: str,
+    reason: str = 'new_ip_and_device',
+) -> None:
+    config = settings()
+    if not recipient or not config.admin_login_alerts or config.mail_backend == 'fake':
+        return
+    message = build_admin_login_alert_message(
+        recipient,
+        client_ip=client_ip,
+        device_label=device_label,
+        user_agent=user_agent,
+        login_time_utc=login_time_utc,
+        reason=reason,
+    )
+    _deliver(message, stage='admin_login_alert')
