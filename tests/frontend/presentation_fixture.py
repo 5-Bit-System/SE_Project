@@ -31,6 +31,12 @@ def common_route(route, *, authenticated=True):
     path = urlsplit(route.request.url).path
     if path == '/auth/session':
         route.fulfill(json=session_payload(authenticated))
+    elif path == '/auth/config':
+        route.fulfill(json={'turnstile_enabled': False, 'turnstile_site_key': None})
+    elif path == '/me/sessions':
+        route.fulfill(json={'sessions': [], 'current_session_id': None})
+    elif path == '/me/2fa/status':
+        route.fulfill(json={'enabled': False, 'pending_setup': False, 'enrolled_at': None, 'backup_codes_remaining': 0})
     elif path == '/me/semester-plans':
         route.fulfill(json={'plans': []})
     elif path == '/hus/config':

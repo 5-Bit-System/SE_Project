@@ -77,8 +77,9 @@ def test_admin_username_login_and_password_boundary(system):
         conn.execute(text("UPDATE accounts SET username='synthetic-admin' WHERE id=:id"), {'id': admin['account_id']})
     assert client.post('/auth/login', json={'username': 'SYNTHETIC-ADMIN', 'password': PASSWORD}).status_code == 200
     client.headers['x-csrf-token'] = client.get('/auth/session').json()['csrf_token']
-    assert client.post('/me/password', json={'current_password': PASSWORD, 'new_password': 'Ab9!x'}).status_code == 400
-    assert client.post('/me/password', json={'current_password': PASSWORD, 'new_password': 'Ab9!xy'}).status_code == 200
+    assert client.post('/me/password', json={'current_password': PASSWORD, 'new_password': 'Ab9!xy12345'}).status_code == 400
+    assert client.post('/me/password', json={'current_password': PASSWORD, 'new_password': 'synthetic-admin-2099!'}).status_code == 400
+    assert client.post('/me/password', json={'current_password': PASSWORD, 'new_password': 'Ab9!xyZ7#qLm'}).status_code == 200
 
 
 def test_student_cannot_escalate_or_change_local_password(system):
@@ -250,8 +251,10 @@ def test_concurrent_first_logins_share_identity_and_owner(system):
 
 
 def test_vnu_login_rate_limit_is_database_backed(system):
+    from app.auth.settings import settings
+
     client, _, _ = system
-    for _ in range(10):
+    for _ in range(settings().vnu_login_rate_limit):
         login(client)
     assert client.post('/auth/vnu', json={'username': 'synthetic-vnu', 'password': 'private'}).status_code == 429
 

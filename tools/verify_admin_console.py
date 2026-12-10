@@ -54,7 +54,7 @@ def seed():
     from sqlalchemy import create_engine, text
 
     from app.audit.service import log_admin_action
-    from app.auth.security import password_hash
+    from app.auth.security import hasher
     from app.crawler.document_review_service import create_document
     from app.curriculum.repository import (
         publish_revision,
@@ -67,12 +67,13 @@ def seed():
         conn.execute(text('TRUNCATE curriculum_revisions CASCADE'))
         conn.execute(text('TRUNCATE crawled_documents CASCADE'))
         conn.execute(text('DELETE FROM auth_rate_limits'))
+        conn.execute(text('DELETE FROM auth_login_lockouts'))
         for name, role in [('admin', 'admin'), ('23001939', 'student')]:
             conn.execute(text('''INSERT INTO accounts
                 (username,email,email_normalized,display_name,password_hash,role,email_verified_at,seeded_for_dev,must_change_password)
                 VALUES (:name,:email,:email,:display,:password,:role,now(),true,false)'''),
                 {'name': name, 'email': 'admin@sohoctap.local' if name == 'admin' else name + '@integration.test', 'display': 'Synthetic ' + name,
-                 'password': password_hash('admin123'), 'role': role})
+                 'password': hasher.hash('admin123'), 'role': role})
         from tests.support.admin_catalog import complete_draft
         for index in range(2):
             rev = complete_draft(conn, 'Synthetic browser ' + str(index))
@@ -124,6 +125,7 @@ if __name__ == '__main__':
                 for name in suites:
                     with eng.begin() as conn:
                         conn.execute(text('DELETE FROM auth_rate_limits'))
+                        conn.execute(text('DELETE FROM auth_login_lockouts'))
                     print('RUN admin-' + name, flush=True)
                     started = time.monotonic()
                     with (OUT / ('browser-' + name + '.log')).open('w', encoding='utf-8') as stream:

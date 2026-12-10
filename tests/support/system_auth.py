@@ -18,6 +18,11 @@ class SyntheticAccounts:
         monkeypatch.setattr(repository, 'portal_link', lambda account: self.links.get(account))
         monkeypatch.setattr(repository, 'revoke_token', self.revoke)
         monkeypatch.setattr(repository, 'rate', lambda *args: None)
+        monkeypatch.setattr(repository, 'check_lockout', lambda *args: None)
+        monkeypatch.setattr(repository, 'record_auth_failure', lambda *args: {'consecutive_failures': 0, 'retry_after': 0})
+        monkeypatch.setattr(repository, 'clear_auth_failures', lambda *args: None)
+        monkeypatch.setattr(repository, 'record_audit_event', lambda *args, **kwargs: None)
+        monkeypatch.setattr(repository, 'list_sessions', lambda principal: {'sessions': [], 'current_session_id': principal['session_id']})
         monkeypatch.setattr(repository, 'record_activity',
                             lambda account_id, kind: self.activities.append((account_id, kind)))
         monkeypatch.setattr(portal, 'check', self.check)
