@@ -2,15 +2,17 @@
 
 import asyncio
 import hmac
+import ipaddress
 import uuid
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from app.auth import repository
+from app.auth import mail, repository
 from app.auth.dependencies import COOKIE, call, optional_account, require_account
-from app.auth.security import csrf, password_hash
+from app.auth.security import csrf, digest, password_hash
 from app.auth.settings import settings
+from app.auth.turnstile import verify_turnstile
 from app.integrations.daotao import runtime
 
 router = APIRouter()
@@ -34,13 +36,76 @@ async def body(request, allowed, required):
         raise HTTPException(400, 'invalid_auth_request') from None
 
 
-async def encode(value):
+async def encode(value, *, identifiers=()):
     async with hash_slots:
-        return await call(password_hash, value)
+        return await call(password_hash, value, identifiers=identifiers)
 
 
-async def throttle(request, action, normalized='', limit=10, window=900):
-    ip = request.client.host if request.client else 'unknown'
+def _parse_ip(raw: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if text.startswith('[') and text.endswith(']'):
+        text = text[1:-1].strip()
+    if not text:
+        return None
+    try:
+        return ipaddress.ip_address(text)
+    except ValueError:
+        return None
+
+
+def _is_trusted_proxy(
+    peer_ip: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    cidrs: tuple[str, ...],
+) -> bool:
+    for cidr in cidrs:
+        try:
+            if peer_ip in ipaddress.ip_network(cidr, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def resolve_client_ip(request: Request) -> str:
+    """Resolve real client IP safely, trusting forwarding headers only from trusted proxies."""
+    peer_raw = request.client.host if request.client and request.client.host else ''
+    peer_ip = _parse_ip(peer_raw)
+    if peer_ip is None:
+        return peer_raw.strip() or 'unknown'
+
+    config = settings()
+    if not _is_trusted_proxy(peer_ip, config.trusted_proxy_cidrs):
+        return str(peer_ip)
+
+    if config.trust_cf_connecting_ip:
+        cf_ip = _parse_ip(request.headers.get('cf-connecting-ip'))
+        if cf_ip is not None:
+            return str(cf_ip)
+
+    xff = request.headers.get('x-forwarded-for', '')
+    if xff:
+        hops = [ip for part in xff.split(',') if (ip := _parse_ip(part)) is not None]
+        if hops:
+            for hop in reversed(hops):
+                if not _is_trusted_proxy(hop, config.trusted_proxy_cidrs):
+                    return str(hop)
+            return str(hops[0])
+
+    return str(peer_ip)
+
+
+async def throttle(request, action, normalized='', limit=None, window=900):
+    if limit is None:
+        config = settings()
+        if action == 'login':
+            limit = config.login_rate_limit
+        elif action == 'vnu_login':
+            limit = config.vnu_login_rate_limit
+        else:
+            limit = 10
+    ip = getattr(getattr(request, 'state', None), 'client_ip', None) or resolve_client_ip(request)
     await call(repository.rate, action + ':ip', ip, limit * 3, window)
     if normalized:
         await call(repository.rate, action + ':account', normalized, limit, window)
@@ -69,25 +134,128 @@ async def retired_email_auth():
     raise HTTPException(410, 'use_vnu_login')
 
 
+async def _audit_failure_safely(request: Request, action: str, reason: str, *, target_id=None) -> None:
+    try:
+        client_ip = getattr(getattr(request, 'state', None), 'client_ip', None) or resolve_client_ip(request)
+        await call(
+            repository.record_audit_event,
+            action,
+            target_id=target_id,
+            result='failed',
+            failure_reason=reason,
+            client_ip=client_ip,
+            user_agent=request.headers.get('user-agent'),
+        )
+    except Exception:
+        pass
+
+
+async def _send_login_alert_safely(alert: dict | None) -> None:
+    if not alert or not alert.get('recipient'):
+        return
+    try:
+        await asyncio.to_thread(
+            mail.send_admin_login_alert,
+            alert['recipient'],
+            client_ip=alert.get('client_ip'),
+            device_label=alert.get('device_label') or 'Unknown device',
+            user_agent=alert.get('user_agent'),
+            login_time_utc=alert.get('login_time_utc') or '',
+            reason=alert.get('reason') or 'new_ip_and_device',
+        )
+    except Exception:
+        pass
+
+
+@router.get('/auth/config')
+async def auth_config():
+    config = settings()
+    return {
+        'turnstile_enabled': config.turnstile_enabled,
+        'turnstile_site_key': config.turnstile_site_key if config.turnstile_enabled else None,
+    }
+
+
 @router.post('/auth/login')
 async def login(request: Request):
-    value = await body(request, {'email', 'username', 'password'}, {'password'})
+    value = await body(request, {'email', 'username', 'password', 'turnstile_token'}, {'password'})
     if ('email' in value) == ('username' in value):
+        value.clear()
         raise HTTPException(400, 'invalid_auth_request')
     normalized = value.get('username', value.get('email', '')).strip().lower()
     if not 1 <= len(normalized) <= 254:
+        value.clear()
         raise HTTPException(400, 'invalid_auth_request')
     if not 1 <= len(value['password']) <= 128:
+        value.clear()
         raise HTTPException(400, 'invalid_auth_request')
-    await throttle(request, 'login', normalized)
-    async with hash_slots:
-        raw = await call(repository.login, normalized, value['password'])
-    value.clear()
+    turnstile_token = value.get('turnstile_token')
+    try:
+        try:
+            await throttle(request, 'login', normalized)
+            await call(repository.check_lockout, 'login', normalized)
+            client_ip = getattr(getattr(request, 'state', None), 'client_ip', None) or resolve_client_ip(request)
+            await verify_turnstile(turnstile_token, remote_ip=client_ip)
+            async with hash_slots:
+                result = await call(repository.begin_login, normalized, value['password'])
+        except HTTPException as exc:
+            reason = str(exc.detail) if exc.detail else f'http_{exc.status_code}'
+            if exc.status_code == 401 and exc.detail == 'invalid_login':
+                await call(repository.record_auth_failure, 'login', normalized)
+            await _audit_failure_safely(request, 'login_failed', reason)
+            raise
+    finally:
+        value.clear()
+    await call(repository.clear_auth_failures, 'login', normalized)
+    if result.get('requires_2fa'):
+        return JSONResponse({
+            'authenticated': False,
+            'requires_2fa': True,
+            'challenge_token': result['challenge_token'],
+            'expires_in': result['expires_in'],
+        })
     previous = await call(repository.revoke_token, request.cookies.get(COOKIE, ''))
     for session_id in previous:
         revoke_connections(session_id=session_id)
     response = JSONResponse({'authenticated': True})
-    set_session(response, raw)
+    set_session(response, result['session_token'])
+    await _send_login_alert_safely(result.get('login_alert'))
+    return response
+
+
+@router.post('/auth/login/2fa')
+async def login_2fa(request: Request):
+    value = await body(request, {'challenge_token', 'code'}, {'challenge_token', 'code'})
+    challenge_token = value['challenge_token'].strip()
+    code = value['code'].strip()
+    if not 20 <= len(challenge_token) <= 256 or not 1 <= len(code) <= 32:
+        value.clear()
+        raise HTTPException(400, 'invalid_auth_request')
+    challenge_key = digest(challenge_token, 'challenge_rate')
+    try:
+        try:
+            await throttle(request, 'login_2fa', challenge_key)
+            await call(repository.check_lockout, 'login_2fa', challenge_key)
+            result = await call(repository.complete_login_2fa, challenge_token, code)
+        except HTTPException as exc:
+            reason = str(exc.detail) if exc.detail else f'http_{exc.status_code}'
+            if exc.status_code == 401 and exc.detail == 'invalid_2fa_code':
+                await call(repository.record_auth_failure, 'login_2fa', challenge_key)
+            await _audit_failure_safely(request, 'login_2fa_failed', reason)
+            raise
+    finally:
+        value.clear()
+    await call(repository.clear_auth_failures, 'login_2fa', challenge_key)
+    previous = await call(repository.revoke_token, request.cookies.get(COOKIE, ''))
+    for session_id in previous:
+        revoke_connections(session_id=session_id)
+    response = JSONResponse({
+        'authenticated': True,
+        'method': result['method'],
+        'backup_codes_remaining': result['backup_codes_remaining'],
+    })
+    set_session(response, result['session_token'])
+    await _send_login_alert_safely(result.get('login_alert'))
     return response
 
 
@@ -134,13 +302,138 @@ async def change_password(request: Request):
         raise HTTPException(403, 'use_vnu_password')
     value = await body(request, {'current_password', 'new_password'}, {'current_password', 'new_password'})
     await throttle(request, 'password', principal['account_id'])
-    encoded = await encode(value['new_password'])
+    encoded = await encode(
+        value['new_password'],
+        identifiers=(principal.get('email') or '', principal.get('username') or ''),
+    )
     raw = await call(repository.change_password, principal, value['current_password'], encoded)
     value.clear()
     revoke_connections(account_id=principal['account_id'])
     response = JSONResponse({'changed': True})
     set_session(response, raw)
     return response
+
+
+@router.get('/me/sessions')
+async def list_my_sessions(request: Request):
+    principal = await require_account(request)
+    return await call(repository.list_sessions, principal)
+
+
+@router.post('/me/sessions/revoke-others')
+async def revoke_my_other_sessions(request: Request):
+    principal = await require_account(request)
+    result = await call(repository.revoke_other_sessions, principal)
+    for session_id in result['revoked_session_ids']:
+        revoke_connections(session_id=session_id)
+    return {'revoked_count': result['revoked_count']}
+
+
+@router.delete('/me/sessions/{session_id}')
+async def revoke_my_session(request: Request, session_id: str):
+    principal = await require_account(request)
+    try:
+        uuid.UUID(session_id)
+    except ValueError:
+        raise HTTPException(400, 'invalid_auth_request') from None
+    result = await call(repository.revoke_session, principal, session_id)
+    revoke_connections(session_id=result['session_id'])
+    response = JSONResponse({'revoked': True, 'session_id': result['session_id'], 'is_current': result['is_current']})
+    if result['is_current']:
+        config = settings()
+        samesite = getattr(config, 'cookie_samesite', 'lax')
+        secure = config.base_url.startswith('https:') or samesite == 'none'
+        response.delete_cookie(COOKIE, path='/', samesite=samesite, secure=secure)
+        response.delete_cookie('study_portal_session', path='/')
+    return response
+
+
+@router.get('/me/2fa/status')
+async def totp_status(request: Request):
+    principal = await require_account(request)
+    if principal['role'] != 'admin':
+        raise HTTPException(403, 'forbidden')
+    return await call(repository.totp_status, principal)
+
+
+@router.post('/me/2fa/setup')
+async def totp_setup(request: Request):
+    principal = await require_account(request)
+    if principal['role'] != 'admin':
+        raise HTTPException(403, 'forbidden')
+    value = await body(request, {'current_password'}, {'current_password'})
+    if not 1 <= len(value['current_password']) <= 128:
+        value.clear()
+        raise HTTPException(400, 'invalid_auth_request')
+    await throttle(request, 'totp_manage', principal['account_id'])
+    try:
+        async with hash_slots:
+            return await call(repository.start_totp_setup, principal, value['current_password'])
+    finally:
+        value.clear()
+
+
+@router.post('/me/2fa/confirm')
+async def totp_confirm(request: Request):
+    principal = await require_account(request)
+    if principal['role'] != 'admin':
+        raise HTTPException(403, 'forbidden')
+    value = await body(request, {'code'}, {'code'})
+    code = value['code'].strip()
+    if not 1 <= len(code) <= 32:
+        value.clear()
+        raise HTTPException(400, 'invalid_auth_request')
+    await throttle(request, 'totp_manage', principal['account_id'])
+    try:
+        return await call(repository.confirm_totp_setup, principal, code)
+    finally:
+        value.clear()
+
+
+@router.post('/me/2fa/backup-codes/regenerate')
+async def totp_regenerate_backup_codes(request: Request):
+    principal = await require_account(request)
+    if principal['role'] != 'admin':
+        raise HTTPException(403, 'forbidden')
+    value = await body(request, {'current_password', 'code'}, {'current_password', 'code'})
+    code = value['code'].strip()
+    if not 1 <= len(value['current_password']) <= 128 or not 1 <= len(code) <= 32:
+        value.clear()
+        raise HTTPException(400, 'invalid_auth_request')
+    await throttle(request, 'totp_manage', principal['account_id'])
+    try:
+        async with hash_slots:
+            return await call(
+                repository.regenerate_backup_codes,
+                principal,
+                value['current_password'],
+                code,
+            )
+    finally:
+        value.clear()
+
+
+@router.post('/me/2fa/disable')
+async def totp_disable(request: Request):
+    principal = await require_account(request)
+    if principal['role'] != 'admin':
+        raise HTTPException(403, 'forbidden')
+    value = await body(request, {'current_password', 'code'}, {'current_password', 'code'})
+    code = value['code'].strip()
+    if not 1 <= len(value['current_password']) <= 128 or not 1 <= len(code) <= 32:
+        value.clear()
+        raise HTTPException(400, 'invalid_auth_request')
+    await throttle(request, 'totp_manage', principal['account_id'])
+    try:
+        async with hash_slots:
+            return await call(
+                repository.disable_totp,
+                principal,
+                value['current_password'],
+                code,
+            )
+    finally:
+        value.clear()
 
 
 @router.get('/admin/users')
