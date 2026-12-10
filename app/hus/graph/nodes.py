@@ -87,6 +87,14 @@ def _detect_unambiguous_f2_fast_path(
     if any(t in padded for t in (" tong tin chi ", " tong so tin chi ", " tong cong bao nhieu tin ")):
         return "program_credits"
     return None
+
+# Only inherit for short F2 questions that do not name another subject.
+_FOLLOWUP_FIELDS = {
+    "prerequisites": re.compile(
+        r"(?:mon |hoc phan )?(?:(?:do|nay|ay|day) (?:co )?)?(?:dieu kien )?tien quyet(?: la gi| gi| khong)?"
+    ),
+    "credits": re.compile(r"(?:mon|hoc phan) (?:do|nay|ay|day) (?:co )?(?:bao nhieu|may) (?:tin chi|tin|tc)"),
+}
 _GREETING_RE = re.compile(
     r"(?:xin )?chao(?: ban)? chuc (?:ban )?(?:mot )?ngay (?:tot lanh|vui ve)"
 )
@@ -200,10 +208,24 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _history_course(messages: list[AnyMessage], version: str | None) -> str | None:
+    for message in reversed(messages[-PROMPT_HISTORY_WINDOW:]):
+        if not isinstance(message, AIMessage):
+            continue
+        meta = message.additional_kwargs
+        if meta.get("curriculum_version") != version:
+            break
+        if "course_target" in meta:
+            return meta["course_target"]
+    return None
+
+
 def _turn_messages(
     question: str,
     reply: str,
     *,
+    version: str | None,
+    course_context: dict[str, Any] | None = None,
     citations: list[dict[str, Any]] | None = None,
     generation_mode: str | None = None,
 ) -> list[AnyMessage]:
@@ -216,6 +238,8 @@ def _turn_messages(
                 "citations": citations or [],
                 "generation_mode": generation_mode,
                 "timestamp": ts,
+                "curriculum_version": version,
+                **(course_context or {}),
             },
         ),
     ]
@@ -371,7 +395,7 @@ class HUSGraphNodes:
                     "mode": "basic_chat",
                     "route": "basic",
                     "reply": greeting,
-                    "messages": _turn_messages(req.question, greeting),
+                    "messages": _turn_messages(req.question, greeting, version=version),
                 }
 
         norm = " ".join(tokens(req.question))
@@ -427,6 +451,19 @@ class HUSGraphNodes:
         if detected_code is None and len(resolved) == 1:
             detected_code = resolved[0]["course_code"]
         group_key = req.group_key or next(iter(extract_group_keys(req.question)), None)
+        if not (detected_code or resolved or group_key or req.field) and req.dataset in {"auto", "f2"}:
+            field = next((key for key, pattern in _FOLLOWUP_FIELDS.items() if pattern.fullmatch(norm)), None)
+            if field:
+                target = _history_course(state.get("messages") or [], version)
+                if target and any(course.course_code == target for course in scoped_courses):
+                    return {**base, "route": "f2", "fast_path": True, "field": field, "course_code": target}
+                return {
+                    **base,
+                    "route": "clarify",
+                    "status": "needs_clarification",
+                    "diagnostic": {"code": "clarification_required"},
+                    "reply": "Hãy nêu rõ mã hoặc tên học phần cần hỏi.",
+                }
         fast_field = _detect_unambiguous_f2_fast_path(
             req,
             norm,
@@ -621,15 +658,26 @@ class HUSGraphNodes:
             "standalone_query": standalone_query,
         }
 
+    def _record_turn(self, state: HUSRAGState, reply: str, **kwargs: Any) -> list[AnyMessage]:
+        req = HUSQuestion.model_validate(state["request"])
+        version = state.get("version")
+        target = state.get("course_code")
+        course_context = None
+        if state.get("route") in {"f2", "f3"} and state.get("status") == "answered" and target:
+            if version and self.data.get_f2_course(target, major=req.major, version=version):
+                course_context = {"course_target": target}
+        if course_context is None and (target or state.get("detected_courses") or extract_course_codes(req.question)):
+            course_context = {"course_target": None}
+        return _turn_messages(req.question, reply, version=version, course_context=course_context, **kwargs)
+
     def blocked_or_clarify(self, state: HUSRAGState) -> dict[str, Any]:
         """Finalize blocked/clarify turns and persist turn messages cleanly."""
-        req = HUSQuestion.model_validate(state["request"])
         reply = state.get("reply") or "Chưa đủ thông tin để trả lời câu hỏi này."
         return {
             **_clear_ephemeral(),
             "reply": reply,
             "citations": [],
-            "messages": _turn_messages(req.question, reply),
+            "messages": self._record_turn(state, reply),
         }
 
     def f2_lookup(self, state: HUSRAGState) -> dict[str, Any]:
@@ -740,7 +788,6 @@ class HUSGraphNodes:
 
     def no_information(self, state: HUSRAGState) -> dict[str, Any]:
         """Emit structured no_information reply when retrieval returns no documents."""
-        req = HUSQuestion.model_validate(state["request"])
         reply = "Chưa tìm thấy đoạn dữ liệu phù hợp trong phạm vi ngành/phiên bản đã chọn."
         return {
             **_clear_ephemeral(),
@@ -748,7 +795,7 @@ class HUSGraphNodes:
             "diagnostic": {"code": "retrieval_empty"},
             "reply": reply,
             "citations": [],
-            "messages": _turn_messages(req.question, reply),
+            "messages": self._record_turn({**state, "status": "no_information"}, reply),
         }
 
     def _build_citations_and_context(self, state: HUSRAGState) -> tuple[list[HUSCitation], str, list[str]]:
@@ -993,7 +1040,6 @@ class HUSGraphNodes:
 
     def finalize_citations(self, state: HUSRAGState) -> dict[str, Any]:
         """Validate citations, append compact turn messages, and clear heavy ephemeral fields."""
-        req = HUSQuestion.model_validate(state["request"])
         raw_cits = list(state.get("citations") or [])
         if not raw_cits and (state.get("retrieved_docs") or state.get("structured_facts")):
             cits, _, warnings = self._build_citations_and_context(state)
@@ -1009,5 +1055,5 @@ class HUSGraphNodes:
             **_clear_ephemeral(),
             "citations": raw_cits,
             "warnings": warnings,
-            "messages": _turn_messages(req.question, reply, citations=raw_cits, generation_mode=gen_mode),
+            "messages": self._record_turn(state, reply, citations=raw_cits, generation_mode=gen_mode),
         }

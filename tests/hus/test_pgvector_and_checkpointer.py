@@ -144,6 +144,12 @@ def test_postgres_saver_persists_isolates_and_deletes_threads():
             assert "course_code" not in turn2.hus_answer.facts
             assert len(get_thread_history(g2, account_id=acc_a, major="computer_science")) == 4
 
+            followup = HUSQuestion(
+                question="môn tiên quyết là gì", major="computer_science", version="QD3568-2023",
+            )
+            persisted = invoke_chat(g2, followup, account_id=acc_a).hus_answer
+            assert persisted and persisted.facts["course_code"] == "MAT3507"
+
             # Strict cross-account and cross-major isolation
             assert get_thread_history(g2, account_id=acc_b, major="computer_science") == []
             assert get_thread_history(g2, account_id=acc_a, major="data_science") == []
@@ -160,6 +166,8 @@ def test_postgres_saver_persists_isolates_and_deletes_threads():
             assert not list_thread_history(g2, saver, account_id=acc_b, major="computer_science")
             clear_thread_history(saver, account_id=acc_a, major="computer_science")
             assert get_thread_history(g2, account_id=acc_a, major="computer_science") == []
+            cleared = invoke_chat(g2, followup, account_id=acc_a).hus_answer
+            assert cleared and cleared.status == "needs_clarification" and not cleared.citations
             assert len(get_thread_history(
                 g2, account_id=acc_a, major="computer_science", conversation_id=conversation_id
             )) == 2

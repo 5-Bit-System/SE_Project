@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -325,6 +326,54 @@ def test_ephemeral_state_resets_between_turns_and_isolates_threads(
 
     clear_thread_history(saver, account_id="user-A", major="computer_science")
     assert get_thread_history(graph, account_id="user-A", major="computer_science") == []
+
+
+@pytest.mark.parametrize("question", [
+    "môn tiên quyết là gì",
+    "môn đó có điều kiện tiên quyết không?",
+    "môn này có bao nhiêu tín chỉ?",
+])
+def test_course_followup_at_history_boundary(rag_data, resolver, question):
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=None), checkpointer=MemorySaver())
+
+    def ask(text, account):
+        return invoke_chat(graph, HUSQuestion(
+            question=text, major="computer_science", version="QD3568-2023",
+        ), account_id=account).hus_answer
+
+    for account, intervening_turns in [("recent", 2), ("expired", 3)]:
+        ask("Đại số tuyến tính có mấy tín chỉ?", account)
+        for _ in range(intervening_turns):
+            ask("Xin chào", account)
+        answer = ask(question, account)
+        assert answer
+        if account == "recent":
+            assert answer.dataset == "f2" and answer.facts["course_code"] == "MAT2400"
+            assert answer.facts["prerequisite_status"] == "unknown"
+        else:
+            assert answer.status == "needs_clarification" and not answer.citations
+
+
+def test_course_followup_does_not_cross_context(rag_data, resolver):
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=None), checkpointer=MemorySaver())
+
+    def ask(text, *, version="QD3568-2023", major="computer_science", account="beta", conversation_id=None):
+        return invoke_chat(graph, HUSQuestion(question=text, major=major, version=version),
+                           account_id=account, conversation_id=conversation_id).hus_answer
+
+    assert ask("Đại số tuyến tính có mấy tín chỉ?").facts["course_code"] == "MAT2400"
+    for options in [
+        {"account": "other"}, {"conversation_id": UUID(int=1)},
+        {"major": "data_science", "version": "QD3569-2023"}, {"version": "QD3568-2022"},
+    ]:
+        answer = ask("môn tiên quyết là gì", **options)
+        assert answer and answer.status == "needs_clarification" and not answer.citations
+
+    assert ask("MAT3507 bao nhiêu tín chỉ?").facts["course_code"] == "MAT3507"
+    assert ask("môn tiên quyết là gì").facts["course_code"] == "MAT3507"
+    ask("MAT2400 và MAT3507 bao nhiêu tín chỉ?")
+    answer = ask("môn tiên quyết là gì")
+    assert answer and answer.status == "needs_clarification" and not answer.citations
 
 
 def test_retrieve_hybrid_bundle_uses_zero_chat_llm_calls(rag_data: HUSRAGData, resolver: CitationResolver):
