@@ -331,9 +331,9 @@ describe('HusLookupTab component', () => {
       major: 'computer_science',
       dataset: 'auto',
       version: 'QD3568-2023',
-      course_code: 'MAT3507',
       allow_generated_reference: true,
     });
+    expect(firstPayload).not.toHaveProperty('course_code');
     expect(firstPayload).not.toHaveProperty('allow_llm_rewrite');
     expect(firstPayload).not.toHaveProperty('recent_turns');
     expect(firstPayload).not.toHaveProperty('course_context');
