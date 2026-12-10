@@ -27,6 +27,7 @@ from app.hus.graph.llm import (
     redact_api_key,
 )
 from app.hus.graph.retriever import HUSHybridRetriever, HUSRetrievalScope
+from app.hus.release_text import strip_page_markers
 from app.hus.graph.schemas import RouteDecision
 from app.hus.graph.state import PROMPT_HISTORY_WINDOW, HUSRAGState
 from app.hus.rag_loader import HUSRAGData, RAGChunk
@@ -789,7 +790,12 @@ class HUSGraphNodes:
             c_facts = lookup_f2_course_facts(self.data, course_code=course_code, major=req.major, version=version)
             if c_facts:
                 structured["course"] = c_facts
-        return {"retrieved_docs": docs, "structured_facts": structured}
+        return {
+            "retrieved_docs": [
+                doc.model_copy(update={"page_content": strip_page_markers(doc.page_content)}) for doc in docs
+            ],
+            "structured_facts": structured,
+        }
 
     def no_information(self, state: HUSRAGState) -> dict[str, Any]:
         """Emit structured no_information reply when retrieval returns no documents."""

@@ -393,6 +393,18 @@ def test_curriculum_structure_uses_source_groups(rag_data, resolver):
     assert objectives and objectives.dataset == "f1"
 
 
+def test_f1_page_markers_stay_out_of_answer_and_context(rag_data, resolver):
+    nodes = HUSGraphNodes(rag_data, resolver, chat_model=None)
+    req = HUSQuestion(question="Mục tiêu của chương trình đào tạo", major="computer_science", version="QD3568-2023")
+    state = {"request": req.model_dump(), "route": "f1", "version": req.version, "field": "objectives"}
+    state.update(nodes.hybrid_retrieve(state))
+    citations, context, _ = nodes._build_citations_and_context(state)
+    reply = nodes.generate_answer(state)["reply"]
+    assert "<!-- Page " not in context and "<!-- Page " not in reply
+    assert "Mục tiêu" in reply and citations
+    assert all(c.locator for c in citations)
+
+
 def test_retrieve_hybrid_bundle_uses_zero_chat_llm_calls(rag_data: HUSRAGData, resolver: CitationResolver):
     req = HUSQuestion(
         question="Môn CSDL có bao nhiêu tín chỉ?",
