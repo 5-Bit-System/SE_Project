@@ -36,6 +36,7 @@ from app.hus.text_utils import (
     COURSE_FIELD_TERMS,
     extract_course_codes,
     extract_group_keys,
+    requested_text,
     tokens,
 )
 from app.schemas.hus import HUSCitation, HUSQuestion
@@ -415,27 +416,6 @@ class HUSGraphNodes:
                 "reply": "Cần một mã học phần thống nhất cho mỗi câu hỏi.",
             }
 
-        if req.field is None and (codes or req.course_code):
-            padded = f" {norm} "
-            asked_fields = sum(
-                1
-                for terms in (
-                    (" ten gi ", " ten la gi ", " ten hoc phan ", " ten mon "),
-                    (" tin chi ", " may tin ", " bao nhieu tin "),
-                    (" tien quyet ", " hoc truoc "),
-                    (" so tiet ", " so gio "),
-                )
-                if any(t in padded for t in terms)
-            )
-            if asked_fields >= 2:
-                return {
-                    **base,
-                    "route": "clarify",
-                    "status": "needs_clarification",
-                    "diagnostic": {"code": "unsupported_operation"},
-                    "reply": "Hãy hỏi từng thuộc tính học phần một lượt (ví dụ: chỉ hỏi số tín chỉ hoặc chỉ hỏi điều kiện tiên quyết).",
-                }
-
         scoped_courses = self.data.f2_courses(major=req.major, version=version) if version else ()
         resolved = resolve_course_details(
             req.question,
@@ -454,6 +434,29 @@ class HUSGraphNodes:
             group_key=group_key,
             ambiguous_course=len(resolved) > 1,
         )
+        if req.field is None and (detected_code or resolved):
+            padded = f" {requested_text(req.question)} "
+            asked_fields = {
+                field
+                for field in ("name", "credits", "prerequisites", "hours")
+                if any(f" {term} " in padded for term in COURSE_FIELD_TERMS[field])
+            }
+            if len(asked_fields) >= 2:
+                if (
+                    req.dataset in {"auto", "f2"} and not group_key
+                    and asked_fields == {"credits", "prerequisites"}
+                    and detected_code and {c["course_code"] for c in resolved} == {detected_code}
+                    and not any(term in padded for term in _FAST_PATH_BLOCK_TERMS)
+                ):
+                    fast_field = "credits_and_prerequisites"
+                else:
+                    return {
+                        **base,
+                        "route": "clarify",
+                        "status": "needs_clarification",
+                        "diagnostic": {"code": "unsupported_operation"},
+                        "reply": "Chỉ hỗ trợ hỏi chung số tín chỉ và điều kiện tiên quyết của cùng một học phần.",
+                    }
         if fast_field is not None:
             return {
                 **base,

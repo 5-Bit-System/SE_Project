@@ -31,6 +31,16 @@ def test_unknown_is_visible_and_still_has_a_source(page):
     assert source.ok and source.headers['content-type'] == 'application/pdf'
 
 
+def test_credits_and_prerequisite_share_a_source(page):
+    page.locator('#rag-major').select_option('computer_science')
+    answer = send(page, 'môn đại số tuyến tính bao nhiêu tín chỉ, môn tiên quyết là gì')['hus_answer']
+    assert answer['facts']['value'] == {'credits': 5, 'prerequisites': [None]}
+    message = page.locator('.rag-message-assistant').last
+    expect(message).to_contain_text('5 tín chỉ')
+    expect(message).to_contain_text('Chưa rõ từ nguồn')
+    expect(message.locator('.rag-citation')).to_have_count(1)
+
+
 def test_multifield_and_followup_show_clarification_without_citations(page):
     unanchored = send(page, 'Môn đó có bao nhiêu tín chỉ?')['hus_answer']
     assert unanchored['status'] == 'needs_clarification'

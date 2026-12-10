@@ -211,6 +211,41 @@ def test_scoped_content_does_not_depend_on_router(rag_data, resolver, route):
     assert llm.calls == ["generate"]
 
 
+@pytest.mark.parametrize("question", [
+    "môn đại số tuyến tính bao nhiêu tín chỉ, môn tiên quyết là gì",
+    "MAT2400 bao nhiêu tín chỉ, môn tiên quyết là gì?",
+    "Tiên quyết của MAT2400 là gì, và có bao nhiêu tín chỉ?",
+])
+def test_credits_and_prerequisite_on_one_course(rag_data, resolver, question):
+    llm = _ScriptedLLM()
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=llm), checkpointer=MemorySaver())
+    answer = invoke_chat(
+        graph, HUSQuestion(question=question, major="computer_science", version="QD3568-2023"), account_id="beta"
+    ).hus_answer
+    assert answer and answer.dataset == "f2" and answer.status == "answered"
+    assert answer.facts["course_code"] == "MAT2400"
+    assert answer.facts["value"] == {"credits": 5, "prerequisites": [None]}
+    assert answer.facts["prerequisite_status"] == "unknown"
+    assert "5 tín chỉ" in answer.reply and "Chưa rõ từ nguồn" in answer.reply
+    assert len(answer.citations) == 1 and "MAT2400" in answer.citations[0].quote
+    assert llm.calls == []
+
+
+@pytest.mark.parametrize("question", [
+    "MAT2400 bao nhiêu tín chỉ, MAT3507 tiên quyết gì?",
+    "Đại số tuyến tính bao nhiêu tín chỉ, tiên quyết của Cơ sở dữ liệu là gì?",
+    "MAT2400 bao nhiêu tín chỉ, tiên quyết của Cơ sở dữ liệu là gì?",
+    "MAT2400 có tên gì, bao nhiêu tín chỉ và tiên quyết gì?",
+])
+def test_course_pair_must_have_one_subject_and_only_two_fields(rag_data, resolver, question):
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=None), checkpointer=MemorySaver())
+    answer = invoke_chat(
+        graph, HUSQuestion(question=question, major="computer_science", version="QD3568-2023"), account_id="beta"
+    ).hus_answer
+    assert answer and answer.status == "needs_clarification" and not answer.citations
+    assert answer.diagnostic and answer.diagnostic.code == "unsupported_operation"
+
+
 def test_python_guardrails_override_llm_router_f3_and_invalid_course(
     rag_data: HUSRAGData, resolver: CitationResolver
 ):
