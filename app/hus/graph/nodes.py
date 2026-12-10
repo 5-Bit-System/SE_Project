@@ -1,4 +1,4 @@
-"""LangGraph nodes implementing guardrails, LLM routing, F2 lookup, and Corrective RAG."""
+"""LangGraph nodes implementing guardrails, LLM routing, F2 lookup, and RAG answering."""
 
 from __future__ import annotations
 
@@ -23,13 +23,11 @@ from app.hus.f2_lookup import (
 )
 from app.hus.graph.llm import (
     ANSWER_PROMPT,
-    GRADER_PROMPT,
-    REWRITER_PROMPT,
     ROUTER_PROMPT,
     redact_api_key,
 )
 from app.hus.graph.retriever import HUSHybridRetriever, HUSRetrievalScope
-from app.hus.graph.schemas import GradeDecision, RewrittenQuery, RouteDecision
+from app.hus.graph.schemas import RouteDecision
 from app.hus.graph.state import PROMPT_HISTORY_WINDOW, HUSRAGState
 from app.hus.rag_loader import HUSRAGData, RAGChunk
 from app.hus.retrieval import _body
@@ -223,7 +221,7 @@ def _turn_messages(
 
 
 def _clear_ephemeral() -> dict[str, Any]:
-    return {"retrieved_docs": [], "graded_docs": [], "structured_facts": {}, "extractive_fallback": None}
+    return {"retrieved_docs": [], "structured_facts": {}, "extractive_fallback": None}
 
 
 def fallback_route_decision(
@@ -353,9 +351,6 @@ class HUSGraphNodes:
             "response_facts": {},
             "extractive_fallback": None,
             "retrieved_docs": [],
-            "graded_docs": [],
-            "grade_reason": "",
-            "rewrite_count": 0,
             "status": "answered",
             "diagnostic": None,
             "warnings": [],
@@ -730,79 +725,14 @@ class HUSGraphNodes:
                 structured["course"] = c_facts
         return {"retrieved_docs": docs, "structured_facts": structured}
 
-    def grade_documents(self, state: HUSRAGState) -> dict[str, Any]:
-        """Grade all top-k retrieved documents in one batched structured-output LLM call."""
-        docs = list(state.get("retrieved_docs") or [])
-        if not docs:
-            return {"graded_docs": [], "grade_reason": "Không tìm thấy đoạn dữ liệu phù hợp."}
-        if self.structured_model is None:
-            return {"graded_docs": docs, "grade_reason": "offline_keep_retrieved"}
-
-        req = HUSQuestion.model_validate(state["request"])
-        formatted = "\n\n".join(
-            f"[{i}] ({d.metadata.get('dataset')}/{d.metadata.get('field') or 'info'} "
-            f"{d.metadata.get('course_code') or ''}):\n{d.page_content[:900]}"
-            for i, d in enumerate(docs, 1)
-        )
-        try:
-            chain = GRADER_PROMPT | self.structured_model.with_structured_output(GradeDecision)
-            grade: GradeDecision = chain.invoke(
-                {
-                    "query": state.get("standalone_query") or req.question,
-                    "major": MAJOR_LABELS[req.major],
-                    "course_code": state.get("course_code") or "Không chỉ định",
-                    "documents": formatted,
-                }
-            )
-        except Exception as exc:
-            LOGGER.warning("Document grading failed; keeping retrieved docs: %s", self._safe_err(exc))
-            return {"graded_docs": docs, "grade_reason": "fallback_keep_all"}
-
-        if not grade.sufficient:
-            return {"graded_docs": [], "grade_reason": grade.reason or "Tài liệu tìm được chưa đủ căn cứ."}
-
-        selected = [docs[i - 1] for i in dict.fromkeys(grade.relevant_indices) if 1 <= i <= len(docs)]
-        if not selected:
-            selected = docs[:2]
-        return {"graded_docs": selected, "grade_reason": grade.reason}
-
-    def rewrite_query(self, state: HUSRAGState) -> dict[str, Any]:
-        """Rewrite query once when Corrective RAG grading rejects initial documents."""
-        req = HUSQuestion.model_validate(state["request"])
-        query = state.get("standalone_query") or req.question
-        next_count = int(state.get("rewrite_count") or 0) + 1
-        if self.structured_model is None:
-            return {"standalone_query": query, "rewrite_count": next_count}
-        try:
-            chain = REWRITER_PROMPT | self.structured_model.with_structured_output(RewrittenQuery)
-            rewritten: RewrittenQuery = chain.invoke(
-                {
-                    "major_label": MAJOR_LABELS[req.major],
-                    "course_code": state.get("course_code") or "Không có",
-                    "query": query,
-                    "reason": state.get("grade_reason") or "Chưa tìm thấy đoạn khớp câu hỏi",
-                }
-            )
-            new_query = rewritten.rewritten_query.strip() or query
-        except Exception as exc:
-            LOGGER.warning("Query rewrite failed: %s", self._safe_err(exc))
-            new_query = query
-        return {"standalone_query": new_query, "rewrite_count": next_count}
-
     def no_information(self, state: HUSRAGState) -> dict[str, Any]:
-        """Emit structured no_information reply after retrieval/grading fails."""
+        """Emit structured no_information reply when retrieval returns no documents."""
         req = HUSQuestion.model_validate(state["request"])
-        had_hits = bool(state.get("retrieved_docs"))
-        code = "evidence_rejected" if had_hits else "retrieval_empty"
-        reply = (
-            "Đã tìm thấy đoạn liên quan nhưng chưa đủ căn cứ chính xác cho câu hỏi của bạn. Hãy nêu rõ hơn ý cần hỏi."
-            if had_hits
-            else "Chưa tìm thấy đoạn dữ liệu phù hợp trong phạm vi ngành/phiên bản đã chọn."
-        )
+        reply = "Chưa tìm thấy đoạn dữ liệu phù hợp trong phạm vi ngành/phiên bản đã chọn."
         return {
             **_clear_ephemeral(),
             "status": "no_information",
-            "diagnostic": {"code": code},
+            "diagnostic": {"code": "retrieval_empty"},
             "reply": reply,
             "citations": [],
             "messages": _turn_messages(req.question, reply),
@@ -812,7 +742,7 @@ class HUSGraphNodes:
         req = HUSQuestion.model_validate(state["request"])
         version = state.get("version") or self._default_version(req.major)
         structured = state.get("structured_facts") or {}
-        graded_docs = list(state.get("graded_docs") or [])
+        retrieved_docs = list(state.get("retrieved_docs") or [])
         citations: list[HUSCitation] = []
         sig_to_idx: dict[tuple[Any, ...], int] = {}
         warnings = list(state.get("warnings") or [])
@@ -931,9 +861,9 @@ class HUSGraphNodes:
             if "catalog_course_count" in val:
                 sections.append(f"### Danh mục học phần F2:\n{json.dumps(val, ensure_ascii=False)}")
 
-        if graded_docs:
+        if retrieved_docs:
             doc_lines = []
-            for doc in graded_docs:
+            for doc in retrieved_docs:
                 cid = doc.metadata.get("chunk_id")
                 chunk = self._chunk_by_id.get(cid) if isinstance(cid, str) else None
                 if chunk is not None:
@@ -970,7 +900,7 @@ class HUSGraphNodes:
                 "citations": fallback.get("citations") or [c.model_dump(mode="json") for c in citations],
                 "warnings": fallback.get("warnings") or warnings,
             }
-        docs = (state.get("graded_docs") or [])[:3]
+        docs = (state.get("retrieved_docs") or [])[:3]
         ext_cits: list[HUSCitation] = []
         for idx, d in enumerate(docs, 1):
             cid = d.metadata.get("chunk_id")
@@ -1052,7 +982,7 @@ class HUSGraphNodes:
         """Validate citations, append compact turn messages, and clear heavy ephemeral fields."""
         req = HUSQuestion.model_validate(state["request"])
         raw_cits = list(state.get("citations") or [])
-        if not raw_cits and (state.get("graded_docs") or state.get("structured_facts")):
+        if not raw_cits and (state.get("retrieved_docs") or state.get("structured_facts")):
             cits, _, warnings = self._build_citations_and_context(state)
             raw_cits = [c.model_dump(mode="json") for c in cits]
         else:
