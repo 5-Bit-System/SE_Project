@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import logging
@@ -223,16 +224,26 @@ async def portal_boundary(request: Request, call_next):
         and request.method not in {"GET", "HEAD"}
     )
     protected = legacy or hus_mutating or request.url.path.startswith(("/auth/", "/me/", "/admin/"))
+    audit_ctx_token = None
     if protected:
+        from app.api.auth import resolve_client_ip
+        from app.auth.repository import reset_audit_context, set_audit_context
         from app.auth.settings import settings as auth_settings
+        client_ip = resolve_client_ip(request)
+        request.state.client_ip = client_ip
         allowed = set(auth_settings().allowed_origins)
         origin = request.headers.get("origin")
         if (str(request.base_url).rstrip("/") not in allowed
                 or (request.method not in {"GET", "HEAD"} and origin not in allowed)):
             return JSONResponse({"detail": "origin_rejected"}, status_code=403,
                                 headers={"Cache-Control": "no-store"})
+        audit_ctx_token = set_audit_context(client_ip, request.headers.get("user-agent"))
     t0 = time.perf_counter()
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    finally:
+        if audit_ctx_token is not None:
+            reset_audit_context(audit_ctx_token)
     duration_ms = (time.perf_counter() - t0) * 1000.0
 
     path = request.url.path
@@ -336,7 +347,8 @@ def index() -> HTMLResponse:
         f'  <script type="importmap">{import_map}</script>\n  <script src="/static/theme.js',
         1,
     )
-    return HTMLResponse(markup)
+    import_map_hash = base64.b64encode(hashlib.sha256(import_map.encode("utf-8")).digest()).decode("ascii")
+    return HTMLResponse(markup, headers={"X-CSP-Import-Map": f"'sha256-{import_map_hash}'"})
 
 
 @app.get("/assets/{file_path:path}", include_in_schema=False)
