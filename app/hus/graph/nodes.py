@@ -494,6 +494,11 @@ class HUSGraphNodes:
                         "diagnostic": {"code": "unsupported_operation"},
                         "reply": "Chỉ hỗ trợ hỏi chung số tín chỉ và điều kiện tiên quyết của cùng một học phần.",
                     }
+        if (
+            req.dataset == "auto" and not (req.field or detected_code or resolved or group_key)
+            and re.fullmatch(r"(?:(?:cho (?:toi |minh )?)?biet )?(?:khung|cau truc) chuong trinh(?: dao tao)? gom nhung gi", norm)
+        ):
+            fast_field = "program_groups"
         if fast_field is not None:
             return {
                 **base,

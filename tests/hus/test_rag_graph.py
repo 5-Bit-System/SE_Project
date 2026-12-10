@@ -376,6 +376,23 @@ def test_course_followup_does_not_cross_context(rag_data, resolver):
     assert answer and answer.status == "needs_clarification" and not answer.citations
 
 
+def test_curriculum_structure_uses_source_groups(rag_data, resolver):
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=None), checkpointer=MemorySaver())
+    scope = {"major": "computer_science", "version": "QD3568-2023"}
+    req = HUSQuestion(question="cho tôi biết khung chương trình gồm những gì", **scope)
+    result = invoke_chat(graph, req, account_id="beta")
+    answer = result.hus_answer
+    assert answer and answer.dataset == "f2" and answer.facts["field"] == "program_groups"
+    source = rag_data.f2_group_rules(**scope)[0]
+    assert answer.facts["value"][0]["group_key"] == source["group_key"]
+    assert source["group_title"] in answer.reply
+    assert answer.citations and all(c.dataset == "f2" for c in answer.citations)
+
+    objectives = invoke_chat(graph, req.model_copy(update={"question": "Mục tiêu của chương trình đào tạo"}),
+                             account_id="beta").hus_answer
+    assert objectives and objectives.dataset == "f1"
+
+
 def test_retrieve_hybrid_bundle_uses_zero_chat_llm_calls(rag_data: HUSRAGData, resolver: CitationResolver):
     req = HUSQuestion(
         question="Môn CSDL có bao nhiêu tín chỉ?",
