@@ -3,11 +3,14 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const copy = {
-    vi: {eyebrow:'Tài khoản Sổ học tập',headline:'Một nơi cho hành trình học tập của bạn.',description:'Đăng nhập Sổ học tập để quản lý hồ sơ. Kết nối VNU khi bạn muốn lấy bảng điểm từ cổng đào tạo.',login:'Đăng nhập',register:'Đăng ký',loginTitle:'Chào mừng bạn quay lại',registerTitle:'Tạo tài khoản Sổ học tập',email:'Email',password:'Mật khẩu Sổ học tập',name:'Tên hiển thị',confirmPassword:'Xác nhận mật khẩu',passwordHint:'Dùng cụm mật khẩu từ 6 đến 128 ký tự.',resend:'Gửi lại email xác thực',sendEmail:'Gửi email',verifyTitle:'Xác thực email của bạn',verifyDescription:'Xác nhận để hoàn tất đăng ký. Nếu dùng thiết bị khác, bạn sẽ được yêu cầu đặt mật khẩu để bảo vệ tài khoản.',verify:'Xác nhận email',changePassword:'Đổi mật khẩu',changeHint:'Tài khoản có mật khẩu tạm cần đổi mật khẩu trước khi sử dụng.',currentPassword:'Mật khẩu hiện tại',newPassword:'Mật khẩu mới',savePassword:'Lưu mật khẩu',workspace:'Sổ học tập',admin:'Quản trị',logout:'Đăng xuất hệ thống',adminTitle:'Quản lý tài khoản',searchUsers:'Tìm email hoặc tên',search:'Tìm kiếm',previous:'Trước',next:'Tiếp',adminRole:'Quản trị viên',studentRole:'Người dùng',active:'Hoạt động',disabled:'Đã khóa',disable:'Khóa',enable:'Mở khóa',role:'Vai trò',status:'Trạng thái',actions:'Thao tác',confirmChange:'Xác nhận thay đổi tài khoản này?',pending:'Chờ xác thực',accepted:'Nếu email hợp lệ, thư xác thực sẽ được gửi. Hãy kiểm tra hộp thư; liên kết có hiệu lực 30 phút.',verified:'Đã xác thực email. Bạn có thể đăng nhập.',changed:'Đã đổi mật khẩu.',mismatch:'Hai mật khẩu chưa khớp.',loading:'Đang xử lý…',invalid_login:'Email hoặc mật khẩu chưa đúng.',email_not_verified:'Bạn cần xác thực email trước khi đăng nhập.',account_disabled:'Tài khoản đã bị khóa hoặc chưa được phép sử dụng.',weak_password:'Mật khẩu cần đủ 6–128 ký tự và không quá phổ biến.',invalid_email:'Địa chỉ email chưa hợp lệ.',invalid_display_name:'Tên hiển thị cần từ 1 đến 100 ký tự.',verification_invalid:'Liên kết không hợp lệ, đã dùng hoặc hết hạn. Vui lòng gửi lại email xác thực.',verification_password_required:'Hãy đặt mật khẩu để hoàn tất xác thực trên thiết bị này.',rate_limited:'Bạn thao tác quá nhiều lần. Vui lòng chờ rồi thử lại.',session_expired:'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',csrf_rejected:'Phiên bảo vệ đã thay đổi. Tải lại trang rồi thử lại.',forbidden:'Tài khoản của bạn không có quyền thực hiện thao tác này.',last_admin:'Cần giữ ít nhất một quản trị viên hoạt động.',cannot_disable_self:'Bạn không thể tự khóa hoặc hạ quyền tài khoản đang dùng.',storage_unavailable:'Chưa kết nối được hệ thống tài khoản. Vui lòng thử lại sau.',invalid_auth_request:'Thông tin gửi lên chưa hợp lệ.',fallback:'Thao tác chưa thành công. Vui lòng thử lại.'},
-    en: {eyebrow:'Your study workspace',headline:'A home for your academic journey.',description:'Sign in to manage your profile. Connect VNU when you want to retrieve your transcript from the student portal.',login:'Sign in',register:'Create account',loginTitle:'Welcome back',registerTitle:'Create your study account',email:'Email',password:'Study account password',name:'Display name',confirmPassword:'Confirm password',passwordHint:'Use a passphrase of 6–128 characters.',resend:'Resend verification email',sendEmail:'Send email',verifyTitle:'Verify your email',verifyDescription:'Confirm to finish registration. On another device, you will be asked to set a password to protect your account.',verify:'Verify email',changePassword:'Change password',changeHint:'Accounts with a temporary password must change it before continuing.',currentPassword:'Current password',newPassword:'New password',savePassword:'Save password',workspace:'Workspace',admin:'Admin',logout:'Sign out',adminTitle:'Account management',searchUsers:'Search email or name',search:'Search',previous:'Previous',next:'Next',adminRole:'Administrator',studentRole:'User',active:'Active',disabled:'Disabled',disable:'Disable',enable:'Enable',role:'Role',status:'Status',actions:'Actions',confirmChange:'Confirm this account change?',pending:'Pending verification',accepted:'If the email is eligible, a verification message will be sent. Check your inbox; the link expires in 30 minutes.',verified:'Email verified. You can now sign in.',changed:'Password changed.',mismatch:'The passwords do not match.',loading:'Processing…',invalid_login:'The email or password is incorrect.',email_not_verified:'Verify your email before signing in.',account_disabled:'This account is disabled or unavailable.',weak_password:'Use 6–128 characters and avoid common passwords.',invalid_email:'Enter a valid email address.',invalid_display_name:'Display name must contain 1–100 characters.',verification_invalid:'This link is invalid, used or expired. Request another verification email.',verification_password_required:'Set a password to finish verification on this device.',rate_limited:'Too many attempts. Please wait and try again.',session_expired:'Your session expired. Please sign in again.',csrf_rejected:'Your security session changed. Reload and try again.',forbidden:'You do not have permission for this action.',last_admin:'At least one active administrator is required.',cannot_disable_self:'You cannot disable or demote your current account.',storage_unavailable:'Account storage is unavailable. Please try again later.',invalid_auth_request:'The submitted information is invalid.',fallback:'The action could not be completed. Please try again.'}
+    vi: {eyebrow:'Tài khoản Sổ học tập',headline:'Một nơi cho hành trình học tập của bạn.',description:'Đăng nhập Sổ học tập để quản lý hồ sơ. Kết nối VNU khi bạn muốn lấy bảng điểm từ cổng đào tạo.',login:'Đăng nhập',register:'Đăng ký',loginTitle:'Chào mừng bạn quay lại',registerTitle:'Tạo tài khoản Sổ học tập',email:'Email',password:'Mật khẩu Sổ học tập',name:'Tên hiển thị',confirmPassword:'Xác nhận mật khẩu',passwordHint:'Dùng mật khẩu mạnh từ 12 đến 128 ký tự.',resend:'Gửi lại email xác thực',sendEmail:'Gửi email',verifyTitle:'Xác thực email của bạn',verifyDescription:'Xác nhận để hoàn tất đăng ký. Nếu dùng thiết bị khác, bạn sẽ được yêu cầu đặt mật khẩu để bảo vệ tài khoản.',verify:'Xác nhận email',changePassword:'Đổi mật khẩu',changeHint:'Tài khoản có mật khẩu tạm cần đổi mật khẩu trước khi sử dụng.',currentPassword:'Mật khẩu hiện tại',newPassword:'Mật khẩu mới',savePassword:'Lưu mật khẩu',workspace:'Sổ học tập',admin:'Quản trị',logout:'Đăng xuất hệ thống',adminTitle:'Quản lý tài khoản',searchUsers:'Tìm email hoặc tên',search:'Tìm kiếm',previous:'Trước',next:'Tiếp',adminRole:'Quản trị viên',studentRole:'Người dùng',active:'Hoạt động',disabled:'Đã khóa',disable:'Khóa',enable:'Mở khóa',role:'Vai trò',status:'Trạng thái',actions:'Thao tác',confirmChange:'Xác nhận thay đổi tài khoản này?',pending:'Chờ xác thực',accepted:'Nếu email hợp lệ, thư xác thực sẽ được gửi. Hãy kiểm tra hộp thư; liên kết có hiệu lực 30 phút.',verified:'Đã xác thực email. Bạn có thể đăng nhập.',changed:'Đã đổi mật khẩu.',mismatch:'Hai mật khẩu chưa khớp.',loading:'Đang xử lý…',invalid_login:'Email hoặc mật khẩu chưa đúng.',email_not_verified:'Bạn cần xác thực email trước khi đăng nhập.',account_disabled:'Tài khoản đã bị khóa hoặc chưa được phép sử dụng.',weak_password:'Mật khẩu cần đủ 12–128 ký tự, đủ độ mạnh và không chứa tên đăng nhập/email.',invalid_email:'Địa chỉ email chưa hợp lệ.',invalid_display_name:'Tên hiển thị cần từ 1 đến 100 ký tự.',verification_invalid:'Liên kết không hợp lệ, đã dùng hoặc hết hạn. Vui lòng gửi lại email xác thực.',verification_password_required:'Hãy đặt mật khẩu để hoàn tất xác thực trên thiết bị này.',rate_limited:'Bạn thao tác quá nhiều lần. Vui lòng chờ rồi thử lại.',session_expired:'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',csrf_rejected:'Phiên bảo vệ đã thay đổi. Tải lại trang rồi thử lại.',forbidden:'Tài khoản của bạn không có quyền thực hiện thao tác này.',last_admin:'Cần giữ ít nhất một quản trị viên hoạt động.',cannot_disable_self:'Bạn không thể tự khóa hoặc hạ quyền tài khoản đang dùng.',storage_unavailable:'Chưa kết nối được hệ thống tài khoản. Vui lòng thử lại sau.',invalid_auth_request:'Thông tin gửi lên chưa hợp lệ.',fallback:'Thao tác chưa thành công. Vui lòng thử lại.'},
+    en: {eyebrow:'Your study workspace',headline:'A home for your academic journey.',description:'Sign in to manage your profile. Connect VNU when you want to retrieve your transcript from the student portal.',login:'Sign in',register:'Create account',loginTitle:'Welcome back',registerTitle:'Create your study account',email:'Email',password:'Study account password',name:'Display name',confirmPassword:'Confirm password',passwordHint:'Use a strong passphrase of 12–128 characters.',resend:'Resend verification email',sendEmail:'Send email',verifyTitle:'Verify your email',verifyDescription:'Confirm to finish registration. On another device, you will be asked to set a password to protect your account.',verify:'Verify email',changePassword:'Change password',changeHint:'Accounts with a temporary password must change it before continuing.',currentPassword:'Current password',newPassword:'New password',savePassword:'Save password',workspace:'Workspace',admin:'Admin',logout:'Sign out',adminTitle:'Account management',searchUsers:'Search email or name',search:'Search',previous:'Previous',next:'Next',adminRole:'Administrator',studentRole:'User',active:'Active',disabled:'Disabled',disable:'Disable',enable:'Enable',role:'Role',status:'Status',actions:'Actions',confirmChange:'Confirm this account change?',pending:'Pending verification',accepted:'If the email is eligible, a verification message will be sent. Check your inbox; the link expires in 30 minutes.',verified:'Email verified. You can now sign in.',changed:'Password changed.',mismatch:'The passwords do not match.',loading:'Processing…',invalid_login:'The email or password is incorrect.',email_not_verified:'Verify your email before signing in.',account_disabled:'This account is disabled or unavailable.',weak_password:'Use 12–128 strong characters and avoid common passwords or your username/email.',invalid_email:'Enter a valid email address.',invalid_display_name:'Display name must contain 1–100 characters.',verification_invalid:'This link is invalid, used or expired. Request another verification email.',verification_password_required:'Set a password to finish verification on this device.',rate_limited:'Too many attempts. Please wait and try again.',session_expired:'Your session expired. Please sign in again.',csrf_rejected:'Your security session changed. Reload and try again.',forbidden:'You do not have permission for this action.',last_admin:'At least one active administrator is required.',cannot_disable_self:'You cannot disable or demote your current account.',storage_unavailable:'Account storage is unavailable. Please try again later.',invalid_auth_request:'The submitted information is invalid.',fallback:'The action could not be completed. Please try again.'}
   };
   let restoringSession = true;
   let account = null, csrfToken = '', mode = 'student', busy = false, epoch = 0, noticeKey = '', noticeError = false, adminPage = 1, adminTotal = 0, adminRows = [];
+  let totpChallenge = '', admin2faState = null;
+  let activeSessions = [];
+  const turnstileState = {enabled: false, siteKey: '', scriptLoading: false, widgets: {}, tokens: {}};
   let adminCurrentTab = 'overview';
   const adminTabs = ['overview', 'curriculum', 'crawler', 'users', 'audit', 'beta-feedback', 'announcements'];
   Object.assign(copy.vi, {accountMenu: 'Menu tài khoản'});
@@ -106,6 +109,86 @@
     accountLogin:'Admin sign-in', accountLoginVnu:'VNU sign-in', accountLogout:'Sign-out',
     accountAdvisor:'Advisor question', accountRecommendation:'Course recommendation'
   });
+  Object.assign(copy.vi, {
+    totpTitle:'Xác thực hai lớp (2FA)', totpHint:'Nhập mã OTP 6 chữ số từ ứng dụng Authenticator hoặc mã dự phòng (XXXX-XXXX).',
+    totpCodeLabel:'Mã OTP hoặc mã dự phòng', totpCodePlaceholder:'123456 hoặc XXXX-XXXX',
+    totpVerify:'Xác minh & đăng nhập', totpBack:'Quay lại đăng nhập',
+    invalid_2fa_code:'Mã OTP hoặc mã dự phòng không đúng, đã hết hạn hoặc đã được sử dụng.',
+    invalid_2fa_challenge:'Phiên xác thực 2FA đã hết hạn. Vui lòng đăng nhập lại từ đầu.',
+    totp_setup_not_started:'Hãy khởi tạo mã QR 2FA trước khi xác nhận.',
+    totp_not_enabled:'Tài khoản chưa bật 2FA.',
+    totp_required:'Tài khoản quản trị yêu cầu xác thực 2FA.',
+    admin2faTitle:'Bảo mật 2FA cho tài khoản quản trị',
+    admin2faDesc:'Bật xác thực TOTP (Google/Microsoft Authenticator) và lưu mã dự phòng một lần.',
+    admin2faStart:'Thiết lập 2FA', admin2faScanHint:'Quét mã QR bằng ứng dụng Authenticator hoặc nhập khóa thủ công bên dưới:',
+    admin2faCopy:'Sao chép', admin2faCopied:'Đã sao chép vào bộ nhớ tạm.',
+    admin2faConfirmLabel:'Nhập mã OTP 6 chữ số để kích hoạt', admin2faActivate:'Kích hoạt 2FA',
+    admin2faBackupTitle:'Mã dự phòng một lần (chỉ hiển thị một lần)',
+    admin2faCopyAll:'Sao chép tất cả',
+    admin2faBackupWarning:'Hãy lưu các mã này ở nơi an toàn. Mỗi mã chỉ dùng được một lần khi mất thiết bị Authenticator.',
+    admin2faRegen:'Tạo lại mã dự phòng', admin2faDisable:'Tắt 2FA',
+    admin2faEnabledBadge:'Đã bật 2FA', admin2faDisabledBadge:'Chưa bật 2FA',
+    admin2faRemaining:'mã dự phòng còn lại', admin2faEnabledMsg:'Đã bật 2FA thành công. Hãy lưu ngay bộ mã dự phòng bên dưới.',
+    admin2faRegenMsg:'Đã tạo mới bộ mã dự phòng. Các mã cũ không còn hiệu lực.',
+    admin2faDisabledMsg:'Đã tắt 2FA cho tài khoản quản trị.',
+    admin2faDisableConfirm:'Bạn có chắc chắn muốn tắt xác thực 2FA cho tài khoản quản trị này?',
+    admin2faRegenConfirm:'Tạo lại mã dự phòng sẽ vô hiệu hóa toàn bộ mã dự phòng cũ. Tiếp tục?',
+    account_locked:'Tài khoản tạm thời bị khóa do đăng nhập sai nhiều lần liên tiếp. Vui lòng thử lại sau ít phút.',
+    turnstile_required:'Vui lòng hoàn thành bước xác minh chống bot (Cloudflare Turnstile) trước khi đăng nhập.',
+    turnstile_failed:'Xác minh chống bot không thành công. Vui lòng thử lại.',
+    turnstile_unavailable:'Dịch vụ xác minh chống bot tạm thời không khả dụng. Vui lòng thử lại sau.',
+    sessionsTitle:'Phiên đăng nhập & Thiết bị',
+    sessionsDesc:'Xem các thiết bị đang hoạt động và thu hồi phiên đăng nhập lạ.',
+    sessionsRefresh:'Làm mới', sessionsRevokeOthers:'Đăng xuất thiết bị khác',
+    sessionsCurrent:'Thiết bị hiện tại', sessionsRevoke:'Thu hồi',
+    sessionsCreated:'Đăng nhập lúc', sessionsLastSeen:'Hoạt động gần nhất',
+    sessionsIp:'IP', sessionsEmpty:'Không có phiên đăng nhập nào khác đang hoạt động.',
+    sessionsRevokedMsg:'Đã thu hồi phiên đăng nhập đã chọn.',
+    sessionsRevokedOthersMsg:'Đã đăng xuất toàn bộ các thiết bị khác.',
+    sessionsConfirmRevoke:'Bạn có chắc chắn muốn thu hồi phiên đăng nhập này?',
+    sessionsConfirmRevokeOthers:'Đăng xuất tất cả các thiết bị khác ngoại trừ phiên hiện tại?',
+    session_not_found:'Phiên đăng nhập này đã hết hạn hoặc đã được thu hồi.'
+  });
+  Object.assign(copy.en, {
+    totpTitle:'Two-factor authentication (2FA)', totpHint:'Enter the 6-digit code from your authenticator app or a one-time backup code (XXXX-XXXX).',
+    totpCodeLabel:'OTP or backup code', totpCodePlaceholder:'123456 or XXXX-XXXX',
+    totpVerify:'Verify & sign in', totpBack:'Back to sign-in',
+    invalid_2fa_code:'The OTP or backup code is invalid, expired, or already used.',
+    invalid_2fa_challenge:'Your 2FA challenge expired. Please sign in again.',
+    totp_setup_not_started:'Start 2FA setup before confirming.',
+    totp_not_enabled:'2FA is not enabled on this account.',
+    totp_required:'Administrator sign-in requires 2FA verification.',
+    admin2faTitle:'Administrator 2FA Security',
+    admin2faDesc:'Protect your admin account with RFC 6238 TOTP (Authenticator app) and one-time backup codes.',
+    admin2faStart:'Set up 2FA', admin2faScanHint:'Scan this QR code with your authenticator app or enter the secret key manually:',
+    admin2faCopy:'Copy', admin2faCopied:'Copied to clipboard.',
+    admin2faConfirmLabel:'Enter the 6-digit OTP to activate', admin2faActivate:'Activate 2FA',
+    admin2faBackupTitle:'One-time backup codes (shown once)',
+    admin2faCopyAll:'Copy all',
+    admin2faBackupWarning:'Store these codes safely. Each code can be used once if you lose access to your authenticator.',
+    admin2faRegen:'Regenerate backup codes', admin2faDisable:'Disable 2FA',
+    admin2faEnabledBadge:'2FA enabled', admin2faDisabledBadge:'2FA disabled',
+    admin2faRemaining:'backup codes remaining', admin2faEnabledMsg:'2FA is now active. Save your backup codes below immediately.',
+    admin2faRegenMsg:'New backup codes generated. Previous backup codes are no longer valid.',
+    admin2faDisabledMsg:'2FA has been disabled for your admin account.',
+    admin2faDisableConfirm:'Are you sure you want to disable 2FA on this administrator account?',
+    admin2faRegenConfirm:'Regenerating backup codes invalidates all existing backup codes. Continue?',
+    account_locked:'Too many consecutive failed sign-in attempts. This account is temporarily locked—please try again later.',
+    turnstile_required:'Please complete the bot verification challenge before signing in.',
+    turnstile_failed:'Bot verification failed. Please retry the challenge.',
+    turnstile_unavailable:'Bot verification is temporarily unavailable. Please try again shortly.',
+    sessionsTitle:'Active Sessions & Devices',
+    sessionsDesc:'Review active devices signed in to your account and revoke unfamiliar sessions.',
+    sessionsRefresh:'Refresh', sessionsRevokeOthers:'Sign out other devices',
+    sessionsCurrent:'This device', sessionsRevoke:'Revoke',
+    sessionsCreated:'Signed in', sessionsLastSeen:'Last active',
+    sessionsIp:'IP', sessionsEmpty:'No active sessions found.',
+    sessionsRevokedMsg:'The selected session has been revoked.',
+    sessionsRevokedOthersMsg:'Signed out all other devices.',
+    sessionsConfirmRevoke:'Are you sure you want to revoke this login session?',
+    sessionsConfirmRevokeOthers:'Sign out every other active device except this session?',
+    session_not_found:'This session has already expired or been revoked.'
+  });
   const t = key => copy[window.workspaceI18n.language === 'en' ? 'en' : 'vi'][key] || copy.vi[key] || copy.vi.fallback;
   function notice(key = '', error = false) { noticeKey = key; noticeError = error; $('auth-notice').textContent = key ? t(key) : ''; $('auth-notice').classList.toggle('is-error', error); }
   function clearSecrets() {
@@ -119,7 +202,7 @@
     });
   }
   function emit() { document.dispatchEvent(new CustomEvent('workspace:account-change', {detail: account})); }
-  function expire(reason = '') { restoringSession = false; epoch++; closeAccountDetail(false); account = null; csrfToken = ''; adminRows = []; adminTotal = 0; mode = 'student'; clearSecrets(); $('admin-users').replaceChildren(); notice(reason, Boolean(reason)); render(); emit(); }
+  function expire(reason = '') { restoringSession = false; epoch++; closeAccountDetail(false); account = null; csrfToken = ''; totpChallenge = ''; admin2faState = null; activeSessions = []; adminRows = []; adminTotal = 0; mode = 'student'; clearSecrets(); $('admin-users').replaceChildren(); notice(reason, Boolean(reason)); render(); emit(); }
   function lock(value) { busy = value; document.querySelectorAll('#system-auth button, #system-logout').forEach(node => { node.disabled = value; }); }
   async function request(path, method = 'GET', body) {
     const current = epoch;
@@ -128,7 +211,7 @@
     if (path.startsWith('/admin/') && (current !== epoch || account?.role !== 'admin')) {
       throw new DOMException('Admin session changed', 'AbortError');
     }
-    if (!response.ok) { if (current === epoch && response.status === 401 && !['/auth/login','/auth/vnu','/me/password'].includes(path)) expire('session_expired'); throw new Error(result.detail || 'fallback'); }
+    if (!response.ok) { if (current === epoch && response.status === 401 && !['/auth/login','/auth/login/2fa','/auth/vnu','/me/password','/me/2fa/setup','/me/2fa/confirm','/me/2fa/backup-codes/regenerate','/me/2fa/disable'].includes(path)) expire('session_expired'); throw new Error(result.detail || 'fallback'); }
     return result;
   }
   async function refresh() {
@@ -165,6 +248,8 @@
     });
     if (tabName === 'users') {
       loadAdmin();
+      loadAdmin2FA();
+      loadSessions('admin');
     } else if (tabName === 'overview') {
       if (window.adminOverview?.load) window.adminOverview.load();
     } else if (tabName === 'curriculum') {
@@ -203,18 +288,68 @@
     }
     $('system-home').hidden = account?.role !== 'student' || account.must_change_password || mode === 'workspace';
     $('system-admin').hidden = mode !== 'admin' || !account || account.role !== 'admin';
-    for (const key of ['student','login','password']) $(`auth-${key}-form`).hidden = mode !== key;
+    for (const key of ['student','login','totp','password']) {
+      const formEl = $(`auth-${key}-form`);
+      if (formEl) formEl.hidden = mode !== key;
+    }
     $('auth-login-tab').hidden = Boolean(account); $('auth-student-tab').hidden = Boolean(account);
-    $('auth-login-tab').setAttribute('aria-pressed', String(mode === 'login')); $('auth-student-tab').setAttribute('aria-pressed', String(mode === 'student'));
+    $('auth-login-tab').setAttribute('aria-pressed', String(mode === 'login' || mode === 'totp')); $('auth-student-tab').setAttribute('aria-pressed', String(mode === 'student'));
     notice(noticeKey, noticeError);
     if (mode === 'admin') {
       const dashboardAnchor = location.hash.startsWith('#admin-dashboard-');
       const routeTab = location.hash.startsWith('#admin/') ? location.hash.slice(7) : '';
       switchAdminTab(dashboardAnchor ? 'overview' : adminTabs.includes(routeTab) ? routeTab : 'overview', false, dashboardAnchor ? 'preserve' : 'replace');
-      if (adminCurrentTab === 'users') renderAdmin();
+      if (adminCurrentTab === 'users') { renderAdmin(); renderAdmin2FA(); renderSessions('admin'); }
+    } else if (mode === 'workspace' && account?.role === 'student') {
+      renderSessions('student');
+    } else if (!account) {
+      renderTurnstileWidgets();
     }
   }
-  function switchMode(value) { mode = value; clearSecrets(); notice(); render(); }
+  function renderTurnstileWidgets() {
+    const slots = {student: $('auth-vnu-turnstile'), login: $('auth-login-turnstile')};
+    for (const [key, slot] of Object.entries(slots)) {
+      if (!slot) continue;
+      slot.hidden = !turnstileState.enabled || mode !== key;
+      if (!turnstileState.enabled || mode !== key || !window.turnstile || turnstileState.widgets[key] !== undefined) continue;
+      turnstileState.widgets[key] = window.turnstile.render(slot, {
+        sitekey: turnstileState.siteKey,
+        callback: token => { turnstileState.tokens[key] = token; },
+        'expired-callback': () => { turnstileState.tokens[key] = ''; },
+        'error-callback': () => { turnstileState.tokens[key] = ''; }
+      });
+    }
+  }
+  function resetTurnstile(key) {
+    turnstileState.tokens[key] = '';
+    if (window.turnstile && turnstileState.widgets[key] !== undefined) {
+      try { window.turnstile.reset(turnstileState.widgets[key]); } catch { /* ignore */ }
+    }
+  }
+  async function loadAuthConfig() {
+    try {
+      const response = await fetch('/auth/config', {method: 'GET', credentials: 'same-origin', cache: 'no-store'});
+      if (!response.ok) return;
+      const cfg = await response.json();
+      if (!cfg?.turnstile_enabled || !cfg.turnstile_site_key) return;
+      turnstileState.enabled = true;
+      turnstileState.siteKey = cfg.turnstile_site_key;
+      if (window.turnstile) {
+        renderTurnstileWidgets();
+      } else if (!turnstileState.scriptLoading) {
+        turnstileState.scriptLoading = true;
+        const script = document.createElement('script');
+        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        script.async = true;
+        script.defer = true;
+        script.onload = () => renderTurnstileWidgets();
+        document.head.appendChild(script);
+      }
+    } catch {
+      // Optional endpoint; ignore when unavailable in offline UI tests.
+    }
+  }
+  function switchMode(value) { if (value !== 'totp') totpChallenge = ''; mode = value; clearSecrets(); notice(); render(); }
   async function submit(form, action) {
     if (busy) return;
     const current = epoch; lock(true); notice('loading');
@@ -231,12 +366,61 @@
     button.title = t(input.type === 'text' ? 'hidePassword' : 'showPassword');
   }; });
   $('auth-login-form').onsubmit = event => { event.preventDefault(); submit(event.target, async current => {
-    const body = {username:$('auth-login-email').value,password:$('auth-login-password').value}; clearSecrets();
-    try { await request('/auth/login','POST',body); if (current === epoch) { notice(); mode='admin'; await refresh(); if (account?.role==='admin' && !account.must_change_password) { switchAdminTab('overview'); } } } finally { body.password=''; }
+    const body = {username:$('auth-login-email').value,password:$('auth-login-password').value};
+    if (turnstileState.enabled) {
+      if (!turnstileState.tokens.login) throw new Error('turnstile_required');
+      body.turnstile_token = turnstileState.tokens.login;
+    }
+    clearSecrets();
+    try {
+      const result = await request('/auth/login','POST',body);
+      if (current !== epoch) return;
+      if (result?.requires_2fa && result.challenge_token) {
+        totpChallenge = result.challenge_token;
+        mode = 'totp';
+        notice();
+        render();
+        $('auth-totp-code')?.focus();
+        return;
+      }
+      totpChallenge = '';
+      notice();
+      mode = 'admin';
+      await refresh();
+      if (account?.role==='admin' && !account.must_change_password) { switchAdminTab('overview'); }
+    } finally { body.password=''; resetTurnstile('login'); }
   }); };
+  if ($('auth-totp-form')) {
+    $('auth-totp-form').onsubmit = event => { event.preventDefault(); submit(event.target, async current => {
+      if (!totpChallenge) throw new Error('invalid_2fa_challenge');
+      const body = {challenge_token: totpChallenge, code: $('auth-totp-code').value.trim()};
+      $('auth-totp-code').value = '';
+      try {
+        await request('/auth/login/2fa', 'POST', body);
+        if (current === epoch) {
+          totpChallenge = '';
+          notice();
+          mode = 'admin';
+          await refresh();
+          if (account?.role === 'admin' && !account.must_change_password) { switchAdminTab('overview'); }
+        }
+      } catch (err) {
+        if (err.message === 'invalid_2fa_challenge') { totpChallenge = ''; mode = 'login'; render(); }
+        throw err;
+      } finally { body.code = ''; }
+    }); };
+  }
+  if ($('auth-totp-back')) {
+    $('auth-totp-back').onclick = () => switchMode('login');
+  }
   $('auth-student-form').onsubmit = event => { event.preventDefault(); submit(event.target, async current => {
-    const body = {username:$('auth-vnu-username').value,password:$('auth-vnu-password').value}; clearSecrets();
-    try { const result=await request('/auth/vnu','POST',body); if (current===epoch) { mode='workspace'; await refresh(); if (result.warning) window.workspaceNavigate?.('portal-dialog'); document.dispatchEvent(new CustomEvent('workspace:vnu-login',{detail:{warning:result.warning}})); } } finally { body.password=''; }
+    const body = {username:$('auth-vnu-username').value,password:$('auth-vnu-password').value};
+    if (turnstileState.enabled) {
+      if (!turnstileState.tokens.student) throw new Error('turnstile_required');
+      body.turnstile_token = turnstileState.tokens.student;
+    }
+    clearSecrets();
+    try { const result=await request('/auth/vnu','POST',body); if (current===epoch) { mode='workspace'; await refresh(); if (result.warning) window.workspaceNavigate?.('portal-dialog'); document.dispatchEvent(new CustomEvent('workspace:vnu-login',{detail:{warning:result.warning}})); } } finally { body.password=''; resetTurnstile('student'); }
   }); };
   $('auth-password-form').onsubmit = event => { event.preventDefault(); submit(event.target, async current => {
     if($('auth-new-password').value!==$('auth-new-confirm').value) throw new Error('mismatch'); const body={current_password:$('auth-current-password').value,new_password:$('auth-new-password').value}; clearSecrets();
@@ -364,6 +548,249 @@
   $('admin-prev').onclick=()=>{adminPage--;loadAdmin();};
   $('admin-next').onclick=()=>{adminPage++;loadAdmin();};
 
+  function setAdmin2faNotice(text = '', isError = false) {
+    const el = $('admin-2fa-notice');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('is-error', isError);
+  }
+  function showAdmin2faBackupCodes(codes) {
+    const box = $('admin-2fa-backup-box');
+    const list = $('admin-2fa-backup-list');
+    if (!box || !list) return;
+    list.replaceChildren();
+    for (const code of codes || []) {
+      const li = document.createElement('li');
+      const el = document.createElement('code');
+      el.textContent = code;
+      li.append(el);
+      list.append(li);
+    }
+    box.hidden = !(codes && codes.length);
+  }
+  function renderAdmin2FA() {
+    const card = $('admin-2fa-card');
+    if (!card || account?.role !== 'admin') return;
+    if (!admin2faState) { card.hidden = true; return; }
+    card.hidden = false;
+    const badge = $('admin-2fa-status-badge');
+    if (badge) {
+      badge.className = 'admin-status-badge ' + (admin2faState.enabled ? 'badge-success' : 'badge-warning');
+      badge.textContent = admin2faState.enabled
+        ? `${t('admin2faEnabledBadge')} · ${admin2faState.backup_codes_remaining} ${t('admin2faRemaining')}`
+        : t('admin2faDisabledBadge');
+    }
+    if ($('admin-2fa-setup-form')) $('admin-2fa-setup-form').hidden = admin2faState.enabled;
+    if ($('admin-2fa-manage-form')) $('admin-2fa-manage-form').hidden = !admin2faState.enabled;
+    if (admin2faState.enabled && $('admin-2fa-confirm-box')) $('admin-2fa-confirm-box').hidden = true;
+  }
+  async function loadAdmin2FA() {
+    if (!$('admin-2fa-card') || account?.role !== 'admin') return;
+    const current = epoch;
+    try {
+      const response = await fetch('/me/2fa/status', {method: 'GET', credentials: 'same-origin', cache: 'no-store'});
+      if (!response.ok || current !== epoch || account?.role !== 'admin') return;
+      admin2faState = await response.json();
+      renderAdmin2FA();
+    } catch {
+      // Endpoint may not be mocked in unrelated frontend tests.
+    }
+  }
+  if ($('admin-2fa-setup-form')) {
+    $('admin-2fa-setup-form').onsubmit = async event => {
+      event.preventDefault();
+      const input = $('admin-2fa-setup-password');
+      const pwd = input.value;
+      input.value = '';
+      setAdmin2faNotice(t('loading'));
+      try {
+        const data = await request('/me/2fa/setup', 'POST', {current_password: pwd});
+        if ($('admin-2fa-qr')) $('admin-2fa-qr').src = data.qr_svg_data_url || '';
+        if ($('admin-2fa-secret')) $('admin-2fa-secret').textContent = data.secret || '';
+        if ($('admin-2fa-confirm-box')) $('admin-2fa-confirm-box').hidden = false;
+        showAdmin2faBackupCodes([]);
+        setAdmin2faNotice('');
+        $('admin-2fa-confirm-code')?.focus();
+      } catch (err) {
+        setAdmin2faNotice(t(err.message), true);
+      }
+    };
+  }
+  if ($('admin-2fa-confirm-form')) {
+    $('admin-2fa-confirm-form').onsubmit = async event => {
+      event.preventDefault();
+      const input = $('admin-2fa-confirm-code');
+      const code = input.value.trim();
+      input.value = '';
+      setAdmin2faNotice(t('loading'));
+      try {
+        const data = await request('/me/2fa/confirm', 'POST', {code});
+        admin2faState = {enabled: true, pending_setup: false, backup_codes_remaining: data.backup_codes_remaining};
+        if ($('admin-2fa-confirm-box')) $('admin-2fa-confirm-box').hidden = true;
+        showAdmin2faBackupCodes(data.backup_codes || []);
+        setAdmin2faNotice(t('admin2faEnabledMsg'));
+        renderAdmin2FA();
+      } catch (err) {
+        setAdmin2faNotice(t(err.message), true);
+      }
+    };
+  }
+  if ($('admin-2fa-regen-btn')) {
+    $('admin-2fa-regen-btn').onclick = async () => {
+      const pwdEl = $('admin-2fa-manage-password'), codeEl = $('admin-2fa-manage-code');
+      if (!pwdEl.value || !codeEl.value.trim()) { $('admin-2fa-manage-form')?.reportValidity(); return; }
+      if (!confirm(t('admin2faRegenConfirm'))) return;
+      const payload = {current_password: pwdEl.value, code: codeEl.value.trim()};
+      pwdEl.value = ''; codeEl.value = '';
+      setAdmin2faNotice(t('loading'));
+      try {
+        const data = await request('/me/2fa/backup-codes/regenerate', 'POST', payload);
+        admin2faState = {...admin2faState, backup_codes_remaining: data.backup_codes_remaining};
+        showAdmin2faBackupCodes(data.backup_codes || []);
+        setAdmin2faNotice(t('admin2faRegenMsg'));
+        renderAdmin2FA();
+      } catch (err) {
+        setAdmin2faNotice(t(err.message), true);
+      }
+    };
+  }
+  if ($('admin-2fa-disable-btn')) {
+    $('admin-2fa-disable-btn').onclick = async () => {
+      const pwdEl = $('admin-2fa-manage-password'), codeEl = $('admin-2fa-manage-code');
+      if (!pwdEl.value || !codeEl.value.trim()) { $('admin-2fa-manage-form')?.reportValidity(); return; }
+      if (!confirm(t('admin2faDisableConfirm'))) return;
+      const payload = {current_password: pwdEl.value, code: codeEl.value.trim()};
+      pwdEl.value = ''; codeEl.value = '';
+      setAdmin2faNotice(t('loading'));
+      try {
+        await request('/me/2fa/disable', 'POST', payload);
+        admin2faState = {enabled: false, pending_setup: false, backup_codes_remaining: 0};
+        showAdmin2faBackupCodes([]);
+        setAdmin2faNotice(t('admin2faDisabledMsg'));
+        renderAdmin2FA();
+      } catch (err) {
+        setAdmin2faNotice(t(err.message), true);
+      }
+    };
+  }
+  if ($('admin-2fa-copy-secret')) {
+    $('admin-2fa-copy-secret').onclick = async () => {
+      const secret = $('admin-2fa-secret')?.textContent || '';
+      if (!secret || !navigator.clipboard) return;
+      await navigator.clipboard.writeText(secret);
+      setAdmin2faNotice(t('admin2faCopied'));
+    };
+  }
+  if ($('admin-2fa-copy-codes')) {
+    $('admin-2fa-copy-codes').onclick = async () => {
+      const codes = Array.from(document.querySelectorAll('#admin-2fa-backup-list code')).map(n => n.textContent).join('\n');
+      if (!codes || !navigator.clipboard) return;
+      await navigator.clipboard.writeText(codes);
+      setAdmin2faNotice(t('admin2faCopied'));
+    };
+  }
+
+  function setSessionsNotice(prefix, text = '', isError = false) {
+    const el = $(`${prefix}-sessions-notice`);
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('is-error', isError);
+  }
+  function renderSessions(prefix) {
+    const card = $(`${prefix}-sessions-card`);
+    const list = $(`${prefix}-sessions-list`);
+    const revokeOthersBtn = $(`${prefix}-sessions-revoke-others`);
+    if (!card || !list) return;
+    const expectedRole = prefix === 'admin' ? 'admin' : 'student';
+    if (!account || account.role !== expectedRole || !activeSessions.length) {
+      card.hidden = true;
+      return;
+    }
+    card.hidden = false;
+    const otherCount = activeSessions.filter(s => !s.is_current).length;
+    if (revokeOthersBtn) revokeOthersBtn.disabled = otherCount === 0;
+    list.replaceChildren();
+    for (const item of activeSessions) {
+      const li = document.createElement('li');
+      li.className = 'session-item' + (item.is_current ? ' is-current' : '');
+      const info = document.createElement('div');
+      info.className = 'session-info';
+      const titleRow = document.createElement('div');
+      titleRow.className = 'session-title-row';
+      const device = document.createElement('strong');
+      device.textContent = item.device_label || 'Unknown device';
+      titleRow.append(device);
+      if (item.is_current) {
+        const badge = document.createElement('span');
+        badge.className = 'admin-status-badge badge-success';
+        badge.textContent = t('sessionsCurrent');
+        titleRow.append(badge);
+      }
+      const meta = document.createElement('p');
+      meta.className = 'session-meta';
+      const parts = [
+        `${t('sessionsCreated')}: ${detailDate(item.created_at)}`,
+        `${t('sessionsLastSeen')}: ${detailDate(item.last_seen_at)}`
+      ];
+      if (item.client_ip) parts.push(`${t('sessionsIp')}: ${item.client_ip}`);
+      meta.textContent = parts.join(' · ');
+      info.append(titleRow, meta);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'portal-button' + (item.is_current ? '' : ' admin-action-disable');
+      btn.textContent = t('sessionsRevoke');
+      btn.onclick = async () => {
+        if (!confirm(t('sessionsConfirmRevoke'))) return;
+        setSessionsNotice(prefix, t('loading'));
+        try {
+          const res = await request('/me/sessions/' + encodeURIComponent(item.session_id), 'DELETE');
+          if (res?.is_current) { expire(); return; }
+          setSessionsNotice(prefix, t('sessionsRevokedMsg'));
+          await loadSessions(prefix);
+        } catch (err) {
+          setSessionsNotice(prefix, t(err.message), true);
+        }
+      };
+      li.append(info, btn);
+      list.append(li);
+    }
+  }
+  async function loadSessions(prefix) {
+    if (!account || !$(`${prefix}-sessions-card`)) return;
+    const current = epoch;
+    try {
+      const response = await fetch('/me/sessions', {method: 'GET', credentials: 'same-origin', cache: 'no-store'});
+      if (!response.ok || current !== epoch || !account) return;
+      const data = await response.json();
+      activeSessions = Array.isArray(data.sessions) ? data.sessions : [];
+      renderSessions(prefix);
+    } catch {
+      // Optional endpoint; ignore when unavailable in legacy UI mocks.
+    }
+  }
+  for (const prefix of ['admin', 'student']) {
+    const refreshBtn = $(`${prefix}-sessions-refresh`);
+    if (refreshBtn) refreshBtn.onclick = () => { setSessionsNotice(prefix, ''); loadSessions(prefix); };
+    const revokeOthersBtn = $(`${prefix}-sessions-revoke-others`);
+    if (revokeOthersBtn) {
+      revokeOthersBtn.onclick = async () => {
+        if (!confirm(t('sessionsConfirmRevokeOthers'))) return;
+        setSessionsNotice(prefix, t('loading'));
+        try {
+          await request('/me/sessions/revoke-others', 'POST');
+          setSessionsNotice(prefix, t('sessionsRevokedOthersMsg'));
+          await loadSessions(prefix);
+        } catch (err) {
+          setSessionsNotice(prefix, t(err.message), true);
+        }
+      };
+    }
+  }
+  document.addEventListener('workspace:account-change', event => {
+    if (event.detail?.role === 'student') loadSessions('student');
+  });
+
   adminTabs.forEach(name => {
     const btn = $(`admin-tab-${name}`);
     if (btn) btn.onclick = () => switchAdminTab(name);
@@ -401,5 +828,5 @@
   document.addEventListener('workspace:language-change',render);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden && account && !busy) refresh().catch(error=>notice(error.message,true));});
   window.systemAuth={get account(){return account;},get csrf(){return csrfToken;},request,refresh,expire,switchAdminTab};
-  render(); window.systemAuth.ready=refresh().catch(error=>{restoringSession=false;notice(error.message,true);render();});
+  render(); loadAuthConfig(); window.systemAuth.ready=refresh().catch(error=>{restoringSession=false;notice(error.message,true);render();});
 })();
