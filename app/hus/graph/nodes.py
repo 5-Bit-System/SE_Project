@@ -229,6 +229,7 @@ def fallback_route_decision(
     *,
     detected_code: str | None = None,
     group_key: str | None = None,
+    scoped_content: bool = False,
 ) -> RouteDecision:
     """Deterministic fallback router used when LLM is disabled, unconfigured, or rate-limited (429)."""
     norm = " ".join(tokens(question))
@@ -293,6 +294,8 @@ def fallback_route_decision(
     if not code and any(p in norm for p in ("chuong trinh", "nganh", "dao tao", "huong toi")):
         return RouteDecision(route="f1", field=None, standalone_query=question)
     if code:
+        if scoped_content:
+            return RouteDecision(route="f3", field="content", course_code=code, standalone_query=question)
         return RouteDecision(route="f2", field="course_info", course_code=code, standalone_query=question)
     return RouteDecision(
         route="clarify",
@@ -483,9 +486,16 @@ class HUSGraphNodes:
             field = req.field
             mentioned_other = None
         else:
-            if self.structured_model is None:
+            scoped_content = (
+                req.dataset == "auto" and req.field is None and detected_code and version
+                and len(state.get("detected_courses") or []) <= 1
+                and " ".join(tokens(req.question)).endswith(" hoc nhu the nao")
+                and self.data.get_f2_course(detected_code, major=req.major, version=version) is not None
+            )
+            if self.structured_model is None or scoped_content:
                 decision = fallback_route_decision(
-                    req.question, detected_code=detected_code, group_key=group_key
+                    req.question, detected_code=detected_code, group_key=group_key,
+                    scoped_content=bool(scoped_content),
                 )
             else:
                 detected_desc = (

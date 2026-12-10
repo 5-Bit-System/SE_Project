@@ -167,6 +167,50 @@ def test_empty_retrieval_routes_directly_to_no_information(
     assert res.hus_answer.citations == []
 
 
+@pytest.mark.parametrize(
+    ("question", "consent", "dataset", "diagnostic"),
+    [
+        ("giải tích 3 học như thế nào", True, "f3", None),
+        ("giải tích 3 học như thế nào", False, None, "permission_required"),
+        ("Giải tích 3 có bao nhiêu tín chỉ?", True, "f2", None),
+        ("Lịch học Giải tích 3 như thế nào?", True, None, "unsupported_operation"),
+        ("Tỷ lệ điểm Giải tích 3 như thế nào?", True, None, "evidence_unavailable"),
+    ],
+)
+def test_scoped_course_content_routing(rag_data, resolver, question, consent, dataset, diagnostic):
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=None), checkpointer=MemorySaver())
+    answer = invoke_chat(
+        graph,
+        HUSQuestion(question=question, major="computer_science", version="QD3568-2023",
+                    allow_generated_reference=consent),
+        account_id="beta",
+    ).hus_answer
+    assert answer and answer.dataset == dataset
+    if diagnostic:
+        assert answer.diagnostic and answer.diagnostic.code == diagnostic
+    else:
+        assert answer.status == "answered" and answer.facts["course_code"] == "MAT2503"
+        assert answer.citations
+
+
+@pytest.mark.parametrize("route", [
+    RouteDecision(route="f2", field="course_info", course_code="MAT2503", standalone_query="Giải tích 3"),
+    RuntimeError("provider unavailable"),
+])
+def test_scoped_content_does_not_depend_on_router(rag_data, resolver, route):
+    llm = _ScriptedLLM(routes=[route], replies=[RuntimeError("provider unavailable")])
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=llm), checkpointer=MemorySaver())
+    answer = invoke_chat(
+        graph,
+        HUSQuestion(question="giải tích 3 học như thế nào", major="computer_science", version="QD3568-2023",
+                    allow_generated_reference=True),
+        account_id="beta",
+    ).hus_answer
+    assert answer and answer.dataset == "f3" and answer.status == "answered"
+    assert answer.facts["course_code"] == "MAT2503" and answer.citations
+    assert llm.calls == ["generate"]
+
+
 def test_python_guardrails_override_llm_router_f3_and_invalid_course(
     rag_data: HUSRAGData, resolver: CitationResolver
 ):
