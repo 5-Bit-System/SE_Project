@@ -47,11 +47,18 @@ LOGGER = logging.getLogger(__name__)
 _F1_FIELDS = frozenset({"introduction", "careers", "further_study", "objectives"})
 _F3_FIELDS = frozenset({"content", "objectives", "suggested_assessment"})
 _FAST_PATH_F2_FIELDS = frozenset({"credits", "prerequisites", "hours", "name", "program_credits", "group_rules"})
+_COURSE_FOLLOWUP_TERMS = (
+    " mon do ", " hoc phan do ", " mon nay ", " hoc phan nay ", " mon ay ", " hoc phan ay ",
+)
+_PREREQUISITE_TERMS = (
+    " tien quyet ", " hoc truoc ", " hoc gi truoc ", " hoc mon gi truoc ",
+    " hoc mon nao truoc ", " hoc nhung mon nao truoc ", " hoc hoc phan gi truoc ",
+    " hoc hoc phan nao truoc ",
+)
 _FAST_PATH_BLOCK_TERMS = (
     " noi dung ", " hoc gi ", " muc tieu ", " de cuong ", " thi cuoi ky ",
     " phan tram ", " goi y danh gia ", " nen hoc ", " thoi khoa bieu ",
     " de tinh ", " goi y mon ", " hoc phi ", " diem chuan ",
-    " mon do ", " hoc phan do ", " mon nay ", " hoc phan nay ", " mon ay ",
     " nghe nghiep ", " viec lam ", " ra truong ", " gioi thieu ", " tong quan ",
     " so sanh ", " giai thich ", " tai sao ", " vi sao ",
 )
@@ -64,6 +71,7 @@ def _detect_unambiguous_f2_fast_path(
     detected_code: str | None,
     group_key: str | None,
     ambiguous_course: bool,
+    has_followup_reference: bool,
 ) -> str | None:
     """Return F2 field for 0-LLM deterministic fast-path when query intent is unambiguous."""
     if req.dataset not in {"auto", "f2"}:
@@ -71,12 +79,19 @@ def _detect_unambiguous_f2_fast_path(
     if req.field is not None:
         return req.field if (req.dataset == "f2" and req.field in _FAST_PATH_F2_FIELDS) else None
     padded = f" {norm} "
-    if any(term in padded for term in _FAST_PATH_BLOCK_TERMS):
+    # Remove prerequisite phrases from the blocker check so "hoc gi truoc"
+    # does not look like a syllabus-content question.
+    blocker_text = padded
+    for term in _PREREQUISITE_TERMS:
+        blocker_text = blocker_text.replace(term, " ")
+    if (has_followup_reference and not detected_code) or any(
+        term in blocker_text for term in _FAST_PATH_BLOCK_TERMS
+    ):
         return None
     if detected_code is not None:
         if any(t in padded for t in (" tin chi ", " may tin ", " bao nhieu tin ")):
             return "credits"
-        if any(t in padded for t in (" tien quyet ", " hoc truoc ")):
+        if any(t in padded for t in _PREREQUISITE_TERMS):
             return "prerequisites"
         if any(t in padded for t in (" so tiet ", " so gio ", " bao nhieu gio ", " bao nhieu tiet ")):
             return "hours"
@@ -207,6 +222,7 @@ def _turn_messages(
     *,
     citations: list[dict[str, Any]] | None = None,
     generation_mode: str | None = None,
+    course_context: dict[str, str] | None = None,
 ) -> list[AnyMessage]:
     ts = _now_iso()
     return [
@@ -217,6 +233,7 @@ def _turn_messages(
                 "citations": citations or [],
                 "generation_mode": generation_mode,
                 "timestamp": ts,
+                **({"course_context": course_context} if course_context else {}),
             },
         ),
     ]
@@ -255,7 +272,7 @@ def fallback_route_decision(
         )
     ):
         return RouteDecision(route="out_of_scope", standalone_query=question)
-    if not code and any(p in norm for p in ("mon do", "hoc phan do", "mon nay")):
+    if not code and any(term in f" {norm} " for term in _COURSE_FOLLOWUP_TERMS):
         return RouteDecision(
             route="clarify",
             standalone_query=question,
@@ -265,12 +282,12 @@ def fallback_route_decision(
         return RouteDecision(route="f3", field="suggested_assessment", course_code=code, standalone_query=question)
     if any(p in norm for p in ("phan tram", "ty le diem", "ty le cham", "quy dinh danh gia", "giua ky", "cuoi ky")):
         return RouteDecision(route="f3", field="official_assessment", course_code=code, standalone_query=question)
+    if any(term in f" {norm} " for term in _PREREQUISITE_TERMS):
+        return RouteDecision(route="f2", field="prerequisites", course_code=code, standalone_query=question)
     if any(p in norm for p in ("noi dung", "hoc gi")):
         return RouteDecision(route="f3", field="content", course_code=code, standalone_query=question)
     if "muc tieu" in norm and code:
         return RouteDecision(route="f3", field="objectives", course_code=code, standalone_query=question)
-    if "tien quyet" in norm or "hoc truoc" in norm:
-        return RouteDecision(route="f2", field="prerequisites", course_code=code, standalone_query=question)
     if ("tin chi" in norm or "may tin" in norm or "bao nhieu tin" in norm) and code:
         return RouteDecision(route="f2", field="credits", course_code=code, standalone_query=question)
     if ("so tiet" in norm or "so gio" in norm) and code:
@@ -417,14 +434,47 @@ class HUSGraphNodes:
                 "reply": "Cần một mã học phần thống nhất cho mỗi câu hỏi.",
             }
 
-        if req.field is None and (codes or req.course_code):
+        scoped_courses = self.data.f2_courses(major=req.major, version=version) if version else ()
+        resolved = resolve_course_details(
+            req.question,
+            scoped_courses,
+            major_aliases=DEFAULT_MAJOR_ALIASES,
+            field_terms=COURSE_FIELD_TERMS,
+        )
+        detected_code = req.course_code or next(iter(codes), None)
+        if detected_code is None and len(resolved) == 1:
+            detected_code = resolved[0]["course_code"]
+        group_key = req.group_key or next(iter(extract_group_keys(req.question)), None)
+        has_followup_reference = any(term in f" {norm} " for term in _COURSE_FOLLOWUP_TERMS)
+        if has_followup_reference and not detected_code and not resolved and not group_key:
+            previous = next(
+                (message for message in reversed(state.get("messages") or []) if isinstance(message, AIMessage)),
+                None,
+            )
+            context = previous.additional_kwargs.get("course_context") if previous else None
+            if (
+                isinstance(context, dict)
+                and context.get("major") == req.major
+                and context.get("version") == version
+            ):
+                detected_code = context.get("code")
+            if not detected_code:
+                return {
+                    **base,
+                    "route": "clarify",
+                    "status": "needs_clarification",
+                    "diagnostic": {"code": "clarification_required"},
+                    "reply": "Hãy nêu rõ mã hoặc tên học phần cần hỏi.",
+                }
+
+        if req.field is None and detected_code:
             padded = f" {norm} "
             asked_fields = sum(
                 1
                 for terms in (
                     (" ten gi ", " ten la gi ", " ten hoc phan ", " ten mon "),
                     (" tin chi ", " may tin ", " bao nhieu tin "),
-                    (" tien quyet ", " hoc truoc "),
+                    _PREREQUISITE_TERMS,
                     (" so tiet ", " so gio "),
                 )
                 if any(t in padded for t in terms)
@@ -438,23 +488,13 @@ class HUSGraphNodes:
                     "reply": "Hãy hỏi từng thuộc tính học phần một lượt (ví dụ: chỉ hỏi số tín chỉ hoặc chỉ hỏi điều kiện tiên quyết).",
                 }
 
-        scoped_courses = self.data.f2_courses(major=req.major, version=version) if version else ()
-        resolved = resolve_course_details(
-            req.question,
-            scoped_courses,
-            major_aliases=DEFAULT_MAJOR_ALIASES,
-            field_terms=COURSE_FIELD_TERMS,
-        )
-        detected_code = req.course_code or next(iter(codes), None)
-        if detected_code is None and len(resolved) == 1:
-            detected_code = resolved[0]["course_code"]
-        group_key = req.group_key or next(iter(extract_group_keys(req.question)), None)
         fast_field = _detect_unambiguous_f2_fast_path(
             req,
             norm,
             detected_code=detected_code,
             group_key=group_key,
             ambiguous_course=len(resolved) > 1,
+            has_followup_reference=has_followup_reference,
         )
         if fast_field is not None:
             return {
@@ -1062,9 +1102,23 @@ class HUSGraphNodes:
 
         reply = state.get("reply") or ""
         gen_mode = (state.get("generation_mode") or "extractive") if state.get("status") == "answered" else None
+        course_context = None
+        course = (state.get("structured_facts") or {}).get("course") or {}
+        course_code = course.get("course_code")
+        version = state.get("version")
+        if (
+            state.get("status") == "answered"
+            and state.get("route") == "f2"
+            and state.get("field") not in PROGRAM_FIELDS
+            and course_code
+            and version
+        ):
+            course_context = {"code": course_code, "major": req.major, "version": version}
         return {
             **_clear_ephemeral(),
             "citations": raw_cits,
             "warnings": warnings,
-            "messages": _turn_messages(req.question, reply, citations=raw_cits, generation_mode=gen_mode),
+            "messages": _turn_messages(
+                req.question, reply, citations=raw_cits, generation_mode=gen_mode, course_context=course_context
+            ),
         }
