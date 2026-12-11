@@ -105,6 +105,30 @@ def test_f2_fast_path_uses_zero_llm_calls_and_persists_history(rag_data: HUSRAGD
     assert "MAT3507" in history[0].reply
 
 
+@pytest.mark.parametrize("with_llm", [False, True])
+def test_prerequisite_wording_and_course_followup(rag_data, resolver, with_llm):
+    llm = _ScriptedLLM() if with_llm else None
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, resolver, chat_model=llm), checkpointer=MemorySaver())
+
+    def ask(question, account_id="student"):
+        return invoke_chat(
+            graph,
+            HUSQuestion(question=question, major="computer_science", version="QD3568-2023"),
+            account_id=account_id,
+        )
+
+    prerequisites = ask("MAT3507 cần học môn gì trước?")
+    assert prerequisites.hus_answer.facts["field"] == "prerequisites"
+    assert "MAT2505" in prerequisites.reply
+    followup = ask("Môn đó có bao nhiêu tín chỉ?")
+    assert followup.hus_answer.facts["course_code"] == "MAT3507"
+    assert followup.hus_answer.facts["value"] == 4
+    isolated = ask("Môn đó có bao nhiêu tín chỉ?", account_id="other")
+    assert isolated.hus_answer.status == "needs_clarification"
+    if llm is not None:
+        assert llm.calls == []
+
+
 def test_f2_course_lookup_grounded_generation_and_fallback(rag_data: HUSRAGData, resolver: CitationResolver):
     llm = _ScriptedLLM(
         routes=[
