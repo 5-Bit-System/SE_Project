@@ -1,0 +1,110 @@
+name: Security scan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly Monday 02:00 UTC dependency & SAST sweep
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bandit_sast:
+    name: Bandit SAST
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Bandit
+        run: python -m pip install --no-cache-dir "bandit[toml]>=1.8,<2"
+      - name: Generate full Bandit report (informational)
+        continue-on-error: true
+        run: |
+          mkdir -p reports
+          python -m bandit -r app --skip B324 -f json -o reports/bandit-report.json
+      - name: Enforce zero High-severity / High-confidence Bandit findings
+        # B324 is excluded only for non-cryptographic Git blob SHA-1 and URL hash keys in app/hus/.
+        run: python -m bandit -r app --severity-level high --confidence-level high --skip B324
+      - name: Upload Bandit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bandit-sast-report
+          path: reports/bandit-report.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  dependency_audit:
+    name: Dependency CVE audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install pip-audit
+        run: python -m pip install --no-cache-dir "pip-audit>=2.7,<3"
+      - name: Audit Python dependencies (requirements-lock.txt)
+        id: pip_audit
+        continue-on-error: true
+        run: |
+          mkdir -p reports
+          python -m pip_audit -r requirements-lock.txt --format json --output reports/pip-audit.json
+      - name: Audit Frontend dependencies (npm audit)
+        id: npm_audit
+        continue-on-error: true
+        run: |
+          mkdir -p reports
+          npm --prefix frontend audit --omit=dev --json > reports/npm-audit.json
+      - name: Publish dependency audit summary
+        if: always()
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, pathlib
+
+          print("## Dependency CVE Audit Summary\n")
+          pip_path = pathlib.Path("reports/pip-audit.json")
+          if pip_path.is_file() and pip_path.stat().st_size > 0:
+              data = json.loads(pip_path.read_text(encoding="utf-8"))
+              deps = data.get("dependencies", []) if isinstance(data, dict) else []
+              vuln_pkgs = [d for d in deps if d.get("vulns")]
+              vuln_total = sum(len(d["vulns"]) for d in vuln_pkgs)
+              print(f"- **Python (`requirements-lock.txt`)**: {vuln_total} advisories across {len(vuln_pkgs)} packages (checked {len(deps)} pinned packages).")
+          else:
+              print("- **Python (`requirements-lock.txt`)**: report unavailable.")
+
+          npm_path = pathlib.Path("reports/npm-audit.json")
+          if npm_path.is_file() and npm_path.stat().st_size > 0:
+              data = json.loads(npm_path.read_text(encoding="utf-8"))
+              meta = (data.get("metadata") or {}).get("vulnerabilities") or {}
+              print(
+                  f"- **Frontend (`frontend/package-lock.json`)**: "
+                  f"critical={meta.get('critical', 0)}, high={meta.get('high', 0)}, "
+                  f"moderate={meta.get('moderate', 0)}, low={meta.get('low', 0)}."
+              )
+          else:
+              print("- **Frontend (`frontend/package-lock.json`)**: report unavailable.")
+          PY
+      - name: Upload dependency audit reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-cve-reports
+          path: |
+            reports/pip-audit.json
+            reports/npm-audit.json
+          if-no-files-found: warn
+          retention-days: 14

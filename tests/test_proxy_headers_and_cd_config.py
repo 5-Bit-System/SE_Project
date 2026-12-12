@@ -194,6 +194,64 @@ def test_caddyfile_contract() -> None:
     assert re.search(r"reverse_proxy\s+app:8000\b", text)
     assert "PUBLIC_DOMAIN" in text
 
+    # Security headers contract (HSTS, clickjacking, MIME sniffing, referrer)
+    assert 'Strict-Transport-Security "max-age=31536000; includeSubDomains"' in text
+    assert "X-Content-Type-Options nosniff" in text
+    assert "Referrer-Policy strict-origin-when-cross-origin" in text
+    assert "X-Frame-Options DENY" in text
+
+    # Internal import-map hash header must be stripped after CSP interpolation in route{}
+    strip_pos = text.find("header -X-CSP-Import-Map")
+    app_csp_match = re.search(r'header\s+@app_pages\s+>Content-Security-Policy\s+"([^"]+)"', text)
+    pdf_csp_match = re.search(r'header\s+@pdf_docs\s+>Content-Security-Policy\s+"([^"]+)"', text)
+    docs_csp_match = re.search(r'header\s+@api_docs\s+>Content-Security-Policy\s+"([^"]+)"', text)
+    assert strip_pos != -1, "Caddyfile must strip internal X-CSP-Import-Map response header"
+    assert app_csp_match is not None, "Caddyfile must define @app_pages Content-Security-Policy"
+    assert pdf_csp_match is not None, "Caddyfile must define @pdf_docs Content-Security-Policy"
+    assert docs_csp_match is not None, "Caddyfile must define @api_docs Content-Security-Policy"
+    assert strip_pos < app_csp_match.start(), (
+        "header -X-CSP-Import-Map must wrap @app_pages CSP so Caddy defers deletion after interpolation"
+    )
+
+    # Inline PDF routes must be matched by @pdf_docs and excluded from @app_pages
+    assert re.search(r"@pdf_docs\s+path\b[^\n]*/hus/sources/\*", text)
+    assert re.search(r"@pdf_docs\s+path\b[^\n]*/academic-policy/vnu-3626-2022", text)
+    assert re.search(r"@app_pages\s+not\s+path\b[^\n]*/hus/sources/\*", text)
+    assert re.search(r"@app_pages\s+not\s+path\b[^\n]*/academic-policy/vnu-3626-2022", text)
+
+    app_csp = app_csp_match.group(1)
+    for directive in (
+        "default-src 'self'",
+        "script-src 'self' https://challenges.cloudflare.com {http.response.header.X-CSP-Import-Map}",
+        "style-src 'self'",
+        "style-src-attr 'unsafe-inline'",
+        "font-src 'self'",
+        "img-src 'self' data: blob:",
+        "connect-src 'self' https://challenges.cloudflare.com",
+        "worker-src 'none'",
+        "object-src 'none'",
+        "frame-src https://challenges.cloudflare.com",
+        "frame-ancestors 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+    ):
+        assert directive in app_csp, f"Missing {directive!r} in @app_pages CSP"
+
+    pdf_csp = pdf_csp_match.group(1)
+    for directive in (
+        "default-src 'none'",
+        "style-src 'unsafe-inline'",
+        "object-src 'self'",
+        "frame-ancestors 'none'",
+        "base-uri 'none'",
+        "form-action 'none'",
+    ):
+        assert directive in pdf_csp, f"Missing {directive!r} in @pdf_docs CSP"
+
+    docs_csp = docs_csp_match.group(1)
+    for directive in ("object-src 'none'", "frame-ancestors 'none'", "base-uri 'none'"):
+        assert directive in docs_csp, f"Missing {directive!r} in @api_docs CSP"
+
 
 def test_cd_azure_workflow_contract() -> None:
     workflow_path = ROOT / ".github" / "workflows" / "cd-azure.yml"
@@ -324,3 +382,403 @@ def test_react_frontend_enabled_serves_dist_and_blocks_traversal(
     assert client.get("/assets/%2e%2e/secret.txt").status_code == 404
     assert client.get("/assets/sub/%2e%2e/%2e%2e/%2e%2e/secret.txt").status_code == 404
     assert client.get("/fonts/%2e%2e/%2e%2e/secret.txt").status_code == 404
+
+
+def test_admin_password_strength_policy_vd3() -> None:
+    """VĐ3: Admin password policy enforces >=12 chars, complexity/passphrase, denylist, and identifier check."""
+    from app.auth.security import AuthFailure, password_hash, validate_password_strength
+
+    weak_samples = [
+        "",
+        "Ab9!xy",  # < 12 chars (old boundary)
+        "Ab9!xy12345",  # 11 chars
+        "   Ab9!xy12   ",  # trimmed < 12 chars
+        "Password1234",  # common denylist
+        "Admin@123456",  # common denylist
+        "123456789012",  # sequential digits
+        "abcdefghijkl",  # sequential lowercase
+        "qwertyuiopas",  # keyboard run
+        "Aa1!Aa1!Aa1!",  # repeated pattern / low unique chars
+        "onlylowercaseletters",  # single class
+        "A" * 129,  # > 128 chars
+    ]
+    for sample in weak_samples:
+        with pytest.raises(AuthFailure) as exc:
+            validate_password_strength(sample)
+        assert exc.value.code == "weak_password", f"Expected weak_password for {sample!r}"
+
+    # Must reject passwords containing username or email / email local-part
+    with pytest.raises(AuthFailure) as exc:
+        validate_password_strength("Super-Admin2099!", identifiers=("admin@sohoctap.test",))
+    assert exc.value.code == "weak_password"
+
+    with pytest.raises(AuthFailure) as exc:
+        validate_password_strength("My_sysadmin_99!", identifiers=("sysadmin",))
+    assert exc.value.code == "weak_password"
+
+    # Strong 12-char password (>= 3 character classes) and strong >= 16-char passphrase are accepted
+    validate_password_strength("Ab9!xyZ7#qLm", identifiers=("admin@sohoctap.test", "sysadmin"))
+    validate_password_strength("Another strong synthetic password phrase!", identifiers=("admin@sohoctap.test",))
+    encoded = password_hash("Ab9!xyZ7#qLm", identifiers=("admin@sohoctap.test",))
+    assert encoded.startswith("$argon2id$")
+
+
+def test_resolve_client_ip_and_throttle_trusted_proxy_vd2(
+    production_auth_env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """VĐ2: Trust CF-Connecting-IP / X-Forwarded-For only from trusted proxies; ignore direct spoofing."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.api import auth as auth_api
+
+    def _fake_request(peer_host: str, headers: dict[str, str] | None = None):
+        lowered = {k.lower(): v for k, v in (headers or {}).items()}
+        return SimpleNamespace(
+            client=SimpleNamespace(host=peer_host),
+            headers=lowered,
+            state=SimpleNamespace(),
+        )
+
+    # 1. Trusted proxy (Caddy Docker private IP) + CF-Connecting-IP -> uses CF-Connecting-IP
+    req_cf = _fake_request(
+        "172.18.0.3",
+        {"CF-Connecting-IP": "198.51.100.42", "X-Forwarded-For": "203.0.113.9, 172.18.0.3"},
+    )
+    assert auth_api.resolve_client_ip(req_cf) == "198.51.100.42"
+
+    # 2. Trusted proxy + X-Forwarded-For only -> rightmost untrusted hop
+    req_xff = _fake_request(
+        "10.0.0.5",
+        {"X-Forwarded-For": "203.0.113.1, 198.51.100.77, 172.18.0.3"},
+    )
+    assert auth_api.resolve_client_ip(req_xff) == "198.51.100.77"
+
+    # 3. Direct untrusted client spoofing CF-Connecting-IP & X-Forwarded-For -> ignored!
+    req_spoof = _fake_request(
+        "203.0.113.55",
+        {"CF-Connecting-IP": "198.51.100.1", "X-Forwarded-For": "198.51.100.2"},
+    )
+    assert auth_api.resolve_client_ip(req_spoof) == "203.0.113.55"
+
+    # 4. Trusted proxy sending malformed CF-Connecting-IP -> falls back safely to XFF
+    req_bad_cf = _fake_request(
+        "127.0.0.1",
+        {"CF-Connecting-IP": "not-an-ip", "X-Forwarded-For": "198.51.100.88"},
+    )
+    assert auth_api.resolve_client_ip(req_bad_cf) == "198.51.100.88"
+
+    # 5. throttle() applies tightened login/vnu_login defaults and passes resolved IP
+    calls: list[tuple[str, str, int, int]] = []
+    monkeypatch.setattr(
+        auth_api.repository,
+        "rate",
+        lambda scope, key, limit, window: calls.append((scope, key, limit, window)),
+    )
+    asyncio.run(auth_api.throttle(req_cf, "login", "admin@sohoctap.test"))
+    assert calls == [
+        ("login:ip", "198.51.100.42", 24, 900),
+        ("login:account", "admin@sohoctap.test", 8, 900),
+    ]
+
+    calls.clear()
+    asyncio.run(auth_api.throttle(req_spoof, "vnu_login", "23001234"))
+    assert calls == [
+        ("vnu_login:ip", "203.0.113.55", 24, 900),
+        ("vnu_login:account", "23001234", 8, 900),
+    ]
+
+
+def test_auth_settings_validates_trusted_proxies_and_rate_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """VĐ2: Invalid AUTH_TRUSTED_PROXIES CIDR or rate-limit values fail fast at config load."""
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("AUTH_TOKEN_PEPPER", "synthetic-test-secret-at-least-32-characters")
+    monkeypatch.setenv("AUTH_TRUSTED_PROXIES", "127.0.0.1/32, 173.245.48.0/20")
+    monkeypatch.setenv("AUTH_LOGIN_RATE_LIMIT", "6")
+    monkeypatch.setenv("AUTH_VNU_LOGIN_RATE_LIMIT", "5")
+    auth_settings.cache_clear()
+    try:
+        cfg = auth_settings()
+        assert cfg.trusted_proxy_cidrs == ("127.0.0.1/32", "173.245.48.0/20")
+        assert cfg.login_rate_limit == 6
+        assert cfg.vnu_login_rate_limit == 5
+
+        monkeypatch.setenv("AUTH_TRUSTED_PROXIES", "not-a-cidr")
+        auth_settings.cache_clear()
+        with pytest.raises(RuntimeError, match="AUTH_TRUSTED_PROXIES"):
+            auth_settings()
+    finally:
+        auth_settings.cache_clear()
+
+
+def test_admin_totp_rfc6238_vectors_encryption_backup_codes_and_qr_vd1(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """VĐ1: RFC 6238 Appendix B test vectors, replay check, AES-256-GCM AAD, backup codes, and local QR SVG."""
+    import base64
+
+    from app.auth.qr import qr_svg_data_url
+    from app.auth.security import (
+        AuthFailure,
+        backup_code_digest,
+        decrypt_totp_secret,
+        encrypt_totp_secret,
+        generate_backup_codes,
+        generate_totp_secret,
+        totp_code,
+        totp_provisioning_uri,
+        verify_totp_code,
+    )
+
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("AUTH_TOKEN_PEPPER", "synthetic-test-secret-at-least-32-characters")
+    monkeypatch.setenv("AUTH_TOTP_ENCRYPTION_KEY", "synthetic-totp-aes-gcm-key-at-least-32-chars")
+    auth_settings.cache_clear()
+    try:
+        # Official RFC 6238 Appendix B SHA-1 vectors (secret = b"12345678901234567890")
+        rfc_secret = base64.b32encode(b"12345678901234567890").decode("ascii").rstrip("=")
+        vectors = [
+            (59, "287082"),
+            (1111111109, "081804"),
+            (1111111111, "050471"),
+            (1234567890, "005924"),
+            (2000000000, "279037"),
+        ]
+        for timestamp, expected in vectors:
+            assert totp_code(rfc_secret, for_time=timestamp) == expected
+
+        # Verify drift window (+/- 1 step) and anti-replay protection
+        step = verify_totp_code(rfc_secret, "005924", for_time=1234567890)
+        assert step == 1234567890 // 30
+        assert verify_totp_code(rfc_secret, "005924", for_time=1234567890 + 30) == step
+        assert verify_totp_code(rfc_secret, "005924", for_time=1234567890, last_used_step=step) is None
+        assert verify_totp_code(rfc_secret, "000000", for_time=1234567890) is None
+
+        # Secret generation + AES-256-GCM encryption bound to account_id via AAD
+        secret = generate_totp_secret()
+        assert len(secret) == 32
+        encrypted = encrypt_totp_secret(secret, account_id="acct-1")
+        assert encrypted.startswith("v1:") and secret not in encrypted
+        assert decrypt_totp_secret(encrypted, account_id="acct-1") == secret
+        with pytest.raises(AuthFailure) as wrong_aad:
+            decrypt_totp_secret(encrypted, account_id="acct-2")
+        assert wrong_aad.value.code == "totp_invalid_state"
+
+        # Backup codes: 10 unique XXXX-XXXX codes, case/hyphen insensitive digest bound to account
+        codes = generate_backup_codes()
+        assert len(codes) == 10 and len(set(codes)) == 10
+        assert all(re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}", c) for c in codes)
+        d1 = backup_code_digest(codes[0], account_id="acct-1")
+        d2 = backup_code_digest(codes[0].replace("-", "").lower(), account_id="acct-1")
+        d_other = backup_code_digest(codes[0], account_id="acct-2")
+        assert d1 is not None and d1 == d2 and d1 != d_other
+
+        # Provisioning URI + local CSP-safe SVG QR data URL
+        uri = totp_provisioning_uri(secret, "admin@sohoctap.test")
+        assert uri.startswith("otpauth://totp/") and f"secret={secret}" in uri
+        data_url = qr_svg_data_url(uri)
+        assert data_url.startswith("data:image/svg+xml;base64,")
+        svg = base64.b64decode(data_url.split(",", 1)[1]).decode("utf-8")
+        assert svg.startswith("<svg ") and svg.endswith("</svg>")
+    finally:
+        auth_settings.cache_clear()
+
+
+def test_lockout_backoff_schedule_and_turnstile_verification_vd5(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """VĐ5: Progressive backoff/lockout schedule, Turnstile config guard, and offline mocked siteverify."""
+    import asyncio
+    from types import SimpleNamespace
+
+    import httpx
+    from fastapi import HTTPException
+
+    from app.auth import turnstile
+    from app.auth.security import lockout_backoff_seconds
+
+    assert [lockout_backoff_seconds(n) for n in (0, 1, 2, 3, 4, 5, 6)] == [0, 0, 0, 5, 15, 900, 900]
+    assert lockout_backoff_seconds(5, threshold=6, max_lockout=600) == 45
+    assert lockout_backoff_seconds(6, threshold=6, max_lockout=600) == 600
+
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("AUTH_TOKEN_PEPPER", "synthetic-test-secret-at-least-32-characters")
+    monkeypatch.delenv("CLOUDFLARE_TURNSTILE_SITE_KEY", raising=False)
+    monkeypatch.delenv("CLOUDFLARE_TURNSTILE_SECRET_KEY", raising=False)
+    auth_settings.cache_clear()
+    try:
+        # Disabled by default -> verify_turnstile is a no-op
+        assert auth_settings().turnstile_enabled is False
+        asyncio.run(turnstile.verify_turnstile(None, remote_ip="198.51.100.10"))
+
+        # Partial config must fail fast
+        monkeypatch.setenv("CLOUDFLARE_TURNSTILE_SITE_KEY", "1x00000000000000000000AA")
+        auth_settings.cache_clear()
+        with pytest.raises(RuntimeError, match="CLOUDFLARE_TURNSTILE"):
+            auth_settings()
+
+        # Enabled with both keys
+        monkeypatch.setenv("CLOUDFLARE_TURNSTILE_SECRET_KEY", "1x0000000000000000000000000000000AA")
+        auth_settings.cache_clear()
+        assert auth_settings().turnstile_enabled is True
+
+        # Missing token -> 400 turnstile_required
+        with pytest.raises(HTTPException) as missing:
+            asyncio.run(turnstile.verify_turnstile("", remote_ip="198.51.100.10"))
+        assert missing.value.status_code == 400 and missing.value.detail == "turnstile_required"
+
+        # Mocked httpx.AsyncClient for pass / fail / transport error
+        outcome = {"status": 200, "json": {"success": True}, "raise": False}
+        captured = {}
+
+        class _FakeClient:
+            def __init__(self, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def post(self, url, data=None):
+                captured["url"] = url
+                captured["data"] = data
+                if outcome["raise"]:
+                    raise httpx.ConnectTimeout("timeout")
+                return SimpleNamespace(status_code=outcome["status"], json=lambda: outcome["json"])
+
+        monkeypatch.setattr(turnstile.httpx, "AsyncClient", _FakeClient)
+
+        asyncio.run(turnstile.verify_turnstile("valid-token", remote_ip="198.51.100.10"))
+        assert captured["data"]["response"] == "valid-token"
+        assert captured["data"]["remoteip"] == "198.51.100.10"
+
+        outcome["json"] = {"success": False, "error-codes": ["invalid-input-response"]}
+        with pytest.raises(HTTPException) as failed:
+            asyncio.run(turnstile.verify_turnstile("bad-token", remote_ip="198.51.100.10"))
+        assert failed.value.status_code == 403 and failed.value.detail == "turnstile_failed"
+
+        outcome["raise"] = True
+        with pytest.raises(HTTPException) as unavailable:
+            asyncio.run(turnstile.verify_turnstile("any-token", remote_ip="198.51.100.10"))
+        assert unavailable.value.status_code == 503 and unavailable.value.detail == "turnstile_unavailable"
+    finally:
+        auth_settings.cache_clear()
+
+
+def test_audit_event_sanitizers_and_ip_digest_vd6(monkeypatch: pytest.MonkeyPatch) -> None:
+    """VĐ6: Audit IP/UA/failure_reason sanitizers normalize inputs safely and bind HMAC ip_digest."""
+    from app.auth.security import (
+        audit_ip_digest,
+        sanitize_client_ip,
+        sanitize_failure_reason,
+        sanitize_user_agent,
+    )
+
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("AUTH_TOKEN_PEPPER", "synthetic-test-secret-at-least-32-characters")
+    auth_settings.cache_clear()
+    try:
+        assert sanitize_client_ip("198.51.100.42") == "198.51.100.42"
+        assert sanitize_client_ip("[2001:0db8::1]") == "2001:db8::1"
+        assert sanitize_client_ip("unknown") is None
+        assert sanitize_client_ip("   ") is None
+
+        d1 = audit_ip_digest("[::1]")
+        d2 = audit_ip_digest("::1")
+        assert d1 is not None and len(d1) == 64 and d1 == d2
+        assert audit_ip_digest("unknown") is None
+
+        ua = sanitize_user_agent("Mozilla/5.0\r\nInjected: bad\t  " + "x" * 300)
+        assert ua is not None and len(ua) == 256
+        assert "\r" not in ua and "\n" not in ua and "\t" not in ua
+        assert sanitize_user_agent("   \x00\n  ") is None
+
+        assert sanitize_failure_reason("Invalid_Login!!") == "invalid_login"
+        assert sanitize_failure_reason("account_locked") == "account_locked"
+        assert sanitize_failure_reason("   ") is None
+    finally:
+        auth_settings.cache_clear()
+
+
+def test_summarize_user_agent_for_session_devices_vd6() -> None:
+    """VĐ6 (P2): Device summary helper produces concise Browser · OS labels cleanly."""
+    from app.auth.security import summarize_user_agent
+
+    assert summarize_user_agent(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36"
+    ) == "Chrome · Windows"
+    assert summarize_user_agent(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36 Edg/130.0"
+    ) == "Edge · Windows"
+    assert summarize_user_agent(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1"
+    ) == "Safari · iOS"
+    assert summarize_user_agent(
+        "Mozilla/5.0 (X11; Linux x86_64; rv:131.0) Gecko/20100101 Firefox/131.0"
+    ) == "Firefox · Linux"
+    assert summarize_user_agent(None) == "Unknown device"
+
+
+def test_admin_login_alert_email_builder_escapes_html_and_respects_fake_backend_vd6(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """VĐ6 (P2): Admin login alert message escapes untrusted UA in HTML and stays offline-safe on fake backend."""
+    from app.auth.mail import build_admin_login_alert_message, send_admin_login_alert
+
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("AUTH_TOKEN_PEPPER", "synthetic-test-secret-at-least-32-characters")
+    monkeypatch.setenv("EMAIL_BACKEND", "fake")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://se-project-hus.app")
+    auth_settings.cache_clear()
+    try:
+        msg = build_admin_login_alert_message(
+            "admin@sohoctap.test",
+            client_ip="198.51.100.77",
+            device_label="Safari · iOS",
+            user_agent="Safari <script>alert(1)</script>",
+            login_time_utc="2026-12-10 11:20:00 UTC",
+            reason="new_ip_and_device",
+        )
+        assert msg["To"] == "admin@sohoctap.test"
+        assert "admin" in msg["Subject"].lower()
+        plain = msg.get_body(preferencelist=("plain",)).get_content()
+        html = msg.get_body(preferencelist=("html",)).get_content()
+        assert "198.51.100.77" in plain and "Safari · iOS" in plain
+        assert "https://se-project-hus.app/#admin/users" in plain
+        assert "<script>" not in html and "&lt;script&gt;" in html
+
+        # Fake backend returns cleanly without touching SMTP
+        send_admin_login_alert(
+            "admin@sohoctap.test",
+            client_ip="198.51.100.77",
+            device_label="Safari · iOS",
+            user_agent="Safari",
+            login_time_utc="2026-12-10 11:20:00 UTC",
+            reason="new_ip",
+        )
+    finally:
+        auth_settings.cache_clear()
+
+
+def test_security_scan_workflow_contract() -> None:
+    """P2 #9: Automated CI security scan workflow defines Bandit SAST and dependency CVE auditing."""
+    workflow_path = ROOT / ".github" / "workflows" / "security-scan.yml"
+    assert workflow_path.is_file(), "Expected .github/workflows/security-scan.yml"
+    raw = workflow_path.read_text(encoding="utf-8")
+    workflow = yaml.safe_load(raw)
+    assert isinstance(workflow, dict)
+
+    assert workflow.get("permissions") == {"contents": "read"}
+    triggers = workflow.get("on") if "on" in workflow else workflow.get(True)
+    assert isinstance(triggers, dict)
+    assert {"push", "pull_request", "schedule", "workflow_dispatch"} <= set(triggers)
+
+    jobs = workflow.get("jobs") or {}
+    assert {"bandit_sast", "dependency_audit"} <= set(jobs)
+    assert "python -m bandit -r app --severity-level high --confidence-level high" in raw
+    assert "python -m pip_audit -r requirements-lock.txt" in raw
+    assert "npm --prefix frontend audit" in raw

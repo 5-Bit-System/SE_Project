@@ -268,10 +268,11 @@
         <nav class="auth-switch" aria-label="Loại tài khoản"><button type="button" id="auth-student-tab" data-auth-copy="studentTab"></button><button type="button" id="auth-login-tab" data-auth-copy="adminTab"></button></nav>
         <p id="auth-notice" role="status" aria-live="polite"></p>
       </div>
-      <form id="auth-student-form"><h3 class="sr-only" data-auth-copy="studentTitle"></h3><p class="auth-hint auth-student-hint" data-auth-copy="studentHint"></p><label for="auth-vnu-username" data-auth-copy="vnuUsername"></label><div class="auth-input-wrap"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="6.2" r="3.1" stroke="currentColor" stroke-width="1.4"/><path d="M3.8 17v-1.2a6.2 6.2 0 0 1 12.4 0V17H3.8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><input id="auth-vnu-username" data-auth-placeholder="vnuUsernamePlaceholder" autocomplete="username" required maxlength="128" autocapitalize="none" spellcheck="false"></div><label for="auth-vnu-password" data-auth-copy="vnuPassword"></label><div class="auth-input-wrap"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="3.7" y="8.4" width="12.6" height="9" rx="2" stroke="currentColor" stroke-width="1.4"/><path d="M6.4 8.3V6.2a3.6 3.6 0 0 1 7.2 0v2.1m-3.6 3v2.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><input id="auth-vnu-password" data-secret data-auth-placeholder="passwordPlaceholder" type="password" autocomplete="current-password" required maxlength="512"><button class="auth-reveal-password" type="button" data-reveal-target="auth-vnu-password" aria-label="Hiện mật khẩu"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2.3 10s2.7-4.5 7.7-4.5 7.7 4.5 7.7 4.5-2.7 4.5-7.7 4.5S2.3 10 2.3 10Z" stroke="currentColor" stroke-width="1.4"/><circle cx="10" cy="10" r="2.1" stroke="currentColor" stroke-width="1.4"/></svg></button></div><button class="portal-button primary-action" type="submit" data-auth-copy="vnuLogin"></button><div class="auth-privacy-note"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.5 16 5v4.6c0 3.7-2.5 6.6-6 7.9-3.5-1.3-6-4.2-6-7.9V5l6-2.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="m7.3 9.8 1.8 1.8 3.7-3.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><p data-auth-copy="privacyHint"></p></div></form>
-      <form id="auth-login-form" hidden><h3 class="sr-only" data-auth-copy="loginTitle"></h3><label for="auth-login-email" data-auth-copy="adminUsername"></label><div class="auth-input-wrap"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="6.2" r="3.1" stroke="currentColor" stroke-width="1.4"/><path d="M3.8 17v-1.2a6.2 6.2 0 0 1 12.4 0V17H3.8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><input id="auth-login-email" data-auth-placeholder="adminUsernamePlaceholder" autocomplete="username" required maxlength="254" autocapitalize="none" spellcheck="false"></div><label for="auth-login-password" data-auth-copy="password"></label><div class="auth-input-wrap"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="3.7" y="8.4" width="12.6" height="9" rx="2" stroke="currentColor" stroke-width="1.4"/><path d="M6.4 8.3V6.2a3.6 3.6 0 0 1 7.2 0v2.1m-3.6 3v2.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><input id="auth-login-password" data-secret data-auth-placeholder="passwordPlaceholder" type="password" autocomplete="current-password" required maxlength="128"><button class="auth-reveal-password" type="button" data-reveal-target="auth-login-password" aria-label="Hiện mật khẩu"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2.3 10s2.7-4.5 7.7-4.5 7.7 4.5 7.7 4.5-2.7 4.5-7.7 4.5S2.3 10 2.3 10Z" stroke="currentColor" stroke-width="1.4"/><circle cx="10" cy="10" r="2.1" stroke="currentColor" stroke-width="1.4"/></svg></button></div><button class="portal-button primary-action" type="submit" data-auth-copy="login"></button></form>
+      <form id="auth-student-form"><h3 class="sr-only" data-auth-copy="studentTitle"></h3><p class="auth-hint auth-student-hint" data-auth-copy="studentHint"></p><label for="auth-vnu-username" data-auth-copy="vnuUsername"></label><div class="auth-input-wrap"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="6.2" r="3.1" stroke="currentColor" stroke-width="1.4"/><path d="M3.8 17v-1.2a6.2 6.2 0 0 1 12.4 0V17H3.8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><input id="auth-vnu-username" data-auth-placeholder="vnuUsernamePlaceholder" autocomplete="username" required maxlength="128" autocapitalize="none" spellcheck="false"></div><label for="auth-vnu-password" data-auth-copy="vnuPassword"></label><div class="auth-input-wrap"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="3.7" y="8.4" width="12.6" height="9" rx="2" stroke="currentColor" stroke-width="1.4"/><path d="M6.4 8.3V6.2a3.6 3.6 0 0 1 7.2 0v2.1m-3.6 3v2.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><input id="auth-vnu-password" data-secret data-auth-placeholder="passwordPlaceholder" type="password" autocomplete="current-password" required maxlength="512"><button class="auth-reveal-password" type="button" data-reveal-target="auth-vnu-password" aria-label="Hiện mật khẩu"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2.3 10s2.7-4.5 7.7-4.5 7.7 4.5 7.7 4.5-2.7 4.5-7.7 4.5S2.3 10 2.3 10Z" stroke="currentColor" stroke-width="1.4"/><circle cx="10" cy="10" r="2.1" stroke="currentColor" stroke-width="1.4"/></svg></button></div><div id="auth-vnu-turnstile" class="auth-turnstile-slot" hidden></div><button class="portal-button primary-action" type="submit" data-auth-copy="vnuLogin"></button><div class="auth-privacy-note"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.5 16 5v4.6c0 3.7-2.5 6.6-6 7.9-3.5-1.3-6-4.2-6-7.9V5l6-2.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="m7.3 9.8 1.8 1.8 3.7-3.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><p data-auth-copy="privacyHint"></p></div></form>
+      <form id="auth-login-form" hidden><h3 class="sr-only" data-auth-copy="loginTitle"></h3><label for="auth-login-email" data-auth-copy="adminUsername"></label><div class="auth-input-wrap"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="6.2" r="3.1" stroke="currentColor" stroke-width="1.4"/><path d="M3.8 17v-1.2a6.2 6.2 0 0 1 12.4 0V17H3.8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><input id="auth-login-email" data-auth-placeholder="adminUsernamePlaceholder" autocomplete="username" required maxlength="254" autocapitalize="none" spellcheck="false"></div><label for="auth-login-password" data-auth-copy="password"></label><div class="auth-input-wrap"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="3.7" y="8.4" width="12.6" height="9" rx="2" stroke="currentColor" stroke-width="1.4"/><path d="M6.4 8.3V6.2a3.6 3.6 0 0 1 7.2 0v2.1m-3.6 3v2.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><input id="auth-login-password" data-secret data-auth-placeholder="passwordPlaceholder" type="password" autocomplete="current-password" required maxlength="128"><button class="auth-reveal-password" type="button" data-reveal-target="auth-login-password" aria-label="Hiện mật khẩu"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2.3 10s2.7-4.5 7.7-4.5 7.7 4.5 7.7 4.5-2.7 4.5-7.7 4.5S2.3 10 2.3 10Z" stroke="currentColor" stroke-width="1.4"/><circle cx="10" cy="10" r="2.1" stroke="currentColor" stroke-width="1.4"/></svg></button></div><div id="auth-login-turnstile" class="auth-turnstile-slot" hidden></div><button class="portal-button primary-action" type="submit" data-auth-copy="login"></button></form>
+      <form id="auth-totp-form" hidden><h3 data-auth-copy="totpTitle"></h3><p class="auth-hint" data-auth-copy="totpHint"></p><label for="auth-totp-code" data-auth-copy="totpCodeLabel"></label><div class="auth-input-wrap"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.5 16 5v4.6c0 3.7-2.5 6.6-6 7.9-3.5-1.3-6-4.2-6-7.9V5l6-2.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="m7.3 9.8 1.8 1.8 3.7-3.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><input id="auth-totp-code" data-secret data-auth-placeholder="totpCodePlaceholder" autocomplete="one-time-code" inputmode="text" required maxlength="32" autocapitalize="characters" spellcheck="false"></div><div class="auth-totp-actions"><button class="portal-button primary-action" type="submit" data-auth-copy="totpVerify"></button><button class="portal-button" type="button" id="auth-totp-back" data-auth-copy="totpBack"></button></div></form>
       <div class="auth-card-footer"><span class="auth-footer-mark" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none"><path d="M6 1.4 9.5 3v2.7A4.3 4.3 0 0 1 6 10a4.3 4.3 0 0 1-3.5-4.3V3L6 1.4Z" stroke="currentColor" stroke-width="1.1"/></svg></span><span data-auth-copy="authFooter"></span></div>
-      <form id="auth-password-form" hidden><h3 data-auth-copy="changePassword"></h3><p data-auth-copy="changeHint"></p><label for="auth-current-password" data-auth-copy="currentPassword"></label><input id="auth-current-password" type="password" autocomplete="current-password" maxlength="128" required><label for="auth-new-password" data-auth-copy="newPassword"></label><input id="auth-new-password" type="password" autocomplete="new-password" minlength="6" maxlength="128" required><label for="auth-new-confirm" data-auth-copy="confirmPassword"></label><input id="auth-new-confirm" type="password" autocomplete="new-password" minlength="6" maxlength="128" required><button class="portal-button primary-action" type="submit" data-auth-copy="savePassword"></button></form>
+      <form id="auth-password-form" hidden><h3 data-auth-copy="changePassword"></h3><p data-auth-copy="changeHint"></p><label for="auth-current-password" data-auth-copy="currentPassword"></label><input id="auth-current-password" type="password" autocomplete="current-password" maxlength="128" required><label for="auth-new-password" data-auth-copy="newPassword"></label><input id="auth-new-password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required><label for="auth-new-confirm" data-auth-copy="confirmPassword"></label><input id="auth-new-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="128" required><button class="portal-button primary-action" type="submit" data-auth-copy="savePassword"></button></form>
     </div>
   </section>
   <section id="system-admin" class="container admin-shell" hidden>
@@ -1177,6 +1178,80 @@
         <button type="button" id="admin-prev" class="portal-button" data-auth-copy="previous">Trước</button>
         <button type="button" id="admin-next" class="portal-button" data-auth-copy="next">Tiếp</button>
       </div>
+      <div id="admin-2fa-card" class="admin-2fa-card" hidden>
+        <div class="admin-2fa-header">
+          <div>
+            <h4 class="admin-2fa-title" data-auth-copy="admin2faTitle">Bảo mật 2FA cho tài khoản quản trị</h4>
+            <p class="admin-2fa-subtitle" data-auth-copy="admin2faDesc">Bật xác thực TOTP (Google/Microsoft Authenticator) và lưu mã dự phòng một lần.</p>
+          </div>
+          <span id="admin-2fa-status-badge" class="admin-status-badge badge-warning"></span>
+        </div>
+        <p id="admin-2fa-notice" class="admin-2fa-notice" role="status" aria-live="polite"></p>
+        <form id="admin-2fa-setup-form" class="admin-2fa-form" hidden>
+          <label for="admin-2fa-setup-password" data-auth-copy="currentPassword">Mật khẩu hiện tại</label>
+          <div class="admin-2fa-inline-row">
+            <input id="admin-2fa-setup-password" type="password" autocomplete="current-password" maxlength="128" required>
+            <button type="submit" class="portal-button primary-action" data-auth-copy="admin2faStart">Thiết lập 2FA</button>
+          </div>
+        </form>
+        <div id="admin-2fa-confirm-box" class="admin-2fa-confirm-box" hidden>
+          <div class="admin-2fa-qr-wrap">
+            <img id="admin-2fa-qr" class="admin-2fa-qr" alt="QR Code 2FA">
+            <div class="admin-2fa-secret-info">
+              <p class="admin-2fa-step-hint" data-auth-copy="admin2faScanHint">Quét mã QR bằng ứng dụng Authenticator hoặc nhập khóa thủ công bên dưới:</p>
+              <div class="admin-2fa-secret-row">
+                <code id="admin-2fa-secret" class="admin-2fa-secret-code"></code>
+                <button type="button" id="admin-2fa-copy-secret" class="portal-button" data-auth-copy="admin2faCopy">Sao chép</button>
+              </div>
+              <form id="admin-2fa-confirm-form" class="admin-2fa-form">
+                <label for="admin-2fa-confirm-code" data-auth-copy="admin2faConfirmLabel">Nhập mã OTP 6 chữ số để kích hoạt</label>
+                <div class="admin-2fa-inline-row">
+                  <input id="admin-2fa-confirm-code" type="text" autocomplete="one-time-code" inputmode="numeric" maxlength="12" required>
+                  <button type="submit" class="portal-button primary-action" data-auth-copy="admin2faActivate">Kích hoạt 2FA</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+        <div id="admin-2fa-backup-box" class="admin-2fa-backup-box" hidden>
+          <div class="admin-2fa-backup-header">
+            <strong data-auth-copy="admin2faBackupTitle">Mã dự phòng một lần (chỉ hiển thị một lần)</strong>
+            <button type="button" id="admin-2fa-copy-codes" class="portal-button" data-auth-copy="admin2faCopyAll">Sao chép tất cả</button>
+          </div>
+          <p class="admin-2fa-step-hint" data-auth-copy="admin2faBackupWarning">Hãy lưu các mã này ở nơi an toàn. Mỗi mã chỉ dùng được một lần khi mất thiết bị Authenticator.</p>
+          <ul id="admin-2fa-backup-list" class="admin-2fa-backup-list"></ul>
+        </div>
+        <form id="admin-2fa-manage-form" class="admin-2fa-form" hidden>
+          <div class="admin-2fa-manage-grid">
+            <div>
+              <label for="admin-2fa-manage-password" data-auth-copy="currentPassword">Mật khẩu hiện tại</label>
+              <input id="admin-2fa-manage-password" type="password" autocomplete="current-password" maxlength="128" required>
+            </div>
+            <div>
+              <label for="admin-2fa-manage-code" data-auth-copy="totpCodeLabel">Mã OTP hoặc mã dự phòng</label>
+              <input id="admin-2fa-manage-code" type="text" autocomplete="one-time-code" maxlength="32" required>
+            </div>
+          </div>
+          <div class="admin-2fa-inline-row">
+            <button type="button" id="admin-2fa-regen-btn" class="portal-button" data-auth-copy="admin2faRegen">Tạo lại mã dự phòng</button>
+            <button type="button" id="admin-2fa-disable-btn" class="portal-button admin-action-disable" data-auth-copy="admin2faDisable">Tắt 2FA</button>
+          </div>
+        </form>
+      </div>
+      <div id="admin-sessions-card" class="sessions-card" hidden>
+        <div class="sessions-header">
+          <div>
+            <h4 class="sessions-title" data-auth-copy="sessionsTitle">Phiên đăng nhập &amp; Thiết bị</h4>
+            <p class="sessions-subtitle" data-auth-copy="sessionsDesc">Xem các thiết bị đang hoạt động và thu hồi phiên đăng nhập lạ.</p>
+          </div>
+          <div class="sessions-header-actions">
+            <button type="button" id="admin-sessions-refresh" class="portal-button" data-auth-copy="sessionsRefresh">Làm mới</button>
+            <button type="button" id="admin-sessions-revoke-others" class="portal-button admin-action-disable" data-auth-copy="sessionsRevokeOthers">Đăng xuất thiết bị khác</button>
+          </div>
+        </div>
+        <p id="admin-sessions-notice" class="sessions-notice" role="status" aria-live="polite"></p>
+        <ul id="admin-sessions-list" class="sessions-list"></ul>
+      </div>
     </section>
 
       <dialog id="admin-user-detail-modal" class="admin-modal" aria-labelledby="admin-user-detail-title">
@@ -1668,6 +1743,20 @@
       <button type="submit" class="portal-button portal-delete" data-portal-copy="delete"></button>
       <button type="button" id="portal-keep" class="portal-button" data-portal-copy="keep"></button>
     </form>
+    <div id="student-sessions-card" class="sessions-card" hidden>
+      <div class="sessions-header">
+        <div>
+          <h4 class="sessions-title" data-auth-copy="sessionsTitle">Phiên đăng nhập &amp; Thiết bị</h4>
+          <p class="sessions-subtitle" data-auth-copy="sessionsDesc">Xem các thiết bị đang hoạt động và thu hồi phiên đăng nhập lạ.</p>
+        </div>
+        <div class="sessions-header-actions">
+          <button type="button" id="student-sessions-refresh" class="portal-button" data-auth-copy="sessionsRefresh">Làm mới</button>
+          <button type="button" id="student-sessions-revoke-others" class="portal-button admin-action-disable" data-auth-copy="sessionsRevokeOthers">Đăng xuất thiết bị khác</button>
+        </div>
+      </div>
+      <p id="student-sessions-notice" class="sessions-notice" role="status" aria-live="polite"></p>
+      <ul id="student-sessions-list" class="sessions-list"></ul>
+    </div>
   </section>
   <section id="tab-gpa" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-gpa">
       <header class="gpa-heading workspace-page-header workspace-hero">
