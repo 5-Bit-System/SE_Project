@@ -250,3 +250,70 @@ def test_report_judges_only_turns_expected_answered():
     rep = report(rows, cases)
     assert rep["overall"]["judge"]["correctness"] == 0.0
     assert rep["overall"]["judge_missing"] == 0
+
+
+def test_run_pack_marks_llm_fallback_as_error(tmp_path, monkeypatch):
+    import logging
+
+    monkeypatch.setenv("GEMINI_API_KEY", "SECRET")
+
+    def chat(*_):
+        logging.getLogger("app.hus.graph.nodes").warning(
+            "LLM router failed (%s); falling back to deterministic routing", "429 RESOURCE_EXHAUSTED key SECRET")
+        return _reply("Cần mã học phần.", status="needs_clarification")
+
+    out = tmp_path / "results.jsonl"
+    run_pack([_case()], chat, lambda *a: None, out, repeats=1)
+    turn = _rows(out)[0]["turns"][0]
+    assert turn["error"].startswith("llm_fallback") and "RESOURCE_EXHAUSTED" in turn["error"]
+    assert "SECRET" not in turn["error"]
+    run_pack([_case()], lambda *a: _reply("5 tín chỉ"), lambda *a: None, out, repeats=1)
+    assert [t["error"] for t in _rows(out)[0]["turns"]] == [None]
+
+
+def test_run_pack_records_invalid_request_and_continues(tmp_path):
+    bad = _case(case_id="BAD", turns=[{"question": "x" * 1001, "expect": {"status": "answered"}}])
+    out = tmp_path / "results.jsonl"
+    run_pack([bad, _case(case_id="OK")], lambda *a: _reply("5 tín chỉ"), lambda *a: None, out, repeats=1)
+    rows = {r["case_id"]: r for r in _rows(out)}
+    assert "validation error for HUSQuestion" in rows["BAD"]["turns"][0]["error"]
+    assert rows["OK"]["turns"][0]["error"] is None
+
+
+def test_run_pack_resumes_after_truncated_last_line(tmp_path):
+    out = tmp_path / "results.jsonl"
+    run_pack([_case(case_id="A")], lambda *a: _reply("5 tín chỉ"), lambda *a: None, out, repeats=1)
+    with out.open("a", encoding="utf-8") as fh:
+        fh.write('{"case_id": "B", "repeat": 0, "tur')
+    run_pack([_case(case_id="A"), _case(case_id="B")], lambda *a: _reply("5 tín chỉ"), lambda *a: None, out, repeats=1)
+    assert sorted(r["case_id"] for r in _rows(out)) == ["A", "B"]
+
+
+def test_validate_pack_checks_group_and_program_gold(data):
+    case = _case(turns=[
+        {"question": "q", "expect": {"status": "answered", "group": {"group_key": "V.2.3", "min_credits": 14, "courses": 12}}},
+        {"question": "q", "expect": {"status": "answered", "program_credits": 130}},
+    ])
+    errors = validate_pack([case], data)
+    assert any("V.2.3 min_credits 14 != release 15" in e for e in errors)
+    assert any("program_credits 130 != release 135" in e for e in errors)
+    good = _case(turns=[{"question": "q", "expect": {"status": "answered", "program_credits": 135,
+                                                         "group": {"group_key": "V.2.3", "min_credits": 15, "courses": 12}}}])
+    assert validate_pack([good], data) == []
+
+
+def test_credits_check_ignores_other_courses_numbers():
+    expect = {"course_code": "MAT2303", "credits": 5}
+    wrong = {"reply": "MAT2303 có 4 tín chỉ; tiên quyết MAT2302 (5 tín chỉ).", "facts": {}}
+    right = {"reply": "Tiên quyết MAT2302 (4 tín chỉ). MAT2303 Giải tích 2 có 5 tín chỉ.", "facts": {}}
+    assert check_turn({"status": "answered", "facts": expect}, {**wrong, "status": "answered"})["facts"] is False
+    assert check_turn({"status": "answered", "facts": expect}, {**right, "status": "answered"})["facts"] is True
+
+
+def test_committed_pack_has_no_bare_small_number_phrases():
+    if not PACK.exists():
+        pytest.skip("pack not authored yet")
+    bare = [(c["case_id"], p) for c in load_pack(PACK) for t in c["turns"]
+            for group in t["expect"].get("must_include") or [] for p in group
+            if p.strip().isdigit() and int(p) < 1000]
+    assert bare == []

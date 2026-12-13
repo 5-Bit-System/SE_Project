@@ -15,6 +15,10 @@
 
 **Đáp án:** lấy từ release `hus-data-20261111-v4`, gồm tín chỉ, tiên quyết, nhóm kiến thức và mã chunk F1/F3. Không lấy từ câu trả lời của hệ thống.
 
+**Gold tổng hợp:** `expect.group` (`group_key`, `min_credits`, `courses`) và `expect.program_credits` được `validate_pack` đối chiếu với release. Cụm `must_include` không được chỉ gồm một con số đơn lẻ, phải có đơn vị đi kèm, ví dụ `15 tin chi`.
+
+**Fallback LLM:** nếu router hoặc bước sinh câu trả lời lặng lẽ fallback (do quota hoặc 503), lượt đó được ghi `error: llm_fallback…` và sẽ được chạy lại khi resume, để kết quả đo đúng hệ thống chứ không đo đường fallback.
+
 **Kiểm tra tự động khi commit:** `validate_pack` (trong `tests/hus/test_eval_hus_rag_hard.py::test_committed_pack_is_valid`) đối chiếu từng `facts` và `cite_any` với release.
 
 **Giới hạn:**

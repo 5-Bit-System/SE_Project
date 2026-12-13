@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import re
 import statistics
@@ -43,6 +44,26 @@ def _gold_prerequisites(facts: dict) -> list[str]:
     return sorted(set(named or raw))
 
 
+def _aggregate_errors(where: str, expect: dict, data: HUSRAGData, major: str, version: str) -> list[str]:
+    errors = []
+    if "program_credits" in expect:
+        real = (data.get_f2_program(major=major, version=version) or {}).get("credits_required")
+        if expect["program_credits"] != real:
+            errors.append(f"{where}: program_credits {expect['program_credits']} != release {real}")
+    group = expect.get("group")
+    if group:
+        key = group["group_key"]
+        rule = next((r for r in data.f2_group_rules(major=major, version=version) if r["group_key"] == key), None)
+        if rule is None:
+            return errors + [f"{where}: unknown group {key}"]
+        if "min_credits" in group and group["min_credits"] != rule.get("min_credits_if_selected"):
+            errors.append(f"{where}: {key} min_credits {group['min_credits']} != release {rule.get('min_credits_if_selected')}")
+        courses = len(data.f2_courses_in_group(key, major=major, version=version))
+        if "courses" in group and group["courses"] != courses:
+            errors.append(f"{where}: {key} courses {group['courses']} != release {courses}")
+    return errors
+
+
 def validate_pack(cases: list[dict], data: HUSRAGData) -> list[str]:
     errors: list[str] = []
     scopes = set(data.program_scopes().values())
@@ -66,6 +87,7 @@ def validate_pack(cases: list[dict], data: HUSRAGData) -> list[str]:
             for chunk in expect.get("cite_any") or []:
                 if chunk not in chunk_ids:
                     errors.append(f"{cid} turn {n}: unknown chunk {chunk}")
+            errors += _aggregate_errors(f"{cid} turn {n}", expect, data, major, version)
             facts = expect.get("facts") or {}
             if facts:
                 real = lookup_f2_course_facts(data, course_code=facts.get("course_code", ""), major=major, version=version)
@@ -88,7 +110,10 @@ def _facts_ok(expected: dict, answer: dict) -> bool:
     if "credits" in expected:
         n = int(expected["credits"])
         direct = got.get("credits") == n or (got.get("field") == "credits" and got.get("value") == n)
-        if not direct and not re.search(rf" {n} (?:tin chi|tin|tc) ", reply):
+        # The first credit count after the course code belongs to it; later ones may be other courses'.
+        after = reply[reply.find(_norm(code)):] if code and _norm(code) in reply else reply
+        first = re.search(r" (\d+) (?:tin chi|tin|tc) ", after)
+        if not direct and not (first and int(first.group(1)) == n):
             return False
     if "prerequisites" in expected:
         listed = reply + _norm(json.dumps(got.get("value"), ensure_ascii=False))
@@ -121,17 +146,37 @@ def _redact(text: str) -> str:
     return redact_api_key(text, os.environ.get("GEMINI_API_KEY", ""))[:500]
 
 
+class _FallbackLog(logging.Handler):
+    """Collects the graph's silent LLM fallbacks (quota, 503): such a turn measures the fallback, not the system."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        message = record.getMessage()
+        if "falling back" in message:
+            self.messages.append(message)
+
+
 def _run_turn(question: str, expect: dict, case: dict, chat: Callable, judge: Judge, account: str, conv: uuid.UUID) -> dict:
     from app.schemas.hus import HUSQuestion
 
     started = time.time()
-    request = HUSQuestion(question=question, major=case["major"], version=case["version"],
-                          allow_generated_reference=bool(case.get("allow_generated_reference")))
+    fallbacks, graph_log = _FallbackLog(), logging.getLogger("app.hus.graph")
+    graph_log.addHandler(fallbacks)
     try:
+        request = HUSQuestion(question=question, major=case["major"], version=case["version"],
+                              allow_generated_reference=bool(case.get("allow_generated_reference")))
         reply = chat(request, account, conv)
     except Exception as exc:  # recorded on the turn; a quota error must not end the run
         return {"question": question, "error": _redact(repr(exc)), "checks": {}, "judge": None,
                 "sec": round(time.time() - started, 2)}
+    finally:
+        graph_log.removeHandler(fallbacks)
+    if fallbacks.messages:  # an error, so resume re-runs the turn once quota is back
+        return {"question": question, "error": _redact("llm_fallback: " + " | ".join(fallbacks.messages)),
+                "checks": {}, "judge": None, "sec": round(time.time() - started, 2)}
     answer = reply.hus_answer
     citations = answer.citations if answer else []
     turn = {
@@ -179,7 +224,13 @@ def run_pack(cases: list[dict], chat: Callable, judge: Judge, out: Path, repeats
 
 
 def _read_rows(path: Path) -> list[dict]:
-    return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+    rows = []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:  # a run killed mid-write leaves a partial last line; that pair is re-run
+            continue
+    return rows
 
 
 def _summary(rows: list[dict]) -> dict:
