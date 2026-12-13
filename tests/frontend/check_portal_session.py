@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 from tests.frontend.auth_fixture import EMPTY_PROFILE, session_payload
+from tests.frontend.presentation_fixture import common_route
 
 
 def main():
@@ -52,6 +53,13 @@ def main():
         elif path == '/me/semester-plans' and route.request.method == 'GET':
             assert state['authenticated'], 'No plan fetch while signed out'
             route.fulfill(json={'plans': []})
+        elif path in ('/auth/config', '/me/sessions', '/me/2fa/status'):
+            if path.startswith('/me/'):
+                assert state['authenticated'], 'No private-data fetch while signed out'
+            assert common_route(route)
+        elif path == '/me/beta-feedback/config':
+            assert state['authenticated'], 'No private-data fetch while signed out'
+            route.fulfill(json={'enabled': False})
         elif path.startswith(('/auth/','/me/')):
             raise AssertionError('Unexpected private API')
         else:
@@ -120,8 +128,12 @@ def main():
                 page.locator('#portal-profile').wait_for(state='visible')
                 state[hold_key] = True
                 page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-                page.wait_for_timeout(100)
-                assert pending
+                # Wait for the mocked route handler, including the async profile refresh.
+                for _ in range(100):
+                    if pending:
+                        break
+                    page.wait_for_timeout(50)
+                assert pending, hold_key
                 before = requests.count('/me/profile')
                 page.locator('#system-logout').click()
                 page.locator('#auth-student-form').wait_for(state='visible')

@@ -116,7 +116,7 @@ jobs:
           CONFIG_DIR="$HOME/se-project-config"
           REPO_URL="https://github.com/5-Bit-System/SE_Project.git"
 
-          for cmd in docker git curl; do
+          for cmd in docker git curl sha256sum; do
             if ! command -v "$cmd" >/dev/null 2>&1; then
               echo "ERROR: Required command '$cmd' is not installed on Azure VM." >&2
               exit 1
@@ -169,6 +169,79 @@ jobs:
           docker compose -f docker-compose.prod.yml build app < /dev/null
           docker compose -f docker-compose.prod.yml up -d --wait db < /dev/null
 
+          sync_caddy_config() {
+            local phase="${1:-deploy}"
+            local host_caddyfile="deploy/Caddyfile"
+            local container_caddyfile="/etc/caddy/Caddyfile"
+            local host_sha_line=""
+            local host_sha=""
+            local container_sha_line=""
+            local container_sha=""
+            local reloaded=0
+
+            if [[ ! -f "$host_caddyfile" ]]; then
+              echo "ERROR: [$phase] Host Caddyfile '$host_caddyfile' is missing." >&2
+              return 1
+            fi
+
+            echo "[$phase] Validating host Caddyfile ($host_caddyfile)..."
+            if ! docker compose -f docker-compose.prod.yml run --rm -T --no-deps caddy caddy validate --config "$container_caddyfile" --adapter caddyfile < /dev/null; then
+              echo "ERROR: [$phase] Host Caddyfile validation failed." >&2
+              return 1
+            fi
+
+            if ! host_sha_line="$(sha256sum "$host_caddyfile")"; then
+              echo "ERROR: [$phase] Failed to compute sha256 for host '$host_caddyfile'." >&2
+              return 1
+            fi
+            host_sha="${host_sha_line%% *}"
+            if [[ -z "$host_sha" ]]; then
+              echo "ERROR: [$phase] Empty sha256 for host '$host_caddyfile'." >&2
+              return 1
+            fi
+
+            if container_sha_line="$(docker compose -f docker-compose.prod.yml exec -T caddy sha256sum "$container_caddyfile" < /dev/null)"; then
+              container_sha="${container_sha_line%% *}"
+            fi
+
+            if [[ "$container_sha" != "$host_sha" ]]; then
+              echo "[$phase] Caddy bind mount is stale (host=$host_sha, container=${container_sha:-missing}); recreating caddy (--no-deps)..." >&2
+              if ! docker compose -f docker-compose.prod.yml up -d --force-recreate --no-deps caddy < /dev/null; then
+                echo "ERROR: [$phase] Failed to recreate caddy container for stale bind mount." >&2
+                return 1
+              fi
+              container_sha=""
+              if container_sha_line="$(docker compose -f docker-compose.prod.yml exec -T caddy sha256sum "$container_caddyfile" < /dev/null)"; then
+                container_sha="${container_sha_line%% *}"
+              fi
+              if [[ "$container_sha" != "$host_sha" ]]; then
+                echo "ERROR: [$phase] Caddyfile sha256 mismatch after recreate (host=$host_sha, container=${container_sha:-missing})." >&2
+                return 1
+              fi
+            fi
+
+            echo "[$phase] Caddyfile sha256 verified ($host_sha). Validating and reloading caddy..."
+            if ! docker compose -f docker-compose.prod.yml exec -T caddy caddy validate --config "$container_caddyfile" --adapter caddyfile < /dev/null; then
+              echo "ERROR: [$phase] In-container Caddyfile validation failed." >&2
+              return 1
+            fi
+
+            for attempt in $(seq 1 5); do
+              if docker compose -f docker-compose.prod.yml exec -T caddy caddy reload --config "$container_caddyfile" --adapter caddyfile < /dev/null; then
+                reloaded=1
+                break
+              fi
+              sleep 1
+            done
+
+            if [[ "$reloaded" -ne 1 ]]; then
+              echo "ERROR: [$phase] Failed to reload validated Caddy configuration." >&2
+              return 1
+            fi
+
+            echo "[$phase] Caddy configuration validated, sha256-verified, and reloaded."
+          }
+
           rollback_deploy() {
             echo "Last 80 lines of app and caddy logs:" >&2
             docker compose -f docker-compose.prod.yml logs --tail=80 app caddy < /dev/null >&2 || true
@@ -197,12 +270,16 @@ jobs:
 
             echo "Restarting app and caddy with rolled-back release..." >&2
             docker compose -f docker-compose.prod.yml up -d --remove-orphans app caddy < /dev/null || true
+            if ! sync_caddy_config "rollback"; then
+              echo "ERROR: Caddy configuration verification/reload failed after rollback." >&2
+            fi
             exit 1
           }
 
           docker compose -f docker-compose.prod.yml run --rm -T --no-deps app python -m database.tools.migrate upgrade < /dev/null || rollback_deploy
           docker compose -f docker-compose.prod.yml run --rm -T --no-deps app python -m database.tools.publish_catalogs < /dev/null || rollback_deploy
           docker compose -f docker-compose.prod.yml up -d --remove-orphans app caddy < /dev/null || rollback_deploy
+          sync_caddy_config "deploy" || rollback_deploy
 
           LOCAL_HEALTHY=0
           for attempt in $(seq 1 40); do
