@@ -130,3 +130,9 @@ def test_no_debt_question_is_not_a_pronoun_followup(offline_graph):
 def test_fuzzy_title_prefix_respects_typed_accents(rag_data, question, expected):
     courses = rag_data.f2_courses(major="mathematics", version="QD3565-2023")
     assert [c["course_code"] for c in resolve_course_details(question, courses)] == expected
+
+
+def test_router_prompt_keeps_program_statistics_out_of_scope():
+    system = ROUTER_PROMPT.messages[0].prompt.template
+    out_line = next(line for line in system.splitlines() if line.startswith("- out_of_scope:"))
+    assert "tỷ lệ việc làm" in out_line and "số sinh viên" in out_line

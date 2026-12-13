@@ -116,7 +116,8 @@ ROUTER_PROMPT = ChatPromptTemplate.from_messages(
             "lịch sử ngành, năm thành lập, năm bắt đầu tuyển sinh/đào tạo thuộc f1 introduction.\n"
             "- f3: nội dung chi tiết/mục tiêu/gợi ý đánh giá môn học do AI tham khảo "
             "(content, objectives, suggested_assessment). Nếu hỏi tỷ lệ điểm/quy định thi chính thức -> field='official_assessment'.\n"
-            "- out_of_scope: câu hỏi ngoài phạm vi tra cứu CTĐT (tư vấn chọn môn cá nhân, học phí, điểm chuẩn, thời tiết, tài khoản).\n"
+            "- out_of_scope: câu hỏi ngoài phạm vi tra cứu CTĐT (tư vấn chọn môn cá nhân, học phí, điểm chuẩn, thời tiết, tài khoản; "
+            "số liệu thống kê không có trong CTĐT như tỷ lệ việc làm, mức lương, số sinh viên).\n"
             "- clarify: câu hỏi quá mơ hồ, thiếu tên/mã môn khi cần tra 1 học phần cụ thể.\n"
             "Dùng lịch sử hội thoại gần đây để viết lại `standalone_query` độc lập khi câu hỏi có đại từ ('môn đó', 'nó', 'học phần này').\n"
             "Chỉ chọn `course_code` nằm trong danh sách gợi ý hoặc câu hỏi; không tự bịa mã môn.",
