@@ -75,3 +75,24 @@ def test_followup_after_clarification_keeps_the_course(rag_data):
     answer = ask("Vậy môn đó mấy tín chỉ?")
     assert answer.status == "answered" and answer.facts["course_code"] == "MAT3365"
     assert answer.facts["field"] == "credits" and answer.facts["value"] == 3
+
+
+# E: a course named after "tiên quyết" is the premise to check, not a second subject course
+@pytest.fixture(scope="module")
+def offline_graph(rag_data):
+    return build_hus_rag_graph(HUSGraphNodes(rag_data, CitationResolver(rag_data), chat_model=None),
+                               checkpointer=MemorySaver())
+
+
+def test_credits_and_prerequisite_premise_names_a_second_course(offline_graph):
+    answer = _ask(offline_graph, "Tìm kiếm thông tin 4 tín chỉ và tiên quyết là Cơ sở dữ liệu đúng không?",
+                  account="e1").hus_answer
+    assert answer.status == "answered" and answer.dataset == "f2"
+    assert answer.facts["course_code"] == "MAT3535"
+    assert "3 tín chỉ" in answer.reply and "MAT3514" in answer.reply and "MAT2323" in answer.reply
+
+
+def test_two_subject_courses_with_credits_and_prerequisites_still_refused(offline_graph):
+    answer = _ask(offline_graph, "Tìm kiếm thông tin và Cơ sở dữ liệu có mấy tín chỉ và tiên quyết gì?",
+                  account="e2").hus_answer
+    assert answer.status == "needs_clarification"

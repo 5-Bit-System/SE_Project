@@ -630,6 +630,12 @@ class HUSGraphNodes:
             if any(term in padded for term in _PREREQUISITE_TERMS):
                 asked_fields.add("prerequisites")
             if len(asked_fields) >= 2:
+                # "X 4 tín chỉ và tiên quyết là Y?": Y is the premise to check, X the only subject (#252, E).
+                cut = padded.find(" tien quyet la ")
+                subject = resolve_course_details(padded[:cut], scoped_courses, major_aliases=DEFAULT_MAJOR_ALIASES,
+                                                 field_terms=COURSE_FIELD_TERMS) if cut > 0 and len(resolved) > 1 else []
+                if len(subject) == 1 and not codes:
+                    resolved, detected_code = subject, subject[0]["course_code"]
                 blocker_text = padded
                 for term in _PREREQUISITE_TERMS:
                     blocker_text = blocker_text.replace(term, " ")
