@@ -152,7 +152,7 @@ def _validate_generated_reply(
 
     program = structured_facts.get("program") if isinstance(structured_facts, dict) else None
     if isinstance(program, dict) and field == "program_credits":
-        total = program.get("total_credits")
+        total = program.get("credits_required")
         if total is not None and not re.search(rf"(?<!\d){int(total)}(?!\d)", text):
             return f"missing_or_altered_total_credits:{total}"
     return None
