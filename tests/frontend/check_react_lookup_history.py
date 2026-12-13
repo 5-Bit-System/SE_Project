@@ -196,7 +196,12 @@ def main() -> None:
                     },
                 }
                 cits = [cit]
-            elif major == "computer_science" and payload.get("course_code") == "MAT3507":
+            elif (
+                major == "computer_science"
+                and question == "Môn đó mấy tín chỉ?"
+                and history_by_major.get(major)
+                and "MAT3507" in history_by_major[major][-1]["reply"]
+            ):
                 reply = (
                     "Học phần MAT3507 gồm 4 tín chỉ [1].\n"
                     "Môn tiên quyết là MAT2505.\n"
@@ -300,7 +305,7 @@ def main() -> None:
             "allow_generated_reference": True,
         }
 
-        # 2) Follow-up credits (must carry resolved MAT3507 and strip verified boilerplate)
+        # 2) Follow-up credits (the server resolves MAT3507 from its own history)
         textbox.fill("Môn đó mấy tín chỉ?")
         send_btn.click()
         page.get_by_text("Học phần MAT3507 gồm 4 tín chỉ").wait_for(timeout=10000)
@@ -310,7 +315,6 @@ def main() -> None:
             "major": "computer_science",
             "dataset": "auto",
             "version": "QD3568-2023",
-            "course_code": "MAT3507",
             "allow_generated_reference": True,
         }
         assert page.get_by_text("Trạng thái xác minh: verified").count() == 0

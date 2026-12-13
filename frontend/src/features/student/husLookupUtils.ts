@@ -269,6 +269,8 @@ export function isFollowUpCourseQuery(text: string): boolean {
     return true;
   }
   if (!FOLLOW_UP_PRONOUN_PATTERN.test(trimmed)) return false;
+  // Exact F2 facts use the server's bounded checkpoint, not UI memory.
+  if (/\b(?:tien quyet|tin chi|(?:may|bao nhieu) (?:tin|tc))\b/.test(searchable(trimmed))) return false;
   if (/\b[A-Z]{3}\d{4}[A-Z]?\b/i.test(trimmed)) return false;
   if (NAMED_COURSE_PATTERN.test(trimmed)) return false;
   return true;

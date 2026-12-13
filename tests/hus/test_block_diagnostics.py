@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 from langchain_core.runnables import RunnableLambda
 
 from app.hus import router as hus_router_mod
-from app.hus.graph.schemas import GradeDecision, RewrittenQuery, RouteDecision
+from app.hus.graph.retriever import HUSHybridRetriever
+from app.hus.graph.schemas import RouteDecision
 from app.hus.rag_loader import HUSRAGData
 from app.schemas.hus import HUSQuestion
 from tests.hus.conftest import auth_patch, hus_test_app, make_test_runtime
@@ -53,25 +54,25 @@ def test_multiple_course_codes_and_out_of_scope_diagnostics(rag_data: HUSRAGData
     assert oos.diagnostic.code == "unsupported_operation"
 
 
-def test_evidence_rejected_diagnostic_after_corrective_rag_exhausted(rag_data: HUSRAGData):
-    class _RejectAllGrader:
+def test_retrieval_empty_diagnostic_when_hybrid_retrieve_returns_empty(rag_data: HUSRAGData, monkeypatch):
+    monkeypatch.setattr(HUSHybridRetriever, "invoke", lambda self, _query: [])
+
+    class _RouterOnly:
         def with_structured_output(self, schema: type[Any]) -> RunnableLambda:
             def _call(_val: Any) -> Any:
                 if schema is RouteDecision:
                     return RouteDecision(route="f1", field="introduction", standalone_query="Giới thiệu ngành")
-                if schema is GradeDecision:
-                    return GradeDecision(relevant_indices=[], sufficient=False, reason="Không đủ căn cứ")
-                return RewrittenQuery(rewritten_query="Tổng quan ngành Khoa học dữ liệu")
+                raise AssertionError(f"Unexpected schema {schema}")
 
             return RunnableLambda(_call)
 
-    runtime = make_test_runtime(rag_data, chat_model=_RejectAllGrader())
+    runtime = make_test_runtime(rag_data, chat_model=_RouterOnly())
     ans = runtime.chat(
         HUSQuestion(question="Giới thiệu ngành", major="data_science", version="QD3569-2023"),
-        account_id="u-rej",
+        account_id="u-empty",
     ).hus_answer
     assert ans.status == "no_information"
-    assert ans.diagnostic.code == "evidence_rejected"
+    assert ans.diagnostic.code == "retrieval_empty"
 
 
 def test_answered_contract_does_not_gain_diagnostic(rag_data: HUSRAGData):

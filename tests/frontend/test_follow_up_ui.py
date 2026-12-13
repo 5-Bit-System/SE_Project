@@ -64,7 +64,7 @@ def test_follow_up_pronoun_resolution_in_ui():
             chat_requests.append(req_data)
             major = req_data.get("major", "data_science")
             code = req_data.get("course_code")
-            if code == "CME1000":
+            if req_data["question"] == "môn đó có điều kiện tiên quyết không?" or code == "CME1000":
                 reply_text = "### Thông tin học phần\n- **Mã học phần:** CME1000\n- **Điều kiện tiên quyết:** Không"
                 facts = {"course_code": "CME1000", "field": "prerequisites"}
             else:
@@ -111,7 +111,7 @@ def test_follow_up_pronoun_resolution_in_ui():
         with page.expect_response(lambda r: "/hus/chat" in r.url):
             send_btn.click()
         expect(page.locator(".rag-message-assistant").last).to_contain_text("Điều kiện tiên quyết")
-        assert chat_requests[1].get("course_code") == "CME1000"
+        assert chat_requests[1].get("course_code") is None
 
         question_input.fill("môn này có khó k")
         with page.expect_response(lambda r: urlsplit(r.url).path == "/hus/chat"):

@@ -14,7 +14,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import MemorySaver
 
-from app.hus.graph.schemas import GradeDecision, RewrittenQuery, RouteDecision
+from app.hus.graph.schemas import RouteDecision
 from app.hus.text_utils import extract_course_codes, extract_group_keys, tokens
 
 
@@ -29,10 +29,6 @@ class FakeHUSChatModel:
         def _call(prompt_value: Any) -> Any:
             self.calls.append(schema.__name__)
             text = str(prompt_value)
-            if schema is GradeDecision:
-                return GradeDecision(relevant_indices=[1, 2], sufficient=True, reason="matched")
-            if schema is RewrittenQuery:
-                return RewrittenQuery(rewritten_query="HUS chương trình đào tạo")
             if schema is RouteDecision:
                 m = re.search(r"Câu hỏi hiện tại:\s*(.+)$", text, flags=re.DOTALL)
                 q = (m.group(1).strip() if m else text).strip()
