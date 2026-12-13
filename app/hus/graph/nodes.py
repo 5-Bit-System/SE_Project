@@ -224,22 +224,26 @@ _LIST_START = re.compile(r"(?:[+\-•*]|\d+(?:\.\d+)*[.)])\s")
 
 
 def _reflow_pdf_text(text: str) -> str:
-    """Join PDF hard-wrapped lines into paragraphs and drop page-number lines (F1 source quotes)."""
+    """Join PDF hard-wrapped lines into paragraphs, drop page-number lines and show
+    markdown headings from docx quotes ("## 2. Mục tiêu") as plain lines (F1 source quotes)."""
     out: list[str] = []
     wrapped = False  # the previous line filled the PDF width (60–110 chars in the F1 sources)
     for raw in text.splitlines():
         line = raw.strip()
+        heading = re.match(r"#{1,6}\s+", line)
+        if heading:
+            line = line[heading.end():]
         if line.isdigit():
             continue
         if not line:
             if not wrapped:  # a blank after a full-width line is a page break inside the paragraph
                 out.append("")
             continue
-        if wrapped and out and out[-1] and not _LIST_START.match(line):
+        if wrapped and out and out[-1] and not heading and not _LIST_START.match(line):
             out[-1] += " " + line
         else:
             out.append(line)
-        wrapped = 60 <= len(line) <= 110
+        wrapped = not heading and 60 <= len(line) <= 110
     return "\n".join(out).strip()
 
 

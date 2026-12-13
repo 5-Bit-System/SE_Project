@@ -15,6 +15,7 @@ from app.hus.retrieval import _body
 from app.schemas.hus import HUSQuestion
 
 F1_GOALS_CHUNK = "a434674194e7e8479130328b923bf7a3"  # QD3568 "2. Mục tiêu của chương trình đào tạo"
+F1_DOCX_GOALS_CHUNK = "c7ba6206d0dd89a4366c16fa118134d9"  # docx quote starting "## 2. Mục tiêu của chương trình đào tạo"
 F3_TOPICS_CHUNK = "0163387817f3140d8e885cf23f36b4bf"  # F3 reference overview with a topic list
 
 
@@ -63,6 +64,16 @@ def test_extractive_f1_reply_keeps_headings_and_bullets(nodes):
     assert reply.splitlines()[0] == "[1] " + source.splitlines()[0]
     count = lambda text: sum(line.startswith("+ ") for line in text.splitlines())  # noqa: E731
     assert count(reply) == count(source) > 0
+
+
+def test_extractive_f1_reply_shows_markdown_headings_as_text(nodes):
+    source, reply = _extractive(nodes, F1_DOCX_GOALS_CHUNK)
+    assert source.startswith("## 2. Mục tiêu của chương trình đào tạo")
+    assert reply.startswith("[1] 2. Mục tiêu của chương trình đào tạo\n")
+    for chunk_id, chunk in nodes._chunk_by_id.items():
+        if chunk.dataset == "f1":
+            _, reply = _extractive(nodes, chunk_id)
+            assert not any(line.removeprefix("[1] ").startswith("#") for line in reply.splitlines()), chunk_id
 
 
 def test_extractive_f3_reply_is_unchanged(nodes):
