@@ -110,3 +110,114 @@ def test_committed_pack_is_valid(data):
     cases = load_pack(PACK)
     assert validate_pack(cases, data) == []
     assert len(cases) >= 100
+
+
+# --- runner and report (Task 2) ---------------------------------------------------------
+
+from app.schemas.hus import HUSAnswer, HUSChatReply  # noqa: E402
+from tools.eval_hus_rag_hard import report, run_pack  # noqa: E402
+
+
+def _reply(text, status="answered"):
+    return HUSChatReply(mode="hus_rag", reply=text,
+                        hus_answer=HUSAnswer(reply=text, status=status, major="mathematics"))
+
+
+def _two_turn_case(cid="R-1"):
+    return _case(case_id=cid, turns=[
+        {"question": "Giải tích 2 mấy tín?", "expect": {"status": "answered", "must_include": [["5"]]}},
+        {"question": "Môn đó tiên quyết gì?", "expect": {"status": "answered"}},
+    ])
+
+
+def _rows(path):
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def test_run_pack_shares_conversation_within_case(tmp_path):
+    calls = []
+
+    def chat(question, account_id, conversation_id):
+        calls.append((question.question, account_id, conversation_id))
+        return _reply("5 tín chỉ")
+
+    out = tmp_path / "results.jsonl"
+    run_pack([_two_turn_case()], chat, lambda *a: None, out, repeats=2)
+    assert len(calls) == 4
+    assert calls[0][1:] == calls[1][1:]
+    assert calls[2][1:] == calls[3][1:]
+    assert calls[0][2] != calls[2][2]
+    rows = _rows(out)
+    assert [(r["case_id"], r["repeat"]) for r in rows] == [("R-1", 0), ("R-1", 1)]
+    assert rows[0]["turns"][0]["checks"] == {"status": True, "must_include": True}
+
+
+def test_run_pack_records_error_and_continues(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "SECRET")
+
+    def chat(question, account_id, conversation_id):
+        if question.question.startswith("Giải tích"):
+            raise RuntimeError("429 RESOURCE_EXHAUSTED key=SECRET")
+        return _reply("ok")
+
+    other = _case(case_id="R-2", turns=[{"question": "Xin chào ngành", "expect": {"status": "answered"}}])
+    out = tmp_path / "results.jsonl"
+    run_pack([_two_turn_case(), other], chat, lambda *a: None, out, repeats=1)
+    rows = {r["case_id"]: r for r in _rows(out)}
+    assert "SECRET" not in out.read_text(encoding="utf-8")
+    assert "429" in rows["R-1"]["turns"][0]["error"]
+    assert rows["R-2"]["turns"][0]["checks"]["status"] is True
+
+
+def test_run_pack_resumes_and_retries_errors(tmp_path):
+    state = {"fail": True, "calls": 0}
+
+    def chat(question, account_id, conversation_id):
+        state["calls"] += 1
+        if state["fail"] and question.question.startswith("Xin"):
+            raise RuntimeError("quota")
+        return _reply("5")
+
+    cases = [_two_turn_case(), _case(case_id="R-2", turns=[{"question": "Xin chào", "expect": {"status": "answered"}}])]
+    out = tmp_path / "results.jsonl"
+    run_pack(cases, chat, lambda *a: None, out, repeats=1)
+    state.update(fail=False, calls=0)
+    run_pack(cases, chat, lambda *a: None, out, repeats=1)
+    assert state["calls"] == 1
+    rows = _rows(out)
+    assert sorted(r["case_id"] for r in rows) == ["R-1", "R-2"]
+    assert all(not t.get("error") for r in rows for t in r["turns"])
+
+
+def test_run_pack_judges_only_answered_turns(tmp_path):
+    seen = []
+
+    def judge(question, reply, points, quotes):
+        seen.append(question)
+        return {"correctness": 2, "completeness": 1, "groundedness": 2}
+
+    case = _case(turns=[{"question": "a", "expect": {"status": "answered", "points": ["p"]}},
+                        {"question": "b", "expect": {"status": "no_information"}}])
+    replies = iter([_reply("x"), _reply("không có", status="no_information")])
+    out = tmp_path / "results.jsonl"
+    run_pack([case], lambda *a: next(replies), judge, out, repeats=1)
+    turns = _rows(out)[0]["turns"]
+    assert seen == ["a"]
+    assert turns[0]["judge"]["completeness"] == 1 and turns[1]["judge"] is None
+
+
+def _row(cid, repeat, passed, judge):
+    return {"case_id": cid, "repeat": repeat,
+            "turns": [{"checks": {"status": passed}, "judge": judge, "error": None, "status": "answered"}]}
+
+
+def test_report_counts_unstable_and_judge_missing():
+    cases = [_case(case_id="A"), _case(case_id="B", category="false_premise")]
+    good = {"correctness": 2, "completeness": 2, "groundedness": 2}
+    rows = [_row("A", 0, True, good), _row("A", 1, False, None), _row("B", 0, True, good), _row("B", 1, True, good)]
+    rep = report(rows, cases)
+    assert rep["overall"]["unstable_cases"] == 1
+    assert rep["overall"]["judge_missing"] == 1
+    assert rep["overall"]["turn_pass"] == 0.75
+    assert rep["by_category"]["false_premise"]["turn_pass"] == 1.0
+    assert rep["overall"]["judge"]["correctness"] == 2.0
