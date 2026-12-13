@@ -201,7 +201,7 @@ def _run_turn(question: str, expect: dict, case: dict, chat: Callable, judge: Ju
     return turn
 
 
-def run_pack(cases: list[dict], chat: Callable, judge: Judge, out: Path, repeats: int = 3) -> None:
+def run_pack(cases: list[dict], chat: Callable, judge: Judge, out: Path, repeats: int = 3, pause: float = 0.0) -> None:
     """Run every case `repeats` times, one conversation per (case, repeat); resumable, errors are retried."""
     out = Path(out)
     kept = [r for r in (_read_rows(out) if out.exists() else []) if not any(t.get("error") for t in r["turns"])]
@@ -215,6 +215,8 @@ def run_pack(cases: list[dict], chat: Callable, judge: Judge, out: Path, repeats
             account, conv, turns = f"eval-{uuid.uuid4().hex}", uuid.uuid4(), []
             for turn in case["turns"]:
                 turns.append(_run_turn(turn["question"], turn["expect"], case, chat, judge, account, conv))
+                if pause:  # free-tier RPM: spacing calls avoids 429s that would only be re-run
+                    time.sleep(pause)
                 if turns[-1]["error"]:
                     break
             row = {"case_id": case["case_id"], "category": case["category"], "repeat": repeat, "turns": turns}
@@ -304,6 +306,7 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--pack", type=Path, required=True)
     run.add_argument("--out", type=Path, required=True)
     run.add_argument("--repeats", type=int, default=3)
+    run.add_argument("--pause", type=float, default=0.0, help="seconds to wait after each turn")
     rep = sub.add_parser("report")
     rep.add_argument("--pack", type=Path, required=True)
     rep.add_argument("--results", type=Path, required=True)
@@ -322,7 +325,7 @@ def main(argv: list[str] | None = None) -> None:
     if runtime.vector_store is None or runtime.chat_model is None:
         raise SystemExit("GEMINI_API_KEY and the Postgres vector store must be configured")
     run_pack(cases, lambda q, acc, conv: runtime.chat(q, account_id=acc, conversation_id=conv),
-             build_judge(), args.out, repeats=args.repeats)
+             build_judge(), args.out, repeats=args.repeats, pause=args.pause)
 
 
 if __name__ == "__main__":

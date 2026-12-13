@@ -317,3 +317,12 @@ def test_committed_pack_has_no_bare_small_number_phrases():
             for group in t["expect"].get("must_include") or [] for p in group
             if p.strip().isdigit() and int(p) < 1000]
     assert bare == []
+
+
+def test_run_pack_pauses_between_turns(tmp_path, monkeypatch):
+    import tools.eval_hus_rag_hard as mod
+
+    slept = []
+    monkeypatch.setattr(mod.time, "sleep", slept.append)
+    run_pack([_two_turn_case()], lambda *a: _reply("5 tín chỉ"), lambda *a: None, tmp_path / "r.jsonl", repeats=1, pause=2.5)
+    assert slept == [2.5, 2.5]
