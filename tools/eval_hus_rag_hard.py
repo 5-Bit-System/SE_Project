@@ -6,12 +6,22 @@ release, so it cannot drift silently. API keys come only from the environment.
 
 from __future__ import annotations
 
+import argparse
 import json
+import os
 import re
+import statistics
+import time
+import uuid
+from collections import defaultdict
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel, Field
+
 from app.hus.f2_lookup import lookup_f2_course_facts
+from app.hus.graph.llm import redact_api_key
 from app.hus.rag_loader import HUSRAGData
 from app.hus.text_utils import tokens
 
@@ -101,3 +111,164 @@ def check_turn(expect: dict, answer: dict) -> dict[str, bool]:
     if "cite_any" in expect:
         checks["cite_any"] = bool(set(expect["cite_any"]) & set(answer.get("cited_chunk_ids") or []))
     return checks
+
+
+JUDGE_KEYS = ("correctness", "completeness", "groundedness")
+Judge = Callable[[str, str, list[str], str], "dict | None"]
+
+
+def _redact(text: str) -> str:
+    return redact_api_key(text, os.environ.get("GEMINI_API_KEY", ""))[:500]
+
+
+def _run_turn(question: str, expect: dict, case: dict, chat: Callable, judge: Judge, account: str, conv: uuid.UUID) -> dict:
+    from app.schemas.hus import HUSQuestion
+
+    started = time.time()
+    request = HUSQuestion(question=question, major=case["major"], version=case["version"],
+                          allow_generated_reference=bool(case.get("allow_generated_reference")))
+    try:
+        reply = chat(request, account, conv)
+    except Exception as exc:  # recorded on the turn; a quota error must not end the run
+        return {"question": question, "error": _redact(repr(exc)), "checks": {}, "judge": None,
+                "sec": round(time.time() - started, 2)}
+    answer = reply.hus_answer
+    citations = answer.citations if answer else []
+    turn = {
+        "question": question,
+        "status": answer.status if answer else None,
+        "dataset": answer.dataset if answer else None,
+        "reply": reply.reply,
+        "facts": answer.facts if answer else {},
+        "cited_chunk_ids": [c.metadata.get("chunk_id") for c in citations if c.metadata.get("chunk_id")],
+        "generation_mode": reply.generation_mode,
+        "error": None,
+        "sec": round(time.time() - started, 2),
+    }
+    turn["checks"] = check_turn(expect, turn)
+    turn["judge"] = None
+    if turn["status"] == "answered":
+        quotes = "\n\n".join(f"[{c.citation_id}] {c.quote}" for c in citations)
+        try:
+            turn["judge"] = judge(question, reply.reply, list(expect.get("points") or []), quotes)
+        except Exception:
+            turn["judge"] = None
+    return turn
+
+
+def run_pack(cases: list[dict], chat: Callable, judge: Judge, out: Path, repeats: int = 3) -> None:
+    """Run every case `repeats` times, one conversation per (case, repeat); resumable, errors are retried."""
+    out = Path(out)
+    kept = [r for r in (_read_rows(out) if out.exists() else []) if not any(t.get("error") for t in r["turns"])]
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept), encoding="utf-8")
+    done = {(r["case_id"], r["repeat"]) for r in kept}
+    for repeat in range(repeats):
+        for case in cases:
+            if (case["case_id"], repeat) in done:
+                continue
+            account, conv, turns = f"eval-{uuid.uuid4().hex}", uuid.uuid4(), []
+            for turn in case["turns"]:
+                turns.append(_run_turn(turn["question"], turn["expect"], case, chat, judge, account, conv))
+                if turns[-1]["error"]:
+                    break
+            row = {"case_id": case["case_id"], "category": case["category"], "repeat": repeat, "turns": turns}
+            with out.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+            print(case["case_id"], repeat, [t.get("status") or "ERROR" for t in turns], flush=True)
+
+
+def _read_rows(path: Path) -> list[dict]:
+    return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def _summary(rows: list[dict]) -> dict:
+    turns = [t for r in rows for t in r["turns"]]
+    scored = [t for t in turns if not t.get("error")]
+    checks: dict[str, list[bool]] = defaultdict(list)
+    for t in scored:
+        for name, ok in t["checks"].items():
+            checks[name].append(ok)
+    judged = [t["judge"] for t in scored if t.get("judge")]
+    passed_by_case: dict[str, set[bool]] = defaultdict(set)
+    for r in rows:
+        if not any(t.get("error") for t in r["turns"]):
+            passed_by_case[r["case_id"]].add(all(all(t["checks"].values()) for t in r["turns"]))
+    return {
+        "rows": len(rows),
+        "turns": len(turns),
+        "errors": len(turns) - len(scored),
+        "turn_pass": round(sum(all(t["checks"].values()) for t in scored) / len(scored), 3) if scored else None,
+        "checks": {k: round(sum(v) / len(v), 3) for k, v in sorted(checks.items())},
+        "judge": {k: round(statistics.mean(j[k] for j in judged), 3) for k in JUDGE_KEYS} if judged else None,
+        "judge_missing": sum(1 for t in scored if t.get("status") == "answered" and not t.get("judge")),
+        "unstable_cases": sum(1 for v in passed_by_case.values() if len(v) > 1),
+    }
+
+
+def report(rows: list[dict], cases: list[dict]) -> dict:
+    category = {c["case_id"]: c["category"] for c in cases}
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for r in rows:
+        groups[category.get(r["case_id"], "unknown")].append(r)
+    return {"overall": _summary(rows), "by_category": {k: _summary(v) for k, v in sorted(groups.items())}}
+
+
+class JudgeScore(BaseModel):
+    correctness: int = Field(ge=0, le=2, description="0 sai, 1 đúng một phần, 2 đúng")
+    completeness: int = Field(ge=0, le=2, description="0 thiếu ý chính, 1 thiếu một số ý, 2 đủ các ý mong đợi")
+    groundedness: int = Field(ge=0, le=2, description="0 có ý không có trong trích đoạn, 1 phần lớn bám, 2 hoàn toàn bám")
+
+
+JUDGE_PROMPT = (
+    "Bạn là giám khảo chấm câu trả lời của trợ lý học vụ HUS. Chỉ dựa trên các ý mong đợi và trích đoạn nguồn, "
+    "chấm 0-2 cho: correctness (đúng với ý mong đợi), completeness (đủ các ý mong đợi), "
+    "groundedness (mọi khẳng định đều có trong trích đoạn). Không thưởng cho văn phong.\n\n"
+    "Câu hỏi: {question}\n\nÝ mong đợi:\n{points}\n\nTrích đoạn nguồn:\n{quotes}\n\nCâu trả lời:\n{reply}"
+)
+
+
+def build_judge() -> Judge:
+    from app.config import get_settings
+    from app.hus.graph.llm import build_chat_model
+
+    model = build_chat_model(get_settings(), temperature=0.0).with_structured_output(JudgeScore)
+
+    def judge(question: str, reply: str, points: list[str], quotes: str) -> dict | None:
+        text = JUDGE_PROMPT.format(question=question, reply=reply, quotes=quotes or "(không có)",
+                                   points="\n".join(f"- {p}" for p in points) or "(không nêu; chấm theo trích đoạn)")
+        return model.invoke(text).model_dump()
+
+    return judge
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    run = sub.add_parser("run")
+    run.add_argument("--pack", type=Path, required=True)
+    run.add_argument("--out", type=Path, required=True)
+    run.add_argument("--repeats", type=int, default=3)
+    rep = sub.add_parser("report")
+    rep.add_argument("--pack", type=Path, required=True)
+    rep.add_argument("--results", type=Path, required=True)
+    args = parser.parse_args(argv)
+    cases = load_pack(args.pack)
+    if args.cmd == "report":
+        result = report(_read_rows(args.results), cases)
+        (args.results.parent / "report.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(json.dumps(result["overall"], ensure_ascii=False, indent=1))
+        return
+    from langgraph.checkpoint.memory import MemorySaver
+
+    from app.services.hus_service import build_hus_runtime
+
+    runtime = build_hus_runtime(checkpointer=MemorySaver())  # in-memory: eval never writes chat history
+    if runtime.vector_store is None or runtime.chat_model is None:
+        raise SystemExit("GEMINI_API_KEY and the Postgres vector store must be configured")
+    run_pack(cases, lambda q, acc, conv: runtime.chat(q, account_id=acc, conversation_id=conv),
+             build_judge(), args.out, repeats=args.repeats)
+
+
+if __name__ == "__main__":
+    main()
