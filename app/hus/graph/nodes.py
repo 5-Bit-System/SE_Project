@@ -334,6 +334,10 @@ def _clear_ephemeral() -> dict[str, Any]:
     return {"retrieved_docs": [], "structured_facts": {}, "extractive_fallback": None}
 
 
+_CAREER_TERMS = ("lam viec", "cong viec", "dam nhiem", "vi tri")
+_FURTHER_STUDY_TERMS = ("hoc tiep", "hoc cao hon", "hoc tap nang cao")
+
+
 def fallback_route_decision(
     question: str,
     *,
@@ -390,13 +394,19 @@ def fallback_route_decision(
         return RouteDecision(route="f2", field="program_credits", standalone_query=question)
     if any(p in norm for p in ("nhom kien thuc", "cac nhom")):
         return RouteDecision(route="f2", field="program_groups", standalone_query=question)
+    # Career / further-study phrasings without a course code: "làm việc ở đâu", "học tiếp lên trình độ nào" (#250).
+    padded = f" {norm} "
+    if any(p in norm for p in ("nghe nghiep", "viec lam", "ra truong")) or (
+        not code and any(f" {p} " in padded for p in _CAREER_TERMS)
+    ):
+        return RouteDecision(route="f1", field="careers", standalone_query=question)
+    if any(p in norm for p in ("hoc len", "sau dai hoc", "thac si", "tien si")) or (
+        not code and any(f" {p} " in padded for p in _FURTHER_STUDY_TERMS)
+    ):
+        return RouteDecision(route="f1", field="further_study", standalone_query=question)
     if any(p in norm for p in ("bao nhieu mon", "dem so mon", "liet ke")):
         fld = "program_course_list" if "liet ke" in norm else "program_course_count"
         return RouteDecision(route="f2", field=fld, standalone_query=question)
-    if any(p in norm for p in ("nghe nghiep", "viec lam", "ra truong")):
-        return RouteDecision(route="f1", field="careers", standalone_query=question)
-    if any(p in norm for p in ("hoc len", "sau dai hoc", "thac si", "tien si")):
-        return RouteDecision(route="f1", field="further_study", standalone_query=question)
     if any(p in norm for p in ("gioi thieu", "tong quan")):
         return RouteDecision(route="f1", field="introduction", standalone_query=question)
     if "muc tieu" in norm:

@@ -11,7 +11,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from app.hus.citations import CitationResolver
 from app.hus.graph import nodes as nodes_module
-from app.hus.graph.nodes import HUSGraphNodes
+from app.hus.graph.nodes import HUSGraphNodes, fallback_route_decision
 from app.hus.graph.workflow import build_hus_rag_graph, invoke_chat
 from app.hus.rag_loader import HUSRAGData
 from app.hus.release_text import strip_page_markers
@@ -188,3 +188,47 @@ def test_llm_prompt_labels_f1_passages_with_program_type(rag_data):
     prompt = next(p for p in model.prompts if "(f1/" in p)
     assert "(f1/objectives - Chương trình chuẩn)" in prompt
     assert "(f1/objectives - Chương trình chất lượng cao)" in prompt
+
+
+# Follow-up: without the LLM, career / further-study questions phrased as "làm việc ở đâu",
+# "học tiếp lên trình độ nào" were asked to clarify the major (all 4 programs on production).
+@pytest.mark.parametrize(("question", "field"), [
+    ("Sinh viên tốt nghiệp có thể làm việc ở đâu?", "careers"),
+    ("Tốt nghiệp Toán học thì có thể làm việc ở những đâu?", "careers"),
+    ("Người tốt nghiệp KHMTTT có thể đảm nhiệm những công việc gì?", "careers"),
+    ("Ở edition chưa xác định, vị trí lập trình viên và quản trị dự án của KHDL được nêu kèm điều kiện nào?",
+     "careers"),
+    ("Với hệ tài năng ngành Toán học, bản PDF edition 2015 liệt kê cơ hội nghề nghiệp sau tốt nghiệp thế nào?",
+     "careers"),
+    ("Sau khi tốt nghiệp có thể học tiếp lên trình độ nào?", "further_study"),
+    ("Nếu muốn học tiếp sau KHMTTT thì có những hướng nào?", "further_study"),
+    ("Theo edition 2015 hệ chuẩn, tài liệu ngành Toán học trình bày khả năng học cao hơn như thế nào?",
+     "further_study"),
+    ("Theo bản PDF edition 2015 hệ chuẩn ngành Toán học, khả năng học tập nâng cao dựa trên những kiến thức "
+     "và kỹ năng nào?", "further_study"),
+    ("Theo edition 2023 hệ chuẩn, các lĩnh vực học tiếp Thạc sĩ và Tiến sĩ của KHMTTT được liệt kê thế nào?",
+     "further_study"),
+])
+def test_fallback_routes_career_and_further_study_phrasings(question, field):
+    decision = fallback_route_decision(question)
+    assert (decision.route, decision.field) == ("f1", field)
+
+
+@pytest.mark.parametrize(("question", "code", "expected"), [
+    ("Học xong giải tích 2 thì học tiếp môn gì?", "MAT2502", ("f2", "course_info")),
+    ("MAT2400 có thể làm gì?", None, ("f2", "course_info")),
+    ("Liệt kê các môn của chương trình", None, ("f2", "program_course_list")),
+    ("Bạn có thể làm gì?", None, ("clarify", None)),
+])
+def test_fallback_keeps_course_and_program_list_questions(question, code, expected):
+    decision = fallback_route_decision(question, detected_code=code)
+    assert (decision.route, decision.field) == expected
+
+
+@pytest.mark.parametrize(("question", "major", "version"), [
+    ("Sinh viên tốt nghiệp có thể làm việc ở đâu?", "computer_science", "QD3568-2023"),
+    ("Sau khi tốt nghiệp có thể học tiếp lên trình độ nào?", "mathematics", "QD3565-2023"),
+])
+def test_career_questions_are_answered_without_llm(ask, question, major, version):
+    answer = ask(question, major=major, version=version)
+    assert answer.status == "answered" and answer.dataset == "f1" and answer.citations
