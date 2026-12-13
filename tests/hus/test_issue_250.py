@@ -10,32 +10,12 @@ from app.hus.citations import CitationResolver
 from app.hus.graph.nodes import HUSGraphNodes
 from app.hus.graph.workflow import build_hus_rag_graph, invoke_chat
 from app.hus.rag_loader import HUSRAGData
+from app.hus.release_text import strip_page_markers
+from app.hus.retrieval import _body
 from app.schemas.hus import HUSQuestion
 
-# Chunk text as returned on production for "Mục tiêu của chương trình đào tạo là gì?" (QD3568-2023).
-PDF_CHUNK = """2. Mục tiêu của chương trình đào tạo
-Mục tiêu chung của chương trình Máy tính và Khoa học Thông tin chất lượng
-cao (MT&KHTT CLC) là đào tạo nguồn nhân lực chất lượng cao, có tính cạnh tranh
-cao trên thị trường lao động trong thời kì hội nhập kinh tế khu vực và thế giới.
-Chương trình MT&KHTT CLC là chương trình đào tạo được đầu tư ưu tiên với
-môi trường quản lý, giảng dạy, học tập hiện đại tiên tiến hiệu quả, cùng với đội ngũ
-tham gia của các chuyên gia và doanh nghiệp thuộc lĩnh vực MT&KHTT trong quá
-4
-
-trình đào tạo, qua đó nâng cao khả năng làm việc thực tế và cơ hội tuyển dụng cho
-sinh viên sau tốt nghiệp. Từ đó, đảm bảo được mục tiêu
-đào tạo cụ thể như sau:
-+ Chương trình đào tạo MT&KHTT CLC trang bị cho sinh viên kiến thức, trình
-độ chuyên môn tốt, các kiến thức và kỹ năng sâu về MT&KHTT.
-+ Nâng cao trình độ tiếng Anh, đặc biệt là tiếng Anh sử dụng trong chuyên môn
-cho sinh viên."""
-
-# Short-line list as stored for F3 reference overviews: each topic must stay on its own line.
-TOPIC_LIST = """Các chủ đề tham khảo:
-
-Dãy và tổng vô hạn
-Tiêu chuẩn hội tụ và phần đuôi
-Chuỗi hàm và hội tụ đều"""
+F1_GOALS_CHUNK = "a434674194e7e8479130328b923bf7a3"  # QD3568 "2. Mục tiêu của chương trình đào tạo"
+F3_TOPICS_CHUNK = "0163387817f3140d8e885cf23f36b4bf"  # F3 reference overview with a topic list
 
 
 @pytest.fixture(scope="module")
@@ -62,8 +42,32 @@ def ask(nodes):
     return _ask
 
 
-def _extractive(nodes, text):
-    return nodes._extractive_reply({"retrieved_docs": [Document(page_content=text, metadata={})]}, [], [])["reply"]
+def _extractive(nodes, chunk_id):
+    chunk = nodes._chunk_by_id[chunk_id]
+    doc = Document(page_content=strip_page_markers(_body(chunk)), metadata={"chunk_id": chunk_id})
+    return doc.page_content, nodes._extractive_reply({"retrieved_docs": [doc]}, [], [])["reply"]
+
+
+# BL-002: extractive F1 answers keep PDF hard wraps and page numbers
+def test_extractive_f1_reply_joins_pdf_wrapped_lines(nodes):
+    source, reply = _extractive(nodes, F1_GOALS_CHUNK)
+    assert "\n4\n" in source  # page number inside the paragraph, as seen on production
+    assert ("Mục tiêu chung của chương trình Máy tính và Khoa học Thông tin chất lượng cao (MT&KHTT CLC) "
+            "là đào tạo nguồn nhân lực") in reply
+    assert "trong quá trình đào tạo, qua đó" in reply
+    assert not any(line.strip().isdigit() for line in reply.splitlines())
+
+
+def test_extractive_f1_reply_keeps_headings_and_bullets(nodes):
+    source, reply = _extractive(nodes, F1_GOALS_CHUNK)
+    assert reply.splitlines()[0] == "[1] " + source.splitlines()[0]
+    count = lambda text: sum(line.startswith("+ ") for line in text.splitlines())  # noqa: E731
+    assert count(reply) == count(source) > 0
+
+
+def test_extractive_f3_reply_is_unchanged(nodes):
+    source, reply = _extractive(nodes, F3_TOPICS_CHUNK)
+    assert reply == "[1] " + source.strip()
 
 
 # BL-004: course context lasts until another course is asked

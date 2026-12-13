@@ -220,6 +220,29 @@ def _mentioned_majors(norm_text: str) -> set[str]:
     return found
 
 
+_LIST_START = re.compile(r"(?:[+\-•*]|\d+(?:\.\d+)*[.)])\s")
+
+
+def _reflow_pdf_text(text: str) -> str:
+    """Join PDF hard-wrapped lines into paragraphs and drop page-number lines (F1 source quotes)."""
+    out: list[str] = []
+    wrapped = False  # the previous line filled the PDF width (60–110 chars in the F1 sources)
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.isdigit():
+            continue
+        if not line:
+            if not wrapped:  # a blank after a full-width line is a page break inside the paragraph
+                out.append("")
+            continue
+        if wrapped and out and out[-1] and not _LIST_START.match(line):
+            out[-1] += " " + line
+        else:
+            out.append(line)
+        wrapped = 60 <= len(line) <= 110
+    return "\n".join(out).strip()
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -1045,12 +1068,15 @@ class HUSGraphNodes:
             }
         docs = (state.get("retrieved_docs") or [])[:3]
         ext_cits: list[HUSCitation] = []
+        parts: list[str] = []
         for idx, d in enumerate(docs, 1):
             cid = d.metadata.get("chunk_id")
             chunk = self._chunk_by_id.get(cid) if isinstance(cid, str) else None
             if chunk is not None:
                 ext_cits.append(self.citation_resolver.chunk(chunk, _body(chunk), idx))
-        snippet = "\n\n".join(f"[{i}] {d.page_content.strip()}" for i, d in enumerate(docs, 1))
+            text = d.page_content.strip()
+            parts.append(f"[{idx}] {_reflow_pdf_text(text) if chunk is not None and chunk.dataset == 'f1' else text}")
+        snippet = "\n\n".join(parts)
         return {
             "status": "answered",
             "reply": snippet or "Chưa thể diễn đạt câu trả lời lúc này.",
