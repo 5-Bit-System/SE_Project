@@ -265,3 +265,333 @@ def test_production_readiness_rejects_active_development_accounts(system, monkey
     settings.cache_clear()
     with pytest.raises(StorageDataError, match='seed'):
         check_auth_ready()
+
+
+def test_admin_totp_2fa_enrollment_login_replay_backup_codes_and_disable(system, monkeypatch):
+    from app.auth import security as auth_security
+
+    client, _, messages = system
+    verified_login(client, messages)
+
+    # 1. Initially disabled
+    status_resp = client.get('/me/2fa/status')
+    assert status_resp.status_code == 200
+    assert status_resp.json()['enabled'] is False
+
+    # 2. Setup requires valid current password
+    assert client.post('/me/2fa/setup', json={'current_password': 'wrong-password'}).status_code == 401
+    setup_resp = client.post('/me/2fa/setup', json={'current_password': PASSWORD})
+    assert setup_resp.status_code == 200
+    setup = setup_resp.json()
+    secret = setup['secret']
+    assert setup['otpauth_uri'].startswith('otpauth://totp/')
+    assert setup['qr_svg_data_url'].startswith('data:image/svg+xml;base64,')
+
+    # 3. Confirm requires valid TOTP code; activates 2FA and returns 10 one-time backup codes
+    base_time = 1_700_000_000.0
+    monkeypatch.setattr(auth_security.time, 'time', lambda: base_time)
+    assert client.post('/me/2fa/confirm', json={'code': '000000'}).status_code == 400
+    first_otp = auth_security.totp_code(secret, for_time=base_time)
+    confirm_resp = client.post('/me/2fa/confirm', json={'code': first_otp})
+    assert confirm_resp.status_code == 200
+    confirm = confirm_resp.json()
+    assert confirm['enabled'] is True
+    backup_codes = confirm['backup_codes']
+    assert len(backup_codes) == 10
+
+    # 4. Logout -> next password login returns challenge token (no session granted yet)
+    assert client.post('/auth/logout').status_code == 200
+    step1 = client.post('/auth/login', json={'email': 'admin@sohoctap.test', 'password': PASSWORD})
+    assert step1.status_code == 200
+    step1_data = step1.json()
+    assert step1_data['authenticated'] is False and step1_data['requires_2fa'] is True
+    challenge = step1_data['challenge_token']
+    assert client.get('/auth/session').json() == {'authenticated': False}
+
+    # 5. Replaying the same 30s TOTP code must be rejected
+    replay = client.post('/auth/login/2fa', json={'challenge_token': challenge, 'code': first_otp})
+    assert replay.status_code == 401 and replay.json() == {'detail': 'invalid_2fa_code'}
+
+    # 6. Next 30s TOTP step succeeds and issues session
+    next_time = base_time + 30.0
+    monkeypatch.setattr(auth_security.time, 'time', lambda: next_time)
+    next_otp = auth_security.totp_code(secret, for_time=next_time)
+    step2 = client.post('/auth/login/2fa', json={'challenge_token': challenge, 'code': next_otp})
+    assert step2.status_code == 200
+    assert step2.json()['method'] == 'totp'
+    state = client.get('/auth/session').json()
+    assert state['authenticated'] is True and state['account']['totp_enabled'] is True
+    client.headers['x-csrf-token'] = state['csrf_token']
+
+    # 7. Challenge token is single-use
+    assert client.post('/auth/login/2fa', json={'challenge_token': challenge, 'code': next_otp}).status_code == 401
+
+    # 8. Login using one-time backup code succeeds once, fails on reuse
+    assert client.post('/auth/logout').status_code == 200
+    c2 = client.post('/auth/login', json={'email': 'admin@sohoctap.test', 'password': PASSWORD}).json()['challenge_token']
+    bk_login = client.post('/auth/login/2fa', json={'challenge_token': c2, 'code': backup_codes[0]})
+    assert bk_login.status_code == 200
+    assert bk_login.json()['method'] == 'backup_code'
+    assert bk_login.json()['backup_codes_remaining'] == 9
+    client.headers['x-csrf-token'] = client.get('/auth/session').json()['csrf_token']
+    assert client.post('/auth/logout').status_code == 200
+    c3 = client.post('/auth/login', json={'email': 'admin@sohoctap.test', 'password': PASSWORD}).json()['challenge_token']
+    assert client.post('/auth/login/2fa', json={'challenge_token': c3, 'code': backup_codes[0]}).status_code == 401
+
+    # 9. Complete login with fresh OTP, regenerate backup codes, and disable 2FA
+    third_time = base_time + 60.0
+    monkeypatch.setattr(auth_security.time, 'time', lambda: third_time)
+    assert client.post('/auth/login/2fa', json={
+        'challenge_token': c3, 'code': auth_security.totp_code(secret, for_time=third_time)
+    }).status_code == 200
+    client.headers['x-csrf-token'] = client.get('/auth/session').json()['csrf_token']
+
+    fourth_time = base_time + 90.0
+    monkeypatch.setattr(auth_security.time, 'time', lambda: fourth_time)
+    regen = client.post('/me/2fa/backup-codes/regenerate', json={
+        'current_password': PASSWORD, 'code': auth_security.totp_code(secret, for_time=fourth_time)
+    })
+    assert regen.status_code == 200 and len(regen.json()['backup_codes']) == 10
+    new_backup = regen.json()['backup_codes'][0]
+
+    disable = client.post('/me/2fa/disable', json={'current_password': PASSWORD, 'code': new_backup})
+    assert disable.status_code == 200 and disable.json()['enabled'] is False
+    assert client.post('/auth/logout').status_code == 200
+
+    # 10. After disable, direct 1-step login works again
+    direct = client.post('/auth/login', json={'email': 'admin@sohoctap.test', 'password': PASSWORD})
+    assert direct.status_code == 200 and direct.json() == {'authenticated': True}
+
+
+def test_login_lockout_auto_recovers_and_turnstile_enforced_when_enabled(system, monkeypatch):
+    from app.api import auth as auth_api
+    from app.api import portal as portal_api
+
+    client, engine, messages = system
+    verified_login(client, messages)
+    assert client.post('/auth/logout').status_code == 200
+
+    # 1. /auth/config defaults to Turnstile disabled offline
+    cfg = client.get('/auth/config')
+    assert cfg.status_code == 200
+    assert cfg.json() == {'turnstile_enabled': False, 'turnstile_site_key': None}
+
+    # 2. 3 consecutive wrong passwords trigger exponential backoff (429 account_locked + Retry-After)
+    for _ in range(3):
+        resp = client.post('/auth/login', json={'email': 'admin@sohoctap.test', 'password': 'wrong-password-123!'})
+        assert resp.status_code == 401
+    locked = client.post('/auth/login', json={'email': 'admin@sohoctap.test', 'password': PASSWORD})
+    assert locked.status_code == 429
+    assert locked.json() == {'detail': 'account_locked'}
+    assert int(locked.headers['retry-after']) >= 1
+
+    # 3. Once locked_until expires, account automatically unlocks and successful login clears failure counter
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE auth_login_lockouts SET locked_until=now()-interval '1 second'"))
+    ok = client.post('/auth/login', json={'email': 'admin@sohoctap.test', 'password': PASSWORD})
+    assert ok.status_code == 200
+    with engine.connect() as conn:
+        assert conn.execute(text('SELECT count(*) FROM auth_login_lockouts')).scalar_one() == 0
+
+    # 4. With Turnstile enabled + mocked verifier, /auth/config exposes only site key and login/vnu verify token
+    client.headers['x-csrf-token'] = client.get('/auth/session').json()['csrf_token']
+    assert client.post('/auth/logout').status_code == 200
+    # Reset rate-limit window before the Turnstile sub-phase (lockout phase already consumed 6 login slots).
+    with engine.begin() as conn:
+        conn.execute(text('DELETE FROM auth_rate_limits'))
+    monkeypatch.setenv('CLOUDFLARE_TURNSTILE_SITE_KEY', '1x00000000000000000000AA')
+    monkeypatch.setenv('CLOUDFLARE_TURNSTILE_SECRET_KEY', '1x0000000000000000000000000000000AA')
+    settings.cache_clear()
+    cfg2 = client.get('/auth/config').json()
+    assert cfg2 == {'turnstile_enabled': True, 'turnstile_site_key': '1x00000000000000000000AA'}
+
+    seen_tokens = []
+
+    async def fake_verify(token, *, remote_ip=None):
+        seen_tokens.append((token, remote_ip))
+        if not token:
+            from fastapi import HTTPException
+            raise HTTPException(400, 'turnstile_required')
+        if token != 'good-turnstile-token':
+            from fastapi import HTTPException
+            raise HTTPException(403, 'turnstile_failed')
+
+    monkeypatch.setattr(auth_api, 'verify_turnstile', fake_verify)
+    monkeypatch.setattr(portal_api, 'verify_turnstile', fake_verify)
+
+    assert client.post('/auth/login', json={'email': 'admin@sohoctap.test', 'password': PASSWORD}).status_code == 400
+    assert client.post('/auth/login', json={
+        'email': 'admin@sohoctap.test', 'password': PASSWORD, 'turnstile_token': 'bad'
+    }).status_code == 403
+    assert client.post('/auth/login', json={
+        'email': 'admin@sohoctap.test', 'password': PASSWORD, 'turnstile_token': 'good-turnstile-token'
+    }).status_code == 200
+    assert client.post('/auth/vnu', json={'username': 'synthetic-ts', 'password': 'private'}).status_code == 400
+    assert client.post('/auth/vnu', json={
+        'username': 'synthetic-ts', 'password': 'private', 'turnstile_token': 'good-turnstile-token'
+    }).status_code == 200
+    assert len(seen_tokens) == 5
+
+
+def test_auth_audit_events_capture_client_ip_user_agent_and_failure_reason(system):
+    from app.auth.security import audit_ip_digest
+
+    client, engine, messages = system
+    principal = verified_login(client, messages)
+    assert client.post('/auth/logout').status_code == 200
+
+    # 1. Failed login records durable audit row with client_ip, ip_digest, sanitized UA, failure_reason
+    bad = client.post(
+        '/auth/login',
+        json={'email': 'admin@sohoctap.test', 'password': 'wrong-password-123!'},
+        headers={'User-Agent': 'TestBrowser/1.0\r\nFakeHeader'},
+    )
+    assert bad.status_code == 401
+
+    # 2. Successful login records ok audit row with client_ip, ip_digest, UA and no failure_reason
+    ok = client.post(
+        '/auth/login',
+        json={'email': 'admin@sohoctap.test', 'password': PASSWORD},
+        headers={'User-Agent': 'TestBrowser/2.0 (Windows)'},
+    )
+    assert ok.status_code == 200
+
+    with engine.connect() as conn:
+        failed_row = conn.execute(text("""
+            SELECT action, result, client_ip, ip_digest, user_agent, failure_reason
+            FROM auth_audit_events WHERE action='login_failed'
+            ORDER BY id DESC LIMIT 1
+        """)).mappings().one()
+        assert failed_row['result'] == 'failed'
+        assert failed_row['failure_reason'] == 'invalid_login'
+        assert failed_row['client_ip'] == 'testclient'
+        assert failed_row['ip_digest'] == audit_ip_digest('testclient')
+        assert failed_row['user_agent'] == 'TestBrowser/1.0 FakeHeader'
+
+        ok_row = conn.execute(text("""
+            SELECT action, result, client_ip, ip_digest, user_agent, failure_reason
+            FROM auth_audit_events WHERE action='login' AND target_id=:id
+            ORDER BY id DESC LIMIT 1
+        """), {'id': principal['account_id']}).mappings().one()
+        assert ok_row['result'] == 'ok'
+        assert ok_row['failure_reason'] is None
+        assert ok_row['client_ip'] == 'testclient'
+        assert ok_row['ip_digest'] == audit_ip_digest('testclient')
+        assert ok_row['user_agent'] == 'TestBrowser/2.0 (Windows)'
+
+    # 3. account_detail timeline remains clean (result='ok' only, exact keys preserved)
+    client.headers['x-csrf-token'] = client.get('/auth/session').json()['csrf_token']
+    detail = client.get(f"/admin/users/{principal['account_id']}").json()
+    assert all(event['kind'] != 'login_failed' for event in detail['events'])
+    assert all(set(event) == {'kind', 'created_at'} for event in detail['events'])
+
+
+def test_multi_device_session_list_and_remote_revocation(system):
+    client, _, messages = system
+    verified_login(client, messages)
+    cookie_a = client.cookies.get('study_app_session')
+    assert cookie_a
+
+    # Second device signs in without sending Device A's cookie -> two concurrent active sessions
+    client.cookies.clear()
+    login_b = client.post(
+        '/auth/login',
+        json={'email': 'admin@sohoctap.test', 'password': PASSWORD},
+        headers={'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1'},
+    )
+    assert login_b.status_code == 200
+    cookie_b = client.cookies.get('study_app_session')
+    state_b = client.get('/auth/session').json()
+    client.headers['x-csrf-token'] = state_b['csrf_token']
+
+    listed = client.get('/me/sessions')
+    assert listed.status_code == 200
+    sessions = listed.json()['sessions']
+    assert len(sessions) == 2
+    assert sessions[0]['is_current'] is True
+    assert sessions[0]['device_label'] == 'Safari · iOS'
+    other_session_id = sessions[1]['session_id']
+    assert sessions[1]['is_current'] is False
+
+    # Revoke Device A remotely
+    revoked = client.delete(f'/me/sessions/{other_session_id}')
+    assert revoked.status_code == 200
+    assert revoked.json() == {'revoked': True, 'session_id': other_session_id, 'is_current': False}
+    assert repository.session_from_token(cookie_a) is None
+    assert repository.session_from_token(cookie_b) is not None
+
+    # Create a 3rd device, then revoke all other sessions in one action
+    client.cookies.clear()
+    assert client.post(
+        '/auth/login',
+        json={'email': 'admin@sohoctap.test', 'password': PASSWORD},
+        headers={'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) Firefox/131.0'},
+    ).status_code == 200
+    cookie_c = client.cookies.get('study_app_session')
+
+    client.cookies.clear()
+    client.cookies.set('study_app_session', cookie_b)
+    client.headers['x-csrf-token'] = csrf(cookie_b)
+    revoke_others = client.post('/me/sessions/revoke-others')
+    assert revoke_others.status_code == 200
+    assert revoke_others.json() == {'revoked_count': 1}
+    assert repository.session_from_token(cookie_c) is None
+    assert len(client.get('/me/sessions').json()['sessions']) == 1
+
+    # Cross-account isolation: another user cannot revoke Device B's session
+    client.cookies.clear()
+    assert client.post('/auth/vnu', json={'username': 'other-student', 'password': 'private'}).status_code == 200
+    client.headers['x-csrf-token'] = client.get('/auth/session').json()['csrf_token']
+    assert client.delete(f"/me/sessions/{state_b['account']['session_id']}").status_code == 404
+
+
+def test_admin_login_alert_triggered_on_new_device_and_silent_on_known_device(system, monkeypatch):
+    client, engine, messages = system
+    alerts = []
+    monkeypatch.setattr(mail, 'send_admin_login_alert', lambda recipient, **kw: alerts.append((recipient, kw)))
+
+    # 1. Baseline login (Chrome · Windows) -> no prior history, no alert
+    raw = register(client, messages)
+    repository.verify_email(raw, 'synthetic-nonce')
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE accounts SET role='admin' WHERE email='admin@sohoctap.test'"))
+    chrome_ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0 Safari/537.36'
+    assert client.post(
+        '/auth/login',
+        json={'email': 'admin@sohoctap.test', 'password': PASSWORD},
+        headers={'User-Agent': chrome_ua},
+    ).status_code == 200
+    assert alerts == []
+
+    # 2. Repeat login from same IP and same device family -> still silent
+    client.cookies.clear()
+    assert client.post(
+        '/auth/login',
+        json={'email': 'admin@sohoctap.test', 'password': PASSWORD},
+        headers={'User-Agent': chrome_ua},
+    ).status_code == 200
+    assert alerts == []
+
+    # 3. Login from a new device (Safari · iOS) -> triggers alert & audit row
+    client.cookies.clear()
+    safari_ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1'
+    assert client.post(
+        '/auth/login',
+        json={'email': 'admin@sohoctap.test', 'password': PASSWORD},
+        headers={'User-Agent': safari_ua},
+    ).status_code == 200
+    assert len(alerts) == 1
+    assert alerts[0][0] == 'admin@sohoctap.test'
+    assert alerts[0][1]['device_label'] == 'Safari · iOS'
+    assert alerts[0][1]['reason'] == 'new_device'
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM auth_audit_events WHERE action='admin_login_alert'")).scalar_one() == 1
+
+    # 4. Mail delivery failure never breaks admin sign-in
+    monkeypatch.setattr(mail, 'send_admin_login_alert', lambda *a, **kw: (_ for _ in ()).throw(RuntimeError('smtp down')))
+    client.cookies.clear()
+    assert client.post(
+        '/auth/login',
+        json={'email': 'admin@sohoctap.test', 'password': PASSWORD},
+        headers={'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) Firefox/131.0'},
+    ).status_code == 200

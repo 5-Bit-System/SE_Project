@@ -2,9 +2,23 @@
     encode gzip zstd
 
     header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
         X-Content-Type-Options nosniff
         Referrer-Policy strict-origin-when-cross-origin
-        X-Frame-Options SAMEORIGIN
+        X-Frame-Options DENY
+    }
+
+    # FastAPI's built-in API docs load scripts and styles from CDNs.
+    @api_docs path /docs /docs/oauth2-redirect /redoc
+    # Inline PDF endpoints need Chromium's built-in PDF viewer (inline style + object-src 'self').
+    @pdf_docs path /hus/sources/* /academic-policy/vnu-3626-2022
+    @app_pages not path /docs /docs/oauth2-redirect /redoc /hus/sources/* /academic-policy/vnu-3626-2022
+    route {
+        # Apply the CSP after proxying, then remove the internal import-map header.
+        header -X-CSP-Import-Map
+        header @app_pages >Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com {http.response.header.X-CSP-Import-Map}; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://challenges.cloudflare.com; worker-src 'none'; object-src 'none'; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        header @pdf_docs >Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; object-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        header @api_docs >Content-Security-Policy "object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
     }
 
     reverse_proxy app:8000 {

@@ -217,6 +217,7 @@ describe('RecommendationTab (#recommend full parity)', () => {
 
     await waitFor(() => {
       expect(variantsSpy).toHaveBeenCalledTimes(1);
+      expect(document.getElementById('rec-results-modal')).toHaveAttribute('open');
     });
 
     const dialog = document.getElementById('rec-results-modal') as HTMLDialogElement;
@@ -298,6 +299,7 @@ describe('RecommendationTab (#recommend full parity)', () => {
 
     await waitFor(() => {
       expect(variantsSpy).toHaveBeenCalledTimes(1);
+      expect(document.getElementById('rec-results-modal')).toHaveAttribute('open');
     });
 
     const dialog = document.getElementById('rec-results-modal') as HTMLDialogElement;

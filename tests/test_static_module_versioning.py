@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
@@ -28,6 +29,8 @@ def test_index_returns_no_store_and_injects_importmap_before_module_scripts() ->
     html = response.text
     match = re.search(r'<script type="importmap">(.*?)</script>', html, re.DOTALL)
     assert match is not None
+    import_map_hash = base64.b64encode(hashlib.sha256(match.group(1).encode("utf-8")).digest()).decode("ascii")
+    assert response.headers["x-csp-import-map"] == f"'sha256-{import_map_hash}'"
 
     rec_workspace_marker = '<script src="/static/recommendation-workspace.js?v='
     rec_workspace_pos = html.find(rec_workspace_marker)

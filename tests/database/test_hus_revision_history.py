@@ -28,6 +28,10 @@ def test_runtime_head_matches_migration_head():
                 "hus_20261101_12",
                 "hus_20261105_13",
                 "hus_20261209_14",
+                "hus_20261210_15",
+                "hus_20261210_16",
+                "hus_20261210_17",
+                "hus_20261210_18",
             },
         ),
         (
@@ -43,13 +47,17 @@ def test_runtime_head_matches_migration_head():
                 "hus_20261101_12",
                 "hus_20261105_13",
                 "hus_20261209_14",
+                "hus_20261210_15",
+                "hus_20261210_16",
+                "hus_20261210_17",
+                "hus_20261210_18",
             },
         ),
     ],
 )
 def test_upgrade_from_deployed_heads_does_not_replay_applied_ddl(current, expected):
     scripts = ScriptDirectory.from_config(config())
-    assert scripts.get_heads() == ["hus_20261209_14"]
+    assert scripts.get_heads() == ["hus_20261210_18"]
     plan = scripts._upgrade_revs("head", current)
     assert {step.revision.revision for step in plan} == expected
 
@@ -59,5 +67,5 @@ def test_fresh_database_has_one_merged_upgrade_path():
     plan = scripts._upgrade_revs("head", "base")
     revisions = [step.revision.revision for step in plan]
     assert len(revisions) == len(set(revisions))
-    assert revisions[-1] == "hus_20261209_14"
+    assert revisions[-1] == "hus_20261210_18"
     assert {"hus_20261023_01", "hus_20261023_03", "hus_20261025_06"} <= set(revisions)

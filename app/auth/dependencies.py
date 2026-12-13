@@ -15,7 +15,8 @@ async def call(fn, *args, **kwargs):
     try:
         return await asyncio.to_thread(fn, *args, **kwargs)
     except AuthFailure as exc:
-        raise HTTPException(exc.status, exc.code) from None
+        headers = {'Retry-After': str(exc.retry_after)} if getattr(exc, 'retry_after', None) else None
+        raise HTTPException(exc.status, exc.code, headers=headers) from None
     except Exception:
         raise HTTPException(503, 'storage_unavailable') from None
 

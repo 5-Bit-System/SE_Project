@@ -99,6 +99,6 @@ def test_beta_revision_rewind_preserves_feedback(system):  # noqa: F811
         command.downgrade(config_file, "hus_20261105_13")
         assert conn.execute(text("SELECT version_num FROM hus_alembic_version")).scalar_one() == "hus_20261105_13"
         command.upgrade(config_file, "head")
-        assert conn.execute(text("SELECT version_num FROM hus_alembic_version")).scalar_one() == "hus_20261209_14"
+        assert conn.execute(text("SELECT version_num FROM hus_alembic_version")).scalar_one() == "hus_20261210_18"
         assert conn.execute(text("SELECT count(*) FROM beta_feedback")).scalar_one() == 1
         assert conn.execute(text("SELECT count(*) FROM beta_feedback_images")).scalar_one() == 1

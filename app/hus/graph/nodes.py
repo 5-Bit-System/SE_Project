@@ -47,11 +47,18 @@ LOGGER = logging.getLogger(__name__)
 _F1_FIELDS = frozenset({"introduction", "careers", "further_study", "objectives"})
 _F3_FIELDS = frozenset({"content", "objectives", "suggested_assessment"})
 _FAST_PATH_F2_FIELDS = frozenset({"credits", "prerequisites", "hours", "name", "program_credits", "group_rules"})
+_COURSE_FOLLOWUP_TERMS = (
+    " mon do ", " hoc phan do ", " mon nay ", " hoc phan nay ", " mon ay ", " hoc phan ay ",
+)
+_PREREQUISITE_TERMS = (
+    " tien quyet ", " hoc truoc ", " hoc gi truoc ", " hoc mon gi truoc ",
+    " hoc mon nao truoc ", " hoc nhung mon nao truoc ", " hoc hoc phan gi truoc ",
+    " hoc hoc phan nao truoc ",
+)
 _FAST_PATH_BLOCK_TERMS = (
     " noi dung ", " hoc gi ", " muc tieu ", " de cuong ", " thi cuoi ky ",
     " phan tram ", " goi y danh gia ", " nen hoc ", " thoi khoa bieu ",
     " de tinh ", " goi y mon ", " hoc phi ", " diem chuan ",
-    " mon do ", " hoc phan do ", " mon nay ", " hoc phan nay ", " mon ay ",
     " nghe nghiep ", " viec lam ", " ra truong ", " gioi thieu ", " tong quan ",
     " so sanh ", " giai thich ", " tai sao ", " vi sao ",
 )
@@ -64,6 +71,7 @@ def _detect_unambiguous_f2_fast_path(
     detected_code: str | None,
     group_key: str | None,
     ambiguous_course: bool,
+    has_followup_reference: bool,
 ) -> str | None:
     """Return F2 field for 0-LLM deterministic fast-path when query intent is unambiguous."""
     if req.dataset not in {"auto", "f2"}:
@@ -71,12 +79,19 @@ def _detect_unambiguous_f2_fast_path(
     if req.field is not None:
         return req.field if (req.dataset == "f2" and req.field in _FAST_PATH_F2_FIELDS) else None
     padded = f" {norm} "
-    if any(term in padded for term in _FAST_PATH_BLOCK_TERMS):
+    # Remove prerequisite phrases from the blocker check so "hoc gi truoc"
+    # does not look like a syllabus-content question.
+    blocker_text = padded
+    for term in _PREREQUISITE_TERMS:
+        blocker_text = blocker_text.replace(term, " ")
+    if (has_followup_reference and not detected_code) or any(
+        term in blocker_text for term in _FAST_PATH_BLOCK_TERMS
+    ):
         return None
     if detected_code is not None:
         if any(t in padded for t in (" tin chi ", " may tin ", " bao nhieu tin ")):
             return "credits"
-        if any(t in padded for t in (" tien quyet ", " hoc truoc ")):
+        if any(t in padded for t in _PREREQUISITE_TERMS):
             return "prerequisites"
         if any(t in padded for t in (" so tiet ", " so gio ", " bao nhieu gio ", " bao nhieu tiet ")):
             return "hours"
@@ -209,14 +224,30 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _history_course(messages: list[AnyMessage], version: str | None) -> str | None:
+def _history_course(
+    messages: list[AnyMessage],
+    *,
+    major: str | None,
+    version: str | None,
+) -> str | None:
     for message in reversed(messages[-PROMPT_HISTORY_WINDOW:]):
         if not isinstance(message, AIMessage):
             continue
-        meta = message.additional_kwargs
-        if meta.get("curriculum_version") != version:
+        meta = message.additional_kwargs or {}
+        nested = meta.get("course_context")
+        if isinstance(nested, dict):
+            if nested.get("major") != major or nested.get("version") != version:
+                break
+            code = nested.get("code")
+            return code if isinstance(code, str) and code else None
+        msg_major = meta.get("major")
+        if msg_major is not None and msg_major != major:
+            break
+        if "curriculum_version" in meta and meta.get("curriculum_version") != version:
             break
         if "course_target" in meta:
+            if meta.get("curriculum_version") != version:
+                break
             return meta["course_target"]
     return None
 
@@ -225,24 +256,25 @@ def _turn_messages(
     question: str,
     reply: str,
     *,
-    version: str | None,
+    major: str | None = None,
+    version: str | None = None,
     course_context: dict[str, Any] | None = None,
     citations: list[dict[str, Any]] | None = None,
     generation_mode: str | None = None,
 ) -> list[AnyMessage]:
     ts = _now_iso()
+    extra: dict[str, Any] = {
+        "citations": citations or [],
+        "generation_mode": generation_mode,
+        "timestamp": ts,
+        "major": major,
+        "curriculum_version": version,
+    }
+    if course_context:
+        extra.update(course_context)
     return [
         HumanMessage(content=question, additional_kwargs={"timestamp": ts}),
-        AIMessage(
-            content=reply,
-            additional_kwargs={
-                "citations": citations or [],
-                "generation_mode": generation_mode,
-                "timestamp": ts,
-                "curriculum_version": version,
-                **(course_context or {}),
-            },
-        ),
+        AIMessage(content=reply, additional_kwargs=extra),
     ]
 
 
@@ -280,7 +312,7 @@ def fallback_route_decision(
         )
     ):
         return RouteDecision(route="out_of_scope", standalone_query=question)
-    if not code and any(p in norm for p in ("mon do", "hoc phan do", "mon nay")):
+    if not code and any(term in f" {norm} " for term in _COURSE_FOLLOWUP_TERMS):
         return RouteDecision(
             route="clarify",
             standalone_query=question,
@@ -290,12 +322,12 @@ def fallback_route_decision(
         return RouteDecision(route="f3", field="suggested_assessment", course_code=code, standalone_query=question)
     if any(p in norm for p in ("phan tram", "ty le diem", "ty le cham", "quy dinh danh gia", "giua ky", "cuoi ky")):
         return RouteDecision(route="f3", field="official_assessment", course_code=code, standalone_query=question)
+    if any(term in f" {norm} " for term in _PREREQUISITE_TERMS):
+        return RouteDecision(route="f2", field="prerequisites", course_code=code, standalone_query=question)
     if any(p in norm for p in ("noi dung", "hoc gi")):
         return RouteDecision(route="f3", field="content", course_code=code, standalone_query=question)
     if "muc tieu" in norm and code:
         return RouteDecision(route="f3", field="objectives", course_code=code, standalone_query=question)
-    if "tien quyet" in norm or "hoc truoc" in norm:
-        return RouteDecision(route="f2", field="prerequisites", course_code=code, standalone_query=question)
     if ("tin chi" in norm or "may tin" in norm or "bao nhieu tin" in norm) and code:
         return RouteDecision(route="f2", field="credits", course_code=code, standalone_query=question)
     if ("so tiet" in norm or "so gio" in norm) and code:
@@ -396,7 +428,7 @@ class HUSGraphNodes:
                     "mode": "basic_chat",
                     "route": "basic",
                     "reply": greeting,
-                    "messages": _turn_messages(req.question, greeting, version=version),
+                    "messages": _turn_messages(req.question, greeting, major=req.major, version=version),
                 }
 
         norm = " ".join(tokens(req.question))
@@ -452,18 +484,31 @@ class HUSGraphNodes:
         if detected_code is None and len(resolved) == 1:
             detected_code = resolved[0]["course_code"]
         group_key = req.group_key or next(iter(extract_group_keys(req.question)), None)
-        if not (detected_code or resolved or group_key or req.field) and req.dataset in {"auto", "f2"}:
-            field = next((key for key, pattern in _FOLLOWUP_FIELDS.items() if pattern.fullmatch(norm)), None)
-            if field:
-                target = _history_course(state.get("messages") or [], version)
-                if target and any(course.course_code == target for course in scoped_courses):
-                    return {**base, "route": "f2", "fast_path": True, "field": field, "course_code": target}
+        has_followup_reference = any(term in f" {norm} " for term in _COURSE_FOLLOWUP_TERMS)
+        followup_field = (
+            next((key for key, pattern in _FOLLOWUP_FIELDS.items() if pattern.fullmatch(norm)), None)
+            if not (detected_code or resolved or group_key or req.field) and req.dataset in {"auto", "f2"}
+            else None
+        )
+        if not (detected_code or resolved or group_key) and (has_followup_reference or followup_field):
+            target = _history_course(state.get("messages") or [], major=req.major, version=version)
+            if target and any(course.course_code == target for course in scoped_courses):
+                detected_code = target
+            if not detected_code:
                 return {
                     **base,
                     "route": "clarify",
                     "status": "needs_clarification",
                     "diagnostic": {"code": "clarification_required"},
-                    "reply": "Hãy nêu rõ mã hoặc tên học phần cần hỏi.",
+                    "reply": "Hãy nêu rõ mã hoặc tên học phần cần hỏi.",
+                }
+            if followup_field:
+                return {
+                    **base,
+                    "route": "f2",
+                    "fast_path": True,
+                    "field": followup_field,
+                    "course_code": detected_code,
                 }
         fast_field = _detect_unambiguous_f2_fast_path(
             req,
@@ -471,6 +516,7 @@ class HUSGraphNodes:
             detected_code=detected_code,
             group_key=group_key,
             ambiguous_course=len(resolved) > 1,
+            has_followup_reference=has_followup_reference,
         )
         if req.field is None and (detected_code or resolved):
             padded = f" {requested_text(req.question)} "
@@ -479,12 +525,19 @@ class HUSGraphNodes:
                 for field in ("name", "credits", "prerequisites", "hours")
                 if any(f" {term} " in padded for term in COURSE_FIELD_TERMS[field])
             }
+            if any(term in padded for term in (" ten gi ", " ten la gi ")):
+                asked_fields.add("name")
+            if any(term in padded for term in _PREREQUISITE_TERMS):
+                asked_fields.add("prerequisites")
             if len(asked_fields) >= 2:
+                blocker_text = padded
+                for term in _PREREQUISITE_TERMS:
+                    blocker_text = blocker_text.replace(term, " ")
                 if (
                     req.dataset in {"auto", "f2"} and not group_key
                     and asked_fields == {"credits", "prerequisites"}
-                    and detected_code and {c["course_code"] for c in resolved} == {detected_code}
-                    and not any(term in padded for term in _FAST_PATH_BLOCK_TERMS)
+                    and detected_code and (not resolved or {c["course_code"] for c in resolved} == {detected_code})
+                    and not any(term in blocker_text for term in _FAST_PATH_BLOCK_TERMS)
                 ):
                     fast_field = "credits_and_prerequisites"
                 else:
@@ -667,14 +720,28 @@ class HUSGraphNodes:
     def _record_turn(self, state: HUSRAGState, reply: str, **kwargs: Any) -> list[AnyMessage]:
         req = HUSQuestion.model_validate(state["request"])
         version = state.get("version")
-        target = state.get("course_code")
-        course_context = None
-        if state.get("route") in {"f2", "f3"} and state.get("status") == "answered" and target:
+        target = state.get("course_code") or ((state.get("structured_facts") or {}).get("course") or {}).get(
+            "course_code"
+        )
+        course_context: dict[str, Any] | None = None
+        if (
+            state.get("route") in {"f2", "f3"}
+            and state.get("status") == "answered"
+            and state.get("field") not in PROGRAM_FIELDS
+            and target
+        ):
             if version and self.data.get_f2_course(target, major=req.major, version=version):
                 course_context = {"course_target": target}
         if course_context is None and (target or state.get("detected_courses") or extract_course_codes(req.question)):
             course_context = {"course_target": None}
-        return _turn_messages(req.question, reply, version=version, course_context=course_context, **kwargs)
+        return _turn_messages(
+            req.question,
+            reply,
+            major=req.major,
+            version=version,
+            course_context=course_context,
+            **kwargs,
+        )
 
     def blocked_or_clarify(self, state: HUSRAGState) -> dict[str, Any]:
         """Finalize blocked/clarify turns and persist turn messages cleanly."""
