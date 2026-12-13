@@ -8,6 +8,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
+from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 
 from app.hus.citations import CitationResolver, citation_line
@@ -227,6 +228,56 @@ def _mentioned_majors(norm_text: str) -> set[str]:
     return found
 
 
+_LIST_START = re.compile(r"(?:[+\-•*]|\d+(?:\.\d+)*[.)])\s")
+
+
+def _reflow_pdf_text(text: str) -> str:
+    """Join PDF hard-wrapped lines into paragraphs, drop page-number lines and show
+    markdown headings from docx quotes ("## 2. Mục tiêu") as plain lines (F1 source quotes)."""
+    out: list[str] = []
+    wrapped = False  # the previous line filled the PDF width (60–110 chars in the F1 sources)
+    for raw in text.splitlines():
+        line = raw.strip()
+        heading = re.match(r"#{1,6}\s+", line)
+        if heading:
+            line = line[heading.end():]
+        if line.isdigit():
+            continue
+        if not line:
+            if not wrapped:  # a blank after a full-width line is a page break inside the paragraph
+                out.append("")
+            continue
+        if wrapped and out and out[-1] and not heading and not _LIST_START.match(line):
+            out[-1] += " " + line
+        else:
+            out.append(line)
+        wrapped = not heading and 60 <= len(line) <= 110
+    return "\n".join(out).strip()
+
+
+# F1 sources also describe the high-quality / talent / advanced programs of a major; untagged
+# major pages count as the standard program (#250).
+_OTHER_PROGRAMS = {"high_quality": "Chương trình chất lượng cao", "talent": "Chương trình tài năng",
+                   "advanced": "Chương trình tiên tiến"}
+_PROGRAM_ORDER = ["Chương trình chuẩn", *_OTHER_PROGRAMS.values()]
+
+
+def _program_type(metadata: dict[str, Any]) -> str:
+    return _OTHER_PROGRAMS.get(metadata.get("program_variant"), "Chương trình chuẩn")
+
+
+def _order_by_program_type(docs: list[Document]) -> list[Document]:
+    """Keep the best standard and the best other-program passage in the top 3, grouped by program type."""
+    kinds = [_PROGRAM_ORDER.index(_program_type(d.metadata)) for d in docs]
+    best: dict[bool, int] = {}
+    for i, kind in enumerate(kinds):
+        best.setdefault(kind > 0, i)
+    top = sorted(best.values())
+    top += [i for i in range(len(docs)) if i not in top][: 3 - len(top)]
+    rest = [i for i in range(len(docs)) if i not in top]
+    return [docs[i] for i in sorted(top, key=kinds.__getitem__) + sorted(rest, key=kinds.__getitem__)]
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -237,7 +288,8 @@ def _history_course(
     major: str | None,
     version: str | None,
 ) -> str | None:
-    for message in reversed(messages[-PROMPT_HISTORY_WINDOW:]):
+    # The latest course in the thread stays the target until another course is asked (#250, BL-004).
+    for message in reversed(messages):
         if not isinstance(message, AIMessage):
             continue
         meta = message.additional_kwargs or {}
@@ -287,6 +339,10 @@ def _turn_messages(
 
 def _clear_ephemeral() -> dict[str, Any]:
     return {"retrieved_docs": [], "structured_facts": {}, "extractive_fallback": None}
+
+
+_CAREER_TERMS = ("lam viec", "cong viec", "dam nhiem", "vi tri")
+_FURTHER_STUDY_TERMS = ("hoc tiep", "hoc cao hon", "hoc tap nang cao")
 
 
 def fallback_route_decision(
@@ -345,13 +401,19 @@ def fallback_route_decision(
         return RouteDecision(route="f2", field="program_credits", standalone_query=question)
     if any(p in norm for p in ("nhom kien thuc", "cac nhom")):
         return RouteDecision(route="f2", field="program_groups", standalone_query=question)
+    # Career / further-study phrasings without a course code: "làm việc ở đâu", "học tiếp lên trình độ nào" (#250).
+    padded = f" {norm} "
+    if any(p in norm for p in ("nghe nghiep", "viec lam", "ra truong")) or (
+        not code and any(f" {p} " in padded for p in _CAREER_TERMS)
+    ):
+        return RouteDecision(route="f1", field="careers", standalone_query=question)
+    if any(p in norm for p in ("hoc len", "sau dai hoc", "thac si", "tien si")) or (
+        not code and any(f" {p} " in padded for p in _FURTHER_STUDY_TERMS)
+    ):
+        return RouteDecision(route="f1", field="further_study", standalone_query=question)
     if any(p in norm for p in ("bao nhieu mon", "dem so mon", "liet ke")):
         fld = "program_course_list" if "liet ke" in norm else "program_course_count"
         return RouteDecision(route="f2", field=fld, standalone_query=question)
-    if any(p in norm for p in ("nghe nghiep", "viec lam", "ra truong")):
-        return RouteDecision(route="f1", field="careers", standalone_query=question)
-    if any(p in norm for p in ("hoc len", "sau dai hoc", "thac si", "tien si")):
-        return RouteDecision(route="f1", field="further_study", standalone_query=question)
     if any(p in norm for p in ("gioi thieu", "tong quan")):
         return RouteDecision(route="f1", field="introduction", standalone_query=question)
     if "muc tieu" in norm:
@@ -522,7 +584,7 @@ class HUSGraphNodes:
             # A course name inside the group title ("Thống kê và Khai phá dữ liệu") still means the group.
             if group and all(title_norm(c["course_name"]) in title_norm(group["group_title"]) for c in resolved):
                 group_key, detected_code, resolved = group["group_key"], None, []
-        has_followup_reference = any(term in f" {norm} " for term in _COURSE_FOLLOWUP_TERMS)
+        has_followup_reference = any(term in f" {norm} " for term in _COURSE_FOLLOWUP_TERMS) or norm == "hoc nhu the nao"
         followup_field = (
             next((key for key, pattern in _FOLLOWUP_FIELDS.items() if pattern.fullmatch(norm)), None)
             if not (detected_code or resolved or group_key or req.field) and req.dataset in {"auto", "f2"}
@@ -628,7 +690,7 @@ class HUSGraphNodes:
             scoped_content = (
                 req.dataset == "auto" and req.field is None and detected_code and version
                 and len(state.get("detected_courses") or []) <= 1
-                and " ".join(tokens(req.question)).endswith(" hoc nhu the nao")
+                and f" {' '.join(tokens(req.question))}".endswith(" hoc nhu the nao")
                 and self.data.get_f2_course(detected_code, major=req.major, version=version) is not None
             )
             if self.structured_model is None or scoped_content:
@@ -636,6 +698,10 @@ class HUSGraphNodes:
                     req.question, detected_code=detected_code, group_key=group_key,
                     scoped_content=bool(scoped_content),
                 )
+                if scoped_content and not state.get("detected_courses") and not extract_course_codes(req.question):
+                    # Follow-up such as "học như thế nào ?": the course came from history, so name it for retrieval.
+                    course = self.data.get_f2_course(detected_code, major=req.major, version=version)
+                    decision.standalone_query = f"{course.course['course_name']} {req.question}"
             else:
                 detected_desc = (
                     ", ".join(f"{c['course_code']} ({c['course_name']})" for c in (state.get("detected_courses") or []))
@@ -931,6 +997,11 @@ class HUSGraphNodes:
         if not docs and scoped_field is not None:
             broader = scope.model_copy(update={"field": None})
             docs = HUSHybridRetriever(data=self.data, scope=broader, vector_store=self.vector_store).invoke(query)
+        if route == "f1" and req.program_variant is None and docs:
+            if all(d.metadata.get("program_variant") in _OTHER_PROGRAMS for d in docs):
+                standard = scope.model_copy(update={"program_variant": "standard", "top_k": 1})
+                docs += HUSHybridRetriever(data=self.data, scope=standard, vector_store=self.vector_store).invoke(query)
+            docs = _order_by_program_type(docs)
 
         structured = dict(state.get("structured_facts") or {})
         if route == "f3" and course_code and version and "course" not in structured:
@@ -1096,6 +1167,8 @@ class HUSGraphNodes:
                 tag = f"[{num}] ({doc.metadata.get('dataset')}/{doc.metadata.get('field') or 'info'}"
                 if doc.metadata.get("course_code"):
                     tag += f" - {doc.metadata['course_code']}"
+                if doc.metadata.get("dataset") == "f1":
+                    tag += f" - {_program_type(doc.metadata)}"
                 tag += ")"
                 doc_lines.append(f"{tag}:\n{doc.page_content.strip()}")
             sections.append("### Trích đoạn tài liệu đã kiểm chứng:\n" + "\n\n".join(doc_lines))
@@ -1120,12 +1193,23 @@ class HUSGraphNodes:
             }
         docs = (state.get("retrieved_docs") or [])[:3]
         ext_cits: list[HUSCitation] = []
+        parts: list[str] = []
+        program = None
         for idx, d in enumerate(docs, 1):
             cid = d.metadata.get("chunk_id")
             chunk = self._chunk_by_id.get(cid) if isinstance(cid, str) else None
             if chunk is not None:
                 ext_cits.append(self.citation_resolver.chunk(chunk, _body(chunk), idx))
-        snippet = "\n\n".join(f"[{i}] {d.page_content.strip()}" for i, d in enumerate(docs, 1))
+            text = d.page_content.strip()
+            if chunk is not None and chunk.dataset == "f1":
+                part = f"[{idx}] {_reflow_pdf_text(text)}"
+                if _program_type(chunk.metadata) != program:
+                    program = _program_type(chunk.metadata)
+                    part = f"{program}:\n{part}"
+                parts.append(part)
+            else:
+                parts.append(f"[{idx}] {text}")
+        snippet = "\n\n".join(parts)
         return {
             "status": "answered",
             "reply": snippet or "Chưa thể diễn đạt câu trả lời lúc này.",

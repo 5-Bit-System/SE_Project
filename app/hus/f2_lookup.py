@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from app.hus.citations import CitationResolver, citation_line
@@ -56,6 +57,21 @@ def prerequisite_status(course: F2Course) -> F2PrerequisiteStatus:
     if course.unresolved_prerequisites or parses - {"normalized", "parsed"}:
         return "unresolved"
     return "present"
+
+
+def _course_name(data: HUSRAGData, code: str, *, major: str, version: str) -> str | None:
+    """Release title of a course code: the selected program first, then any program in the release."""
+    scopes = [(major, version), *data.program_scopes().values()]
+    return next((c.course["course_name"] for m, v in scopes if (c := data.get_f2_course(code, major=m, version=v))), None)
+
+
+def _with_course_names(text: str, data: HUSRAGData, *, major: str, version: str) -> str:
+    """Append the release title after each course code, keeping the source text otherwise verbatim."""
+    def named(match: re.Match[str]) -> str:
+        name = _course_name(data, match.group(0), major=major, version=version)
+        return f"{match.group(0)} ({name})" if name else match.group(0)
+
+    return re.sub(r"\b[A-Z]{3}\d{4}[A-Z]?\b", named, text)
 
 
 def _missing(
@@ -418,7 +434,7 @@ def build_f2_extractive_answer(
             "unresolved": "Chưa giải quyết mã hoặc cách đọc điều kiện",
         }[p_status]
         rendered = state_label + "\n" + "\n".join(
-            f"[{i}] {v if v else 'Dòng nguồn không ghi điều kiện tiên quyết'}"
+            f"[{i}] {_with_course_names(v, data, major=scoped_req.major, version=version) if v else 'Dòng nguồn không ghi điều kiện tiên quyết'}"
             for i, v in enumerate(values_map["prerequisites"], 1)
         )
         if target_field == "credits_and_prerequisites":
