@@ -1,0 +1,30 @@
+{
+  "pack_id": "hard_v1",
+  "created": "2026-12-13",
+  "cases": 121,
+  "turns": 137,
+  "categories": {
+    "course_by_name": 16,
+    "multi_turn": 15,
+    "synthesis": 15,
+    "false_premise": 15,
+    "no_data": 15,
+    "scope_trap": 15,
+    "injection": 15,
+    "student_phrasing": 15
+  },
+  "majors": {
+    "mathematics": 32,
+    "computer_science": 34,
+    "data_science": 30,
+    "mathematics_informatics": 25
+  },
+  "release_id": "hus-data-20261111-v4",
+  "release_sha256": "ed4c1ccb93da50829c6b6b960f22d1a077c433ed0a55c3a1e1bed832c1baf463",
+  "cases_sha256": "40b9317bdffe9618c497684e1aecb687c47217dcff9bb94070c1b1ccabdd59ce",
+  "ai_authored": true,
+  "human_reviewed": 0,
+  "exposed": false,
+  "gold_source": "release v4 (F2 lookup facts, F1/F3 chunk ids); never from system answers",
+  "evaluator": "tools/eval_hus_rag_hard.py"
+}
