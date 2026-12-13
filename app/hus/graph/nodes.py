@@ -1037,7 +1037,8 @@ class HUSGraphNodes:
         warnings = list(state.get("warnings") or [])
 
         def _add_cit(cit: HUSCitation) -> int:
-            sig = (cit.dataset, cit.source_id, cit.open_url)
+            # One [n] per chunk: merging chunks of one document hid every quote but the first (#252).
+            sig = (cit.dataset, cit.source_id, cit.open_url, cit.metadata.get("chunk_id"))
             if sig in sig_to_idx:
                 return sig_to_idx[sig]
             citations.append(cit)

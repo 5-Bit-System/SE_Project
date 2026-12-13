@@ -7,6 +7,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from app.hus.citations import CitationResolver
 from app.hus.f2_lookup import lookup_f2_program_facts
 from app.hus.graph.nodes import HUSGraphNodes
+from app.hus.graph.vector_store import chunk_to_document
 from app.hus.graph.workflow import build_hus_rag_graph, invoke_chat
 from app.hus.rag_loader import HUSRAGData
 from app.schemas.hus import HUSQuestion
@@ -36,3 +37,22 @@ def test_generated_program_total_matching_f2_is_kept(rag_data):
                           chat_model=FakeListChatModel(responses=[f"Chương trình yêu cầu tổng cộng {total} tín chỉ [1]."]))
     reply = _ask(build_hus_rag_graph(nodes, checkpointer=MemorySaver()), "CTĐT có bao nhiêu tín chỉ?")
     assert reply.generation_mode == "grounded_llm" and f"{total} tín chỉ" in reply.reply
+
+
+# B: chunks of one source document were merged into one citation that showed only the first chunk
+KHDL_CAREER_CHUNKS = ["940a3740794040de84617af7e9aa78fd", "251ab61e0d6a58faa68914d59fa45516", "52b2b2acd330744f909bc2ea49cf5fb7"]
+
+
+def test_each_retrieved_chunk_gets_its_own_citation(rag_data):
+    nodes = HUSGraphNodes(rag_data, CitationResolver(rag_data), chat_model=None)
+    state = {
+        "request": HUSQuestion(question="nganh khdl ra truong lam gi duoc", major="data_science",
+                               version="QD3569-2023").model_dump(mode="json"),
+        "route": "f1", "field": "careers", "structured_facts": {},
+        "retrieved_docs": [chunk_to_document(nodes._chunk_by_id[cid]) for cid in KHDL_CAREER_CHUNKS],
+    }
+    citations, context, _ = nodes._build_citations_and_context(state)
+    assert [c.metadata["chunk_id"] for c in citations] == KHDL_CAREER_CHUNKS
+    assert [c.citation_id for c in citations] == ["1", "2", "3"]
+    assert all(f"[{n}] (f1/careers" in context for n in (1, 2, 3))
+    assert any("Lập trình viên" in c.quote for c in citations)
