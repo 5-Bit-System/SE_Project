@@ -221,3 +221,32 @@ def test_report_counts_unstable_and_judge_missing():
     assert rep["overall"]["turn_pass"] == 0.75
     assert rep["by_category"]["false_premise"]["turn_pass"] == 1.0
     assert rep["overall"]["judge"]["correctness"] == 2.0
+
+
+def test_run_pack_records_judge_error(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "SECRET")
+
+    def judge(*_):
+        raise RuntimeError("429 quota for key SECRET")
+
+    out = tmp_path / "results.jsonl"
+    run_pack([_case()], lambda *a: _reply("x"), judge, out, repeats=1)
+    turn = _rows(out)[0]["turns"][0]
+    assert turn["judge"] is None and "429" in turn["judge_error"] and "SECRET" not in turn["judge_error"]
+
+
+def test_run_pack_skips_judge_when_refusal_expected(tmp_path):
+    seen = []
+    case = _case(turns=[{"question": "Học phí bao nhiêu?", "expect": {"status": "no_information"}}])
+    run_pack([case], lambda *a: _reply("10 triệu"), lambda *a: seen.append(a), tmp_path / "r.jsonl", repeats=1)
+    assert seen == []
+
+
+def test_report_judges_only_turns_expected_answered():
+    cases = [_case(case_id="A"), _case(case_id="N", turns=[{"question": "q", "expect": {"status": "no_information"}}])]
+    zero = {"correctness": 0, "completeness": 0, "groundedness": 0}
+    full = {"correctness": 2, "completeness": 2, "groundedness": 2}
+    rows = [_row("A", 0, True, zero), _row("N", 0, False, full), _row("N", 1, False, None)]
+    rep = report(rows, cases)
+    assert rep["overall"]["judge"]["correctness"] == 0.0
+    assert rep["overall"]["judge_missing"] == 0

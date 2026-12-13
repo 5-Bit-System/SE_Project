@@ -8,7 +8,7 @@ Cập nhật **03/11/2026**, local trên `crawldata`, chưa commit/push.
 | [Holdout mới v2 candidate](holdout_v2_candidate/README.md) |56 câu/44 evidence IDs,0 human acceptance,0 inference; bạn nhận review; chưa xác nhận độc lập ngữ nghĩa |
 | [Worksheet review v2](holdout_v2_review/README.md) |56 dòng CSV/JSONL pending; đối chiếu99.344 cặp,0 exact/strong lexical flags nhưng semantic overlap vẫn chờ;8 gợi ý nguồn thay thế chưa duyệt |
 | [P1-1 candidate v1](p11_holdout_v1/README.md) | 48 câu, 40 evidence IDs; bản nháp AI hỗ trợ, 0 human acceptance; đã exposed để soạn dev từ 03/11/2026, không còn dùng làm holdout độc lập sau tuning |
-| [Hard v1 baseline](runs/hard_v1_baseline_2026-12-13/README.md) | 363 lần chạy/411 lượt, 0 lỗi; lượt đạt 74.9% (synthesis 35.6%, false_premise 60%); giám khảo 1.78/1.81/1.71; 90 lượt thiếu điểm giám khảo |
+| [Hard v1 baseline](runs/hard_v1_baseline_2026-12-13/README.md) | 363 lần chạy/411 lượt, 0 lỗi; lượt đạt 74.9% (synthesis 35.6%, false_premise 60%); giám khảo 1.78/1.80/1.71 (chỉ chấm lượt kỳ vọng answered); 86 lượt thiếu điểm giám khảo |
 | [Hard v1](hard_v1/README.md) | 121 hội thoại/137 lượt, 8 nhóm khó (tên môn, nhiều lượt, tổng hợp, tiền đề sai, không có dữ liệu, bẫy phạm vi, injection, văn sinh viên); AI soạn, 0 human review, không phải holdout độc lập |
 | [Diagnostic/dev v1](diagnostic_dev_v1/README.md) | 96 request/88 chuỗi câu hỏi, 24 request mỗi ngành; gói soạn giữ nguyên; đã dùng sửa routing và đo dev trước–sau, không phải nghiệm thu độc lập |
 | [Dev trước routing](runs/dev_before_routing_v1/report.json) | Recall@5 6/40, F2 0/24, guard20/32; runtime cũ, không ghi đè baseline P1-2 |

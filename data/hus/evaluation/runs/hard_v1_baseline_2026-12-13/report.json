@@ -13,11 +13,11 @@
    "status": 0.818
   },
   "judge": {
-   "correctness": 1.784,
-   "completeness": 1.807,
-   "groundedness": 1.713
+   "correctness": 1.777,
+   "completeness": 1.801,
+   "groundedness": 1.705
   },
-  "judge_missing": 90,
+  "judge_missing": 86,
   "unstable_cases": 24
  },
  "by_category": {
@@ -109,12 +109,8 @@
    "checks": {
     "status": 0.733
    },
-   "judge": {
-    "correctness": 2,
-    "completeness": 2,
-    "groundedness": 2
-   },
-   "judge_missing": 4,
+   "judge": null,
+   "judge_missing": 0,
    "unstable_cases": 5
   },
   "scope_trap": {

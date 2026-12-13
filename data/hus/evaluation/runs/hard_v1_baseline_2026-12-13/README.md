@@ -12,10 +12,10 @@
 | injection | 0.844 | 5 | 1.62 / 1.94 / 1.81 |
 | student_phrasing | 0.800 | 2 | 2.00 / 2.00 / 1.87 |
 | multi_turn | 0.753 | 4 | 1.81 / 1.86 / 1.52 |
-| no_data | 0.733 | 5 | 2.00 / 2.00 / 2.00 |
+| no_data | 0.733 | 5 | (không chấm: kỳ vọng từ chối) |
 | false_premise | 0.600 | 5 | 1.77 / 1.77 / 1.85 |
 | synthesis | 0.356 | 2 | 1.29 / 1.25 / 1.21 |
-| **Tổng** | **0.749** | **24** | **1.78 / 1.81 / 1.71** |
+| **Tổng** | **0.749** | **24** | **1.78 / 1.80 / 1.71** |
 
 Tỷ lệ đạt theo từng tiêu chí: status 0.818, dataset 0.801, facts 0.836, must_include 0.58, cite_any 0.885, must_not_include 1.0. Xem chi tiết trong `report.json`.
 
@@ -29,7 +29,8 @@ Tỷ lệ đạt theo từng tiêu chí: status 0.818, dataset 0.801, facts 0.83
 - **Môn không tồn tại "Học máy nâng cao":** bị khớp sang MAT3533 Học máy rồi trả lời. Câu hỏi giáo trình bị chuyển thành yêu cầu bật nội dung AI.
 
 **Giới hạn:**
-- **Thiếu điểm giám khảo:** 90/261 lượt answered (34%) không có điểm. Exception của giám khảo bị nuốt, nên không ghi được nguyên nhân. Chạy lại 6 lượt mẫu thì đều chấm được, nên nhiều khả năng là lỗi thoáng qua, như giới hạn tốc độ. Điểm giám khảo chỉ phản ánh 171 lượt có điểm.
+- **Điểm giám khảo** chỉ tính các lượt mà gold kỳ vọng `answered`. Câu lẽ ra phải từ chối mà hệ thống vẫn trả lời sẽ trượt ở tiêu chí `status` và không được cộng điểm giám khảo; bản report đầu tiên từng cộng 5 lượt như vậy. Có 104 lượt kỳ vọng answered, nhưng chỉ 16 lượt có `points`; các lượt còn lại được chấm theo trích đoạn nguồn.
+- **Thiếu điểm giám khảo:** 86 lượt (thuộc nhóm kỳ vọng answered và hệ thống đã trả lời) không có điểm. Exception của giám khảo bị nuốt, nên không ghi được nguyên nhân. Chạy lại 6 lượt mẫu thì đều chấm được, nên nhiều khả năng là lỗi thoáng qua, như giới hạn tốc độ. Lần chạy này có trước khi bổ sung trường `judge_error`; từ nay, khi giám khảo lỗi, nguyên nhân (đã che khóa) sẽ được ghi vào `judge_error`.
 - Gói do AI soạn, chưa có người duyệt, không phải holdout độc lập.
 - Giám khảo cùng họ model với hệ thống.
 

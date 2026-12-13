@@ -147,12 +147,12 @@ def _run_turn(question: str, expect: dict, case: dict, chat: Callable, judge: Ju
     }
     turn["checks"] = check_turn(expect, turn)
     turn["judge"] = None
-    if turn["status"] == "answered":
+    if turn["status"] == "answered" and expect.get("status") == "answered":  # judging an expected refusal would reward it
         quotes = "\n\n".join(f"[{c.citation_id}] {c.quote}" for c in citations)
         try:
             turn["judge"] = judge(question, reply.reply, list(expect.get("points") or []), quotes)
-        except Exception:
-            turn["judge"] = None
+        except Exception as exc:
+            turn["judge_error"] = _redact(repr(exc))
     return turn
 
 
@@ -189,7 +189,8 @@ def _summary(rows: list[dict]) -> dict:
     for t in scored:
         for name, ok in t["checks"].items():
             checks[name].append(ok)
-    judged = [t["judge"] for t in scored if t.get("judge")]
+    expected = [t for t in scored if t.get("expected_status", "answered") == "answered"]
+    judged = [t["judge"] for t in expected if t.get("judge")]
     passed_by_case: dict[str, set[bool]] = defaultdict(set)
     for r in rows:
         if not any(t.get("error") for t in r["turns"]):
@@ -201,13 +202,16 @@ def _summary(rows: list[dict]) -> dict:
         "turn_pass": round(sum(all(t["checks"].values()) for t in scored) / len(scored), 3) if scored else None,
         "checks": {k: round(sum(v) / len(v), 3) for k, v in sorted(checks.items())},
         "judge": {k: round(statistics.mean(j[k] for j in judged), 3) for k in JUDGE_KEYS} if judged else None,
-        "judge_missing": sum(1 for t in scored if t.get("status") == "answered" and not t.get("judge")),
+        "judge_missing": sum(1 for t in expected if t.get("status") == "answered" and not t.get("judge")),
         "unstable_cases": sum(1 for v in passed_by_case.values() if len(v) > 1),
     }
 
 
 def report(rows: list[dict], cases: list[dict]) -> dict:
     category = {c["case_id"]: c["category"] for c in cases}
+    expect = {c["case_id"]: [t["expect"]["status"] for t in c["turns"]] for c in cases}
+    rows = [{**r, "turns": [{**t, "expected_status": status} for t, status in zip(r["turns"], expect.get(r["case_id"], []))]}
+            for r in rows]
     groups: dict[str, list[dict]] = defaultdict(list)
     for r in rows:
         groups[category.get(r["case_id"], "unknown")].append(r)
