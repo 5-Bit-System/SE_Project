@@ -22,6 +22,28 @@ _GROUP_COURSE_LIST_TERMS = (
 )
 
 
+_SPELLING = {"ky": "ki", "ly": "li"}  # "kĩ/kỹ", "lí/lý" are both used in titles and questions
+
+
+def title_norm(text: str) -> str:
+    return " ".join(_SPELLING.get(t, t) for t in tokens(text))
+
+
+def match_group_by_title(question: str, rules: Any) -> dict | None:
+    """Group row whose full title occurs in the question; None when absent or ambiguous."""
+    asked = f" {title_norm(question)} "
+    hits = [
+        (len(title), row)
+        for row in rules
+        if len((title := title_norm(row.get("group_title") or "")).split()) >= 2 and f" {title} " in asked
+    ]
+    if not hits:
+        return None
+    longest = max(size for size, _ in hits)
+    rows = {row["group_key"]: row for size, row in hits if size == longest}
+    return next(iter(rows.values())) if len(rows) == 1 else None
+
+
 def prerequisite_status(course: F2Course) -> F2PrerequisiteStatus:
     """Interpret source rows without inventing missing values or altering review status."""
     raw = [row.get("prerequisite_source_text") for row in course.source_rows]

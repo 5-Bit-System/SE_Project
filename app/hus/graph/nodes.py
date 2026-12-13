@@ -19,7 +19,9 @@ from app.hus.f2_lookup import (
     build_f2_extractive_answer,
     lookup_f2_course_facts,
     lookup_f2_program_facts,
+    match_group_by_title,
     resolve_f2_citations,
+    title_norm,
 )
 from app.hus.graph.llm import (
     ANSWER_PROMPT,
@@ -484,6 +486,11 @@ class HUSGraphNodes:
         if detected_code is None and len(resolved) == 1:
             detected_code = resolved[0]["course_code"]
         group_key = req.group_key or next(iter(extract_group_keys(req.question)), None)
+        if group_key is None and version and not (req.course_code or codes):
+            group = match_group_by_title(req.question, self.data.f2_group_rules(major=req.major, version=version))
+            # A course name inside the group title ("Thống kê và Khai phá dữ liệu") still means the group.
+            if group and all(title_norm(c["course_name"]) in title_norm(group["group_title"]) for c in resolved):
+                group_key, detected_code, resolved = group["group_key"], None, []
         has_followup_reference = any(term in f" {norm} " for term in _COURSE_FOLLOWUP_TERMS)
         followup_field = (
             next((key for key, pattern in _FOLLOWUP_FIELDS.items() if pattern.fullmatch(norm)), None)
