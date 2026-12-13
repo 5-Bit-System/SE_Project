@@ -66,6 +66,39 @@ def _extractive(nodes, text):
     return nodes._extractive_reply({"retrieved_docs": [Document(page_content=text, metadata={})]}, [], [])["reply"]
 
 
+# BL-004: course context lasts until another course is asked
+def test_course_followup_survives_many_unrelated_turns(ask):
+    assert ask("Giải tích 3 mấy tín chỉ?").facts["course_code"] == "MAT2503"
+    for question in ["Tổng số tín chỉ của chương trình là bao nhiêu?", "Xin chào", "Xin chào", "Xin chào", "Xin chào"]:
+        ask(question)
+    answer = ask("môn đó có tiên quyết gì?")
+    assert answer.status == "answered" and answer.facts["course_code"] == "MAT2503"
+
+
+def test_course_followup_uses_the_latest_course(ask):
+    ask("Giải tích 3 mấy tín chỉ?")
+    ask("Đại số tuyến tính mấy tín chỉ?")
+    ask("Xin chào")
+    assert ask("môn đó có tiên quyết gì?").facts["course_code"] == "MAT2400"
+
+
+def test_bare_how_to_study_followup_uses_previous_course(ask):
+    ask("Giải tích 3 mấy tín chỉ?")
+    answer = ask("học như thế nào ?")
+    assert answer.status == "answered" and answer.dataset == "f3"
+    assert answer.facts["course_code"] == "MAT2503"
+
+
+def test_bare_how_to_study_without_course_still_asks(ask):
+    assert ask("học như thế nào ?").status == "needs_clarification"
+
+
+# BL-006 regression (fixed by #239): phrasing from the report
+def test_named_course_how_to_study_is_f3(ask):
+    answer = ask("tôi muốn biết đại số tuyến tính học như thế nào")
+    assert answer.status == "answered" and answer.dataset == "f3" and answer.facts["course_code"] == "MAT2400"
+
+
 # BL-007: prerequisites show the course name next to the code
 def test_prerequisite_shows_course_name(ask):
     answer = ask("học phần tiên quyết của giải tích 3")

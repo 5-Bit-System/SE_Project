@@ -230,7 +230,8 @@ def _history_course(
     major: str | None,
     version: str | None,
 ) -> str | None:
-    for message in reversed(messages[-PROMPT_HISTORY_WINDOW:]):
+    # The latest course in the thread stays the target until another course is asked (#250, BL-004).
+    for message in reversed(messages):
         if not isinstance(message, AIMessage):
             continue
         meta = message.additional_kwargs or {}
@@ -484,7 +485,7 @@ class HUSGraphNodes:
         if detected_code is None and len(resolved) == 1:
             detected_code = resolved[0]["course_code"]
         group_key = req.group_key or next(iter(extract_group_keys(req.question)), None)
-        has_followup_reference = any(term in f" {norm} " for term in _COURSE_FOLLOWUP_TERMS)
+        has_followup_reference = any(term in f" {norm} " for term in _COURSE_FOLLOWUP_TERMS) or norm == "hoc nhu the nao"
         followup_field = (
             next((key for key, pattern in _FOLLOWUP_FIELDS.items() if pattern.fullmatch(norm)), None)
             if not (detected_code or resolved or group_key or req.field) and req.dataset in {"auto", "f2"}
@@ -588,7 +589,7 @@ class HUSGraphNodes:
             scoped_content = (
                 req.dataset == "auto" and req.field is None and detected_code and version
                 and len(state.get("detected_courses") or []) <= 1
-                and " ".join(tokens(req.question)).endswith(" hoc nhu the nao")
+                and f" {' '.join(tokens(req.question))}".endswith(" hoc nhu the nao")
                 and self.data.get_f2_course(detected_code, major=req.major, version=version) is not None
             )
             if self.structured_model is None or scoped_content:
@@ -596,6 +597,10 @@ class HUSGraphNodes:
                     req.question, detected_code=detected_code, group_key=group_key,
                     scoped_content=bool(scoped_content),
                 )
+                if scoped_content and not state.get("detected_courses") and not extract_course_codes(req.question):
+                    # Follow-up such as "học như thế nào ?": the course came from history, so name it for retrieval.
+                    course = self.data.get_f2_course(detected_code, major=req.major, version=version)
+                    decision.standalone_query = f"{course.course['course_name']} {req.question}"
             else:
                 detected_desc = (
                     ", ".join(f"{c['course_code']} ({c['course_name']})" for c in (state.get("detected_courses") or []))
