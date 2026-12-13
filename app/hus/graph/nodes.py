@@ -8,6 +8,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
+from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 
 from app.hus.citations import CitationResolver
@@ -245,6 +246,29 @@ def _reflow_pdf_text(text: str) -> str:
             out.append(line)
         wrapped = not heading and 60 <= len(line) <= 110
     return "\n".join(out).strip()
+
+
+# F1 sources also describe the high-quality / talent / advanced programs of a major; untagged
+# major pages count as the standard program (#250).
+_OTHER_PROGRAMS = {"high_quality": "Chương trình chất lượng cao", "talent": "Chương trình tài năng",
+                   "advanced": "Chương trình tiên tiến"}
+_PROGRAM_ORDER = ["Chương trình chuẩn", *_OTHER_PROGRAMS.values()]
+
+
+def _program_type(metadata: dict[str, Any]) -> str:
+    return _OTHER_PROGRAMS.get(metadata.get("program_variant"), "Chương trình chuẩn")
+
+
+def _order_by_program_type(docs: list[Document]) -> list[Document]:
+    """Keep the best standard and the best other-program passage in the top 3, grouped by program type."""
+    kinds = [_PROGRAM_ORDER.index(_program_type(d.metadata)) for d in docs]
+    best: dict[bool, int] = {}
+    for i, kind in enumerate(kinds):
+        best.setdefault(kind > 0, i)
+    top = sorted(best.values())
+    top += [i for i in range(len(docs)) if i not in top][: 3 - len(top)]
+    rest = [i for i in range(len(docs)) if i not in top]
+    return [docs[i] for i in sorted(top, key=kinds.__getitem__) + sorted(rest, key=kinds.__getitem__)]
 
 
 def _now_iso() -> str:
@@ -883,6 +907,11 @@ class HUSGraphNodes:
         if not docs and scoped_field is not None:
             broader = scope.model_copy(update={"field": None})
             docs = HUSHybridRetriever(data=self.data, scope=broader, vector_store=self.vector_store).invoke(query)
+        if route == "f1" and req.program_variant is None and docs:
+            if all(d.metadata.get("program_variant") in _OTHER_PROGRAMS for d in docs):
+                standard = scope.model_copy(update={"program_variant": "standard", "top_k": 1})
+                docs += HUSHybridRetriever(data=self.data, scope=standard, vector_store=self.vector_store).invoke(query)
+            docs = _order_by_program_type(docs)
 
         structured = dict(state.get("structured_facts") or {})
         if route == "f3" and course_code and version and "course" not in structured:
@@ -1048,6 +1077,8 @@ class HUSGraphNodes:
                 tag = f"[{num}] ({doc.metadata.get('dataset')}/{doc.metadata.get('field') or 'info'}"
                 if doc.metadata.get("course_code"):
                     tag += f" - {doc.metadata['course_code']}"
+                if doc.metadata.get("dataset") == "f1":
+                    tag += f" - {_program_type(doc.metadata)}"
                 tag += ")"
                 doc_lines.append(f"{tag}:\n{doc.page_content.strip()}")
             sections.append("### Trích đoạn tài liệu đã kiểm chứng:\n" + "\n\n".join(doc_lines))
@@ -1073,13 +1104,21 @@ class HUSGraphNodes:
         docs = (state.get("retrieved_docs") or [])[:3]
         ext_cits: list[HUSCitation] = []
         parts: list[str] = []
+        program = None
         for idx, d in enumerate(docs, 1):
             cid = d.metadata.get("chunk_id")
             chunk = self._chunk_by_id.get(cid) if isinstance(cid, str) else None
             if chunk is not None:
                 ext_cits.append(self.citation_resolver.chunk(chunk, _body(chunk), idx))
             text = d.page_content.strip()
-            parts.append(f"[{idx}] {_reflow_pdf_text(text) if chunk is not None and chunk.dataset == 'f1' else text}")
+            if chunk is not None and chunk.dataset == "f1":
+                part = f"[{idx}] {_reflow_pdf_text(text)}"
+                if _program_type(chunk.metadata) != program:
+                    program = _program_type(chunk.metadata)
+                    part = f"{program}:\n{part}"
+                parts.append(part)
+            else:
+                parts.append(f"[{idx}] {text}")
         snippet = "\n\n".join(parts)
         return {
             "status": "answered",

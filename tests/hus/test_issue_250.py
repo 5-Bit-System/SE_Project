@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import pytest
 from langchain_core.documents import Document
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.hus.citations import CitationResolver
+from app.hus.graph import nodes as nodes_module
 from app.hus.graph.nodes import HUSGraphNodes
 from app.hus.graph.workflow import build_hus_rag_graph, invoke_chat
 from app.hus.rag_loader import HUSRAGData
@@ -14,7 +18,7 @@ from app.hus.release_text import strip_page_markers
 from app.hus.retrieval import _body
 from app.schemas.hus import HUSQuestion
 
-F1_GOALS_CHUNK = "a434674194e7e8479130328b923bf7a3"  # QD3568 "2. Mục tiêu của chương trình đào tạo"
+F1_GOALS_CHUNK = "a434674194e7e8479130328b923bf7a3"  # CLC 2019 PDF "2. Mục tiêu của chương trình đào tạo"
 F1_DOCX_GOALS_CHUNK = "c7ba6206d0dd89a4366c16fa118134d9"  # docx quote starting "## 2. Mục tiêu của chương trình đào tạo"
 F3_TOPICS_CHUNK = "0163387817f3140d8e885cf23f36b4bf"  # F3 reference overview with a topic list
 
@@ -61,7 +65,7 @@ def test_extractive_f1_reply_joins_pdf_wrapped_lines(nodes):
 
 def test_extractive_f1_reply_keeps_headings_and_bullets(nodes):
     source, reply = _extractive(nodes, F1_GOALS_CHUNK)
-    assert reply.splitlines()[0] == "[1] " + source.splitlines()[0]
+    assert reply.splitlines()[:2] == ["Chương trình chất lượng cao:", "[1] " + source.splitlines()[0]]
     count = lambda text: sum(line.startswith("+ ") for line in text.splitlines())  # noqa: E731
     assert count(reply) == count(source) > 0
 
@@ -69,7 +73,7 @@ def test_extractive_f1_reply_keeps_headings_and_bullets(nodes):
 def test_extractive_f1_reply_shows_markdown_headings_as_text(nodes):
     source, reply = _extractive(nodes, F1_DOCX_GOALS_CHUNK)
     assert source.startswith("## 2. Mục tiêu của chương trình đào tạo")
-    assert reply.startswith("[1] 2. Mục tiêu của chương trình đào tạo\n")
+    assert reply.startswith("Chương trình chuẩn:\n[1] 2. Mục tiêu của chương trình đào tạo\n")
     for chunk_id, chunk in nodes._chunk_by_id.items():
         if chunk.dataset == "f1":
             _, reply = _extractive(nodes, chunk_id)
@@ -123,3 +127,64 @@ def test_prerequisite_shows_course_name(ask):
 def test_prerequisite_names_codes_from_other_programs(ask):
     reply = ask("Học máy cần học môn gì trước?").reply
     assert "MAT2406 (Thống kê ứng dụng)" in reply and "MAT2323 (Xác suất - Thống kê)" in reply
+
+
+# BL-002 follow-up: F1 answers mixed passages of the high-quality / talent programs into the
+# selected standard program, each with its own source heading numbering.
+def test_f1_reply_groups_passages_by_program_type_standard_first(ask):
+    reply = ask("Mục tiêu của chương trình đào tạo là gì?").reply
+    assert reply.startswith("Chương trình chuẩn:\n[1] ")
+    clc = reply.index("\n\nChương trình chất lượng cao:\n[")
+    assert reply.index("Mục tiêu của chương trình Khoa học máy tính và thông tin") < clc < reply.index("MT&KHTT CLC")
+    assert "MT&KHTT CLC" not in reply[:clc]
+
+
+def test_f1_reply_keeps_standard_program_when_talent_ranks_first(ask):
+    reply = ask("Mục tiêu của chương trình đào tạo là gì?", major="mathematics", version="QD3565-2023").reply
+    assert reply.startswith("Chương trình chuẩn:\n[1] ")
+    talent = reply.index("\n\nChương trình tài năng:\n[")
+    assert reply.index("Chương trình đào tạo Toán học nhằm đào tạo các cử nhân khoa học chuyên sâu") < talent
+    assert "tài năng" not in reply[:talent]
+
+
+def test_f1_retrieval_adds_a_standard_passage_when_none_ranked(nodes, monkeypatch):
+    real = nodes_module.HUSHybridRetriever
+
+    class OnlyOtherProgramsFirst(real):
+        def invoke(self, query, *args, **kwargs):
+            docs = super().invoke(query, *args, **kwargs)
+            if self.scope.program_variant is None:
+                docs = [d for d in docs if d.metadata.get("program_variant") not in ("standard", "unknown")]
+            return docs
+
+    monkeypatch.setattr(nodes_module, "HUSHybridRetriever", OnlyOtherProgramsFirst)
+    question = "Mục tiêu của chương trình đào tạo là gì?"
+    docs = nodes.hybrid_retrieve({
+        "request": HUSQuestion(question=question, major="computer_science", version="QD3568-2023").model_dump(),
+        "route": "f1", "field": "objectives", "standalone_query": question, "version": "QD3568-2023",
+    })["retrieved_docs"]
+    assert docs[0].metadata["program_variant"] == "standard"
+    assert {d.metadata["program_variant"] for d in docs[1:3]} == {"high_quality"}
+
+
+class _RecordingChatModel(BaseChatModel):
+    prompts: list[str] = []
+
+    @property
+    def _llm_type(self) -> str:
+        return "recording"
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        self.prompts.append("\n".join(str(m.content) for m in messages))
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(content="Mục tiêu đào tạo [1]."))])
+
+
+def test_llm_prompt_labels_f1_passages_with_program_type(rag_data):
+    model = _RecordingChatModel(prompts=[])
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, CitationResolver(rag_data), chat_model=model),
+                                checkpointer=MemorySaver())
+    invoke_chat(graph, HUSQuestion(question="Mục tiêu của chương trình đào tạo là gì?",
+                                   major="computer_science", version="QD3568-2023"), account_id="i250-llm")
+    prompt = next(p for p in model.prompts if "(f1/" in p)
+    assert "(f1/objectives - Chương trình chuẩn)" in prompt
+    assert "(f1/objectives - Chương trình chất lượng cao)" in prompt
