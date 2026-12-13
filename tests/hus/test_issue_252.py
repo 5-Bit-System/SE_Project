@@ -96,3 +96,25 @@ def test_two_subject_courses_with_credits_and_prerequisites_still_refused(offlin
     answer = _ask(offline_graph, "Tìm kiếm thông tin và Cơ sở dữ liệu có mấy tín chỉ và tiên quyết gì?",
                   account="e2").hus_answer
     assert answer.status == "needs_clarification"
+
+
+# F: "nó" refers to the previous course, so "Những môn nào cần học nó trước?" asks for its dependents
+def test_dependents_followup_with_pronoun(offline_graph):
+    kw = {"account": "f1", "major": "mathematics_informatics", "version": "QD3567-2023"}
+    _ask(offline_graph, "Cấu trúc dữ liệu và thuật toán mấy tín chỉ?", **kw)
+    answer = _ask(offline_graph, "Những môn nào cần học nó trước?", **kw).hus_answer
+    assert answer.status == "answered" and answer.dataset == "f2"
+    assert "MAT3148" in answer.reply and "MAT3504" in answer.reply
+
+
+def test_content_followup_with_pronoun(offline_graph):
+    kw = {"account": "f2", "allow_generated_reference": True}
+    _ask(offline_graph, "Cơ sở dữ liệu mấy tín chỉ?", **kw)
+    answer = _ask(offline_graph, "Nó học những nội dung gì?", **kw).hus_answer
+    assert answer.status == "answered" and answer.dataset == "f3" and answer.facts["course_code"] == "MAT3507"
+
+
+def test_no_debt_question_is_not_a_pronoun_followup(offline_graph):
+    _ask(offline_graph, "Cơ sở dữ liệu mấy tín chỉ?", account="f3")
+    answer = _ask(offline_graph, "Nợ môn thì có được xét tốt nghiệp không?", account="f3").hus_answer
+    assert answer.facts.get("course_code") is None and "MAT3507" not in answer.reply

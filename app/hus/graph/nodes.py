@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any
 
@@ -584,7 +585,11 @@ class HUSGraphNodes:
             # A course name inside the group title ("Thống kê và Khai phá dữ liệu") still means the group.
             if group and all(title_norm(c["course_name"]) in title_norm(group["group_title"]) for c in resolved):
                 group_key, detected_code, resolved = group["group_key"], None, []
-        has_followup_reference = any(term in f" {norm} " for term in _COURSE_FOLLOWUP_TERMS) or norm == "hoc nhu the nao"
+        has_followup_reference = (
+            any(term in f" {norm} " for term in _COURSE_FOLLOWUP_TERMS) or norm == "hoc nhu the nao"
+            # "nó" only with its accent: unaccented "no" is also "nợ" ("nợ môn").
+            or re.search(r"(?<!\w)nó(?!\w)", unicodedata.normalize("NFC", req.question).casefold()) is not None
+        )
         followup_field = (
             next((key for key, pattern in _FOLLOWUP_FIELDS.items() if pattern.fullmatch(norm)), None)
             if not (detected_code or resolved or group_key or req.field) and req.dataset in {"auto", "f2"}
