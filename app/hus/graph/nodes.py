@@ -502,6 +502,17 @@ class HUSGraphNodes:
             major_aliases=DEFAULT_MAJOR_ALIASES,
             field_terms=COURSE_FIELD_TERMS,
         )
+        # "Học máy nâng cao" is not "Học máy": a real "… nâng cao" title would have matched whole.
+        if not (codes or req.course_code) and any(
+            f" {' '.join(tokens(c['course_name']))} nang cao " in f" {norm} " for c in resolved
+        ):
+            return {
+                **base,
+                "route": "out_of_scope",
+                "status": "no_information",
+                "diagnostic": {"code": "evidence_unavailable"},
+                "reply": "Không có môn này trong ngành và phiên bản đã chọn.",
+            }
         detected_code = req.course_code or next(iter(codes), None)
         if detected_code is None and len(resolved) == 1:
             detected_code = resolved[0]["course_code"]

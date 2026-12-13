@@ -91,3 +91,18 @@ def test_two_course_credit_comparison(graph):
 def test_two_course_prerequisites_still_unsupported(graph):
     ans = ask(graph, "MAT3514 và MAT3504 có tiên quyết gì?", "mathematics_informatics")
     assert ans.status == "needs_clarification"
+
+
+# B5: a qualified name that is not a course in the program
+def test_unknown_qualified_course_is_not_mapped_to_base_course(graph):
+    ans = ask(graph, "Môn Học máy nâng cao có mã học phần gì, mấy tín chỉ?", "computer_science")
+    assert ans.status == "no_information" and "MAT3533" not in ans.reply
+
+
+@pytest.mark.parametrize("question,major,code", [
+    ("Tối ưu hóa nâng cao mấy tín chỉ?", "mathematics", "MAT3360"),
+    ("Học máy mấy tín chỉ?", "computer_science", "MAT3533"),
+])
+def test_real_course_names_still_resolve(graph, question, major, code):
+    ans = ask(graph, question, major)
+    assert ans.status == "answered" and ans.facts["course_code"] == code
