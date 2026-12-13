@@ -67,3 +67,14 @@ def test_courses_that_must_be_taken_after(graph):
 def test_forward_prerequisite_questions_are_unchanged(graph, question):
     ans = ask(graph, question, "mathematics_informatics")
     assert ans.status == "answered" and ans.facts["field"] == "prerequisites" and "MAT2505" in ans.reply
+
+
+# B3: abbreviated or differently spaced course names
+@pytest.mark.parametrize("question,major,code,prereq", [
+    ("mk muốn hỏi môn khai phá dl có tiên quyết k ạ", "data_science", "MAT3534", ("MAT3507", "MAT2323")),
+    ("Học phần Tô pô đại cương cần học trước j", "mathematics", "MAT3305", ("MAT2302",)),
+])
+def test_abbreviated_course_names_resolve(graph, question, major, code, prereq):
+    ans = ask(graph, question, major)
+    assert ans.status == "answered" and ans.facts["course_code"] == code
+    assert all(p in ans.reply for p in prereq)
