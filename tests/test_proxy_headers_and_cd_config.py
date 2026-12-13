@@ -186,6 +186,34 @@ def test_docker_compose_prod_contract() -> None:
     assert any(_port_matches(p, "443:443") for p in caddy_ports), "caddy must expose 443:443"
 
 
+CLOUDFLARE_IPV4_CIDRS = (
+    "173.245.48.0/20",
+    "103.21.244.0/22",
+    "103.22.200.0/22",
+    "103.31.4.0/22",
+    "141.101.64.0/18",
+    "108.162.192.0/18",
+    "190.93.240.0/20",
+    "188.114.96.0/20",
+    "197.234.240.0/22",
+    "198.41.128.0/17",
+    "162.158.0.0/15",
+    "104.16.0.0/13",
+    "104.24.0.0/14",
+    "172.64.0.0/13",
+    "131.0.72.0/22",
+)
+CLOUDFLARE_IPV6_CIDRS = (
+    "2400:cb00::/32",
+    "2606:4700::/32",
+    "2803:f800::/32",
+    "2405:b500::/32",
+    "2405:8100::/32",
+    "2a06:98c0::/29",
+    "2c0f:f248::/32",
+)
+
+
 def test_caddyfile_contract() -> None:
     caddyfile = ROOT / "deploy" / "Caddyfile"
     assert caddyfile.is_file(), "Expected deploy/Caddyfile"
@@ -193,6 +221,25 @@ def test_caddyfile_contract() -> None:
 
     assert re.search(r"reverse_proxy\s+app:8000\b", text)
     assert "PUBLIC_DOMAIN" in text
+
+    # Cloudflare-only origin enforcement
+    non_cf_match = re.search(r"@non_cloudflare\s+not\s+remote_ip\s+([^\n]+)", text)
+    assert non_cf_match is not None, "Caddyfile must define @non_cloudflare not remote_ip matcher"
+    cf_tokens = set(non_cf_match.group(1).split())
+    for cidr in (*CLOUDFLARE_IPV4_CIDRS, *CLOUDFLARE_IPV6_CIDRS):
+        assert cidr in cf_tokens, f"Missing Cloudflare CIDR {cidr!r} in @non_cloudflare"
+    assert re.search(r"^\s*abort\s+@non_cloudflare\b", text, re.MULTILINE)
+
+    # Public blocking of API docs and internal readiness details
+    blocked_match = re.search(r"@blocked_public\s+path\s+([^\n]+)", text)
+    assert blocked_match is not None, "Caddyfile must define @blocked_public path matcher"
+    blocked_paths = set(blocked_match.group(1).split())
+    for endpoint in ("/docs", "/docs/*", "/redoc", "/redoc/*", "/openapi.json", "/ready/details"):
+        assert endpoint in blocked_paths, f"Missing {endpoint!r} in @blocked_public"
+    assert re.search(r"^\s*respond\s+@blocked_public\s+404\b", text, re.MULTILINE)
+
+    # Obsolete @api_docs matcher must be removed
+    assert "@api_docs" not in text, "Caddyfile must not define obsolete @api_docs matcher"
 
     # Security headers contract (HSTS, clickjacking, MIME sniffing, referrer)
     assert 'Strict-Transport-Security "max-age=31536000; includeSubDomains"' in text
@@ -204,11 +251,9 @@ def test_caddyfile_contract() -> None:
     strip_pos = text.find("header -X-CSP-Import-Map")
     app_csp_match = re.search(r'header\s+@app_pages\s+>Content-Security-Policy\s+"([^"]+)"', text)
     pdf_csp_match = re.search(r'header\s+@pdf_docs\s+>Content-Security-Policy\s+"([^"]+)"', text)
-    docs_csp_match = re.search(r'header\s+@api_docs\s+>Content-Security-Policy\s+"([^"]+)"', text)
     assert strip_pos != -1, "Caddyfile must strip internal X-CSP-Import-Map response header"
     assert app_csp_match is not None, "Caddyfile must define @app_pages Content-Security-Policy"
     assert pdf_csp_match is not None, "Caddyfile must define @pdf_docs Content-Security-Policy"
-    assert docs_csp_match is not None, "Caddyfile must define @api_docs Content-Security-Policy"
     assert strip_pos < app_csp_match.start(), (
         "header -X-CSP-Import-Map must wrap @app_pages CSP so Caddy defers deletion after interpolation"
     )
@@ -216,8 +261,7 @@ def test_caddyfile_contract() -> None:
     # Inline PDF routes must be matched by @pdf_docs and excluded from @app_pages
     assert re.search(r"@pdf_docs\s+path\b[^\n]*/hus/sources/\*", text)
     assert re.search(r"@pdf_docs\s+path\b[^\n]*/academic-policy/vnu-3626-2022", text)
-    assert re.search(r"@app_pages\s+not\s+path\b[^\n]*/hus/sources/\*", text)
-    assert re.search(r"@app_pages\s+not\s+path\b[^\n]*/academic-policy/vnu-3626-2022", text)
+    assert re.search(r"@app_pages\s+not\s+path\s+/hus/sources/\*\s+/academic-policy/vnu-3626-2022\b", text)
 
     app_csp = app_csp_match.group(1)
     for directive in (
@@ -247,10 +291,6 @@ def test_caddyfile_contract() -> None:
         "form-action 'none'",
     ):
         assert directive in pdf_csp, f"Missing {directive!r} in @pdf_docs CSP"
-
-    docs_csp = docs_csp_match.group(1)
-    for directive in ("object-src 'none'", "frame-ancestors 'none'", "base-uri 'none'"):
-        assert directive in docs_csp, f"Missing {directive!r} in @api_docs CSP"
 
 
 def test_cd_azure_workflow_contract() -> None:
@@ -889,3 +929,71 @@ def test_security_scan_workflow_contract() -> None:
     assert "python -m bandit -r app --severity-level high --confidence-level high" in raw
     assert "python -m pip_audit -r requirements-lock.txt" in raw
     assert "npm --prefix frontend audit" in raw
+
+
+def test_fastapi_docs_kwargs_and_production_docs_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Production disables Swagger UI, ReDoc, and OpenAPI JSON; local/test keep defaults."""
+    from fastapi import FastAPI
+
+    from app.main import _fastapi_docs_kwargs
+
+    assert _fastapi_docs_kwargs("production") == {
+        "docs_url": None,
+        "redoc_url": None,
+        "openapi_url": None,
+    }
+    assert _fastapi_docs_kwargs("local") == {}
+    assert _fastapi_docs_kwargs("test") == {}
+
+    monkeypatch.setenv("APP_ENV", "production")
+    assert _fastapi_docs_kwargs() == {
+        "docs_url": None,
+        "redoc_url": None,
+        "openapi_url": None,
+    }
+
+    monkeypatch.setenv("APP_ENV", "test")
+    assert _fastapi_docs_kwargs() == {}
+
+    prod_app = FastAPI(**_fastapi_docs_kwargs("production"))
+    client = TestClient(prod_app)
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == 404, f"Expected 404 for {path} in production"
+
+
+def test_hus_demo_disables_openapi_and_docs() -> None:
+    """Standalone HUS demo app disables /docs, /redoc, and /openapi.json."""
+    from app.hus.demo import app as demo_app
+
+    assert demo_app.docs_url is None
+    assert demo_app.redoc_url is None
+    assert demo_app.openapi_url is None
+
+    client = TestClient(demo_app)
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == 404, f"Expected 404 for {path} on HUS demo"
+
+
+def test_apply_cloudflare_firewall_script_contract() -> None:
+    """Cloudflare origin firewall script uses LF, DOCKER-USER/CF-ORIGIN-GUARD, and never touches INPUT."""
+    script_path = ROOT / "scripts" / "apply_cloudflare_firewall.sh"
+    assert script_path.is_file(), "Expected scripts/apply_cloudflare_firewall.sh"
+
+    raw_bytes = script_path.read_bytes()
+    assert b"\r\n" not in raw_bytes, "scripts/apply_cloudflare_firewall.sh must use LF line endings"
+
+    text = raw_bytes.decode("utf-8")
+    assert text.startswith("#!/usr/bin/env bash\n")
+    assert "set -euo pipefail" in text
+    assert "DOCKER-USER" in text
+    assert "CF-ORIGIN-GUARD" in text
+    assert "--install-systemd" in text
+    assert "/usr/local/sbin/apply_cloudflare_firewall.sh" in text
+    assert "/etc/systemd/system/cloudflare-origin-firewall.service" in text
+
+    for cidr in CLOUDFLARE_IPV4_CIDRS:
+        assert cidr in text, f"Missing Cloudflare IPv4 CIDR {cidr!r} in firewall script"
+
+    assert not re.search(r"\biptables\b[^\n]*\bINPUT\b", text), (
+        "Firewall script must never modify the host INPUT chain"
+    )
