@@ -28,7 +28,7 @@ from app.hus.text_utils import extract_course_codes, tokens
 from app.schemas.hus import HUSAnswer, HUSChatReply, HUSMajor, HUSQuestion
 from app.services.hus_service import HUSRAGRuntime, build_hus_runtime
 
-app = FastAPI(title="HUS RAG — demo local (LangGraph)", docs_url=None, redoc_url=None)
+app = FastAPI(title="HUS RAG — demo local (LangGraph)", docs_url=None, redoc_url=None, openapi_url=None)
 STATIC = Path(__file__).resolve().parents[1] / "static"
 RESET_COURSE_CONTEXT = "X-HUS-Reset-Course-Context"
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
