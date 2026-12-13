@@ -5,6 +5,7 @@ from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.hus.citations import CitationResolver
+from app.hus.course_aliases import resolve_course_details
 from app.hus.f2_lookup import lookup_f2_program_facts
 from app.hus.graph.llm import ROUTER_PROMPT
 from app.hus.graph.nodes import HUSGraphNodes
@@ -118,3 +119,14 @@ def test_no_debt_question_is_not_a_pronoun_followup(offline_graph):
     _ask(offline_graph, "Cơ sở dữ liệu mấy tín chỉ?", account="f3")
     answer = _ask(offline_graph, "Nợ môn thì có được xét tốt nghiệp không?", account="f3").hus_answer
     assert answer.facts.get("course_code") is None and "MAT3507" not in answer.reply
+
+
+# G: "Tin học có bao nhiêu" folds to "tin hoc co", the prefix of "Tin học cơ sở"
+@pytest.mark.parametrize(("question", "expected"), [
+    ("Khoa Toán - Cơ - Tin học có bao nhiêu giáo sư?", []),
+    ("Tin học cơ sở mấy tín chỉ?", ["HUS1011"]),
+    ("tin hoc co so may tin chi", ["HUS1011"]),
+])
+def test_fuzzy_title_prefix_respects_typed_accents(rag_data, question, expected):
+    courses = rag_data.f2_courses(major="mathematics", version="QD3565-2023")
+    assert [c["course_code"] for c in resolve_course_details(question, courses)] == expected
