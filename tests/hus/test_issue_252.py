@@ -64,3 +64,14 @@ def test_router_prompt_puts_program_history_in_f1_introduction():
     system = ROUTER_PROMPT.messages[0].prompt.template
     f1_line = next(line for line in system.splitlines() if line.startswith("- f1:"))
     assert "năm bắt đầu tuyển sinh" in f1_line and "introduction" in f1_line
+
+
+# D: a clarification turn that already identified one course must keep it for the follow-up
+def test_followup_after_clarification_keeps_the_course(rag_data):
+    graph = build_hus_rag_graph(HUSGraphNodes(rag_data, CitationResolver(rag_data), chat_model=None),
+                                checkpointer=MemorySaver())
+    ask = lambda q: _ask(graph, q, major="mathematics_informatics", version="QD3567-2023").hus_answer  # noqa: E731
+    assert ask("Môn Phương trình đạo hàm riêng học những nội dung gì?").status == "needs_clarification"
+    answer = ask("Vậy môn đó mấy tín chỉ?")
+    assert answer.status == "answered" and answer.facts["course_code"] == "MAT3365"
+    assert answer.facts["field"] == "credits" and answer.facts["value"] == 3

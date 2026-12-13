@@ -831,8 +831,9 @@ class HUSGraphNodes:
         )
         course_context: dict[str, Any] | None = None
         if (
-            state.get("route") in {"f2", "f3"}
-            and state.get("status") == "answered"
+            # A clarification that already resolved one course keeps it for the follow-up (#252, D).
+            (state.get("route") in {"f2", "f3"} and state.get("status") == "answered"
+             or state.get("status") == "needs_clarification")
             and state.get("field") not in PROGRAM_FIELDS
             and target
         ):
