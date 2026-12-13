@@ -15,7 +15,7 @@
 - Xem hồ sơ, bảng điểm và thống kê mô tả từ nguồn VNU; giữ nguyên các lượt học và điểm nguồn.
 - Lấy hồ sơ và bảng điểm mới từ VNU khi đăng nhập; giữ dữ liệu đã lưu nếu lần lấy nguồn mới gặp lỗi.
 - Quản trị viên quản lý tài khoản/quyền/trạng thái, không mặc định xem bảng điểm người khác.
-- Tab **Tra cứu thông tin** trong Workspace dùng các route `/hus/*` để hỏi đáp về ngành, chương trình và học phần. Lịch sử chat gắn với tài khoản và ngành.
+- Tab **Tra cứu thông tin** trong Workspace dùng các route `/hus/*` (LangGraph + `pgvector` 1024d + `PostgresSaver`) để hỏi đáp về ngành, chương trình và học phần. Lịch sử chat gắn với tài khoản và ngành; xem hướng dẫn cài đặt sạch, lập chỉ mục và nghiệm thu tại [docs/HUS_LOOKUP_QUICKSTART.md](docs/HUS_LOOKUP_QUICKSTART.md).
 - Admin console có dashboard vận hành, preview tư vấn bằng hồ sơ tổng hợp, quản lý revision chương trình đào tạo, kiểm duyệt tài liệu học thuật, thông báo học vụ và audit log. Các thao tác quản trị yêu cầu phiên admin.
 - Review tài liệu được khôi phục từ snapshot chỉ khi khớp đúng phiên bản và chưa có quyết định trong DB. Xem [policy khôi phục review và công cụ sửa phân loại dữ liệu cũ](docs/DOCUMENT_REVIEW_RESTORE_POLICY.md), gồm giới hạn snapshot cũ thiếu fingerprint và chế độ xem trước trước khi cập nhật.
 - Backend tính eligibility, progress, recommendation và advisor được giữ; luồng cá nhân từ VNU còn chờ completeness, mapping chương trình và chính sách học vụ được xác minh. Giao diện chưa mở kết quả học vụ khi thiếu các điều kiện này.
@@ -189,6 +189,7 @@ Test mặc định dùng fixture tổng hợp và không gọi dịch vụ AI ha
 
 ## Tài liệu thêm
 
+- [Cài đặt sạch và nghiệm thu HUS Lookup (LangGraph + pgvector)](docs/HUS_LOOKUP_QUICKSTART.md)
 - [HUS runtime, migration và rollback](database/HUS_RUNTIME.md)
 - [Kiến trúc và hành vi sản phẩm](docs/SYSTEM_SPECIFICATION.md)
 - [Thiết kế database](docs/DATABASE_DESIGN.md)

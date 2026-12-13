@@ -327,6 +327,113 @@ def test_cd_azure_workflow_contract() -> None:
             f"docker compose run inside SSH heredoc must redirect stdin from /dev/null: {line}"
         )
 
+    exec_compose_lines = [
+        line.strip()
+        for line in combined_runs.splitlines()
+        if re.search(r"\bdocker\s+compose\b[^\n]*\bexec\b", line)
+    ]
+    assert exec_compose_lines, "cd-azure.yml must exec Caddy verification/reload commands"
+    for line in exec_compose_lines:
+        assert re.search(r"(?:^|\s)-T(?:\s|$)", line), (
+            f"docker compose exec inside SSH heredoc must pass -T: {line}"
+        )
+        assert "< /dev/null" in line, (
+            f"docker compose exec inside SSH heredoc must redirect stdin from /dev/null: {line}"
+        )
+
+
+def test_cd_azure_caddy_validation_reload_and_rollback_contract() -> None:
+    """Issue #245: Validate host Caddyfile, verify container sha256, recreate stale bind --no-deps, reload on deploy & rollback."""
+    workflow_path = ROOT / ".github" / "workflows" / "cd-azure.yml"
+    workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+    deploy_steps = workflow["jobs"]["deploy-azure"]["steps"]
+    deploy_script = next(
+        step["run"]
+        for step in deploy_steps
+        if isinstance(step, dict) and isinstance(step.get("run"), str) and "REMOTE_EOF" in step["run"]
+    )
+
+    # Prerequisite check includes sha256sum
+    assert re.search(r"for\s+cmd\s+in\b[^\n]*\bsha256sum\b", deploy_script)
+
+    # Helper function exists and validates host Caddyfile, checks sha256, recreates only caddy --no-deps on stale bind, and reloads
+    sync_match = re.search(
+        r"^(?P<indent>[ \t]*)sync_caddy_config\(\)\s*\{(?P<body>.*?)\n(?P=indent)\}",
+        deploy_script,
+        re.DOTALL | re.MULTILINE,
+    )
+    assert sync_match is not None, "cd-azure.yml must define sync_caddy_config()"
+    sync_body = sync_match.group("body")
+
+    assert 'host_caddyfile="deploy/Caddyfile"' in sync_body
+    assert 'container_caddyfile="/etc/caddy/Caddyfile"' in sync_body
+    assert re.search(
+        r"docker\s+compose\s+-f\s+docker-compose\.prod\.yml\s+run\s+--rm\s+-T\s+--no-deps\s+caddy\s+caddy\s+validate\s+--config\s+\"\$container_caddyfile\"\s+--adapter\s+caddyfile\s+<\s*/dev/null",
+        sync_body,
+    ), "sync_caddy_config must validate host Caddyfile in an ephemeral --no-deps caddy container"
+    assert 'sha256sum "$host_caddyfile"' in sync_body
+    assert re.search(
+        r"docker\s+compose\s+-f\s+docker-compose\.prod\.yml\s+exec\s+-T\s+caddy\s+sha256sum\s+\"\$container_caddyfile\"\s+<\s*/dev/null",
+        sync_body,
+    ), "sync_caddy_config must read sha256 of /etc/caddy/Caddyfile inside running caddy container"
+
+    recreate_matches = re.findall(
+        r"docker\s+compose\s+-f\s+docker-compose\.prod\.yml\s+up\s+-d\s+--force-recreate\s+--no-deps\s+([^\n<]+)",
+        sync_body,
+    )
+    assert recreate_matches, "sync_caddy_config must recreate caddy with --force-recreate --no-deps when bind is stale"
+    for services_arg in recreate_matches:
+        assert services_arg.strip() == "caddy", (
+            f"Stale-bind recreate must target only caddy, got: {services_arg!r}"
+        )
+
+    assert sync_body.count('"$container_sha" != "$host_sha"') >= 2, (
+        "sync_caddy_config must check sha256 before recreate and re-verify after recreate"
+    )
+    assert re.search(
+        r"docker\s+compose\s+-f\s+docker-compose\.prod\.yml\s+exec\s+-T\s+caddy\s+caddy\s+validate\s+--config\s+\"\$container_caddyfile\"\s+--adapter\s+caddyfile\s+<\s*/dev/null",
+        sync_body,
+    ), "sync_caddy_config must validate /etc/caddy/Caddyfile inside caddy before reload"
+    assert re.search(
+        r"docker\s+compose\s+-f\s+docker-compose\.prod\.yml\s+exec\s+-T\s+caddy\s+caddy\s+reload\s+--config\s+\"\$container_caddyfile\"\s+--adapter\s+caddyfile\s+<\s*/dev/null",
+        sync_body,
+    ), "sync_caddy_config must reload validated configuration inside caddy"
+    assert "ERROR:" in sync_body and "return 1" in sync_body
+
+    # Rollback path must also validate/verify/reload Caddyfile and fail visibly
+    rollback_match = re.search(
+        r"^(?P<indent>[ \t]*)rollback_deploy\(\)\s*\{(?P<body>.*?)\n(?P=indent)\}",
+        deploy_script,
+        re.DOTALL | re.MULTILINE,
+    )
+    assert rollback_match is not None, "cd-azure.yml must define rollback_deploy()"
+    assert sync_match.end() < rollback_match.start(), (
+        "sync_caddy_config() must be defined before rollback_deploy()"
+    )
+    rollback_body = rollback_match.group("body")
+    assert re.search(r"(?m)^\s*exit\s+1\s*$", rollback_body), "rollback_deploy() must exit 1"
+    up_pos_rb = rollback_body.find("up -d --remove-orphans app caddy")
+    sync_pos_rb = rollback_body.find('sync_caddy_config "rollback"')
+    assert up_pos_rb != -1 and sync_pos_rb > up_pos_rb, (
+        "rollback_deploy() must invoke sync_caddy_config after restarting app and caddy"
+    )
+    assert "ERROR:" in rollback_body[sync_pos_rb:], (
+        "rollback_deploy() must log a visible ERROR if post-rollback Caddy sync fails"
+    )
+
+    # Deploy path must invoke sync_caddy_config with rollback on failure before HTTPS healthcheck
+    post_rollback_script = deploy_script[rollback_match.end() :]
+    up_pos_deploy = post_rollback_script.find("up -d --remove-orphans app caddy")
+    sync_pos_deploy = post_rollback_script.find('sync_caddy_config "deploy" || rollback_deploy')
+    https_pos_deploy = post_rollback_script.find("HTTPS_HEALTHY=0")
+    assert up_pos_deploy != -1
+    assert sync_pos_deploy > up_pos_deploy, (
+        "deploy path must run sync_caddy_config 'deploy' || rollback_deploy after up -d app caddy"
+    )
+    assert https_pos_deploy > sync_pos_deploy, (
+        "deploy path must complete Caddy validation/reload before HTTPS healthcheck"
+    )
+
 
 def test_react_frontend_default_unset_serves_legacy_index(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SERVE_REACT_FRONTEND", raising=False)
