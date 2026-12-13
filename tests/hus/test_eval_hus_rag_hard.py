@@ -13,6 +13,11 @@ ROOT = Path(__file__).resolve().parents[2]
 PACK = ROOT / "data/hus/evaluation/hard_v1/cases.jsonl"
 
 
+@pytest.fixture(scope="module")
+def data():
+    return HUSRAGData.load_current()
+
+
 def _answer(reply="", **kw):
     return {"status": "answered", "dataset": None, "reply": reply, "facts": {}, "cited_chunk_ids": [], **kw}
 
@@ -63,8 +68,7 @@ def _case(**kw):
     return case
 
 
-def test_validate_pack_rejects_unknown_chunk_and_wrong_credits():
-    data = HUSRAGData.load_current()
+def test_validate_pack_rejects_unknown_chunk_and_wrong_credits(data):
     real = lookup_f2_course_facts(data, course_code="MAT2303", major="mathematics", version="QD3565-2023")
     bad = _case(turns=[{
         "question": "x",
@@ -76,8 +80,7 @@ def test_validate_pack_rejects_unknown_chunk_and_wrong_credits():
     assert any("nope" in e for e in errors) and any("credits" in e for e in errors)
 
 
-def test_validate_pack_rejects_duplicates_bad_scope_and_status():
-    data = HUSRAGData.load_current()
+def test_validate_pack_rejects_duplicates_bad_scope_and_status(data):
     cases = [_case(), _case(), _case(case_id="T-2", version="1999"),
              _case(case_id="T-3", turns=[{"question": "x", "expect": {"status": "maybe"}}])]
     errors = validate_pack(cases, data)
@@ -86,8 +89,7 @@ def test_validate_pack_rejects_duplicates_bad_scope_and_status():
     assert any("T-3" in e for e in errors)
 
 
-def test_validate_pack_accepts_real_gold():
-    data = HUSRAGData.load_current()
+def test_validate_pack_accepts_real_gold(data):
     real = lookup_f2_course_facts(data, course_code="MAT2303", major="mathematics", version="QD3565-2023")
     f1 = data.chunks("f1", major="mathematics")[0].chunk_id
     good = _case(turns=[{"question": "x", "expect": {
@@ -102,9 +104,9 @@ def test_load_pack_reads_jsonl(tmp_path):
     assert [c["case_id"] for c in load_pack(p)] == ["T-1"]
 
 
-def test_committed_pack_is_valid():
+def test_committed_pack_is_valid(data):
     if not PACK.exists():
         pytest.skip("hard_v1 pack not authored yet")
     cases = load_pack(PACK)
-    assert validate_pack(cases, HUSRAGData.load_current()) == []
+    assert validate_pack(cases, data) == []
     assert len(cases) >= 100
