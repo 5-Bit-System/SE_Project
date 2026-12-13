@@ -47,3 +47,23 @@ def test_group_title_lists_its_courses(graph):
 def test_program_total_is_not_mistaken_for_a_group(graph):
     ans = ask(graph, "Tổng số tín chỉ của chương trình là bao nhiêu?", "mathematics")
     assert ans.status == "answered" and "135" in ans.reply and "Nhóm" not in ans.reply
+
+
+# B2: which courses require X (reverse prerequisite)
+def test_courses_requiring_a_named_course(graph):
+    ans = ask(graph, "Những học phần nào có tiên quyết là Lập trình hướng đối tượng?", "mathematics_informatics")
+    assert ans.status == "answered" and ans.facts["field"] == "dependents"
+    assert all(code in ans.reply for code in ("MAT3359", "MAT3371", "MAT3508", "MAT3531", "MAT3565"))
+
+
+def test_courses_that_must_be_taken_after(graph):
+    ans = ask(graph, "Những môn nào phải học Xác suất - Thống kê trước?", "data_science")
+    assert ans.status == "answered" and ans.facts["field"] == "dependents"
+    expected = ("MAT3379", "MAT3386", "MAT3387", "MAT3388", "MAT3389", "MAT3392", "MAT3395", "MAT3533", "MAT3534", "MAT3535")
+    assert all(code in ans.reply for code in expected)
+
+
+@pytest.mark.parametrize("question", ["MAT3514 cần học môn nào trước?", "Môn nào là tiên quyết của MAT3514?"])
+def test_forward_prerequisite_questions_are_unchanged(graph, question):
+    ans = ask(graph, question, "mathematics_informatics")
+    assert ans.status == "answered" and ans.facts["field"] == "prerequisites" and "MAT2505" in ans.reply

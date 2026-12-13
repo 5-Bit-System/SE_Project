@@ -386,6 +386,12 @@ def build_f2_extractive_answer(
         "hours": course.course_metadata.get("values", {}).get("hours"),
         "course_info": {"course_name": course.course.get("course_name"), "credits": credits_val},
     }
+    dependents = sorted(
+        (c for c in data.f2_courses(major=scoped_req.major, version=version)
+         if any(p.get("prerequisite_course_code") == course_code for p in c.prerequisites)),
+        key=lambda c: c.course_code,
+    ) if field == "dependents" else []
+    values_map["dependents"] = [c.course_code for c in dependents]
     values_map["credits_and_prerequisites"] = {
         "credits": credits_val, "prerequisites": values_map["prerequisites"],
     }
@@ -399,6 +405,9 @@ def build_f2_extractive_answer(
             diagnostic_code="evidence_unavailable",
         )
     citations = resolve_f2_citations(data, resolver, major=scoped_req.major, version=version, course_code=course_code)
+    for dep in dependents:  # each "X requires this course" fact lives in X's own source row
+        citations += [c for c in resolve_f2_citations(data, resolver, major=scoped_req.major, version=version,
+                                                      course_code=dep.course_code) if c not in citations]
     if target_field == "credits":
         rendered = f"{val} tín chỉ"
     elif target_field in {"prerequisites", "credits_and_prerequisites"}:
@@ -415,6 +424,10 @@ def build_f2_extractive_answer(
         if target_field == "credits_and_prerequisites":
             credits = f"{credits_val} tín chỉ" if credits_val is not None else "chưa rõ từ nguồn"
             rendered = f"Số tín chỉ: {credits}\nĐiều kiện tiên quyết theo dòng nguồn: {rendered}"
+    elif target_field == "dependents":
+        rendered = "\n".join(f"- {c.course_code} — {c.course['course_name']}" for c in dependents) or (
+            "Không có học phần nào trong chương trình ghi môn này là tiên quyết."
+        )
     elif target_field == "course_info":
         rendered = f"Tên: {val['course_name']}; số tín chỉ: {val['credits']} tín chỉ"
     else:
@@ -435,8 +448,9 @@ def build_f2_extractive_answer(
         "hours": "Số giờ theo nguồn",
         "course_info": "Thông tin học phần",
         "credits_and_prerequisites": "Thông tin học phần",
+        "dependents": "Các học phần có điều kiện tiên quyết là môn này",
     }[target_field]
-    separator = "\n" if target_field == "credits_and_prerequisites" else " "
+    separator = "\n" if target_field in {"credits_and_prerequisites", "dependents"} else " "
     facts = {
         "course_code": course_code,
         "course_name": course.course["course_name"],

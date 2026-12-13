@@ -57,6 +57,11 @@ _PREREQUISITE_TERMS = (
     " hoc mon nao truoc ", " hoc nhung mon nao truoc ", " hoc hoc phan gi truoc ",
     " hoc hoc phan nao truoc ",
 )
+# "môn nào có tiên quyết là X", "môn nào phải học X trước", "X là tiên quyết của môn nào"
+_DEPENDENTS_RE = re.compile(
+    r"(?:mon|hoc phan)(?: hoc)? nao (?:co (?:dieu kien )?tien quyet la|(?:can|phai) (?:hoc )?\S.* truoc)"
+    r"|la (?:dieu kien )?tien quyet cua (?:nhung |cac )?(?:mon|hoc phan)"
+)
 _FAST_PATH_BLOCK_TERMS = (
     " noi dung ", " hoc gi ", " muc tieu ", " de cuong ", " thi cuoi ky ",
     " phan tram ", " goi y danh gia ", " nen hoc ", " thoi khoa bieu ",
@@ -560,6 +565,8 @@ class HUSGraphNodes:
             and re.fullmatch(r"(?:(?:cho (?:toi |minh )?)?biet )?(?:khung|cau truc) chuong trinh(?: dao tao)? gom nhung gi", norm)
         ):
             fast_field = "program_groups"
+        if detected_code and req.field is None and req.dataset in {"auto", "f2"} and _DEPENDENTS_RE.search(norm):
+            fast_field = "dependents"
         if fast_field is not None:
             return {
                 **base,
