@@ -6,6 +6,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from app.hus.citations import CitationResolver
 from app.hus.f2_lookup import lookup_f2_program_facts
+from app.hus.graph.llm import ROUTER_PROMPT
 from app.hus.graph.nodes import HUSGraphNodes
 from app.hus.graph.vector_store import chunk_to_document
 from app.hus.graph.workflow import build_hus_rag_graph, invoke_chat
@@ -56,3 +57,10 @@ def test_each_retrieved_chunk_gets_its_own_citation(rag_data):
     assert [c.citation_id for c in citations] == ["1", "2", "3"]
     assert all(f"[{n}] (f1/careers" in context for n in (1, 2, 3))
     assert any("Lập trình viên" in c.quote for c in citations)
+
+
+# A: the LLM router sent "ngành bắt đầu tuyển sinh từ năm nào?" to out_of_scope (15/15 live runs)
+def test_router_prompt_puts_program_history_in_f1_introduction():
+    system = ROUTER_PROMPT.messages[0].prompt.template
+    f1_line = next(line for line in system.splitlines() if line.startswith("- f1:"))
+    assert "năm bắt đầu tuyển sinh" in f1_line and "introduction" in f1_line
