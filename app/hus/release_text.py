@@ -12,6 +12,10 @@ DISPLAY_REPAIRS = {
 }
 
 
+def strip_page_markers(text: str) -> str:
+    return re.sub(r'<!--\s*Page\s+\d+\s*-->', '', text)
+
+
 def display_text(quote: str) -> tuple[str, list[dict]]:
     value = unicodedata.normalize('NFC', quote)
     edits = []
@@ -21,7 +25,7 @@ def display_text(quote: str) -> tuple[str, list[dict]]:
             edits.append({'from': old, 'to': new, 'count': count,
                           'basis': 'AI_editorial_display_only_source_quote_preserved'})
             value = value.replace(old, new)
-    value = re.sub(r'<!--\s*Page\s+\d+\s*-->', '', value)
+    value = strip_page_markers(value)
     # Only page artifacts in a selected prose span, never the full raw document.
     value = re.sub(r'(?m)^\s*\d{1,3}\s*$', '', value)
     value = re.sub(r'(?m)^\s*#{1,6}\s*', '', value)

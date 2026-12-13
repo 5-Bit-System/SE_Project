@@ -15,7 +15,7 @@ from app.hus.course_aliases import DEFAULT_MAJOR_ALIASES, resolve_course_details
 from app.hus.f2_lookup import lookup_f2_course_facts, lookup_f2_program_facts
 from app.hus.graph.nodes import HUSGraphNodes
 from app.hus.graph.retriever import HUSHybridRetriever, HUSRetrievalScope
-from app.hus.graph.state import MAX_REWRITES, HUSRAGState
+from app.hus.graph.state import HUSRAGState
 from app.hus.rag_loader import HUSRAGData
 from app.hus.retrieval import _body
 from app.hus.text_utils import COURSE_FIELD_TERMS, extract_group_keys, requested_text, tokens
@@ -47,15 +47,13 @@ def thread_id_for(account_id: str, major: str, conversation_id: UUID | None = No
 def build_hus_rag_graph(
     nodes: HUSGraphNodes, *, checkpointer: BaseCheckpointSaver
 ) -> CompiledStateGraph:
-    """Compile the Corrective RAG StateGraph bound to the provided checkpointer."""
+    """Compile the simplified linear HUS RAG StateGraph bound to the provided checkpointer."""
     builder = StateGraph(HUSRAGState)
     builder.add_node("input_guard", nodes.input_guard)
     builder.add_node("llm_router", nodes.llm_router)
     builder.add_node("blocked_or_clarify", nodes.blocked_or_clarify)
     builder.add_node("f2_lookup", nodes.f2_lookup)
     builder.add_node("hybrid_retrieve", nodes.hybrid_retrieve)
-    builder.add_node("grade_documents", nodes.grade_documents)
-    builder.add_node("rewrite_query", nodes.rewrite_query)
     builder.add_node("no_information", nodes.no_information)
     builder.add_node("generate_answer", nodes.generate_answer)
     builder.add_node("finalize_citations", nodes.finalize_citations)
@@ -96,19 +94,12 @@ def build_hus_rag_graph(
     builder.add_conditional_edges(
         "f2_lookup", _after_f2, ["generate_answer", "finalize_citations", "blocked_or_clarify"]
     )
-    builder.add_edge("hybrid_retrieve", "grade_documents")
-
-    def _after_grade(state: HUSRAGState) -> str:
-        if state.get("graded_docs"):
-            return "generate_answer"
-        if int(state.get("rewrite_count") or 0) < MAX_REWRITES:
-            return "rewrite_query"
-        return "no_information"
+    def _after_retrieve(state: HUSRAGState) -> str:
+        return "generate_answer" if state.get("retrieved_docs") else "no_information"
 
     builder.add_conditional_edges(
-        "grade_documents", _after_grade, ["generate_answer", "rewrite_query", "no_information"]
+        "hybrid_retrieve", _after_retrieve, ["generate_answer", "no_information"]
     )
-    builder.add_edge("rewrite_query", "hybrid_retrieve")
     builder.add_edge("generate_answer", "finalize_citations")
     builder.add_edge("finalize_citations", END)
     builder.add_edge("blocked_or_clarify", END)

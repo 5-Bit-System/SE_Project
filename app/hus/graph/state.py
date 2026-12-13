@@ -10,7 +10,6 @@ from langgraph.graph.message import add_messages
 
 MAX_HISTORY_MESSAGES = 100
 PROMPT_HISTORY_WINDOW = 6
-MAX_REWRITES = 1
 
 
 def bounded_add_messages(left: list[AnyMessage], right: list[AnyMessage]) -> list[AnyMessage]:
@@ -40,9 +39,6 @@ class HUSRAGState(TypedDict, total=False):
     response_facts: dict[str, Any]
     extractive_fallback: dict[str, Any] | None
     retrieved_docs: list[Document]
-    graded_docs: list[Document]
-    grade_reason: str
-    rewrite_count: int
     status: Literal["answered", "no_information", "needs_clarification"]
     diagnostic: dict[str, Any] | None
     warnings: list[str]

@@ -218,9 +218,10 @@ test('groupCitations keeps PDF citations on different pages separate while mergi
 });
 
 test('isFollowUpCourseQuery detects follow-up course pronouns and rejects specific/major queries', () => {
-  assert.equal(isFollowUpCourseQuery('môn đó có mấy tín chỉ'), true);
+  // F2 follow-ups use backend history instead of injecting course_code.
+  assert.equal(isFollowUpCourseQuery('môn đó có mấy tín chỉ'), false);
   assert.equal(isFollowUpCourseQuery('học phần này học kỳ mấy'), true);
-  assert.equal(isFollowUpCourseQuery('môn này có tiên quyết không'), true);
+  assert.equal(isFollowUpCourseQuery('môn này có tiên quyết không'), false);
   assert.equal(isFollowUpCourseQuery('môn đó học như thế nào'), true);
   assert.equal(isFollowUpCourseQuery('môn đấy có khó không'), true);
   assert.equal(isFollowUpCourseQuery('môn này có khó k'), true);
