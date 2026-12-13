@@ -10,7 +10,7 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 
-from app.hus.citations import CitationResolver
+from app.hus.citations import CitationResolver, citation_line
 from app.hus.course_aliases import DEFAULT_MAJOR_ALIASES, resolve_course_details
 from app.hus.diagnostics import MAJOR_LABELS
 from app.hus.f2_lookup import (
@@ -471,6 +471,21 @@ class HUSGraphNodes:
             }
 
         codes = extract_course_codes(req.question)
+        padded_q = f" {norm} "
+        if (
+            len(codes) == 2 and req.course_code is None and req.field is None and req.dataset in {"auto", "f2"}
+            and any(t in padded_q for t in (" tin chi ", " may tin ", " bao nhieu tin "))
+            and not any(t in padded_q for t in _PREREQUISITE_TERMS)
+        ):  # "MAT3514 và MAT3504 môn nào nhiều tín chỉ hơn?"
+            ordered = sorted(codes, key=lambda c: norm.index(c.lower()))
+            return {
+                **base,
+                "route": "f2",
+                "fast_path": True,
+                "field": "credits",
+                "course_code": None,  # two targets: a follow-up "môn đó" must stay ambiguous
+                "detected_courses": [{"course_code": c, "course_name": "", "match_type": "code"} for c in ordered],
+            }
         if len(codes) > 1 or (codes and req.course_code and req.course_code not in codes):
             return {
                 **base,
@@ -775,6 +790,9 @@ class HUSGraphNodes:
         course_code = state.get("course_code")
         group_key = state.get("group_key")
 
+        pair = [c["course_code"] for c in state.get("detected_courses") or [] if c.get("match_type") == "code"]
+        if field == "credits" and len(pair) == 2 and state.get("fast_path"):
+            return self._compare_credits(req.model_copy(update={"version": version}), pair)
         extractive = build_f2_extractive_answer(
             self.data,
             self.citation_resolver,
@@ -834,6 +852,43 @@ class HUSGraphNodes:
             "response_facts": response_facts,
             "extractive_fallback": extractive.model_dump(mode="json"),
             "warnings": list(extractive.warnings),
+        }
+
+    def _compare_credits(self, req: HUSQuestion, pair: list[str]) -> dict[str, Any]:
+        """Answer a two-course credit comparison from the F2 rows of both courses."""
+        parts = [
+            build_f2_extractive_answer(self.data, self.citation_resolver, req, course_code=code, field="credits")
+            for code in pair
+        ]
+        missing = next((p for p in parts if p.status != "answered"), None)
+        if missing is not None:
+            return {
+                "status": missing.status,
+                "diagnostic": missing.diagnostic.model_dump() if missing.diagnostic else None,
+                "reply": missing.reply,
+                "route": "clarify" if missing.status == "needs_clarification" else "out_of_scope",
+            }
+        facts = [p.facts for p in parts]
+        lines = [f"{f['course_code']} — {f['course_name']}: {f['value']} tín chỉ" for f in facts]
+        try:
+            a, b = (int(f["value"]) for f in facts)
+            lines.append("Hai học phần có cùng số tín chỉ." if a == b else f"{facts[0 if a > b else 1]['course_code']} nhiều tín chỉ hơn.")
+        except (TypeError, ValueError):
+            pass  # non-numeric source value: show both, do not compare
+        citations: list = []
+        for part in parts:
+            citations += [c for c in part.citations if c not in citations]
+        warnings = list(dict.fromkeys(w for p in parts for w in p.warnings))
+        reply = "\n\n".join(["\n".join(lines), *warnings, *(citation_line(c) for c in citations)])
+        return {
+            "status": "answered",
+            "structured_facts": {"courses": facts},
+            "response_facts": {"field": "credits_comparison", "courses": [
+                {"course_code": f["course_code"], "credits": f["value"]} for f in facts]},
+            "reply": reply,
+            "generation_mode": "extractive",
+            "citations": [c.model_dump(mode="json") for c in citations],
+            "warnings": warnings,
         }
 
     def hybrid_retrieve(self, state: HUSRAGState) -> dict[str, Any]:

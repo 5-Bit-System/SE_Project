@@ -78,3 +78,16 @@ def test_abbreviated_course_names_resolve(graph, question, major, code, prereq):
     ans = ask(graph, question, major)
     assert ans.status == "answered" and ans.facts["course_code"] == code
     assert all(p in ans.reply for p in prereq)
+
+
+# B4: compare the credits of two courses
+def test_two_course_credit_comparison(graph):
+    ans = ask(graph, "MAT3514 và MAT3504 môn nào nhiều tín chỉ hơn?", "mathematics_informatics")
+    assert ans.status == "answered" and ans.dataset == "f2"
+    assert "MAT3514" in ans.reply and "4 tín chỉ" in ans.reply
+    assert "MAT3504" in ans.reply and "3 tín chỉ" in ans.reply
+
+
+def test_two_course_prerequisites_still_unsupported(graph):
+    ans = ask(graph, "MAT3514 và MAT3504 có tiên quyết gì?", "mathematics_informatics")
+    assert ans.status == "needs_clarification"
