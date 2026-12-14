@@ -18,10 +18,11 @@ from app.hus.diagnostics import MAJOR_LABELS
 from app.hus.f2_lookup import (
     CATALOG_FIELDS,
     PROGRAM_FIELDS,
+    THESIS_ALTERNATIVE_TERMS,
+    asked_groups,
     build_f2_extractive_answer,
     lookup_f2_course_facts,
     lookup_f2_program_facts,
-    match_group_by_title,
     resolve_f2_citations,
     title_norm,
 )
@@ -581,9 +582,14 @@ class HUSGraphNodes:
             detected_code = resolved[0]["course_code"]
         group_key = req.group_key or next(iter(extract_group_keys(req.question)), None)
         if group_key is None and version and not (req.course_code or codes):
-            group = match_group_by_title(req.question, self.data.f2_group_rules(major=req.major, version=version))
-            # A course name inside the group title ("Thống kê và Khai phá dữ liệu") still means the group.
-            if group and all(title_norm(c["course_name"]) in title_norm(group["group_title"]) for c in resolved):
+            groups = asked_groups(req.question, self.data.f2_group_rules(major=req.major, version=version))
+            group = groups[0] if groups else None
+            # A course name inside the group title ("Thống kê và Khai phá dữ liệu") still means the group,
+            # and thesis-replacement questions mean the replacement groups, not the course "Khóa luận" (#255).
+            if group and (
+                all(title_norm(c["course_name"]) in title_norm(group["group_title"]) for c in resolved)
+                or any(t in f" {norm} " for t in THESIS_ALTERNATIVE_TERMS)
+            ):
                 group_key, detected_code, resolved = group["group_key"], None, []
         has_followup_reference = (
             any(term in f" {norm} " for term in _COURSE_FOLLOWUP_TERMS) or norm == "hoc nhu the nao"

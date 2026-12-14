@@ -20,7 +20,12 @@ CATALOG_FIELDS = frozenset({"program_course_count", "program_course_list"})
 _GROUP_COURSE_LIST_TERMS = (
     "mon nao", "mon hoc nao", "hoc phan nao", "danh sach mon",
     "danh sach hoc phan", "cac mon", "nhung mon", "co nhung mon", "bao gom mon",
+    "bao nhieu hoc phan", "bao nhieu mon", "ke ten", "lua chon nao",
 )
+# Thesis-replacement questions are about the replacement groups, never the thesis course itself (#255).
+_GENERIC_TITLE_HEAD = frozenset({"cac", "hai", "nhung", "hoc", "phan", "mon"})
+THESIS_ALTERNATIVE_TERMS = ("thay the khoa luan", "thay cho khoa luan")
+_DOTTED_GROUP_KEY = re.compile(r"(?<![\w.])([ivx]+(?:\.[0-9]+)+)(?![\w.])", re.IGNORECASE)
 
 
 _SPELLING = {"ky": "ki", "ly": "li"}  # "kĩ/kỹ", "lí/lý" are both used in titles and questions
@@ -30,19 +35,53 @@ def title_norm(text: str) -> str:
     return " ".join(_SPELLING.get(t, t) for t in tokens(text))
 
 
+def _full_title(row: dict) -> list[str]:
+    title = title_norm(row.get("group_title") or "")
+    return [title] if len(title.split()) >= 2 else []
+
+
+def _title_part_starts(row: dict) -> list[str]:
+    """Starts (>= 3 words) of each ';'/','-separated part: "Kiến thức chung; ngoại ngữ B1 chọn 1/7, ..."."""
+    starts = []
+    for part in re.split(r"[;,]", row.get("group_title") or ""):
+        words = title_norm(part).split()
+        while words and words[0] in _GENERIC_TITLE_HEAD:  # "Các/Hai học phần ..." names no group
+            words = words[1:]
+        starts += [" ".join(words[:n]) for n in range(3, len(words) + 1)]
+    return starts
+
+
 def match_group_by_title(question: str, rules: Any) -> dict | None:
-    """Group row whose full title occurs in the question; None when absent or ambiguous."""
+    """Group whose full title, else the start of one part of its title, occurs in the question.
+
+    None when absent or ambiguous (several groups tie for the longest match)."""
     asked = f" {title_norm(question)} "
-    hits = [
-        (len(title), row)
-        for row in rules
-        if len((title := title_norm(row.get("group_title") or "")).split()) >= 2 and f" {title} " in asked
-    ]
-    if not hits:
-        return None
-    longest = max(size for size, _ in hits)
-    rows = {row["group_key"]: row for size, row in hits if size == longest}
-    return next(iter(rows.values())) if len(rows) == 1 else None
+    rules = list(rules)
+    for phrases in (_full_title, _title_part_starts):
+        hits = [(len(p.split()), row) for row in rules for p in phrases(row) if f" {p} " in asked]
+        if hits:
+            longest = max(size for size, _ in hits)
+            rows = {row["group_key"]: row for size, row in hits if size == longest}
+            return next(iter(rows.values())) if len(rows) == 1 else None
+    return None
+
+
+def asked_groups(question: str, rules: Any) -> list[dict]:
+    """Groups a question is about: dotted keys (with "X đến Y" ranges), thesis replacements, else one title."""
+    rules = list(rules)
+    order = [row["group_key"] for row in rules]
+    found = list(_DOTTED_GROUP_KEY.finditer(question))
+    keys = [m.group(1).upper() for m in found]
+    for left, right in zip(found, found[1:], strict=False):
+        lo, hi = left.group(1).upper(), right.group(1).upper()
+        if tokens(question[left.end():right.start()]) in {("den",), ("toi",)} and lo in order and hi in order:
+            keys += order[order.index(lo) : order.index(hi) + 1]
+    if keys := [k for k in order if k in keys]:
+        return [row for row in rules if row["group_key"] in keys]
+    if any(t in f" {title_norm(question)} " for t in THESIS_ALTERNATIVE_TERMS):
+        return [row for row in rules if "thay the khoa luan" in title_norm(row.get("group_title") or "")]
+    group = match_group_by_title(question, rules)
+    return [group] if group else []
 
 
 def prerequisite_status(course: F2Course) -> F2PrerequisiteStatus:
@@ -316,7 +355,8 @@ def build_f2_extractive_answer(
             if field == "group_rules":
                 if not key:
                     return _missing(data, scoped_req, "Cần mã nhóm, ví dụ II hoặc V.2.1; có thể hỏi danh sách các nhóm trước.", clarify=True)
-                records = [row for row in records if row["group_key"] == key]
+                asked = [row["group_key"] for row in asked_groups(scoped_req.question, records)]
+                records = [row for row in records if row["group_key"] in (asked if key in asked else [key])]
             if not records:
                 return _missing(
                     data,
@@ -328,7 +368,7 @@ def build_f2_extractive_answer(
                 {k: row.get(k) for k in ("group_key", "group_title", "source_heading", "group_note", "min_credits_if_selected", "offered_credits")}
                 for row in records
             ]
-            value = values[0] if field == "group_rules" else values
+            value = values[0] if field == "group_rules" and len(values) == 1 else values
             shown = lambda n: "chưa ghi" if n is None else str(n)  # noqa: E731
             rendered = "\n\n".join(
                 f"[{i}] Nhóm {row['group_key']}: {row['group_title']}\n"
@@ -339,15 +379,21 @@ def build_f2_extractive_answer(
             )
             norm_q = " ".join(tokens(scoped_req.question))
             if field == "group_rules" and key and any(f" {t} " in f" {norm_q} " for t in _GROUP_COURSE_LIST_TERMS):
-                courses = data.f2_courses_in_group(key, major=scoped_req.major, version=version)
-                if courses:
+                for group in values:
+                    courses = data.f2_courses_in_group(group["group_key"], major=scoped_req.major, version=version)
+                    if not courses:
+                        continue
                     lines = [
-                        f"  - {c.course_code}: {c.course.get('course_name') or c.course_code} ({shown(c.course.get('credits'))} tín chỉ)"
+                        f"  - {c.course_code}: {c.course.get('course_name') or c.course_code} ({shown(c.course.get('credits'))} tín chỉ"
+                        + ("; tự chọn)" if c.membership.get("course_type") == "elective" else ")")
                         for c in courses
                     ]
-                    rendered += "\n\nDanh sách học phần thuộc nhóm:\n" + "\n".join(lines)
-                    value["course_count"] = len(courses)
-                    value["courses"] = [
+                    rendered += (
+                        f"\n\nDanh sách học phần thuộc nhóm: {group['group_key']}\nGồm {len(courses)} học phần:\n"
+                        + "\n".join(lines)
+                    )
+                    group["course_count"] = len(courses)
+                    group["courses"] = [
                         {
                             "course_code": c.course_code,
                             "course_name": c.course.get("course_name"),
@@ -356,6 +402,10 @@ def build_f2_extractive_answer(
                         }
                         for c in courses
                     ]
+            mins = [row["min_credits_if_selected"] for row in values]
+            if field == "group_rules" and len(values) > 1 and "tong" in norm_q.split() and None not in mins:
+                # Only the groups the student named are added, each shown above with its own source (#255).
+                rendered += f"\n\nTổng tín chỉ tối thiểu của {len(values)} nhóm: {' + '.join(map(str, mins))} = {sum(mins)} tín chỉ."
             warnings.append("Các nhóm cha/con và số liệu khác nhau được giữ riêng; không cộng hoặc tự sửa số liệu.")
         citations = [resolver.program_record(r, v, i) for i, (r, v) in enumerate(zip(records, values, strict=True), 1)]
         facts = {
