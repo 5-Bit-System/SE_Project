@@ -10,10 +10,15 @@
     "gateway:start": "npm run start:standalone --workspace=gateway",
     "dev": "concurrently \"npm run gateway:start\" \"python -m uvicorn app.main:app --port 8000\"",
     "dev:gateway-only": "npm run gateway:start",
-    "dev:app-only": "python -m uvicorn app.main:app --port 8000"
+    "dev:app-only": "python -m uvicorn app.main:app --port 8000",
+    "test:e2e": "e2e run --target web"
   },
   "devDependencies": {
-    "concurrently": "^8.2.0"
+    "@e2e-dev/core": "^0.26.1",
+    "@e2e-dev/mobile": "^0.13.1",
+    "@e2e-dev/web": "^0.17.2",
+    "concurrently": "^8.2.0",
+    "e2e": "^0.26.1"
   },
   "engines": {
     "node": ">=18"
