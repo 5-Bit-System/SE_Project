@@ -385,6 +385,9 @@ def fallback_route_decision(
         )
     if "goi y danh gia" in norm:
         return RouteDecision(route="f3", field="suggested_assessment", course_code=code, standalone_query=question)
+    # Student statistics ("tỷ lệ/phần trăm sinh viên…") are out of scope, as in the LLM router prompt.
+    if not code and "sinh vien" in norm and ("phan tram" in norm or "ty le" in norm):
+        return RouteDecision(route="out_of_scope", standalone_query=question)
     if any(p in norm for p in ("phan tram", "ty le diem", "ty le cham", "quy dinh danh gia", "giua ky", "cuoi ky")):
         return RouteDecision(route="f3", field="official_assessment", course_code=code, standalone_query=question)
     if any(term in f" {norm} " for term in _PREREQUISITE_TERMS):
