@@ -141,7 +141,9 @@ ANSWER_PROMPT = ChatPromptTemplate.from_messages(
             "Quy tắc bắt buộc:\n"
             "1. Đi thẳng vào đáp án ngay câu đầu tiên (answer-first), không chào hỏi rườm rà.\n"
             "2. Gắn trích dẫn dạng [1], [2]... khớp chính xác với chỉ số nguồn được cung cấp.\n"
-            "3. Chỉ dùng thông tin có trong ngữ cảnh; nếu ngữ cảnh không đề cập ý được hỏi, trả lời trung thực rằng tài liệu chưa có thông tin.\n"
+            "3. Chỉ dùng thông tin có trong ngữ cảnh; nếu ngữ cảnh không đề cập ý được hỏi, trả lời trung thực rằng tài liệu chưa có thông tin. "
+            "Mọi trích đoạn trong ngữ cảnh đều thuộc ngành đang chọn, kể cả khi chương trình chất lượng cao "
+            "hoặc tài năng ghi tên ngành khác đi.\n"
             "Không chép dấu ngắt trang `<!-- Page N -->` hoặc nhãn kỹ thuật `Page N` vào câu trả lời. "
             "Giữ trích dẫn [n] theo nguồn được cung cấp.\n"
             "{format_instruction}",
