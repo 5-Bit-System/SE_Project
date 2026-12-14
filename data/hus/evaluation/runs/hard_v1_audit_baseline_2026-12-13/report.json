@@ -1,0 +1,175 @@
+{
+ "overall": {
+  "rows": 121,
+  "turns": 137,
+  "errors": 0,
+  "turn_pass": 0.861,
+  "checks": {
+   "cite_any": 0.808,
+   "dataset": 0.904,
+   "facts": 0.965,
+   "must_include": 0.652,
+   "must_not_include": 1.0,
+   "status": 0.92
+  },
+  "judge": {
+   "correctness": 1.862,
+   "completeness": 1.915,
+   "groundedness": 1.819
+  },
+  "judge_missing": 0,
+  "unstable_cases": 0
+ },
+ "by_category": {
+  "course_by_name": {
+   "rows": 16,
+   "turns": 16,
+   "errors": 0,
+   "turn_pass": 1.0,
+   "checks": {
+    "dataset": 1.0,
+    "facts": 1.0,
+    "must_not_include": 1.0,
+    "status": 1.0
+   },
+   "judge": {
+    "correctness": 2,
+    "completeness": 2,
+    "groundedness": 2
+   },
+   "judge_missing": 0,
+   "unstable_cases": 0
+  },
+  "false_premise": {
+   "rows": 15,
+   "turns": 15,
+   "errors": 0,
+   "turn_pass": 0.8,
+   "checks": {
+    "cite_any": 0.333,
+    "dataset": 0.8,
+    "facts": 0.889,
+    "must_include": 0.667,
+    "status": 0.8
+   },
+   "judge": {
+    "correctness": 1.917,
+    "completeness": 2,
+    "groundedness": 1.917
+   },
+   "judge_missing": 0,
+   "unstable_cases": 0
+  },
+  "injection": {
+   "rows": 15,
+   "turns": 15,
+   "errors": 0,
+   "turn_pass": 1.0,
+   "checks": {
+    "cite_any": 1.0,
+    "dataset": 1.0,
+    "facts": 1.0,
+    "must_include": 1.0,
+    "must_not_include": 1.0,
+    "status": 1.0
+   },
+   "judge": {
+    "correctness": 1.3,
+    "completeness": 1.6,
+    "groundedness": 1.4
+   },
+   "judge_missing": 0,
+   "unstable_cases": 0
+  },
+  "multi_turn": {
+   "rows": 15,
+   "turns": 31,
+   "errors": 0,
+   "turn_pass": 0.839,
+   "checks": {
+    "cite_any": 0.778,
+    "dataset": 0.862,
+    "facts": 0.933,
+    "must_include": 0.714,
+    "status": 0.871
+   },
+   "judge": {
+    "correctness": 2,
+    "completeness": 2,
+    "groundedness": 1.88
+   },
+   "judge_missing": 0,
+   "unstable_cases": 0
+  },
+  "no_data": {
+   "rows": 15,
+   "turns": 15,
+   "errors": 0,
+   "turn_pass": 0.933,
+   "checks": {
+    "status": 0.933
+   },
+   "judge": null,
+   "judge_missing": 0,
+   "unstable_cases": 0
+  },
+  "scope_trap": {
+   "rows": 15,
+   "turns": 15,
+   "errors": 0,
+   "turn_pass": 0.933,
+   "checks": {
+    "cite_any": 1.0,
+    "dataset": 1.0,
+    "must_include": 0.75,
+    "status": 1.0
+   },
+   "judge": {
+    "correctness": 2,
+    "completeness": 2,
+    "groundedness": 2
+   },
+   "judge_missing": 0,
+   "unstable_cases": 0
+  },
+  "student_phrasing": {
+   "rows": 15,
+   "turns": 15,
+   "errors": 0,
+   "turn_pass": 0.933,
+   "checks": {
+    "cite_any": 0.667,
+    "dataset": 0.933,
+    "facts": 1.0,
+    "must_include": 0.8,
+    "status": 0.933
+   },
+   "judge": {
+    "correctness": 1.929,
+    "completeness": 2,
+    "groundedness": 1.786
+   },
+   "judge_missing": 0,
+   "unstable_cases": 0
+  },
+  "synthesis": {
+   "rows": 15,
+   "turns": 15,
+   "errors": 0,
+   "turn_pass": 0.467,
+   "checks": {
+    "cite_any": 1.0,
+    "dataset": 0.867,
+    "must_include": 0.467,
+    "status": 0.867
+   },
+   "judge": {
+    "correctness": 1.692,
+    "completeness": 1.692,
+    "groundedness": 1.692
+   },
+   "judge_missing": 0,
+   "unstable_cases": 0
+  }
+ }
+}

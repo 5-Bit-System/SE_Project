@@ -365,17 +365,14 @@ def test_course_followup_at_history_boundary(rag_data, resolver, question):
             question=text, major="computer_science", version="QD3568-2023",
         ), account_id=account).hus_answer
 
-    for account, intervening_turns in [("recent", 2), ("expired", 3)]:
+    # The course stays the target until another course is asked, however many turns pass (#250, BL-004).
+    for account, intervening_turns in [("recent", 2), ("three", 3), ("long", 10)]:
         ask("Đại số tuyến tính có mấy tín chỉ?", account)
         for _ in range(intervening_turns):
             ask("Xin chào", account)
         answer = ask(question, account)
-        assert answer
-        if account == "recent":
-            assert answer.dataset == "f2" and answer.facts["course_code"] == "MAT2400"
-            assert answer.facts["prerequisite_status"] == "unknown"
-        else:
-            assert answer.status == "needs_clarification" and not answer.citations
+        assert answer and answer.dataset == "f2" and answer.facts["course_code"] == "MAT2400"
+        assert answer.facts["prerequisite_status"] == "unknown"
 
 
 def test_course_followup_does_not_cross_context(rag_data, resolver):

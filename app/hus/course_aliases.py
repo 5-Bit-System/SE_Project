@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections.abc import Iterable
 from functools import lru_cache
 
@@ -66,7 +68,24 @@ def _foreign_major_alias(remaining: str, active_major_aliases: dict[str, tuple[s
     return False
 
 
-def _prefix_candidates(remaining: str, scoped_courses: tuple[F2Course, ...]) -> set[str]:
+def _accented_words(text: str) -> list[str]:
+    return re.findall(r"[^\W_]+", unicodedata.normalize("NFC", text).casefold())
+
+
+def _accent_clash(question: str, title: str, size: int) -> bool:
+    """True when the folded title prefix occurs in the question only with other accents ("có" for "cơ")."""
+    want = _accented_words(title)[:size]
+    if [t for w in want for t in _tokens(w)] != list(_title_tokens(title)[:size]):
+        return False  # tokenisation differs; keep the folded match
+    words = _accented_words(question)
+    return not any(
+        [_tokens(q) for q in window] == [_tokens(t) for t in want]
+        and all(q == t or _tokens(q) == (q,) for q, t in zip(window, want))  # unaccented typing still matches
+        for window in (words[i:i + size] for i in range(len(words) - size + 1))
+    )
+
+
+def _prefix_candidates(remaining: str, scoped_courses: tuple[F2Course, ...], question: str = "") -> set[str]:
     """Return every scoped course whose distinctive title prefix occurs verbatim.
 
     Only a leading prefix of the real title qualifies, so a mid-title fragment
@@ -109,6 +128,8 @@ def _prefix_candidates(remaining: str, scoped_courses: tuple[F2Course, ...]) -> 
                 if size < min_tokens:
                     continue
                 if local_numerals and title_numerals != local_numerals:
+                    continue
+                if question and _accent_clash(question, course.course["course_name"], size):
                     continue
                 matched.add(course.course_code)
                 found_course = True
@@ -363,7 +384,7 @@ def _match_scoped_phrases(
     if _foreign_major_alias(remaining, active_major_aliases):
         fuzzy_codes: set[str] = set()
     else:
-        fuzzy_codes = _prefix_candidates(remaining, scoped_courses) - matched_codes
+        fuzzy_codes = _prefix_candidates(remaining, scoped_courses, question) - matched_codes
 
     return matched_codes, alias_tokens_used, name_matched_codes, fuzzy_codes
 
