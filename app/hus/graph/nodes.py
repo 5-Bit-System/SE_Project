@@ -345,6 +345,15 @@ def _clear_ephemeral() -> dict[str, Any]:
 
 _CAREER_TERMS = ("lam viec", "cong viec", "dam nhiem", "vi tri")
 _FURTHER_STUDY_TERMS = ("hoc tiep", "hoc cao hon", "hoc tap nang cao")
+_CAREER_STAT_TERMS = (" ty le ", " phan tram ", " luong ", " thu nhap ", " bao nhieu ", " so luong ")
+
+
+def _asks_careers(question: str) -> bool:
+    """Career positions of a program (f1), not employment statistics such as rates, salaries or counts."""
+    padded = f" {' '.join(tokens(question))} ".replace(" chat luong ", " ")
+    return any(p in padded for p in (" viec lam ", " nghe nghiep ")) and not any(
+        p in padded for p in _CAREER_STAT_TERMS
+    )
 
 
 def fallback_route_decision(
@@ -781,6 +790,10 @@ class HUSGraphNodes:
                     "Bạn hãy đối chiếu đề cương học phần chính thức của khoa."
                 ),
             }
+
+        # The router LLM reads "việc làm … năm 2019" as an employment statistic (#257); careers text is f1 data.
+        if route == "out_of_scope" and req.dataset == "auto" and not detected_code and _asks_careers(req.question):
+            route, field, standalone_query = "f1", "careers", req.question
 
         if route == "out_of_scope":
             return {
