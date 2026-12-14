@@ -6,6 +6,7 @@ from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.hus.citations import CitationResolver
+from app.hus.graph.llm import ANSWER_PROMPT
 from app.hus.graph.nodes import HUSGraphNodes
 from app.hus.graph.schemas import RouteDecision
 from app.hus.graph.workflow import build_hus_rag_graph, invoke_chat
@@ -49,4 +50,10 @@ def test_career_question_with_a_year_is_answered_from_f1(graph, question):
 ])
 def test_employment_statistics_stay_out_of_scope(graph, question):
     assert _ask(graph, question).hus_answer.status == "no_information"
+
+
+def test_answer_prompt_says_renamed_high_quality_programs_belong_to_the_major():
+    # The CLC passages call the major "Máy tính và Khoa học thông tin", so Gemini treated them as another major.
+    system = ANSWER_PROMPT.messages[0].prompt.template
+    assert "đều thuộc ngành đang chọn" in system
 
