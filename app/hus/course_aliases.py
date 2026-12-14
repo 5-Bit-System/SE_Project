@@ -218,6 +218,7 @@ COURSE_ALIAS_MAP: dict[str, tuple[str, ...]] = {
     "attt": ("an toan thong tin", "an toan va bao mat thong tin"),
     "kpdll": ("khai pha du lieu", "nhap mon khai pha cac tap du lieu lon"),
     "kpdl": ("khai pha du lieu", "nhap mon khai pha cac tap du lieu lon"),
+    "khai pha dl": ("khai pha du lieu",),
     "xlha": ("xu ly anh", "xu ly hinh anh"),
     "xlnn": (
         "xu ly ngon ngu tu nhien",
@@ -251,6 +252,7 @@ COURSE_ALIAS_MAP: dict[str, tuple[str, ...]] = {
     ),
     "xu ly ngon ngu tu nhien va ung dung": ("xu li ngon ngu tu nhien va ung dung",),
     "xu ly ngon ngu tu nhien va hoc sau": ("xu li ngon ngu tu nhien va hoc sau",),
+    "to po dai cuong": ("topo dai cuong",),
     "trr": ("toan roi rac",),
     "ptvp": ("phuong trinh vi phan",),
     "ptdhr": (

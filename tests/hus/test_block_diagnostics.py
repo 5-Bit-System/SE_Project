@@ -42,7 +42,7 @@ def test_wrong_major_suggests_exact_major(rag_data: HUSRAGData):
 def test_multiple_course_codes_and_out_of_scope_diagnostics(rag_data: HUSRAGData):
     runtime = make_test_runtime(rag_data)
     multi = runtime.chat(
-        HUSQuestion(question="So sánh tín chỉ MAT3533 và MAT3534", major="data_science", version="QD3569-2023"),
+        HUSQuestion(question="MAT3533 và MAT3534 có tiên quyết gì?", major="data_science", version="QD3569-2023"),
         account_id="u-diag",
     ).hus_answer
     assert multi.diagnostic.code == "unsupported_operation"

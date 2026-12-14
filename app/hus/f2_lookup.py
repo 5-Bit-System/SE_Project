@@ -22,6 +22,28 @@ _GROUP_COURSE_LIST_TERMS = (
 )
 
 
+_SPELLING = {"ky": "ki", "ly": "li"}  # "kĩ/kỹ", "lí/lý" are both used in titles and questions
+
+
+def title_norm(text: str) -> str:
+    return " ".join(_SPELLING.get(t, t) for t in tokens(text))
+
+
+def match_group_by_title(question: str, rules: Any) -> dict | None:
+    """Group row whose full title occurs in the question; None when absent or ambiguous."""
+    asked = f" {title_norm(question)} "
+    hits = [
+        (len(title), row)
+        for row in rules
+        if len((title := title_norm(row.get("group_title") or "")).split()) >= 2 and f" {title} " in asked
+    ]
+    if not hits:
+        return None
+    longest = max(size for size, _ in hits)
+    rows = {row["group_key"]: row for size, row in hits if size == longest}
+    return next(iter(rows.values())) if len(rows) == 1 else None
+
+
 def prerequisite_status(course: F2Course) -> F2PrerequisiteStatus:
     """Interpret source rows without inventing missing values or altering review status."""
     raw = [row.get("prerequisite_source_text") for row in course.source_rows]
@@ -364,6 +386,12 @@ def build_f2_extractive_answer(
         "hours": course.course_metadata.get("values", {}).get("hours"),
         "course_info": {"course_name": course.course.get("course_name"), "credits": credits_val},
     }
+    dependents = sorted(
+        (c for c in data.f2_courses(major=scoped_req.major, version=version)
+         if any(p.get("prerequisite_course_code") == course_code for p in c.prerequisites)),
+        key=lambda c: c.course_code,
+    ) if field == "dependents" else []
+    values_map["dependents"] = [c.course_code for c in dependents]
     values_map["credits_and_prerequisites"] = {
         "credits": credits_val, "prerequisites": values_map["prerequisites"],
     }
@@ -377,6 +405,9 @@ def build_f2_extractive_answer(
             diagnostic_code="evidence_unavailable",
         )
     citations = resolve_f2_citations(data, resolver, major=scoped_req.major, version=version, course_code=course_code)
+    for dep in dependents:  # each "X requires this course" fact lives in X's own source row
+        citations += [c for c in resolve_f2_citations(data, resolver, major=scoped_req.major, version=version,
+                                                      course_code=dep.course_code) if c not in citations]
     if target_field == "credits":
         rendered = f"{val} tín chỉ"
     elif target_field in {"prerequisites", "credits_and_prerequisites"}:
@@ -393,6 +424,10 @@ def build_f2_extractive_answer(
         if target_field == "credits_and_prerequisites":
             credits = f"{credits_val} tín chỉ" if credits_val is not None else "chưa rõ từ nguồn"
             rendered = f"Số tín chỉ: {credits}\nĐiều kiện tiên quyết theo dòng nguồn: {rendered}"
+    elif target_field == "dependents":
+        rendered = "\n".join(f"- {c.course_code} — {c.course['course_name']}" for c in dependents) or (
+            "Không có học phần nào trong chương trình ghi môn này là tiên quyết."
+        )
     elif target_field == "course_info":
         rendered = f"Tên: {val['course_name']}; số tín chỉ: {val['credits']} tín chỉ"
     else:
@@ -413,8 +448,9 @@ def build_f2_extractive_answer(
         "hours": "Số giờ theo nguồn",
         "course_info": "Thông tin học phần",
         "credits_and_prerequisites": "Thông tin học phần",
+        "dependents": "Các học phần có điều kiện tiên quyết là môn này",
     }[target_field]
-    separator = "\n" if target_field == "credits_and_prerequisites" else " "
+    separator = "\n" if target_field in {"credits_and_prerequisites", "dependents"} else " "
     facts = {
         "course_code": course_code,
         "course_name": course.course["course_name"],
