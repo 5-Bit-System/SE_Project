@@ -997,3 +997,19 @@ def test_apply_cloudflare_firewall_script_contract() -> None:
     assert not re.search(r"\biptables\b[^\n]*\bINPUT\b", text), (
         "Firewall script must never modify the host INPUT chain"
     )
+
+
+def test_cd_azure_can_print_llm_diagnostics_without_deploying() -> None:
+    raw_text = (ROOT / ".github" / "workflows" / "cd-azure.yml").read_text(encoding="utf-8")
+    workflow = yaml.safe_load(raw_text)
+    triggers = workflow.get("on") if "on" in workflow else workflow.get(True)
+    diag_input = triggers["workflow_dispatch"]["inputs"]["diagnose_only"]
+    assert diag_input["type"] == "boolean" and diag_input["default"] is False
+
+    deploy = next(s for s in workflow["jobs"]["deploy-azure"]["steps"] if s["name"].startswith("Deploy to Azure VM"))
+    script = deploy["run"]
+    assert deploy["env"]["DIAGNOSE_ONLY"] == "${{ github.event.inputs.diagnose_only }}"
+    # Diagnose mode must stop before the VM checkout changes, and never print the key itself.
+    assert script.index('if [[ "$DIAGNOSE_ONLY" == "true" ]]') < script.index('git -C "$APP_DIR" fetch')
+    assert "redact_api_key" in script and "/ready/details" in script
+    assert "LLM router failed|Answer generation failed" in script

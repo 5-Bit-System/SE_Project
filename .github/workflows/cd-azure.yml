@@ -8,6 +8,11 @@ on:
         required: true
         default: 'main'
         type: string
+      diagnose_only:
+        description: 'Only print LLM diagnostics of the running app; do not deploy'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -71,6 +76,7 @@ jobs:
         shell: bash
         env:
           GIT_REF: ${{ github.event.inputs.git_ref }}
+          DIAGNOSE_ONLY: ${{ github.event.inputs.diagnose_only }}
           AZURE_VM_HOST: ${{ secrets.AZURE_VM_HOST }}
           AZURE_VM_USER: ${{ secrets.AZURE_VM_USER }}
           AZURE_VM_SSH_KEY: ${{ secrets.AZURE_VM_SSH_KEY }}
@@ -107,11 +113,12 @@ jobs:
             SSH_OPTS+=(-o StrictHostKeyChecking=accept-new)
           fi
 
-          ssh "${SSH_OPTS[@]}" "${AZURE_VM_USER}@${AZURE_VM_HOST}" bash -s -- "$GIT_REF" "$AZURE_PUBLIC_DOMAIN" << 'REMOTE_EOF'
+          ssh "${SSH_OPTS[@]}" "${AZURE_VM_USER}@${AZURE_VM_HOST}" bash -s -- "$GIT_REF" "$AZURE_PUBLIC_DOMAIN" "${DIAGNOSE_ONLY:-false}" << 'REMOTE_EOF'
           set -euo pipefail
 
           GIT_REF="$1"
           AZURE_PUBLIC_DOMAIN="$2"
+          DIAGNOSE_ONLY="$3"
           APP_DIR="$HOME/se-project"
           CONFIG_DIR="$HOME/se-project-config"
           REPO_URL="https://github.com/5-Bit-System/SE_Project.git"
@@ -134,6 +141,38 @@ jobs:
               exit 1
             fi
           done
+
+          # Prints whether the running app can reach Gemini; the key itself is never printed.
+          print_llm_diagnostics() {
+            echo "[llm-diag] ready/details: $(curl -fsS http://127.0.0.1:8000/ready/details | grep -o '"llm":{[^}]*}' || echo unavailable)"
+            local probe
+            probe=$(cat <<'PY'
+          from app.config import get_settings
+          from app.hus.graph.llm import build_chat_model, redact_api_key
+          s = get_settings()
+          key = s.gemini_api_key
+          print(f"[llm-diag] key_set={bool(key)} key_len={len(key)} enabled={s.hus_rag_llm_enabled} model={s.hus_rag_llm_model}")
+          try:
+              build_chat_model(s, temperature=0).invoke("Reply with the single word: ok")
+              print("[llm-diag] probe=ok")
+          except Exception as exc:
+              print(f"[llm-diag] probe=failed {type(exc).__name__}: {redact_api_key(str(exc), key)[:400]}")
+          PY
+            )
+            docker compose -f docker-compose.prod.yml exec -T app python -c "$probe" < /dev/null || echo "[llm-diag] probe could not run"
+            local logs
+            logs=$(docker compose -f docker-compose.prod.yml logs --no-log-prefix app < /dev/null 2>&1 | grep -E "LLM router failed|Answer generation failed" | sed -E 's/(AQ\.|AIza)[A-Za-z0-9_.-]*/***/g' || true)
+            echo "[llm-diag] LLM failures in current app log: $(printf '%s' "$logs" | grep -c . || true)"
+            printf '%s\n' "$logs" | tail -n 5 | cut -c1-400 | sed 's/^/[llm-diag]   /'
+          }
+
+          if [[ "$DIAGNOSE_ONLY" == "true" ]]; then
+            export SE_ENV_FILE="$CONFIG_DIR/.env" SE_AUTH_ENV_FILE="$CONFIG_DIR/.env.auth" PUBLIC_DOMAIN="$AZURE_PUBLIC_DOMAIN"
+            cd "$APP_DIR"
+            echo "Diagnose only: app at $(git rev-parse --short HEAD); nothing is deployed."
+            print_llm_diagnostics
+            exit 0
+          fi
 
           PREV_SHA=""
           HAS_ROLLBACK_IMAGE=0
@@ -312,6 +351,7 @@ jobs:
             rollback_deploy
           fi
 
+          print_llm_diagnostics || true
           echo "Deployment succeeded. Pruning dangling Docker images..."
           docker image prune -f < /dev/null || true
           echo "AZURE_CD_DEPLOY_COMPLETE"
