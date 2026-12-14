@@ -136,3 +136,25 @@ def test_router_prompt_keeps_program_statistics_out_of_scope():
     system = ROUTER_PROMPT.messages[0].prompt.template
     out_line = next(line for line in system.splitlines() if line.startswith("- out_of_scope:"))
     assert "tỷ lệ việc làm" in out_line and "số sinh viên" in out_line
+
+
+# "So sánh vị trí việc làm…" went out_of_scope in 10/10 live runs once "tỷ lệ việc làm" was listed there
+def test_router_prompt_keeps_career_positions_in_f1():
+    system = ROUTER_PROMPT.messages[0].prompt.template
+    f1_line = next(line for line in system.splitlines() if line.startswith("- f1:"))
+    assert "vị trí việc làm" in f1_line and "so sánh" in f1_line
+
+
+# The 2008 objectives chunk was retrieved, but its label had no year, so the LLM said "no information"
+def test_f1_context_label_names_the_curriculum_year(rag_data):
+    nodes = HUSGraphNodes(rag_data, CitationResolver(rag_data), chat_model=None)
+    ids = ["ba1b006436207d86df58106033a3edf4", "f8458f2c9484aa0823f83faaa575004c"]  # 2008 advanced, unknown year
+    state = {
+        "request": HUSQuestion(question="Theo chương trình năm 2008, mục tiêu đào tạo ngành Toán học là gì?",
+                               major="mathematics", version="QD3565-2023").model_dump(mode="json"),
+        "route": "f1", "field": "objectives", "structured_facts": {},
+        "retrieved_docs": [chunk_to_document(nodes._chunk_by_id[cid]) for cid in ids],
+    }
+    _, context, _ = nodes._build_citations_and_context(state)
+    assert "[1] (f1/objectives - Chương trình tiên tiến 2008)" in context
+    assert "[2] (f1/objectives - Chương trình chuẩn)" in context

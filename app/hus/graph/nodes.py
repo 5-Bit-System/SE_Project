@@ -1182,6 +1182,8 @@ class HUSGraphNodes:
                     tag += f" - {doc.metadata['course_code']}"
                 if doc.metadata.get("dataset") == "f1":
                     tag += f" - {_program_type(doc.metadata)}"
+                    if doc.metadata.get("version") not in (None, "", "unknown"):
+                        tag += f" {doc.metadata['version']}"  # lets the LLM tell a 2008 chunk from 2023
                 tag += ")"
                 doc_lines.append(f"{tag}:\n{doc.page_content.strip()}")
             sections.append("### Trích đoạn tài liệu đã kiểm chứng:\n" + "\n\n".join(doc_lines))
