@@ -13,6 +13,42 @@
       "basis": "explicit_user_attestation",
       "scope": "Complete supplied KHMTTT curriculum export for cohort 2022, including course rows, credits, teaching hours, names, prerequisites, groups, quotas, and graduation rules.",
       "statement": "The user explicitly stated that this curriculum had been fully verified and requested activation of the study eligibility flow. This records the user's sign-off and is not an institutional certification."
+    },
+    {
+      "program_id": "toan_hoc_7460101_2022",
+      "cohort_year": 2022,
+      "decision": "QD3565-2023",
+      "source_sha256": "e6e33a8a489f7ab77f3db0c727cc4c837ba86f8f17a7eae17c9da08d3c066bd0",
+      "status": "verified",
+      "reviewed_at": "2026-11-10T02:45:00Z",
+      "reviewer": "user",
+      "basis": "explicit_user_attestation",
+      "scope": "Complete supplied Toan hoc curriculum export for cohort 2022 under QD3565-2023, including course rows, credits, teaching hours, names, prerequisites, groups, quotas, and graduation rules.",
+      "statement": "The user explicitly authorized verification for Toan hoc cohort 2022 under QD3565-2023 with safety-first defaults: unlisted prerequisite MAT3402 blocks MAT3423 safely, and conflicting variants for MAT3325 remain blocked safely. This records the user's sign-off and is not an institutional certification."
+    },
+    {
+      "program_id": "toan_tin_7460117_2022",
+      "cohort_year": 2022,
+      "decision": "QD3567-2023",
+      "source_sha256": "6c19e390ba61c1766e2826b055fe39b3987db25ef707263f60ce337347d87df8",
+      "status": "verified",
+      "reviewed_at": "2026-11-10T02:45:00Z",
+      "reviewer": "user",
+      "basis": "explicit_user_attestation",
+      "scope": "Complete supplied Toan tin curriculum export for cohort 2022 under QD3567-2023, including course rows, credits, teaching hours, names, prerequisites, groups, quotas, and graduation rules.",
+      "statement": "The user explicitly authorized verification for Toan tin cohort 2022 under QD3567-2023. This records the user's sign-off and is not an institutional certification."
+    },
+    {
+      "program_id": "khdl_7460108_2022",
+      "cohort_year": 2022,
+      "decision": "QD3569-2023",
+      "source_sha256": "b4b0289701a6c1e2b7d288ea880970a2a9f49d680dc6c3986d9b840d93083ab2",
+      "status": "verified",
+      "reviewed_at": "2026-11-10T02:45:00Z",
+      "reviewer": "user",
+      "basis": "explicit_user_attestation",
+      "scope": "Complete supplied Khoa hoc du lieu curriculum export for cohort 2022 under QD3569-2023, including course rows, credits, teaching hours, names, prerequisites, groups, quotas, and graduation rules.",
+      "statement": "The user explicitly authorized verification for Khoa hoc du lieu cohort 2022 under QD3569-2023 with 127 total credit requirement and elective groups totaling 57 credits. This records the user's sign-off and is not an institutional certification."
     }
   ],
   "tables": {
@@ -36611,7 +36647,11 @@
         "name_en",
         "hours"
       ],
-      "status": "draft_unverified"
+      "status": "verified",
+      "reviewed_at": "2026-11-10T02:45:00Z",
+      "reviewer": "user",
+      "review_basis": "explicit_user_attestation",
+      "review_record_sha256": "b4b0289701a6c1e2b7d288ea880970a2a9f49d680dc6c3986d9b840d93083ab2"
     },
     {
       "source_ref": "104.-KHMTTT-chuẩn final QD 3568 Scan final.pdf",
@@ -36651,7 +36691,11 @@
         "name_en",
         "hours"
       ],
-      "status": "draft_unverified"
+      "status": "verified",
+      "reviewed_at": "2026-11-10T02:45:00Z",
+      "reviewer": "user",
+      "review_basis": "explicit_user_attestation",
+      "review_record_sha256": "6c19e390ba61c1766e2826b055fe39b3987db25ef707263f60ce337347d87df8"
     },
     {
       "source_ref": "101. Toán học-chuẩn final QD 3565 Scan.pdf",
@@ -36671,7 +36715,11 @@
         "name_en",
         "hours"
       ],
-      "status": "draft_unverified"
+      "status": "verified",
+      "reviewed_at": "2026-11-10T02:45:00Z",
+      "reviewer": "user",
+      "review_basis": "explicit_user_attestation",
+      "review_record_sha256": "e6e33a8a489f7ab77f3db0c727cc4c837ba86f8f17a7eae17c9da08d3c066bd0"
     }
   ],
   "metadata_source_archive": {
