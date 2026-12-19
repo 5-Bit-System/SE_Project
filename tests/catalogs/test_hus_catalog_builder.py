@@ -31,16 +31,15 @@ def test_four_stable_source_preserving_catalogs(bundle, catalogs):
     }
     assert sum(len(c.courses) for c in catalogs.values()) == 290
     assert sum(len(course.source_occurrences) for c in catalogs.values() for course in c.courses) == 297
+    reviews_by_program = {review["program_id"]: review for review in bundle["catalog_reviews"]}
     for program_id, catalog in catalogs.items():
-        expected_status = "verified" if program_id == VERIFIED_PROGRAM_ID else "draft_unverified"
-        assert catalog.program.catalog_status == expected_status
+        assert catalog.program.catalog_status == "verified"
         assert catalog.program.catalog_revision is None
-        assert all(course.source_status == expected_status for course in catalog.courses)
+        assert all(course.source_status == "verified" for course in catalog.courses)
+        assert catalog.program.catalog_review is not None
+        assert catalog.program.catalog_review == reviews_by_program[program_id]
     reviewed = catalogs[VERIFIED_PROGRAM_ID]
-    assert reviewed.program.catalog_review == bundle["catalog_reviews"][0]
     assert all(course.prerequisite_status == "verified" for course in reviewed.courses)
-    assert all(c.program.catalog_review is None for pid, c in catalogs.items()
-               if pid != VERIFIED_PROGRAM_ID)
     assert all(c.metadata_schema_version == "1.0" for c in catalogs.values())
     for c in catalogs.values():
         allowed_topics = set(c.vocabulary["topics"])
