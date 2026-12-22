@@ -142,21 +142,24 @@ jobs:
             fi
           done
 
-          # Prints whether the running app can reach Gemini; the key itself is never printed.
+          # Prints whether the running app can reach Gemini with each key; keys are never printed.
           print_llm_diagnostics() {
             echo "[llm-diag] ready/details: $(curl -fsS http://127.0.0.1:8000/ready/details | grep -o '"llm":{[^}]*}' || echo unavailable)"
             local probe
             probe=$(cat <<'PY'
+          from dataclasses import replace
           from app.config import get_settings
           from app.hus.graph.llm import build_chat_model, redact_api_key
           s = get_settings()
-          key = s.gemini_api_key
-          print(f"[llm-diag] key_set={bool(key)} key_len={len(key)} enabled={s.hus_rag_llm_enabled} model={s.hus_rag_llm_model}")
-          try:
-              build_chat_model(s, temperature=0).invoke("Reply with the single word: ok")
-              print("[llm-diag] probe=ok")
-          except Exception as exc:
-              print(f"[llm-diag] probe=failed {type(exc).__name__}: {redact_api_key(str(exc), key)[:400]}")
+          keys = s.gemini_api_keys or ((s.gemini_api_key,) if s.gemini_api_key else ())
+          print(f"[llm-diag] key_count={len(keys)} enabled={s.hus_rag_llm_enabled} model={s.hus_rag_llm_model}")
+          for number, key in enumerate(keys, 1):
+              try:
+                  one_key = replace(s, gemini_api_key=key, gemini_api_keys=(key,))
+                  build_chat_model(one_key, temperature=0).invoke("Reply with the single word: ok")
+                  print(f"[llm-diag] key {number}: probe=ok")
+              except Exception as exc:
+                  print(f"[llm-diag] key {number}: probe=failed {type(exc).__name__}: {redact_api_key(str(exc), key)[:400]}")
           PY
             )
             docker compose -f docker-compose.prod.yml exec -T app python -c "$probe" < /dev/null || echo "[llm-diag] probe could not run"

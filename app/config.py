@@ -12,6 +12,14 @@ from sqlalchemy.exc import ArgumentError
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
+def _load_api_keys(file_path: str, inline: str) -> tuple[str, ...]:
+    """Merge a keys file (one per line, # comments) with a comma-separated list."""
+    path = PROJECT_ROOT / file_path
+    lines = path.read_text(encoding="utf-8-sig").splitlines() if path.is_file() else []
+    keys = (key.strip() for key in [*lines, *inline.split(",")])
+    return tuple(dict.fromkeys(key for key in keys if key and not key.startswith("#")))
+
+
 @dataclass(frozen=True, repr=False)
 class Settings:
     storage_backend: str
@@ -28,6 +36,8 @@ class Settings:
     hus_pgvector_collection: str = "hus_rag_chunks_1024"
     auto_sync_document_reviews: bool = False
     hus_warmup_on_startup: bool = True
+    gemini_api_keys: tuple[str, ...] = ()
+    api_key_cooldown_seconds: float = 60.0
 
 
 @lru_cache(maxsize=1)
@@ -58,11 +68,20 @@ def get_settings() -> Settings:
     hus_warmup_raw = os.getenv("HUS_WARMUP_ON_STARTUP", "true").strip().casefold()
     if hus_warmup_raw not in {"1", "true", "yes", "on", "0", "false", "no", "off"}:
         raise ValueError("HUS_WARMUP_ON_STARTUP must be a boolean value")
+    gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    gemini_api_keys = _load_api_keys(
+        os.getenv("GEMINI_API_KEYS_FILE", "").strip(), os.getenv("GEMINI_API_KEYS", "")
+    )
+    try:
+        api_key_cooldown_seconds = float(os.getenv("API_KEY_COOLDOWN_SECONDS", "").strip() or 60)
+    except ValueError as exc:
+        raise ValueError("API_KEY_COOLDOWN_SECONDS must be a number") from exc
     return Settings(
         storage_backend=backend,
         database_model=database_model,
         database_url=database_url,
-        gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        gemini_api_key=gemini_api_key or (gemini_api_keys[0] if gemini_api_keys else ""),
+        gemini_api_keys=gemini_api_keys,
         gemini_base_url=os.getenv("GEMINI_BASE_URL", "").strip(),
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash",
         recommendation_llm_enabled=os.getenv("RECOMMENDATION_LLM_ENABLED", "true")
@@ -83,6 +102,7 @@ def get_settings() -> Settings:
         .casefold()
         in {"1", "true", "yes", "on"},
         hus_warmup_on_startup=hus_warmup_raw in {"1", "true", "yes", "on"},
+        api_key_cooldown_seconds=api_key_cooldown_seconds,
     )
 
 

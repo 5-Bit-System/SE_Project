@@ -18,6 +18,7 @@ from app.hus.graph.llm import (
     LLMUnavailableError,
     build_chat_model,
     build_embeddings,
+    configured_api_keys,
     redact_api_key,
 )
 from app.hus.graph.nodes import HUSGraphNodes
@@ -62,7 +63,7 @@ class HUSRAGRuntime:
         vector_store: Any = None,
         pool: Any = None,
         asset_root: Path | None = None,
-        api_key_for_redaction: str = "",
+        api_key_for_redaction: str | tuple[str, ...] = "",
         degraded_checkpointer: bool = False,
     ):
         self.data = data
@@ -166,7 +167,7 @@ def build_hus_runtime(
         root = os.environ.get("HUS_RAG_ROOT")
         data = HUSRAGData.load_current(Path(root)) if root else HUSRAGData.load_current()
 
-    api_key = getattr(resolved_settings, "gemini_api_key", "").strip()
+    api_keys = configured_api_keys(resolved_settings)
     if chat_model is _UNSET:
         try:
             resolved_chat = build_chat_model(resolved_settings, temperature=0.3)
@@ -193,7 +194,7 @@ def build_hus_runtime(
         except Exception as exc:
             LOGGER.warning(
                 "PostgresSaver unavailable (%s); falling back to uncached MemorySaver",
-                redact_api_key(str(exc), api_key),
+                redact_api_key(str(exc), api_keys),
             )
             resolved_cp = MemorySaver()
             degraded_checkpointer = True
@@ -202,7 +203,7 @@ def build_hus_runtime(
 
     if vector_store is not _UNSET:
         resolved_vs = vector_store
-    elif getattr(resolved_settings, "storage_backend", "json") == "postgres" and api_key:
+    elif getattr(resolved_settings, "storage_backend", "json") == "postgres" and api_keys:
         try:
             conn_url = resolve_hus_postgres_url(resolved_settings)
             embeddings = build_embeddings(resolved_settings)
@@ -215,7 +216,7 @@ def build_hus_runtime(
         except Exception as exc:
             LOGGER.warning(
                 "PGVector store unavailable (%s); continuing with BM25 leg",
-                redact_api_key(str(exc), api_key),
+                redact_api_key(str(exc), api_keys),
             )
             resolved_vs = None
     else:
@@ -229,7 +230,7 @@ def build_hus_runtime(
         vector_store=resolved_vs,
         pool=pool,
         asset_root=asset_root,
-        api_key_for_redaction=api_key,
+        api_key_for_redaction=api_keys,
         degraded_checkpointer=degraded_checkpointer,
     )
 
@@ -257,7 +258,7 @@ def startup_hus_runtime() -> None:
     except Exception as exc:
         LOGGER.warning(
             "Deferred HUS checkpointer startup warning: %s",
-            redact_api_key(str(exc), getattr(settings, "gemini_api_key", "")),
+            redact_api_key(str(exc), configured_api_keys(settings)),
         )
 
 

@@ -19,6 +19,13 @@ jobs:
         run: python -X utf8 tools/build_catalogs.py --check --root tests/support/fixtures/catalogs
       - name: Validate the retained metadata sample
         run: python -X utf8 tools/build_catalogs.py --check
+      - name: Gemini API key rotation
+        run: >-
+          python -X utf8 -m pytest -q
+          tests/services/test_api_key_manager.py
+          tests/hus/test_llm_key_rotation.py
+          tests/recommendations/test_recommendation_key_rotation.py
+          tests/advisor/test_advisor_key_rotation.py
       - name: Offline unit and metadata tests
         run: python -X utf8 tools/run_offline_tests.py -m "not postgres and not hus_postgres and not full_catalog_acceptance and not ui and not historical_eval" --junitxml=reports/pytest-offline.xml
       - name: Prerequisite tests use stable hash ordering

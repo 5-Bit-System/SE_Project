@@ -3,14 +3,23 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
+from itertools import cycle
+from types import SimpleNamespace
 from typing import Any
 
+from google.genai.errors import APIError
+from google.genai.types import HttpOptions
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import Runnable
 from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
 
+from app.services.api_key_manager import get_key_pool, key_status
+
 EMBEDDING_DIMENSIONS = 1024
+MAX_KEYS_PER_MODEL = 3
 _DB_CRED_RE = re.compile(r"(://[^:\s/@]+):[^@\s/]+@")
+_GOOGLE_KEY_RE = re.compile(r"\b(?:AIza|AQ\.)[\w.-]{10,}")
 
 _LITE_FALLBACKS = (
     "gemini-flash-lite-latest",
@@ -30,13 +39,70 @@ class LLMUnavailableError(RuntimeError):
     """Raised when HUS RAG LLM is disabled or missing GEMINI_API_KEY."""
 
 
-def redact_api_key(text: str, api_key: str) -> str:
+def redact_api_key(text: str, api_key: str | Collection[str]) -> str:
     if not isinstance(text, str):
         return text
     out = _DB_CRED_RE.sub(r"\1:***@", text)
-    if api_key:
-        out = out.replace(api_key, "[REDACTED_API_KEY]")
-    return out
+    for key in (api_key,) if isinstance(api_key, str) else api_key:
+        if key:
+            out = out.replace(key, "[REDACTED_API_KEY]")
+    return _GOOGLE_KEY_RE.sub("[REDACTED_API_KEY]", out)
+
+
+def configured_api_keys(settings: Any) -> tuple[str, ...]:
+    """Return every configured Google key, for redaction."""
+    single = (getattr(settings, "gemini_api_key", "") or "").strip()
+    pool_keys = getattr(settings, "gemini_api_keys", ()) or ()
+    return tuple(dict.fromkeys(key for key in (single, *pool_keys) if key))
+
+
+class _RotatingClient:
+    """Wrap a google.genai.Client so that every request uses its own pool key."""
+
+    def __init__(self, client: Any, settings: Any) -> None:
+        self._client = client
+        self._pool = get_key_pool(settings)
+        self._resting_keys = cycle(getattr(settings, "gemini_api_keys", ()) or configured_api_keys(settings))
+        self.models = SimpleNamespace(
+            generate_content=lambda **request: self._call("generate_content", request),
+            embed_content=lambda **request: self._call("embed_content", request),
+            generate_content_stream=lambda **request: self._send(
+                "generate_content_stream", request, self._next_key()
+            ),
+        )
+
+    @property
+    def aio(self) -> Any:
+        return self._client.aio
+
+    def _send(self, method: str, request: dict[str, Any], key: str) -> Any:
+        options = request["config"].http_options or HttpOptions()
+        # A header per request avoids building one slow SSL client per key.
+        options = options.model_copy(update={"headers": {**(options.headers or {}), "x-goog-api-key": key}})
+        config = request["config"].model_copy(update={"http_options": options})
+        return getattr(self._client.models, method)(**{**request, "config": config})
+
+    def _next_key(self) -> str:
+        # Quotas are per model, so a resting key is still worth one attempt.
+        return self._pool.acquire() or next(self._resting_keys)
+
+    def _call(self, method: str, request: dict[str, Any]) -> Any:
+        tried: set[str] = set()
+        error: APIError | None = None
+        key: str | None = self._next_key()
+        while key and len(tried) < MAX_KEYS_PER_MODEL:
+            tried.add(key)
+            try:
+                return self._send(method, request, key)
+            except APIError as exc:
+                if not self._pool.report_status(key, key_status(exc.code, str(exc))):
+                    raise
+                # Indexing retries only on 429, so do not let a later 403 hide it.
+                if error is None or error.code != 429:
+                    error = exc
+            if len(tried) < MAX_KEYS_PER_MODEL:
+                key = self._pool.acquire(tried)
+        raise error
 
 
 class HUSGeminiEmbeddings(GoogleGenerativeAIEmbeddings):
@@ -55,10 +121,10 @@ class HUSGeminiEmbeddings(GoogleGenerativeAIEmbeddings):
 
 def _require_google_key(settings: Any, *, require_llm_enabled: bool = True) -> str:
     enabled = getattr(settings, "hus_rag_llm_enabled", True) if require_llm_enabled else True
-    api_key = getattr(settings, "gemini_api_key", "").strip()
-    if not enabled or not api_key:
+    api_keys = configured_api_keys(settings)
+    if not enabled or not api_keys:
         raise LLMUnavailableError("Trợ lý AI HUS chưa được cấu hình khóa API.")
-    return api_key
+    return api_keys[0]
 
 
 def build_chat_model(settings: Any, *, temperature: float = 0.3) -> Runnable:
@@ -84,6 +150,8 @@ def build_chat_model(settings: Any, *, temperature: float = 0.3) -> Runnable:
         )
         for name in model_names
     ]
+    for model in models:
+        model.client = _RotatingClient(model.client, settings)
     return models[0].with_fallbacks(models[1:])
 
 
@@ -97,11 +165,13 @@ def build_embeddings(settings: Any) -> HUSGeminiEmbeddings:
     dim = int(getattr(settings, "hus_embedding_dimensions", EMBEDDING_DIMENSIONS))
     if dim != EMBEDDING_DIMENSIONS:
         raise ValueError(f"HUS embedding dimensions must be {EMBEDDING_DIMENSIONS}, got {dim}")
-    return HUSGeminiEmbeddings(
+    embeddings = HUSGeminiEmbeddings(
         model=model_name,
         google_api_key=api_key,
         output_dimensionality=EMBEDDING_DIMENSIONS,
     )
+    embeddings.client = _RotatingClient(embeddings.client, settings)
+    return embeddings
 
 
 ROUTER_PROMPT = ChatPromptTemplate.from_messages(
