@@ -211,6 +211,36 @@ class RecommendedCourse(BaseModel):
     offering_status: str = "unknown"
 
 
+class PrerequisiteAlertCourse(BaseModel):
+    code: str
+    name: str
+    name_en: str | None = None
+    requirement: Literal["required", "graduation"]
+
+
+PrerequisiteAlertReason = Literal[
+    "prerequisite_unknown",
+    "prerequisite_conflict",
+    "prerequisite_unverified",
+    "course_source_unverified",
+    "prerequisite_not_in_catalog",
+    "choice_group_full",
+    "track_or_path_mismatch",
+    "dependency_cycle",
+]
+
+
+class PrerequisiteAlert(BaseModel):
+    severity: Literal["blocked", "extra_course"]
+    root_code: str
+    root_name: str
+    root_name_en: str | None = None
+    reason: PrerequisiteAlertReason
+    chain: list[str]
+    affected: list[PrerequisiteAlertCourse]
+    alternative_path_ids: list[str] = Field(default_factory=list)
+
+
 class RecommendationResponse(BaseModel):
     program_id: str
     catalog_status: str
@@ -228,6 +258,7 @@ class RecommendationResponse(BaseModel):
     what_if: bool = False
     intent: IntentDiagnostics = Field(default_factory=IntentDiagnostics)
     plan_explanation: PlanExplanation | None = None
+    prerequisite_alerts: list[PrerequisiteAlert] = Field(default_factory=list)
 
 
 class BlockedReason(BaseModel):

@@ -8,6 +8,7 @@ from app.models import (
     Course,
     EligibilityResult,
     PlanExplanation,
+    PrerequisiteAlert,
     RankingWeights,
     RecommendationRequest,
     RecommendationResponse,
@@ -23,6 +24,7 @@ from app.recommendation.explanation import (
 from app.recommendation.llm import LLMRanker
 from app.recommendation.obligations import compute_remaining_obligations
 from app.recommendation.preference import PreferenceExtractor
+from app.recommendation.prerequisite_chains import analyze_prerequisite_chains
 from app.recommendation.ranking import KeywordRanker, Ranker
 from app.recommendation.scoring import (
     combine_scores,
@@ -1271,6 +1273,7 @@ def _score_and_select_bundle(
     ranking_weights: RankingWeights,
     need_by_code: dict[str, tuple[float, list[str]]],
     *,
+    prerequisite_alerts: list[PrerequisiteAlert],
     ranker: Ranker | None = None,
     llm_ranker: LLMRanker | None = None,
     what_if: bool = False,
@@ -1436,6 +1439,7 @@ def _score_and_select_bundle(
         what_if=what_if,
         intent=prepared.intent.diagnostics,
         plan_explanation=plan_explanation,
+        prerequisite_alerts=prerequisite_alerts,
     )
 
 
@@ -1459,6 +1463,10 @@ def recommend(
         require_ready_intent=True,
     )
     ranking_weights = request.ranking_weights or RankingWeights()
+    prerequisite_alerts = analyze_prerequisite_chains(
+        catalog, set(request.passed_course_codes), request.selected_track_id,
+        request.selected_graduation_path_id,
+    )
     if prepared.intent.diagnostics.status != "ready":
         return RecommendationResponse(
             program_id=catalog.program.program_id,
@@ -1474,6 +1482,7 @@ def recommend(
             what_if=what_if,
             intent=prepared.intent.diagnostics,
             plan_explanation=None,
+            prerequisite_alerts=prerequisite_alerts,
         )
 
     need_by_code = {
@@ -1486,6 +1495,7 @@ def recommend(
         prepared,
         ranking_weights,
         need_by_code,
+        prerequisite_alerts=prerequisite_alerts,
         ranker=ranker,
         llm_ranker=llm_ranker,
         what_if=what_if,
@@ -1515,6 +1525,10 @@ def recommend_variants(
     )
     if not variant_weights:
         return {}
+    prerequisite_alerts = analyze_prerequisite_chains(
+        catalog, set(base_request.passed_course_codes), base_request.selected_track_id,
+        base_request.selected_graduation_path_id,
+    )
     if prepared.intent.diagnostics.status != "ready":
         early_warnings = [*prepared.shared_warnings, *prepared.intent.diagnostics.questions]
         return {
@@ -1531,6 +1545,7 @@ def recommend_variants(
                 ranking_weights=weights,
                 intent=prepared.intent.diagnostics,
                 plan_explanation=None,
+                prerequisite_alerts=prerequisite_alerts,
             )
             for name, weights in variant_weights.items()
         }
@@ -1546,6 +1561,7 @@ def recommend_variants(
             prepared,
             weights,
             need_by_code,
+            prerequisite_alerts=prerequisite_alerts,
             plan_explainer=plan_explainer,
             allow_llm_explanation=(name == primary_variant),
         )
