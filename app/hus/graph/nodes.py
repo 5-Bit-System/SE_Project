@@ -348,6 +348,20 @@ _FURTHER_STUDY_TERMS = ("hoc tiep", "hoc cao hon", "hoc tap nang cao")
 _CAREER_STAT_TERMS = (" ty le ", " phan tram ", " luong ", " thu nhap ", " bao nhieu ", " so luong ")
 
 
+# "chương trình chất lượng cao", "CTĐT chuẩn năm 2015", "hệ tiên tiến". Only programme words may stand in
+# between, so "đào tạo nhân lực chất lượng cao" or "tuyển sinh từ năm 2012" are not requests for an old one.
+_SUPERSEDED_PROGRAM_RE = re.compile(
+    r"\b(?:clc|(?:chuong trinh|ctdt|khung|he|lop|edition|phien ban)"
+    r"(?: (?:chuong trinh|dao tao|cu nhan|dai hoc|nganh|chuan|tai nang|toan|tin|hoc|ung dung|may tinh|khoa hoc"
+    r"|thong tin|du lieu|va|khmttt|khmt tt|khdl|ban|phien ban|nam|cu))*"
+    r" (?:chat luong cao|tien tien|20[01]\d|202[0-2]))\b"
+)
+_SUPERSEDED_PROGRAM_REPLY = (
+    "Tra cứu chỉ dùng chương trình đào tạo ban hành năm 2023, không có dữ liệu về các chương trình cũ, "
+    "hệ chất lượng cao hoặc hệ tiên tiến."
+)
+
+
 def _asks_careers(question: str) -> bool:
     """Career positions of a program (f1), not employment statistics such as rates, salaries or counts."""
     padded = f" {' '.join(tokens(question))} ".replace(" chat luong ", " ")
@@ -524,6 +538,15 @@ class HUSGraphNodes:
                 "status": "no_information",
                 "diagnostic": {"code": "scope_conflict"},
                 "reply": msg,
+            }
+
+        if _SUPERSEDED_PROGRAM_RE.search(norm):
+            return {
+                **base,
+                "route": "out_of_scope",
+                "status": "no_information",
+                "diagnostic": {"code": "evidence_unavailable"},
+                "reply": _SUPERSEDED_PROGRAM_REPLY,
             }
 
         mentioned = _mentioned_majors(norm)

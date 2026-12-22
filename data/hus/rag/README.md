@@ -21,6 +21,17 @@ web qua URL gốc, F3 hiện “kiến thức AI”; DOCX tải đúng loại, n
 Xem [hướng dẫn P0-2](../../../docs/RAG_P02_CITATIONS.md). Binary có registry ghim với
 v3 riêng, không thay đổi payload/manifest release hay nâng trạng thái review.
 
+## Chỉ dùng chương trình hiện hành (22/12/2026)
+
+Tra cứu không còn dùng 8 nguồn của chương trình cũ (Toán học, Toán - Tin ứng dụng, Máy tính và Khoa học
+thông tin các bản trước 2023, hệ chất lượng cao và tiên tiến). Danh sách nằm ở `SUPERSEDED_SOURCES` trong
+`app/hus/portable_adapter.py`; F1 phục vụ còn **40** chunk. 7 PDF cũ đã xóa khỏi `data/hus/citation_assets/`,
+còn 5 PDF và 2 DOCX. Release v3/v4 bị niêm phong bằng hash nên giữ nguyên văn bản lịch sử; chỉ mã kiểm tra
+mới đọc được bằng `load_current(include_superseded=True)`.
+
+**Khi triển khai:** chạy lại `python -m tools.index_hus_pgvector` để xóa vector cũ. Trước khi chạy, câu trả lời
+vẫn không dùng nội dung cũ vì mọi kết quả vector đều được đối chiếu với danh sách đang phục vụ.
+
 ## Nguồn runtime hiện tại — F3 v2 / v4 (11/11/2026)
 
 `CURRENT.json` chọn **`releases/hus-data-20261111-v4`** cho demo local: 65 F1,

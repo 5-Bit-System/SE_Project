@@ -146,7 +146,7 @@ def historical_v3_root(tmp_path_factory):
 def historical_v3_data(historical_v3_root):
     from app.hus.rag_loader import HUSRAGData
 
-    return HUSRAGData.load_current(historical_v3_root)
+    return HUSRAGData.load_current(historical_v3_root, include_superseded=True)
 
 
 @pytest.fixture(scope="session")

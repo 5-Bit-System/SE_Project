@@ -146,7 +146,8 @@ def test_router_prompt_keeps_career_positions_in_f1():
 
 
 # The 2008 objectives chunk was retrieved, but its label had no year, so the LLM said "no information"
-def test_f1_context_label_names_the_curriculum_year(rag_data):
+def test_f1_context_label_names_the_curriculum_year():
+    rag_data = HUSRAGData.load_current(include_superseded=True)
     nodes = HUSGraphNodes(rag_data, CitationResolver(rag_data), chat_model=None)
     ids = ["ba1b006436207d86df58106033a3edf4", "f8458f2c9484aa0823f83faaa575004c"]  # 2008 advanced, unknown year
     state = {
