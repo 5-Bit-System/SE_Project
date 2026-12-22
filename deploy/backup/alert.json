@@ -1,0 +1,30 @@
+{
+  "location": "eastasia",
+  "kind": "LogAlert",
+  "properties": {
+    "displayName": "PostgreSQL backup missing",
+    "description": "No completed daily PostgreSQL backup manifest was uploaded in the last 26 hours. See docs/POSTGRES_BACKUP.md.",
+    "severity": 1,
+    "enabled": true,
+    "evaluationFrequency": "PT1H",
+    "windowSize": "P1D",
+    "overrideQueryTimeRange": "P2D",
+    "scopes": ["/subscriptions/SUBSCRIPTION_ID/resourceGroups/se-project-rg/providers/Microsoft.OperationalInsights/workspaces/se-backup-logs"],
+    "criteria": {
+      "allOf": [
+        {
+          "query": "StorageBlobLogs | where TimeGenerated > ago(26h) and toint(StatusCode) < 300 and OperationName in ('PutBlob', 'PutBlockList') and url_decode(Uri) matches regex '/production/daily/[^/]+/manifest[.]json$' | summarize Backups = count()",
+          "timeAggregation": "Total",
+          "metricMeasureColumn": "Backups",
+          "operator": "LessThan",
+          "threshold": 1,
+          "failingPeriods": {"numberOfEvaluationPeriods": 1, "minFailingPeriodsToAlert": 1}
+        }
+      ]
+    },
+    "autoMitigate": true,
+    "actions": {
+      "actionGroups": ["/subscriptions/SUBSCRIPTION_ID/resourceGroups/se-project-rg/providers/microsoft.insights/actionGroups/se-backup-alerts"]
+    }
+  }
+}

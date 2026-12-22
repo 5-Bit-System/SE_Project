@@ -1,0 +1,13 @@
+{
+  "rules": [
+    {
+      "enabled": true,
+      "name": "delete-daily-postgres-backups-after-14-days",
+      "type": "Lifecycle",
+      "definition": {
+        "filters": {"blobTypes": ["blockBlob"], "prefixMatch": ["production/daily/"]},
+        "actions": {"baseBlob": {"delete": {"daysAfterModificationGreaterThan": 14}}}
+      }
+    }
+  ]
+}
