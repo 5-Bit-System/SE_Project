@@ -69,6 +69,9 @@ def test_old_files_are_gone_and_every_registered_file_exists(data):
     "Mục tiêu của chương trình tiên tiến là gì?",
     "Theo edition 2015 hệ chuẩn, khả năng học tiếp thế nào?",
     "Tổng số tín chỉ của chương trình năm 2019?",
+    "Mục tiêu chương trình ban hành năm 2015 là gì?",
+    "Cơ hội nghề nghiệp của chương trình đào tạo áp dụng năm 2015?",
+    "Tổng số tín chỉ của chương trình năm 2021?",
 ])
 def test_questions_about_old_programs_are_not_answered_from_the_current_one(ask, question):
     answer = ask(question)
@@ -82,6 +85,12 @@ def test_questions_about_old_programs_are_not_answered_from_the_current_one(ask,
     ("Chương trình có đào tạo nguồn nhân lực chất lượng cao không?", "computer_science"),
     ("Mục tiêu của chương trình đào tạo tài năng là gì?", "mathematics"),
     ("Tổng số tín chỉ của chương trình năm 2023?", "data_science"),
+    ("Tổng số tín chỉ của chương trình năm 2022?", "data_science"),
 ])
 def test_similar_questions_about_the_current_program_still_work(ask, question, major):
     assert ask(question, major).status == "answered"
+
+
+def test_old_program_named_with_its_major_is_refused(ask):
+    answer = ask("Mục tiêu chương trình ngành Toán học ban hành năm 2015", "mathematics")
+    assert answer.status == "no_information" and not answer.citations

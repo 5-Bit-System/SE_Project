@@ -350,11 +350,12 @@ _CAREER_STAT_TERMS = (" ty le ", " phan tram ", " luong ", " thu nhap ", " bao n
 
 # "chương trình chất lượng cao", "CTĐT chuẩn năm 2015", "hệ tiên tiến". Only programme words may stand in
 # between, so "đào tạo nhân lực chất lượng cao" or "tuyển sinh từ năm 2012" are not requests for an old one.
+# 2022 is allowed: the current programmes apply from the 2022 intake.
 _SUPERSEDED_PROGRAM_RE = re.compile(
     r"\b(?:clc|(?:chuong trinh|ctdt|khung|he|lop|edition|phien ban)"
     r"(?: (?:chuong trinh|dao tao|cu nhan|dai hoc|nganh|chuan|tai nang|toan|tin|hoc|ung dung|may tinh|khoa hoc"
-    r"|thong tin|du lieu|va|khmttt|khmt tt|khdl|ban|phien ban|nam|cu))*"
-    r" (?:chat luong cao|tien tien|20[01]\d|202[0-2]))\b"
+    r"|thong tin|du lieu|va|khmttt|khmt tt|khdl|ban|phien ban|ban hanh|ap dung|cua|nam|cu))*"
+    r" (?:chat luong cao|tien tien|20[01]\d|202[01]))\b"
 )
 _SUPERSEDED_PROGRAM_REPLY = (
     "Tra cứu chỉ dùng chương trình đào tạo ban hành năm 2023, không có dữ liệu về các chương trình cũ, "
