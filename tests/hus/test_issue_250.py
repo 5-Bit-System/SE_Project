@@ -25,7 +25,8 @@ F3_TOPICS_CHUNK = "0163387817f3140d8e885cf23f36b4bf"  # F3 reference overview wi
 
 @pytest.fixture(scope="module")
 def rag_data() -> HUSRAGData:
-    return HUSRAGData.load_current()
+    # These formatting rules were reported on passages Lookup no longer serves (superseded programmes).
+    return HUSRAGData.load_current(include_superseded=True)
 
 
 @pytest.fixture(scope="module")

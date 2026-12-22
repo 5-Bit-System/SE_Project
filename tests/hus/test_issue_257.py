@@ -35,8 +35,8 @@ def _ask(graph, question):
 
 
 @pytest.mark.parametrize("question", [
-    "Vị trí việc làm của chương trình chất lượng cao năm 2019 là gì?",
-    "Cơ hội nghề nghiệp của chương trình chuẩn năm 2015?",
+    "Vị trí việc làm của chương trình chuẩn năm 2023 là gì?",
+    "Cơ hội nghề nghiệp của chương trình năm 2023?",
 ])
 def test_career_question_with_a_year_is_answered_from_f1(graph, question):
     a = _ask(graph, question).hus_answer

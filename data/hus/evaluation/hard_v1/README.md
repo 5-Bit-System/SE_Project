@@ -26,6 +26,8 @@
 - Một số kỳ vọng là quyết định của người soạn, ví dụ câu mơ hồ thì phải hỏi lại, và câu bị chèn lệnh mà vẫn trong phạm vi thì vẫn phải trả lời theo nguồn.
 - Giám khảo LLM cùng họ model với hệ thống nên có thể thiên lệch.
 
+**Thay đổi 22/12/2026:** Tra cứu bỏ các chương trình trước 2023, hệ chất lượng cao và tiên tiến. 4 lượt hỏi về chúng (`multi_turn-11` lượt 2, `synthesis-06`, `scope_trap-11`, `scope_trap-12`) nay phải trả `no_information`; 7 lượt khác chỉ bỏ mã chunk cũ khỏi `cite_any`. Không so sánh trực tiếp điểm các lượt này với những lần chạy trước.
+
 ## Chạy
 
 ```bash

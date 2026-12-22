@@ -74,9 +74,15 @@ def test_v4_two_fields_preserve_exact_source_unit_locators(client, pair, major, 
         assert cit["quote"] == section_texts(record)[field][loc["start_char"] : loc["end_char"]]
 
 
+@pytest.fixture(scope="module")
+def v3_served(historical_v3_root):
+    """v3 as the runtime serves it: superseded programmes hidden, like the current menu."""
+    return HUSRAGData.load_current(historical_v3_root)
+
+
 @pytest.mark.parametrize("major,version", MAJORS)
-def test_menu_only_two_fields_and_f1_f2_menu_unchanged(client, pair, major, version):
-    old = question_catalog(pair[0], major=major, version=version)
+def test_menu_only_two_fields_and_f1_f2_menu_unchanged(client, pair, v3_served, major, version):
+    old = question_catalog(v3_served, major=major, version=version)
     current = client.get("/hus/questions", params={"major": major, "version": version}).json()
     for group in ("f1", "f2", "help"):
         assert next(g for g in old["groups"] if g["id"] == group) == next(

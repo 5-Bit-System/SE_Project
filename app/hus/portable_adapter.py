@@ -18,6 +18,20 @@ from app.hus.rag_loader import DEFAULT_RAG_ROOT, HUSRAGData, RAGChunk, RAGDataEr
 from app.hus.release_validation import validate_release
 
 
+# Programmes replaced by the 2023 decisions (QĐ 3565-3569). The sealed release keeps their text
+# as history, but Lookup must neither retrieve nor cite them.
+SUPERSEDED_SOURCES = frozenset({
+    "89d4b39494d72217",  # Toán học, chuẩn 2015
+    "d4fae066858f0b94",  # Toán học, tài năng 2015
+    "d006f60211246633",  # Toán học, tiên tiến
+    "23a0c1df14a5708a",  # Toán - Tin ứng dụng 2015
+    "1e3ad5f9915aa051",  # Máy tính và Khoa học thông tin, chuẩn 2015
+    "1c16ddf8a6f1f409",  # Máy tính và Khoa học thông tin, chất lượng cao 2019
+    "8afffd3cada3d048",  # Máy tính và Khoa học thông tin, chất lượng cao 2019 (bản _0)
+    "f8672cafba05d016",  # Trang web giới thiệu hệ chất lượng cao đó
+})
+
+
 class PortableRAGData(HUSRAGData):
     _identity: Row
     _citation_context: Row
@@ -72,7 +86,9 @@ def _snapshot(root: Path) -> tuple[Row, Row, dict[str, bytes]]:
     return current, manifest, payloads
 
 
-def load_current(root: Path = DEFAULT_RAG_ROOT) -> PortableRAGData:
+def load_current(root: Path = DEFAULT_RAG_ROOT, *, include_superseded: bool = False) -> PortableRAGData:
+    """Load the selected release; ``include_superseded`` is for auditing history, never for serving."""
+    hidden = frozenset() if include_superseded else SUPERSEDED_SOURCES
     try:
         current, manifest, payloads = _snapshot(Path(root).resolve())
         data = PortableRAGData()
@@ -118,7 +134,8 @@ def load_current(root: Path = DEFAULT_RAG_ROOT) -> PortableRAGData:
                             "prerequisite_review": record["prerequisites"],
                             "portable_record": record, "release_identity": {**release_identity}})
         sources = {s["source_id"]: s for s in _rows(payloads, "sources.jsonl")}
-        data._citation_context = {"sources": sources,
+        data._citation_context = {"sources": {key: value for key, value in sources.items()
+                                              if key not in hidden},
                                   "recovered_pages": _rows(payloads, "evidence/recovered_text.jsonl"),
                                   "canonical_pdfs": json.loads(payloads["input_manifest.json"])["pdfs"],
                                   "release_identity": {**release_identity}}
@@ -140,6 +157,8 @@ def load_current(root: Path = DEFAULT_RAG_ROOT) -> PortableRAGData:
             if family not in chunks:
                 continue  # F2 stays structured; no duplicate semantic/text import.
             scope, citation = chunk["scope"], chunk["citation"]
+            if family == "f1" and citation["source_id"] in hidden:
+                continue
             meta = {**deepcopy(chunk), "portable_chunk": deepcopy(chunk), **release_identity,
                     "major": scope["major"], "program_variant": scope["program_variant"],
                     "source_url": citation["url"], "academic_verified": False}

@@ -114,7 +114,7 @@ ROUTER_PROMPT = ChatPromptTemplate.from_messages(
             "program_credits, program_groups, group_rules, program_course_count, program_course_list).\n"
             "- f1: mô tả ngành/chương trình (introduction, careers, further_study, objectives); "
             "lịch sử ngành, năm thành lập, năm bắt đầu tuyển sinh/đào tạo thuộc f1 introduction; "
-            "vị trí việc làm và so sánh giữa các chương trình (chuẩn, chất lượng cao, theo năm) thuộc f1.\n"
+            "vị trí việc làm và so sánh giữa các chương trình (chuẩn, tài năng) thuộc f1.\n"
             "- f3: nội dung chi tiết/mục tiêu/gợi ý đánh giá môn học do AI tham khảo "
             "(content, objectives, suggested_assessment). Nếu hỏi tỷ lệ điểm/quy định thi chính thức -> field='official_assessment'.\n"
             "- out_of_scope: câu hỏi ngoài phạm vi tra cứu CTĐT (tư vấn chọn môn cá nhân, học phí, điểm chuẩn, thời tiết, tài khoản; "

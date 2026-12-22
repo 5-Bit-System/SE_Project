@@ -110,7 +110,7 @@ def check() -> dict:
                             assert hashlib.sha256(binary.content).hexdigest() == citation["document_sha256"]
                             assets.add(citation["document_sha256"])
                 rows.append({"major": major, "question": question, "status": expected})
-        assert menus == 2124
+        assert menus == 2104
     return {
         "schema_version": "hus-submission-check-2.0",
         "passed": True,
