@@ -12,9 +12,18 @@ from app.auth.settings import settings
 logger = logging.getLogger(__name__)
 
 
+def _is_placeholder_host(host: str) -> bool:
+    """True for an empty host or the reserved `.invalid` TLD (RFC 2606), which never resolves."""
+    name = host.strip().rstrip('.').lower()
+    return not name or name == 'invalid' or name.endswith('.invalid')
+
+
 def _deliver(message: EmailMessage, *, stage: str = 'delivery') -> None:
     config = settings()
     if config.mail_backend == 'fake':
+        return
+    if _is_placeholder_host(config.mail_host):
+        logger.warning('Auth mail stage=%s code=smtp_not_configured', stage)
         return
     try:
         client = smtplib.SMTP_SSL if config.mail_security == 'tls' else smtplib.SMTP

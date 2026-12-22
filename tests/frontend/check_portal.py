@@ -143,7 +143,7 @@ def main():
         state['expires_at'] = time.monotonic() + .5
         page.wait_for_function("document.getElementById('portal-profile').hidden")
         assert page.locator("#portal-table").inner_text() == ""
-        assert page.locator('#auth-student-form').is_visible()
+        assert page.locator('#auth-login-form').is_visible()
         state.update(app=True, authenticated=False, expires_at=float('inf'))
         page.evaluate('window.systemAuth.refresh()')
         page.wait_for_function("document.body.dataset.authState === 'workspace'")

@@ -33,8 +33,7 @@ def main():
             # 1. Sign in as admin
             page.goto(BASE_URL)
             page.wait_for_function("document.body.dataset.authState !== 'loading'")
-            page.locator('#auth-login-tab').click()
-            page.locator('#auth-login-email').fill('admin')
+            page.locator('#auth-login-username').fill('admin')
             page.locator('#auth-login-password').fill('admin123')
             page.locator('#auth-login-form button[type=submit]').click()
 

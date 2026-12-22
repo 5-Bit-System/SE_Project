@@ -178,7 +178,7 @@ Test mặc định dùng fixture tổng hợp và không gọi dịch vụ AI ha
 - `GET /programs`, `GET /courses?program_id=...`: danh sách ngành và môn học.
 - `POST /transcript/summary`, `POST /eligibility`: tổng hợp bảng điểm và kiểm tra điều kiện.
 - `POST /recommendations`, `POST /recommendations/what-if`: gợi ý và xếp hạng lại trên tập đủ điều kiện.
-- `POST /auth/vnu`: sinh viên đăng nhập VNU trực tiếp; `POST /auth/login`: admin local.
+- `POST /auth/signin`: form đăng nhập chung, server tự nhận biết admin hay sinh viên VNU theo tài khoản; `POST /auth/vnu` và `POST /auth/login` vẫn giữ cho client cũ.
 - `GET /me/profile`, các `/me/portal-*`: hồ sơ nguồn/cập nhật bảng điểm theo tài khoản.
 - `/admin/overview`, `/admin/metrics/health`, `/admin/recommendations/preview`: dashboard, tình trạng vận hành và preview chỉ dùng hồ sơ tổng hợp.
 - `/admin/programs`, `/admin/courses`, `/admin/catalog-revisions/*`: xem chương trình, import/kiểm tra revision, xem diff và quản lý duyệt/công bố.

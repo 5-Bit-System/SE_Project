@@ -12,15 +12,18 @@ from fastapi.responses import JSONResponse
 from app.api.auth import (
     COOKIE,
     _audit_failure_safely,
+    body,
     resolve_client_ip,
     revoke_connections,
     set_session,
+    sign_in_admin,
     throttle,
 )
 from app.auth import portal as account_portal
 from app.auth import repository as auth_repository
 from app.auth.dependencies import call as auth_call
 from app.auth.dependencies import require_account
+from app.auth.settings import settings as auth_settings
 from app.auth.turnstile import verify_turnstile
 from app.integrations.daotao import runtime, store
 from app.integrations.daotao.snapshot import PortalFailure, collection_review
@@ -87,7 +90,41 @@ async def retired_login():
 
 @router.post('/auth/vnu')
 async def student_login(request: Request):
-    submitted = await credentials(request)
+    return await sign_in_student(request, await credentials(request))
+
+
+@router.post('/auth/signin')
+async def signin(request: Request):
+    """One sign-in form: the username alone decides between local administrator and VNU.
+
+    An administrator username never falls through to VNU, and a failed lookup stops here.
+    """
+    value = await body(request, {'username', 'password', 'turnstile_token'}, {'username', 'password'})
+    try:
+        username = value['username'].strip()
+        normalized = auth_repository.normalize_identifier(username)
+        if not 1 <= len(normalized) <= 254 or not 1 <= len(value['password']) <= 512:
+            raise HTTPException(400, 'invalid_auth_request')
+        # Bounds username lookups per address without being stricter than either path below.
+        config = auth_settings()
+        await throttle(request, 'signin', limit=config.login_rate_limit + config.vnu_login_rate_limit)
+        if await auth_call(auth_repository.is_admin_identifier, normalized):
+            return await sign_in_admin(request, value, normalized, extra={'role': 'admin'})
+        if len(username) > 128:  # Longer than any VNU account.
+            raise HTTPException(401, 'identity_unverified')
+        value['username'] = username
+        return await sign_in_student(request, value, extra={'role': 'student'})
+    except HTTPException as exc:
+        if exc.status_code == 401 and exc.detail in {'invalid_login', 'identity_unverified'}:
+            # Same answer on both paths, so it does not tell which usernames are administrators.
+            raise HTTPException(401, 'signin_failed') from None
+        raise
+    finally:
+        value.clear()
+
+
+async def sign_in_student(request, submitted, *, extra=None):
+    """Complete the VNU path. Clears the submitted secrets in every case."""
     submitted['mode'] = 'signin'
     normalized = submitted['username'].casefold()
     turnstile_token = submitted.pop('turnstile_token', None)
@@ -97,6 +134,9 @@ async def student_login(request: Request):
             await auth_call(auth_repository.check_lockout, 'vnu_login', normalized)
             client_ip = getattr(getattr(request, 'state', None), 'client_ip', None) or resolve_client_ip(request)
             await verify_turnstile(turnstile_token, remote_ip=client_ip)
+            if await auth_call(auth_repository.is_admin_identifier,
+                               auth_repository.normalize_identifier(submitted['username'])):
+                raise PortalFailure('identity_unverified')
             result = await runtime.collect(submitted)
         except HTTPException as exc:
             reason = str(exc.detail) if exc.detail else f'http_{exc.status_code}'
@@ -135,7 +175,7 @@ async def student_login(request: Request):
         for session_id in await auth_call(auth_repository.revoke_token, raw):
             revoke_connections(session_id=session_id)
         raise
-    response = JSONResponse({'authenticated': True, 'warning': warning})
+    response = JSONResponse({'authenticated': True, 'warning': warning, **(extra or {})})
     set_session(response, raw)
     return response
 

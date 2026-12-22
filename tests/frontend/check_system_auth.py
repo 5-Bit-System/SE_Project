@@ -90,7 +90,7 @@ def main():
                         page.on('request', lambda request: personal.append(request.url) if '/me/profile' in request.url else None)
                         page.route('**/*', lambda route: route.continue_() if route.request.url.startswith(base) else route.abort())
                         page.goto(base)
-                        page.locator('#auth-student-form').wait_for(state='visible')
+                        page.locator('#auth-login-form').wait_for(state='visible')
                         assert page.locator('.main-content').is_hidden() and not personal
                         assert page.locator('#auth-register-form').count()==0
                         assert page.locator('#auth-register-tab').count()==0
@@ -99,20 +99,18 @@ def main():
                         page.on('request',lambda request: submissions.append(request.url) if request.method=='POST' else None)
 
                         def student_login():
-                            page.locator('#auth-student-tab').click()
-                            page.locator('#auth-vnu-username').fill('synthetic-browser-vnu')
-                            page.locator('#auth-vnu-password').fill('synthetic-vnu-password')
-                            page.locator('#auth-student-form button[type=submit]').click()
+                            page.locator('#auth-login-username').fill('synthetic-browser-vnu')
+                            page.locator('#auth-login-password').fill('synthetic-vnu-password')
+                            page.locator('#auth-login-form button[type=submit]').click()
 
                         def admin_login(secret):
-                            page.locator('#auth-login-tab').click()
-                            page.locator('#auth-login-email').fill('admin@sohoctap.test')
+                            page.locator('#auth-login-username').fill('admin@sohoctap.test')
                             page.locator('#auth-login-password').fill(secret)
                             page.locator('#auth-login-form button[type=submit]').click()
 
                         student_login()
                         page.wait_for_function("document.body.dataset.authState === 'workspace'")
-                        assert sum(url.endswith('/auth/vnu') for url in submissions)==1
+                        assert sum(url.endswith('/auth/signin') for url in submissions)==1
                         assert not any(url.endswith('/me/portal-connection') or url.endswith('/auth/login') for url in submissions)
                         assert page.locator('#system-password').count() == 0
                         assert page.locator('#system-admin-open').count() == 0
@@ -141,7 +139,7 @@ def main():
                         page.locator('#tab-btn-profile').click()
                         page.locator('#portal-profile').wait_for(state='visible')
                         assert page.locator('#portal-login').is_hidden()
-                        assert page.locator('#auth-vnu-password').input_value()==''
+                        assert page.locator('#auth-login-password').input_value()==''
                         page.evaluate("document.dispatchEvent(new Event('workspace:portal-begin-sync'))")
                         page.wait_for_function("!document.getElementById('portal-sync').disabled")
                         assert page.locator('#portal-reauth').is_hidden()
@@ -151,7 +149,7 @@ def main():
                         page.locator('#portal-profile').wait_for(state='visible')
                         assert 'synthetic-browser-vnu' in page.locator('#system-account-name').inner_text()
                         page.locator('#system-logout').click()
-                        page.locator('#auth-student-form').wait_for(state='visible')
+                        page.locator('#auth-login-form').wait_for(state='visible')
                         assert page.locator('#portal-identity').inner_text()==''
                         source_failure[0] = True
                         student_login()
@@ -161,7 +159,7 @@ def main():
                         assert page.locator('#portal-login').is_hidden()
                         source_failure[0] = False
                         page.locator('#system-logout').click()
-                        page.locator('#auth-student-form').wait_for(state='visible')
+                        page.locator('#auth-login-form').wait_for(state='visible')
                         admin_login(temporary)
                         page.locator('#auth-password-form').wait_for(state='visible')
                         assert page.locator('#system-admin-open').count() == 0
@@ -184,14 +182,14 @@ def main():
                         if page.locator('#system-menu-toggle').is_visible():
                             page.locator('#system-menu-toggle').click()
                         page.locator('#system-logout').click()
-                        page.locator('#auth-student-form').wait_for(state='visible')
+                        page.locator('#auth-login-form').wait_for(state='visible')
                         student_login()
                         page.wait_for_function("document.getElementById('auth-notice').classList.contains('is-error')")
                         assert page.locator('.main-content').is_hidden()
-                        assert page.locator('#auth-vnu-password').input_value()==''
+                        assert page.locator('#auth-login-password').input_value()==''
                         for language in ['en','vi']:
                             page.locator(f'[data-language-choice="{language}"]').click()
-                            assert page.locator('#auth-student-tab').inner_text()==('VNU student' if language=='en' else 'Sinh vi\u00ean VNU')
+                            assert page.locator('#auth-login-form button[type=submit]').inner_text()==('Sign in' if language=='en' else '\u0110\u0103ng nh\u1eadp')
                         page.locator('[data-theme-choice="dark"]').click()
                         page.screenshot(path=str(evidence/'auth-mobile.png'),full_page=True)
                         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')

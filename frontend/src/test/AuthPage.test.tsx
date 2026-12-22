@@ -7,8 +7,7 @@ import { AuthPage } from '../features/auth/AuthPage';
 const auth = vi.hoisted(() => ({
   account: null,
   authenticated: false,
-  loginVnu: vi.fn(),
-  loginAdmin: vi.fn(),
+  signIn: vi.fn(),
   changePassword: vi.fn(),
 }));
 
@@ -33,44 +32,39 @@ describe('AuthPage', () => {
   it('puts the login form before the optional study preview in reading order', () => {
     showLogin();
 
-    const signIn = screen.getByRole('button', { name: 'Đăng nhập bằng cổng ĐHQGHN' });
+    const signIn = screen.getByRole('button', { name: 'Đăng nhập' });
     const preview = screen.getByText('Bảng điểm & GPA', { exact: true });
     expect(signIn.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('uses the VNU flow and displays an accessible localized sign-in error', async () => {
-    auth.loginVnu.mockRejectedValueOnce(new ApiError(401, 'identity_unverified'));
+  it('signs in and displays an accessible localized sign-in error', async () => {
+    auth.signIn.mockRejectedValueOnce(new ApiError(401, 'signin_failed'));
     showLogin();
 
-    const identifier = screen.getByLabelText('Mã sinh viên / Tài khoản cổng đào tạo');
+    const identifier = screen.getByLabelText('Tài khoản');
     const password = screen.getByLabelText('Mật khẩu', { exact: true });
     expect(identifier).toHaveAttribute('autocomplete', 'username');
     expect(password).toHaveAttribute('autocomplete', 'current-password');
     fireEvent.change(identifier, { target: { value: '23001234' } });
     fireEvent.change(password, { target: { value: 'test-only-password' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập bằng cổng ĐHQGHN' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Sai tài khoản hoặc mật khẩu cổng đào tạo VNU.');
-    expect(auth.loginVnu).toHaveBeenCalledTimes(1);
-    expect(auth.loginVnu).toHaveBeenCalledWith('23001234', 'test-only-password');
-    expect(auth.loginAdmin).not.toHaveBeenCalled();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Tài khoản hoặc mật khẩu chưa đúng');
+    expect(auth.signIn).toHaveBeenCalledTimes(1);
+    expect(auth.signIn).toHaveBeenCalledWith('23001234', 'test-only-password');
   });
 
-  it('switches to administrator login without using the VNU flow', async () => {
-    auth.loginAdmin.mockResolvedValueOnce(undefined);
+  it('has one form without an account type choice', async () => {
+    auth.signIn.mockResolvedValueOnce({ warning: null });
     showLogin();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Quản trị viên' }));
-    fireEvent.change(screen.getByLabelText('Tên đăng nhập hoặc Email'), {
-      target: { value: 'admin@example.test' },
-    });
+    expect(screen.queryByRole('button', { name: 'Quản trị viên' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Tài khoản'), { target: { value: 'admin@example.test' } });
     fireEvent.change(screen.getByLabelText('Mật khẩu', { exact: true }), {
       target: { value: 'test-only-password' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập quản trị' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
 
-    await waitFor(() => expect(auth.loginAdmin).toHaveBeenCalledTimes(1));
-    expect(auth.loginAdmin).toHaveBeenCalledWith('admin@example.test', 'test-only-password');
-    expect(auth.loginVnu).not.toHaveBeenCalled();
+    await waitFor(() => expect(auth.signIn).toHaveBeenCalledWith('admin@example.test', 'test-only-password'));
   });
 });

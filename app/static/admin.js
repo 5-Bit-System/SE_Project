@@ -2088,6 +2088,70 @@
     }
   }
 
+  // [Vietnamese, English] labels; the raw code stays in the badge tooltip.
+  const auditGroupLabels = {
+    all: ['Tất cả nhóm hành động', 'All action groups'],
+    catalog: ['Chương trình đào tạo (catalog)', 'Curriculum (catalog)'],
+    crawler: ['Thu thập dữ liệu (crawler)', 'Data collection (crawler)'],
+    document: ['Kiểm duyệt tài liệu (document)', 'Document review (document)'],
+    account: ['Quản lý tài khoản (account)', 'Account management (account)'],
+    announcement: ['Thông báo (announcement)', 'Announcements (announcement)'],
+    feedback: ['Phản hồi beta (feedback)', 'Beta feedback (feedback)'],
+    auth: ['Bảo mật đăng nhập quản trị (auth)', 'Admin sign-in security (auth)']
+  };
+  const auditTargetLabels = {
+    all: ['Tất cả loại đối tượng', 'All target types'],
+    catalog_revision: ['Phiên bản CTĐT', 'Curriculum revision'],
+    course: ['Học phần', 'Course'],
+    crawler_source: ['Nguồn Crawler', 'Crawler source'],
+    crawler_job: ['Tiến trình Job', 'Crawler job'],
+    document: ['Tài liệu', 'Document'],
+    account: ['Tài khoản', 'Account'],
+    announcement: ['Thông báo', 'Announcement'],
+    beta_feedback: ['Phản hồi beta', 'Beta feedback']
+  };
+  const auditActionLabels = {
+    'feedback.update_status': ['Đổi trạng thái phản hồi', 'Feedback status changed'],
+    'auth.login': ['Đăng nhập', 'Signed in'],
+    'auth.logout': ['Đăng xuất', 'Signed out'],
+    'auth.login_failed': ['Đăng nhập thất bại', 'Sign-in failed'],
+    'auth.login_2fa_challenge': ['Yêu cầu mã 2FA', '2FA code requested'],
+    'auth.login_2fa_totp': ['Xác thực 2FA', '2FA verified'],
+    'auth.login_2fa_backup': ['Dùng mã dự phòng 2FA', '2FA backup code used'],
+    'auth.login_2fa_failed': ['Xác thực 2FA thất bại', '2FA failed'],
+    'auth.admin_login_alert': ['Cảnh báo đăng nhập mới', 'New sign-in alert'],
+    'auth.totp_setup_started': ['Bắt đầu thiết lập 2FA', '2FA setup started'],
+    'auth.totp_enabled': ['Bật 2FA', '2FA enabled'],
+    'auth.totp_disabled': ['Tắt 2FA', '2FA disabled'],
+    'auth.totp_backup_codes_regenerated': ['Tạo lại mã dự phòng 2FA', '2FA backup codes regenerated'],
+    'auth.revoke_session': ['Thu hồi phiên', 'Session revoked'],
+    'auth.revoke_other_sessions': ['Thu hồi các phiên khác', 'Other sessions revoked'],
+    'auth.change_password': ['Đổi mật khẩu', 'Password changed']
+  };
+  const auditText = pair => pair[window.workspaceI18n?.language === 'en' ? 1 : 0];
+
+  function renderAuditFilterOptions() {
+    for (const [id, labels] of [['admin-audit-action-filter', auditGroupLabels], ['admin-audit-target-filter', auditTargetLabels]]) {
+      const select = $(id);
+      if (!select) continue;
+      const selected = select.value || 'all';
+      select.replaceChildren(...Object.entries(labels).map(([value, pair]) => new Option(auditText(pair), value)));
+      select.value = selected;
+    }
+  }
+
+  function auditActor(item) {
+    if (item.actor_email) return item.actor_email;
+    if (item.actor_id) return item.actor_id.slice(0, 8) + '…';
+    // A failed sign-in has no verified account, so it must not be shown as the system.
+    return item.action.startsWith('auth.') ? auditText(['Không xác định', 'Unknown']) : auditText(['Hệ thống', 'System']);
+  }
+
+  function auditResultClass(result) {
+    if (result === 'ok') return 'badge-success';
+    return result === 'warn' ? 'badge-warning' : 'badge-danger';
+  }
+
   function getActionBadge(action) {
     let colorClass = 'badge-active';
     if (action.startsWith('catalog.')) colorClass = 'badge-purple';
@@ -2095,7 +2159,8 @@
     else if (action.startsWith('document.')) colorClass = 'badge-success';
     else if (action.startsWith('account.')) colorClass = 'badge-warning';
 
-    return `<span class="admin-status-badge ${colorClass}">${escapeHtml(action)}</span>`;
+    const label = Object.hasOwn(auditActionLabels, action) ? auditText(auditActionLabels[action]) : action;
+    return `<span class="admin-status-badge ${colorClass}" title="${escapeHtml(action)}">${escapeHtml(label)}</span>`;
   }
 
   function renderAuditTable() {
@@ -2111,12 +2176,11 @@
     auditLogs.forEach(item => {
       const tr = document.createElement('tr');
       const timeStr = item.created_at ? new Date(item.created_at).toLocaleString('vi-VN') : 'N/A';
-      const isOk = item.result === 'ok';
 
       tr.innerHTML = `
         <td style="font-size: 0.82rem; font-variant-numeric: tabular-nums;">${escapeHtml(timeStr)}</td>
         <td>
-          <strong>${escapeHtml(item.actor_email || (item.actor_id ? item.actor_id.slice(0, 8) + '…' : 'Hệ thống'))}</strong>
+          <strong>${escapeHtml(auditActor(item))}</strong>
         </td>
         <td>${getActionBadge(item.action)}</td>
         <td>
@@ -2127,10 +2191,10 @@
           ${escapeHtml(item.summary)}
         </td>
         <td>
-          <span class="admin-status-badge ${isOk ? 'badge-success' : 'badge-danger'}">${escapeHtml(item.result)}</span>
+          <span class="admin-status-badge ${auditResultClass(item.result)}">${escapeHtml(item.result)}</span>
         </td>
         <td>
-          <button type="button" class="admin-action-btn-sm btn-diff" style="color: var(--primary);" data-audit-id="${item.id}">Chi tiết</button>
+          <button type="button" class="admin-action-btn-sm btn-diff" style="color: var(--primary);" data-audit-id="${escapeHtml(item.id)}">Chi tiết</button>
         </td>
       `;
 
@@ -2176,9 +2240,9 @@
     if (!modal) return;
 
     if ($('admin-audit-detail-id')) $('admin-audit-detail-id').textContent = `Mã sự kiện: #${item.id}`;
-    if ($('admin-audit-detail-actor')) $('admin-audit-detail-actor').textContent = item.actor_email || item.actor_id || 'System';
+    if ($('admin-audit-detail-actor')) $('admin-audit-detail-actor').textContent = item.actor_email || item.actor_id || auditActor(item);
     if ($('admin-audit-detail-time')) $('admin-audit-detail-time').textContent = item.created_at ? new Date(item.created_at).toLocaleString('vi-VN') : 'N/A';
-    if ($('admin-audit-detail-action')) $('admin-audit-detail-action').innerHTML = `${getActionBadge(item.action)} <span class="admin-status-badge ${item.result === 'ok' ? 'badge-success' : 'badge-danger'}">${escapeHtml(item.result)}</span>`;
+    if ($('admin-audit-detail-action')) $('admin-audit-detail-action').innerHTML = `${getActionBadge(item.action)} <span class="admin-status-badge ${auditResultClass(item.result)}">${escapeHtml(item.result)}</span>`;
     if ($('admin-audit-detail-target')) $('admin-audit-detail-target').textContent = `${item.target_type}: ${item.target_id}`;
     if ($('admin-audit-detail-summary')) $('admin-audit-detail-summary').textContent = item.summary || 'Không có mô tả chi tiết.';
 
@@ -2191,6 +2255,11 @@
   }
 
   function bindAuditEvents() {
+    renderAuditFilterOptions();
+    document.addEventListener('workspace:language-change', () => {
+      renderAuditFilterOptions();
+      if (auditLogs.length) renderAuditTable();
+    });
     $('admin-audit-refresh-btn')?.addEventListener('click', () => {
       loadAuditMetrics();
       loadAuditLogs(true);
