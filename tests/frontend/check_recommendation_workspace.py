@@ -66,7 +66,7 @@ def main():
             'bundle_rationale': f'Tổ hợp gồm {len(selected_codes)} học phần với tổng 10 TC (mục tiêu 20 TC, biên ±2 TC) theo chiến lược {strategy_label}. Nội dung gắn với chủ đề: Học máy.',
             'highlights': [
                 'Học lại điểm F: B200 được ưu tiên đưa vào kế hoạch kỳ này.',
-                'Cân đối tải học kỳ ở mức 10/20 TC (còn thiếu 117 TC theo CTĐT).',
+                'Cân đối tải học kỳ ở mức 10/20 TC (cần thêm ít nhất 117 TC để đủ yêu cầu CTĐT).',
             ],
             'caveats': ['Trạng thái mở lớp kỳ tới chưa được xác minh; hãy đối chiếu thời khóa biểu chính thức khi đăng ký.'],
             'explanation_source': 'deterministic_fallback',
