@@ -57,3 +57,5 @@ frontend/.env.local
 .e2e/ctrf.json
 .e2e/logs/
 .e2e/videos/
+
+/keys.txt
