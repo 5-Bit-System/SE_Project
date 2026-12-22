@@ -232,7 +232,9 @@ def _render_compact_plan(
         ]
         progress_parts: list[str] = []
         if transcript_ctx.remaining_total_credits is not None:
-            progress_parts.append(f"Program remaining: {transcript_ctx.remaining_total_credits} cr")
+            progress_parts.append(
+                f"Credits needed to finish: {transcript_ctx.remaining_total_credits} cr"
+            )
         if omitted_eligible_count > 0:
             progress_parts.append(f"Omitted eligible: {omitted_eligible_count}")
         if transcript_ctx.failed_codes:
@@ -298,7 +300,9 @@ def _render_compact_plan(
     ]
     progress_parts = []
     if transcript_ctx.remaining_total_credits is not None:
-        progress_parts.append(f"Con thieu CT: {transcript_ctx.remaining_total_credits}TC")
+        progress_parts.append(
+            f"Can them de du yeu cau: {transcript_ctx.remaining_total_credits}TC"
+        )
     if omitted_eligible_count > 0:
         progress_parts.append(f"Bo qua du dieu kien: {omitted_eligible_count}")
     if transcript_ctx.failed_codes:
@@ -560,8 +564,9 @@ def build_deterministic_plan_explanation(
                 200,
             )
             rem_text = (
-                f" The program still has {transcript_ctx.remaining_total_credits} remaining credits."
-                if transcript_ctx.remaining_total_credits is not None
+                f" At least {transcript_ctx.remaining_total_credits} more credits are needed to"
+                " meet all requirements."
+                if transcript_ctx.remaining_total_credits
                 else ""
             )
             omitted_text = (
@@ -581,10 +586,11 @@ def build_deterministic_plan_explanation(
                     300,
                 ),
             ]
-            if transcript_ctx.remaining_total_credits is not None:
+            if transcript_ctx.remaining_total_credits:
                 highlights.append(
                     _truncate_text(
-                        f"Remaining curriculum credits: {transcript_ctx.remaining_total_credits}.",
+                        "Credits still needed to meet all requirements:"
+                        f" {transcript_ctx.remaining_total_credits}.",
                         300,
                     )
                 )
@@ -605,8 +611,9 @@ def build_deterministic_plan_explanation(
             200,
         )
         rem_text = (
-            f" Chương trình hiện còn {transcript_ctx.remaining_total_credits} tín chỉ chưa tích lũy."
-            if transcript_ctx.remaining_total_credits is not None
+            f" Cần thêm ít nhất {transcript_ctx.remaining_total_credits} tín chỉ để đủ yêu cầu"
+            " CTĐT."
+            if transcript_ctx.remaining_total_credits
             else ""
         )
         omitted_text = (
@@ -623,9 +630,13 @@ def build_deterministic_plan_explanation(
         highlights = [
             _truncate_text(f"Chiến lược đang áp dụng: {strategy} với mục tiêu {target_credits} TC (±{credit_tolerance} TC).", 300),
         ]
-        if transcript_ctx.remaining_total_credits is not None:
+        if transcript_ctx.remaining_total_credits:
             highlights.append(
-                _truncate_text(f"Số tín chỉ còn thiếu theo khung chương trình: {transcript_ctx.remaining_total_credits} TC.", 300)
+                _truncate_text(
+                    "Số tín chỉ cần học thêm để đủ yêu cầu CTĐT:"
+                    f" {transcript_ctx.remaining_total_credits} TC.",
+                    300,
+                )
             )
         if transcript_ctx.failed_codes:
             retake_codes = ", ".join(sorted(transcript_ctx.failed_codes)[:5])
@@ -778,8 +789,9 @@ def build_deterministic_plan_explanation(
             _truncate_text(
                 f"Balanced term load at {selected_credits}/{target_credits} credits"
                 + (
-                    f" ({transcript_ctx.remaining_total_credits} credits remaining in program)."
-                    if transcript_ctx.remaining_total_credits is not None
+                    f" (at least {transcript_ctx.remaining_total_credits} more credits needed to"
+                    " meet all requirements)."
+                    if transcript_ctx.remaining_total_credits
                     else "."
                 ),
                 300,
@@ -891,8 +903,9 @@ def build_deterministic_plan_explanation(
         _truncate_text(
             f"Cân đối tải học kỳ ở mức {selected_credits}/{target_credits} TC"
             + (
-                f" (còn thiếu {transcript_ctx.remaining_total_credits} TC theo CTĐT)."
-                if transcript_ctx.remaining_total_credits is not None
+                f" (cần thêm ít nhất {transcript_ctx.remaining_total_credits} TC để đủ yêu cầu"
+                " CTĐT)."
+                if transcript_ctx.remaining_total_credits
                 else "."
             ),
             300,

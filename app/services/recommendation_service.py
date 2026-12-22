@@ -21,6 +21,7 @@ from app.recommendation.explanation import (
     configured_plan_explainer,
 )
 from app.recommendation.llm import LLMRanker
+from app.recommendation.obligations import compute_remaining_obligations
 from app.recommendation.preference import PreferenceExtractor
 from app.recommendation.ranking import KeywordRanker, Ranker
 from app.recommendation.scoring import (
@@ -882,6 +883,47 @@ def _prepare_recommendation_context(
         improvement_codes=improvement,
         in_progress_codes=in_progress,
     )
+    for group_id in transcript_ctx.infeasible_group_ids:
+        group_name = transcript_ctx.group_names[group_id]
+        warnings.append(
+            f'Choice group "{group_name}" cannot meet its credit requirement with the '
+            "remaining courses in the catalog."
+            if is_en
+            else f'Nhóm "{group_name}" không thể đạt yêu cầu tín chỉ với các học phần '
+            "còn lại trong danh mục."
+        )
+
+    if (
+        transcript_ctx.remaining_total_credits == 0
+        and passed
+        and (
+            catalog.program.track_selection.mode != "exactly_one_track"
+            or transcript_ctx.progress.track is not None
+        )
+        and (
+            catalog.program.graduation_selection.mode != "exactly_one_path"
+            or transcript_ctx.progress.graduation_path is not None
+        )
+    ):
+        needs_in_progress = bool(in_progress) and (
+            compute_remaining_obligations(
+                catalog, passed, request.selected_track_id, request.selected_graduation_path_id
+            ).total_credits
+            != 0
+        )
+        if is_en:
+            condition = " if the in-progress courses are passed" if needs_in_progress else ""
+            warnings.append(
+                f"All curriculum credit obligations are met{condition}. This is advisory. "
+                "Graduation eligibility requires a separate decision."
+            )
+        else:
+            condition = " nếu hoàn thành các học phần đang học" if needs_in_progress else ""
+            warnings.append(
+                f"Đã đủ tín chỉ theo CTĐT{condition}. Đây là thông tin tư vấn. "
+                "Việc xét tốt nghiệp cần quyết định riêng."
+            )
+
     if (
         transcript_ctx.remaining_total_credits is not None
         and 0 < transcript_ctx.remaining_total_credits < lower_credits
@@ -892,13 +934,13 @@ def _prepare_recommendation_context(
         upper_credits = min(30, target_credits + effective_tolerance)
         if is_en:
             warnings.append(
-                f"Only {transcript_ctx.remaining_total_credits} curriculum credits remain; "
+                f"At least {transcript_ctx.remaining_total_credits} more credits are needed to meet all requirements; "
                 "the target recommendation credits have been adjusted to match."
             )
         else:
             warnings.append(
-                f"Bạn chỉ còn thiếu {transcript_ctx.remaining_total_credits} tín chỉ theo CTĐT; "
-                f"hệ thống đã điều chỉnh mục tiêu gợi ý sát phần tín chỉ còn lại."
+                f"Bạn cần thêm ít nhất {transcript_ctx.remaining_total_credits} tín chỉ để đủ yêu cầu CTĐT; "
+                f"hệ thống đã điều chỉnh mục tiêu gợi ý sát mức này."
             )
 
     active_candidates, co_clauses_by_code, dag_layers, early_thesis_reasons = (

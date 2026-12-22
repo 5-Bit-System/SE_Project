@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from app.models import Catalog, Course, RankingWeights, StructuredPreference
 from app.progress import CurriculumProgress, calculate_progress, counts_toward_total
 from app.recommendation.constraint_parser import fold
+from app.recommendation.obligations import compute_remaining_obligations
 from app.recommendation.vocabulary import (
     format_career_label,
     format_enum_label,
@@ -65,6 +66,7 @@ class TranscriptContext:
     unmapped_failed_credits: int = 0
     improvement_codes: set[str] = field(default_factory=set)
     in_progress_codes: set[str] = field(default_factory=set)
+    infeasible_group_ids: tuple[str, ...] = ()
 
 
 def _metadata(course: Course) -> dict:
@@ -208,6 +210,9 @@ def compute_transcript_context(
         selected_track_id,
         selected_graduation_path_id,
     )
+    obligations = compute_remaining_obligations(
+        catalog, passed_codes, selected_track_id, selected_graduation_path_id, progress=progress
+    )
     (
         _,
         _,
@@ -331,7 +336,7 @@ def compute_transcript_context(
         unlock_counts=unlock_counts,
         max_unlock=max([1, *unlock_counts.values()]),
         path_prereq_codes=path_prereq_codes,
-        remaining_total_credits=progress.total.remaining_credits,
+        remaining_total_credits=obligations.total_credits,
         target_remaining_terms=target_remaining_terms,
         unpassed_required_credits=unpassed_required_credits,
         unpassed_required_unlockers=unpassed_required_unlockers,
@@ -340,6 +345,7 @@ def compute_transcript_context(
         cumulative_gpa4=cumulative_gpa4,
         improvement_codes=set(improvement_codes or ()),
         in_progress_codes=set(in_progress_codes or ()),
+        infeasible_group_ids=obligations.infeasible_group_ids,
     )
 
 
