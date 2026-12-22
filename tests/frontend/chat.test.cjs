@@ -969,3 +969,10 @@ test('confirmedCourse and citedCourseCode exclude prerequisite_reference citatio
     null
   );
 });
+
+test('hus-lookup shows readable review statuses and keeps unknown codes visible', () => {
+  const {reviewStatusLabel} = require('../../app/static/hus-lookup.js');
+  assert.equal(reviewStatusLabel('draft_unverified'), 'chưa xác minh');
+  assert.equal(reviewStatusLabel('include'), 'đã kiểm duyệt nội dung');
+  assert.equal(reviewStatusLabel('something_new'), 'something_new');
+});

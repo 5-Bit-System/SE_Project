@@ -53,7 +53,7 @@ function renderInlineTokens(text: string): React.ReactNode[] {
 
 type ReplyBlock =
   | { kind: 'heading'; level: number; text: string }
-  | { kind: 'ul'; items: string[] }
+  | { kind: 'ul'; items: { text: string; nested: boolean }[] }
   | { kind: 'ol'; start: number; items: string[] }
   | { kind: 'paragraph'; lines: string[] };
 
@@ -83,10 +83,11 @@ function parseReplyBlocks(text: string): ReplyBlock[] {
     const bulletMatch = /^[-*•]\s+(.*)$/.exec(trimmed);
     if (bulletMatch) {
       const prev = blocks[blocks.length - 1];
+      const item = { text: bulletMatch[1].trim(), nested: /^(?: {2}|\t)/.test(rawLine) };
       if (!sawBlank && prev && prev.kind === 'ul') {
-        prev.items.push(bulletMatch[1].trim());
+        prev.items.push(item);
       } else {
-        blocks.push({ kind: 'ul', items: [bulletMatch[1].trim()] });
+        blocks.push({ kind: 'ul', items: [item] });
       }
       sawBlank = false;
       continue;
@@ -139,7 +140,9 @@ function FormattedReply({ text, citations }: { text: string; citations?: HUSCita
           return (
             <ul key={idx} style={{ margin: 0, paddingLeft: 18, lineHeight: 1.55 }}>
               {block.items.map((item, i) => (
-                <li key={i}>{renderInlineTokens(item)}</li>
+                <li key={i} style={item.nested ? { marginLeft: 18, listStyleType: 'circle' } : undefined}>
+                  {renderInlineTokens(item.text)}
+                </li>
               ))}
             </ul>
           );

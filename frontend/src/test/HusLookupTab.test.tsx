@@ -377,6 +377,32 @@ describe('HusLookupTab component', () => {
     expect(chatSpy.mock.calls[1][0].course_code).toBeUndefined();
   });
 
+  it('renders bold labels and indents nested conditions', async () => {
+    vi.spyOn(husApi, 'getConfig').mockResolvedValue(mockConfig);
+    vi.spyOn(husApi, 'getQuestions').mockResolvedValue({ groups: [] });
+    vi.spyOn(husApi, 'getHistory').mockResolvedValue({
+      account_id: 'acc-1',
+      major: 'computer_science',
+      messages: [
+        {
+          role: 'assistant',
+          reply: '### MAT2407 — Tối ưu hóa\n- **Tiên quyết** (cần đủ 2 điều kiện) [1]\n  - MAT2301\n  - MAT2303',
+          citations: [makeCitation()],
+          generation_mode: 'extractive',
+        },
+      ],
+    });
+    render(
+      <I18nProvider>
+        <HusLookupTab />
+      </I18nProvider>,
+    );
+
+    expect((await screen.findByText('Tiên quyết')).tagName).toBe('STRONG');
+    expect(screen.getByText('MAT2301').closest('li')).toHaveStyle({ marginLeft: '18px' });
+    expect(screen.getByText('Tiên quyết').closest('li')).not.toHaveStyle({ marginLeft: '18px' });
+  });
+
   it('switches majors cleanly, ignores stale history responses, and isolates course context', async () => {
     vi.spyOn(husApi, 'getConfig').mockResolvedValue(mockConfig);
     vi.spyOn(husApi, 'getQuestions').mockResolvedValue({ groups: [] });

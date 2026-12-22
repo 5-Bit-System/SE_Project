@@ -34,6 +34,7 @@ from app.hus.graph.llm import (
 from app.hus.graph.retriever import HUSHybridRetriever, HUSRetrievalScope
 from app.hus.graph.schemas import RouteDecision
 from app.hus.graph.state import PROMPT_HISTORY_WINDOW, HUSRAGState
+from app.hus.program_catalog import render_notes
 from app.hus.rag_loader import HUSRAGData, RAGChunk
 from app.hus.release_text import strip_page_markers
 from app.hus.retrieval import _body
@@ -980,17 +981,18 @@ class HUSGraphNodes:
                 "route": "clarify" if missing.status == "needs_clarification" else "out_of_scope",
             }
         facts = [p.facts for p in parts]
-        lines = [f"{f['course_code']} — {f['course_name']}: {f['value']} tín chỉ" for f in facts]
+        lines = [f"- **{f['course_code']}** — {f['course_name']}: **{f['value']} tín chỉ**" for f in facts]
         try:
             a, b = (int(f["value"]) for f in facts)
-            lines.append("Hai học phần có cùng số tín chỉ." if a == b else f"{facts[0 if a > b else 1]['course_code']} nhiều tín chỉ hơn.")
+            lines.insert(0, "Hai học phần có cùng số tín chỉ." if a == b
+                         else f"**{facts[0 if a > b else 1]['course_code']}** nhiều tín chỉ hơn.")
         except (TypeError, ValueError):
             pass  # non-numeric source value: show both, do not compare
         citations: list = []
         for part in parts:
             citations += [c for c in part.citations if c not in citations]
         warnings = list(dict.fromkeys(w for p in parts for w in p.warnings))
-        reply = "\n\n".join(["\n".join(lines), *warnings, *(citation_line(c) for c in citations)])
+        reply = "\n\n".join(["\n".join(lines), *render_notes(warnings), *(citation_line(c) for c in citations)])
         return {
             "status": "answered",
             "structured_facts": {"courses": facts},
