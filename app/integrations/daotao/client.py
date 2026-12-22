@@ -25,6 +25,10 @@ PROFILE_LABELS = ("Họ và tên", "Họ tên", "Ngành học", "Ngành", "Khóa
 ENROLLMENT_MENU = ('[id^="PortalModule_"][title="Cập nhật hồ sơ sinh viên"], '
                    '[id^="PortalModule_"]:text-is("Cập nhật hồ sơ sinh viên")')
 
+# A rejected POST returns the login form with HTTP 200 and no reviewed error text.
+# The form must stay, idle, this long before it counts as a rejection.
+LOGIN_REJECTION_GRACE_SECONDS = 6.0
+
 
 def navigation_interrupted(error) -> bool:
     """Recognize document replacement only; never retry credentials/network errors."""
@@ -68,6 +72,52 @@ class DaotaoClient:
         self._wait_for_element(STUDENT_TRANSCRIPT_MENU, timeout_ms)
         return subject
 
+    def _login_rejection_check(self, form, action):
+        """Build a poll that raises once the portal has settled back on its login form.
+
+        Only a document received after submission counts. Any navigation, pending
+        document/XHR/fetch, or absence of the form restarts the grace period.
+        Create this before submitting so the replacement document is observed.
+        """
+        from playwright.sync_api import Error
+
+        replaced, held_since = False, None
+
+        def navigated(frame):
+            nonlocal replaced, held_since
+            replaced = replaced or frame.parent_frame is None
+            held_since = None
+
+        if self._network_tracking:
+            self.page.on("framenavigated", navigated)
+
+        def check():
+            nonlocal held_since
+            try:
+                # Query first: it also delivers queued navigation/request events.
+                visible = form.is_visible()
+            except Error:
+                visible = False  # Unreadable is never evidence of a rejection.
+            if (not visible or not replaced or self._pending_reads
+                    or not self._at_login_action(action)):
+                held_since = None
+                return
+            now = monotonic()
+            if held_since is None:
+                held_since = now
+            elif now - held_since >= LOGIN_REJECTION_GRACE_SECONDS:
+                self._check_interaction()
+                # That scan may have delivered a navigation or a new request.
+                if held_since is not None and not self._pending_reads:
+                    raise PortalFailure("identity_unverified")
+
+        return check
+
+    def _at_login_action(self, action) -> bool:
+        landing = urlsplit(self.page.url)
+        return (landing.scheme == "https" and landing.netloc == action.netloc
+                and landing.path.casefold() == action.path.casefold())
+
     def login(self, username: str, password: str, timeout_ms: int = 45000) -> str:
         """Bind the submitted account to a fresh, accepted portal login transaction.
 
@@ -103,6 +153,7 @@ class DaotaoClient:
                     and url.hostname == action.hostname
                     and url.path.casefold() == action.path.casefold())
 
+        check_rejection = self._login_rejection_check(form, action)
         self.login_stage = "login_submit"
         with self.page.expect_response(is_login_response, timeout=timeout_ms) as accepted:
             form.locator('input[type="submit"]').click(timeout=timeout_ms)
@@ -116,21 +167,21 @@ class DaotaoClient:
         self.login_stage = "login_wait_for_workspace"
         self.page.wait_for_load_state("domcontentloaded", timeout=timeout_ms)
         try:
-            self._wait_for_element(STUDENT_TRANSCRIPT_MENU, timeout_ms)
+            self._wait_for_element(STUDENT_TRANSCRIPT_MENU, timeout_ms, on_miss=check_rejection)
             form.wait_for(state="hidden", timeout=timeout_ms)
         except TimeoutError:
-            # The portal can reject a POST by rendering the login form again with HTTP 200.
+            # Fallback when the login form never settled long enough to reject early.
             self._check_interaction()
-            landing = urlsplit(self.page.url)
-            if (landing.scheme == "https" and landing.netloc == action.netloc
-                    and landing.path.casefold() == action.path.casefold()
-                    and form.is_visible()):
+            if self._at_login_action(action) and form.is_visible():
                 raise PortalFailure("identity_unverified") from None
             raise
         return username.strip().casefold()
 
-    def _wait_for_element(self, selector: str, timeout_ms: int):
-        """Find a visible element even when showApp loads it in a child frame."""
+    def _wait_for_element(self, selector: str, timeout_ms: int, on_miss=None):
+        """Find a visible element even when showApp loads it in a child frame.
+
+        ``on_miss`` runs after each complete scan without a match and may raise.
+        """
         from playwright.sync_api import Error, TimeoutError
 
         deadline = monotonic() + timeout_ms / 1000
@@ -146,6 +197,8 @@ class DaotaoClient:
                         if (not navigation_interrupted(exc)
                                 and not frame.is_detached() and not page.is_closed()):
                             raise
+            if on_miss is not None:
+                on_miss()
             sleep(0.2)
         raise TimeoutError("Không thấy mục xem điểm hoặc bảng điểm trong thời gian chờ.")
 
