@@ -499,6 +499,15 @@
     return codes.size === 1 ? codes.values().next().value : null;
   }
 
+  const REVIEW_STATUS_LABELS = {
+    verified: 'đã kiểm duyệt', include: 'đã kiểm duyệt nội dung', include_markdown: 'đã kiểm duyệt bản văn bản',
+    draft_unverified: 'chưa xác minh', needs_review: 'chưa xác minh',
+  };
+
+  function reviewStatusLabel(status) {
+    return REVIEW_STATUS_LABELS[status] || status;
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       citationURL,
@@ -509,6 +518,7 @@
       renderSafeMarkdown,
       groupCitations,
       displayReply,
+      reviewStatusLabel,
       isFollowUpCourseQuery,
       extractCourseCode,
       citedCourseCode,
@@ -717,7 +727,7 @@
     if (citation.pdf_page) details.push('Trang ' + citation.pdf_page);
     if (ai) details.push('Nội dung tham khảo do AI sinh; không phải nguồn chính thức.');
     else if (!url) details.push(citation.availability_note || 'Chưa có liên kết nguồn khả dụng.');
-    if (citation.review_status) details.push('Trạng thái nguồn: ' + citation.review_status);
+    if (citation.review_status) details.push('Trạng thái nguồn: ' + reviewStatusLabel(citation.review_status));
     if (details.length) {
       const detail = document.createElement('p');
       detail.className = 'rag-citation-detail';

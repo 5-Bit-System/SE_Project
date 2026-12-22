@@ -61,7 +61,9 @@ def check_displayed_reply(page, value):
     expect(text).not_to_contain_text(re.compile(r"Nguồn \[\d+\]:"))
     citations = answer["citations"]
     if answer["dataset"] == "f2":
-        expect(text).to_contain_text(answer["reply"].split("\n\n", 1)[0])
+        # The body renders Markdown: compare line by line without its markers.
+        for line in answer["reply"].split("\n\n", 1)[0].splitlines():
+            expect(text).to_contain_text(re.sub(r"^\s*(?:#{1,6}|-)\s+", "", line).replace("**", ""))
     elif not (value.get("generation") or {}).get("used") or all(c["evidence_kind"] == "ai" for c in citations):
         for citation in citations:
             quote = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]+", "", citation["quote"])

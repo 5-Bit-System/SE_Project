@@ -8,7 +8,12 @@ from typing import Any
 
 from app.hus.citations import CitationResolver, citation_line
 from app.hus.course_aliases import DEFAULT_MAJOR_ALIASES
-from app.hus.program_catalog import catalog_answer
+from app.hus.program_catalog import (
+    UNVERIFIED_NOTE,
+    catalog_answer,
+    program_review_note,
+    render_notes,
+)
 from app.hus.rag_loader import F2Course, HUSRAGData
 from app.hus.text_utils import extract_group_keys, tokens
 from app.schemas.hus import F2PrerequisiteStatus, HUSAnswer, HUSCitation, HUSDiagnostic, HUSQuestion
@@ -111,6 +116,23 @@ def _with_course_names(text: str, data: HUSRAGData, *, major: str, version: str)
         return f"{match.group(0)} ({name})" if name else match.group(0)
 
     return re.sub(r"\b[A-Z]{3}\d{4}[A-Z]?\b", named, text)
+
+
+def _prerequisite_lines(text: str, data: HUSRAGData, *, major: str, version: str) -> list[str]:
+    """One line per required condition. A cell lists one condition per line; a trailing "/" joins alternatives,
+    exactly as the release's prerequisite groups do. "(A\\nB)/\\nC" means both A and B, or C."""
+    def named(part: str) -> str:
+        return _with_course_names(" ".join(part.split()), data, major=major, version=version)
+
+    if "(" in text:
+        joined = re.sub(r"\s*/\s*", " hoặc ", text.strip())
+        return [named(re.sub(r"\s*\n\s*", " và ", joined))]
+    lines = []
+    for condition in re.sub(r"/\s*\n", "/", text).splitlines():
+        options = [named(part) for part in condition.split("/") if part.strip()]
+        if options:
+            lines.append(options[0] if len(options) == 1 else "Một trong các môn: " + " hoặc ".join(options))
+    return lines
 
 
 def _missing(
@@ -338,7 +360,7 @@ def build_f2_extractive_answer(
                 catalog_answer(_CatalogAdapter(data, resolver), scoped_req, program, field, DEFAULT_MAJOR_ALIASES),
             )
         warnings = [
-            f"Trạng thái review: {program['catalog_review']['status']}; chưa xác minh hiệu lực hiện tại hoặc áp dụng cho từng sinh viên.",
+            program_review_note(program),
             "Chỉ mô tả theo nguồn; không kết luận đủ điều kiện tốt nghiệp hoặc đăng ký học phần.",
         ]
         if field == "program_credits":
@@ -347,8 +369,8 @@ def build_f2_extractive_answer(
             value: Any = {"credits_required": program["credits_required"]}
             records, values = [program], [{**value, "note": program.get("source_note")}]
             rendered = (
-                f"Tổng tín chỉ yêu cầu theo chương trình: {value['credits_required']}.\n"
-                f"Ghi chú nguồn: {program.get('source_note') or 'chưa ghi'}"
+                f"- **Tổng tín chỉ yêu cầu:** {value['credits_required']} tín chỉ [1]\n"
+                f"- **Ghi chú nguồn:** {program.get('source_note') or 'chưa ghi'}"
             )
         else:
             records = list(data.f2_group_rules(major=scoped_req.major, version=version))
@@ -369,11 +391,11 @@ def build_f2_extractive_answer(
                 for row in records
             ]
             value = values[0] if field == "group_rules" and len(values) == 1 else values
-            shown = lambda n: "chưa ghi" if n is None else str(n)  # noqa: E731
+            shown = lambda n: "chưa ghi" if n is None else f"{n} tín chỉ"  # noqa: E731
             rendered = "\n\n".join(
-                f"[{i}] Nhóm {row['group_key']}: {row['group_title']}\n"
-                f"Yêu cầu tối thiểu nếu chọn: {shown(row['min_credits_if_selected'])} tín chỉ; "
-                f"tín chỉ được liệt kê: {shown(row['offered_credits'])}.\n"
+                f"Nhóm {row['group_key']} — {row['group_title']} [{i}]\n"
+                f"Tín chỉ tối thiểu nếu chọn: {shown(row['min_credits_if_selected'])}. "
+                f"Tín chỉ được liệt kê: {shown(row['offered_credits'])}.\n"
                 f"Ghi chú nguồn: {row['group_note'] or 'chưa ghi'}."
                 for i, row in enumerate(values, 1)
             )
@@ -384,12 +406,12 @@ def build_f2_extractive_answer(
                     if not courses:
                         continue
                     lines = [
-                        f"  - {c.course_code}: {c.course.get('course_name') or c.course_code} ({shown(c.course.get('credits'))} tín chỉ"
+                        f"- **{c.course_code}** — {c.course.get('course_name') or c.course_code} ({shown(c.course.get('credits'))}"
                         + ("; tự chọn)" if c.membership.get("course_type") == "elective" else ")")
                         for c in courses
                     ]
                     rendered += (
-                        f"\n\nDanh sách học phần thuộc nhóm: {group['group_key']}\nGồm {len(courses)} học phần:\n"
+                        f"\n\n**Danh sách học phần thuộc nhóm: {group['group_key']}** ({len(courses)} học phần)\n"
                         + "\n".join(lines)
                     )
                     group["course_count"] = len(courses)
@@ -405,7 +427,7 @@ def build_f2_extractive_answer(
             mins = [row["min_credits_if_selected"] for row in values]
             if field == "group_rules" and len(values) > 1 and "tong" in norm_q.split() and None not in mins:
                 # Only the groups the student named are added, each shown above with its own source (#255).
-                rendered += f"\n\nTổng tín chỉ tối thiểu của {len(values)} nhóm: {' + '.join(map(str, mins))} = {sum(mins)} tín chỉ."
+                rendered += f"\n\n**Tổng tín chỉ tối thiểu của {len(values)} nhóm:** {' + '.join(map(str, mins))} = **{sum(mins)} tín chỉ**"
             warnings.append("Các nhóm cha/con và số liệu khác nhau được giữ riêng; không cộng hoặc tự sửa số liệu.")
         citations = [resolver.program_record(r, v, i) for i, (r, v) in enumerate(zip(records, values, strict=True), 1)]
         facts = {
@@ -416,7 +438,7 @@ def build_f2_extractive_answer(
             "review_status": program["catalog_review"]["status"],
             "catalog_review": program["catalog_review"],
         }
-        reply = "\n\n".join([f"{program['major_name']} ({version})\n{rendered}", *warnings, *(citation_line(c) for c in citations)])
+        reply = "\n\n".join([f"### {program['major_name']} ({version})\n{rendered}", *render_notes(warnings), *(citation_line(c) for c in citations)])
         return _with_release(
             data,
             scoped_req,
@@ -474,49 +496,56 @@ def build_f2_extractive_answer(
     for dep in dependents:  # each "X requires this course" fact lives in X's own source row
         citations += [c for c in resolve_f2_citations(data, resolver, major=scoped_req.major, version=version,
                                                       course_code=dep.course_code) if c not in citations]
-    if target_field == "credits":
-        rendered = f"{val} tín chỉ"
-    elif target_field in {"prerequisites", "credits_and_prerequisites"}:
-        state_label = {
-            "unknown": "Chưa rõ từ nguồn (ô tiên quyết trống, chưa kết luận là không có tiên quyết)",
-            "present": "Có ghi điều kiện trong nguồn",
-            "conflict": "Mâu thuẫn giữa các dòng nguồn",
-            "unresolved": "Chưa giải quyết mã hoặc cách đọc điều kiện",
-        }[p_status]
-        rendered = state_label + "\n" + "\n".join(
-            f"[{i}] {_with_course_names(v, data, major=scoped_req.major, version=version) if v else 'Dòng nguồn không ghi điều kiện tiên quyết'}"
-            for i, v in enumerate(values_map["prerequisites"], 1)
-        )
+    credits_text = f"{credits_val} tín chỉ" if credits_val is not None else "chưa rõ từ nguồn"
+    refs = "".join(f" [{i}]" for i in range(1, len(course.source_rows) + 1))
+    credits_line = f"- **Số tín chỉ:** {credits_text}{refs}"
+    if target_field in {"prerequisites", "credits_and_prerequisites"}:
+        if p_status == "unknown":
+            body = [f"- **Tiên quyết:** Chưa rõ từ nguồn (ô tiên quyết trống, chưa kết luận là không có tiên quyết){refs}"]
+        else:
+            # Identical source rows are one statement with several sources; different ones stay apart.
+            by_text: dict[tuple[str, ...], list[int]] = {}
+            for i, text in enumerate(values_map["prerequisites"], 1):
+                conditions = _prerequisite_lines(text or "", data, major=scoped_req.major, version=version)
+                by_text.setdefault(tuple(conditions), []).append(i)
+            body = []
+            for conditions, rows in by_text.items():
+                cited = "".join(f" [{i}]" for i in rows)
+                title = "Tiên quyết" if len(by_text) == 1 else "Tiên quyết theo dòng nguồn " + ", ".join(map(str, rows))
+                if len(conditions) == 1:
+                    body.append(f"- **{title}:** {conditions[0]}{cited}")
+                elif conditions:
+                    body.append(f"- **{title}** (cần đủ {len(conditions)} điều kiện){cited}")
+                    body += [f"  - {condition}" for condition in conditions]
+                else:
+                    body.append(f"- **{title}:** Dòng nguồn không ghi điều kiện tiên quyết{cited}")
         if target_field == "credits_and_prerequisites":
-            credits = f"{credits_val} tín chỉ" if credits_val is not None else "chưa rõ từ nguồn"
-            rendered = f"Số tín chỉ: {credits}\nĐiều kiện tiên quyết theo dòng nguồn: {rendered}"
+            body.insert(0, credits_line)
+    elif target_field == "credits":
+        body = [credits_line]
     elif target_field == "dependents":
-        rendered = "\n".join(f"- {c.course_code} — {c.course['course_name']}" for c in dependents) or (
-            "Không có học phần nào trong chương trình ghi môn này là tiên quyết."
-        )
+        body = ["**Các học phần có điều kiện tiên quyết là môn này:**" if dependents
+                else "Không có học phần nào trong chương trình ghi môn này là tiên quyết."]
+        body += [f"- **{c.course_code}** — {c.course['course_name']}" for c in dependents]
     elif target_field == "course_info":
-        rendered = f"Tên: {val['course_name']}; số tín chỉ: {val['credits']} tín chỉ"
+        body = [f"- **Tên học phần:** {val['course_name']}{refs}", credits_line]
+    elif target_field == "hours" and isinstance(val, dict):
+        body = [f"- **Số giờ theo nguồn:** {json.dumps(val, ensure_ascii=False)}{refs}"]
     else:
-        rendered = json.dumps(val, ensure_ascii=False) if isinstance(val, dict) else str(val)
+        title = "Số giờ theo nguồn" if target_field == "hours" else "Tên học phần"
+        body = [f"- **{title}:** {val}{refs}"]
     warnings = [
         "Trạng thái: verified theo sign-off cấp dự án đã ghi trong nguồn; không phải chứng nhận của trường."
         if course.review_status == "verified"
-        else f"Trạng thái xác minh: {course.review_status}; dữ kiện chép từ nguồn, chưa xác minh học vụ."
+        else UNVERIFIED_NOTE
     ]
     if p_status == "conflict":
         warnings.append("Có mâu thuẫn điều kiện tiên quyết giữa các dòng nguồn; chưa kết luận điều kiện đúng.")
     if course.unresolved_prerequisites:
-        warnings.append("Mã tiên quyết chưa giải quyết: " + ", ".join(course.unresolved_prerequisites))
-    label = {
-        "credits": "Số tín chỉ",
-        "prerequisites": "Điều kiện tiên quyết theo dòng nguồn",
-        "name": "Tên học phần",
-        "hours": "Số giờ theo nguồn",
-        "course_info": "Thông tin học phần",
-        "credits_and_prerequisites": "Thông tin học phần",
-        "dependents": "Các học phần có điều kiện tiên quyết là môn này",
-    }[target_field]
-    separator = "\n" if target_field in {"credits_and_prerequisites", "dependents"} else " "
+        warnings.append(
+            f"{', '.join(course.unresolved_prerequisites)} không có trong danh mục môn của ngành đang chọn; "
+            "hãy hỏi Khoa nếu bạn định dùng để xét tiên quyết."
+        )
     facts = {
         "course_code": course_code,
         "course_name": course.course["course_name"],
@@ -529,7 +558,7 @@ def build_f2_extractive_answer(
         "prerequisite_groups": list(course.prerequisites),
     }
     reply = "\n\n".join(
-        [f"{course_code} — {course.course['course_name']} ({version})\n{label}:{separator}{rendered}", *warnings, *(citation_line(c) for c in citations)]
+        ["\n".join([f"### {course_code} — {course.course['course_name']} ({version})", *body]), *render_notes(warnings), *(citation_line(c) for c in citations)]
     )
     return _with_release(
         data,
