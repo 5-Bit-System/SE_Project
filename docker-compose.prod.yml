@@ -22,8 +22,8 @@ services:
       - "${SE_ENV_FILE:-.env}"
       - "${SE_AUTH_ENV_FILE:-.env.auth}"
     environment:
-      # The official web serves the same study workspace as local port 8000.
-      SERVE_REACT_FRONTEND: "false"
+      # The official web serves the React frontend (built in Dockerfile).
+      SERVE_REACT_FRONTEND: "true"
     ports:
       - "127.0.0.1:8000:8000"
     shm_size: "512m"
