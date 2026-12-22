@@ -18,12 +18,15 @@
 
     # Inline PDF endpoints need Chromium's built-in PDF viewer (inline style + object-src 'self').
     @pdf_docs path /hus/sources/* /academic-policy/vnu-3626-2022
+    @react_assets path /assets/*
     @app_pages not path /hus/sources/* /academic-policy/vnu-3626-2022
     route {
         # Apply the CSP after proxying, then remove the internal import-map header.
         header -X-CSP-Import-Map
-        header @app_pages >Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com {http.response.header.X-CSP-Import-Map}; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://challenges.cloudflare.com; worker-src 'none'; object-src 'none'; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        header @app_pages >Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://static.cloudflareinsights.com {http.response.header.X-CSP-Import-Map}; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://challenges.cloudflare.com; worker-src 'self'; object-src 'none'; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         header @pdf_docs >Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; object-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        # React build assets (JS modules, CSS) served from /assets/*
+        header @react_assets >Cache-Control "public, max-age=31536000, immutable"
     }
 
     reverse_proxy app:8000 {
