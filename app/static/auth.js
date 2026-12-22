@@ -134,6 +134,7 @@
     admin2faDisableConfirm:'Bạn có chắc chắn muốn tắt xác thực 2FA cho tài khoản quản trị này?',
     admin2faRegenConfirm:'Tạo lại mã dự phòng sẽ vô hiệu hóa toàn bộ mã dự phòng cũ. Tiếp tục?',
     account_locked:'Tài khoản tạm thời bị khóa do đăng nhập sai nhiều lần liên tiếp. Vui lòng thử lại sau ít phút.',
+    admin_account_use_admin_tab:'Đây là tài khoản quản trị. Vui lòng nhập mật khẩu quản trị và đăng nhập tại đây.',
     turnstile_required:'Vui lòng hoàn thành bước xác minh chống bot (Cloudflare Turnstile) trước khi đăng nhập.',
     turnstile_failed:'Xác minh chống bot không thành công. Vui lòng thử lại.',
     turnstile_unavailable:'Dịch vụ xác minh chống bot tạm thời không khả dụng. Vui lòng thử lại sau.',
@@ -174,6 +175,7 @@
     admin2faDisableConfirm:'Are you sure you want to disable 2FA on this administrator account?',
     admin2faRegenConfirm:'Regenerating backup codes invalidates all existing backup codes. Continue?',
     account_locked:'Too many consecutive failed sign-in attempts. This account is temporarily locked—please try again later.',
+    admin_account_use_admin_tab:'This is an administrator account. Please enter the administrator password and sign in here.',
     turnstile_required:'Please complete the bot verification challenge before signing in.',
     turnstile_failed:'Bot verification failed. Please retry the challenge.',
     turnstile_unavailable:'Bot verification is temporarily unavailable. Please try again shortly.',
@@ -413,7 +415,18 @@
   if ($('auth-totp-back')) {
     $('auth-totp-back').onclick = () => switchMode('login');
   }
-  $('auth-student-form').onsubmit = event => { event.preventDefault(); submit(event.target, async current => {
+  function redirectAdminLogin(username) {
+    // Keep the administrator password away from the external VNU portal.
+    switchMode('login');
+    $('auth-vnu-username').value = '';
+    $('auth-login-email').value = username;
+    notice('admin_account_use_admin_tab', true);
+    $('auth-login-password').focus();
+  }
+  $('auth-student-form').onsubmit = event => { event.preventDefault(); if (busy) return;
+    const username = $('auth-vnu-username').value.trim();
+    if (username.toLowerCase() === 'admin') { redirectAdminLogin(username); return; }
+    submit(event.target, async current => {
     const body = {username:$('auth-vnu-username').value,password:$('auth-vnu-password').value};
     if (turnstileState.enabled) {
       if (!turnstileState.tokens.student) throw new Error('turnstile_required');

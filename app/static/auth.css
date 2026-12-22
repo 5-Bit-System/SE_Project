@@ -314,7 +314,19 @@ body:not([data-auth-state="admin"]) .app-header .admin-header { display: none; }
 }
 
 .admin-search-input-wrap input {
-  padding-left: 38px;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 10px 14px 10px 38px;
+  border: 1px solid var(--border-medium);
+  border-radius: 8px;
+  background: var(--bg-input);
+  color: var(--text-main);
+  font: inherit;
+  font-size: 13px;
+  line-height: normal;
 }
 
 .admin-table-meta-row {

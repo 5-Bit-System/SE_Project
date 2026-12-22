@@ -595,3 +595,20 @@ def test_admin_login_alert_triggered_on_new_device_and_silent_on_known_device(sy
         json={'email': 'admin@sohoctap.test', 'password': PASSWORD},
         headers={'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) Firefox/131.0'},
     ).status_code == 200
+
+
+def test_account_change_rolls_back_when_audit_write_fails(system, monkeypatch):
+    client, db, messages = system
+    actor = verified_login(client, messages)
+    register(client, messages, 'second@sohoctap.test')
+    with db.connect() as conn:
+        target = conn.execute(text("SELECT id::text FROM accounts WHERE email='second@sohoctap.test'")).scalar_one()
+
+    def failed_audit(*args, **kwargs):
+        raise RuntimeError('synthetic audit failure')
+
+    monkeypatch.setattr('app.audit.service.log_admin_action', failed_audit)
+    with pytest.raises(RuntimeError):
+        repository.update_user(actor, target, {'is_active': False})
+    with db.connect() as conn:
+        assert conn.execute(text('SELECT is_active FROM accounts WHERE id=:id'), {'id': target}).scalar_one() is True

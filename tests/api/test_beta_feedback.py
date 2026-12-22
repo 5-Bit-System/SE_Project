@@ -36,7 +36,9 @@ def test_beta_disabled_for_student(verified_client, monkeypatch):
 
 @pytest.mark.hus_postgres
 def test_beta_report_roundtrip_and_admin_boundary(system):  # noqa: F811
-    client, _, messages = system
+    from app.audit.service import get_audit_trail
+
+    client, engine, messages = system
     admin_path = "/admin/beta-feedback"
     student_path = "/me/beta-feedback"
     assert client.get(admin_path).status_code == 401
@@ -69,6 +71,18 @@ def test_beta_report_roundtrip_and_admin_boundary(system):  # noqa: F811
     assert image.content.startswith(b"RIFF")
     assert client.patch(report_path, json={"status": "working"}).json()["status"] == "working"
     assert client.get(report_path).json()["status"] == "working"
+    # Repeating the same status or naming a missing report changes nothing to audit.
+    assert client.patch(report_path, json={"status": "working"}).status_code == 200
+    assert client.patch(f"{admin_path}/999999", json={"status": "done"}).status_code == 404
+    with engine.connect() as conn:
+        items, total = get_audit_trail(conn, action_group="feedback")
+    assert total == 1
+    assert items[0]["target_type"] == "beta_feedback"
+    assert items[0]["target_id"] == str(report_id)
+    assert items[0]["actor_email"] == "admin@sohoctap.test"
+    assert items[0]["details"] == {"old_status": "new", "new_status": "working"}
+    assert payload["description"] not in str(items)
+    assert "synthetic-beta-student" not in str(items)
     assert client.post("/auth/logout").status_code == 200
     assert client.get(image_path).status_code == 401
 
@@ -102,3 +116,26 @@ def test_beta_revision_rewind_preserves_feedback(system):  # noqa: F811
         assert conn.execute(text("SELECT version_num FROM hus_alembic_version")).scalar_one() == "hus_20261210_18"
         assert conn.execute(text("SELECT count(*) FROM beta_feedback")).scalar_one() == 1
         assert conn.execute(text("SELECT count(*) FROM beta_feedback_images")).scalar_one() == 1
+
+
+@pytest.mark.hus_postgres
+def test_status_change_rolls_back_when_audit_write_fails(system, monkeypatch):  # noqa: F811
+    from sqlalchemy import text
+
+    from app.api import beta_feedback
+
+    client, engine, messages = system
+    account = verified_login(client, messages)
+    with engine.begin() as conn:
+        report_id = conn.execute(text("""INSERT INTO beta_feedback(account_id,page,description)
+            VALUES(:id,'gpa','Synthetic') RETURNING id"""), {"id": account["account_id"]}).scalar_one()
+
+    def failed_audit(*args, **kwargs):
+        raise RuntimeError("synthetic audit failure")
+
+    monkeypatch.setattr(beta_feedback, "log_admin_action", failed_audit)
+    with pytest.raises(RuntimeError):
+        beta_feedback.change_status(account, report_id, "done")
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT status FROM beta_feedback WHERE id=:id"),
+                            {"id": report_id}).scalar_one() == "new"

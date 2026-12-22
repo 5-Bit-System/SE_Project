@@ -7,6 +7,7 @@ import uuid
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.background import BackgroundTask
 
 from app.auth import mail, repository
 from app.auth.dependencies import COOKIE, call, optional_account, require_account
@@ -167,6 +168,12 @@ async def _send_login_alert_safely(alert: dict | None) -> None:
         pass
 
 
+def _alert_after_response(response: JSONResponse, alert: dict | None) -> None:
+    """Send the alert once the response has gone out, so slow SMTP never delays sign-in."""
+    if alert:
+        response.background = BackgroundTask(_send_login_alert_safely, alert)
+
+
 @router.get('/auth/config')
 async def auth_config():
     config = settings()
@@ -219,7 +226,7 @@ async def login(request: Request):
         revoke_connections(session_id=session_id)
     response = JSONResponse({'authenticated': True})
     set_session(response, result['session_token'])
-    await _send_login_alert_safely(result.get('login_alert'))
+    _alert_after_response(response, result.get('login_alert'))
     return response
 
 
@@ -255,7 +262,7 @@ async def login_2fa(request: Request):
         'backup_codes_remaining': result['backup_codes_remaining'],
     })
     set_session(response, result['session_token'])
-    await _send_login_alert_safely(result.get('login_alert'))
+    _alert_after_response(response, result.get('login_alert'))
     return response
 
 

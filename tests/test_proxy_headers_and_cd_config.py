@@ -263,10 +263,12 @@ def test_caddyfile_contract() -> None:
     assert re.search(r"@pdf_docs\s+path\b[^\n]*/academic-policy/vnu-3626-2022", text)
     assert re.search(r"@app_pages\s+not\s+path\s+/hus/sources/\*\s+/academic-policy/vnu-3626-2022\b", text)
 
-    app_csp = app_csp_match.group(1)
-    for directive in (
+    # Exact policies: any added or loosened source must be reviewed here.
+    # Cloudflare injects its analytics beacon, which reports to same-origin /cdn-cgi/rum.
+    assert app_csp_match.group(1).split("; ") == [
         "default-src 'self'",
-        "script-src 'self' https://challenges.cloudflare.com {http.response.header.X-CSP-Import-Map}",
+        "script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com "
+        "{http.response.header.X-CSP-Import-Map}",
         "style-src 'self'",
         "style-src-attr 'unsafe-inline'",
         "font-src 'self'",
@@ -278,19 +280,16 @@ def test_caddyfile_contract() -> None:
         "frame-ancestors 'none'",
         "base-uri 'none'",
         "form-action 'self'",
-    ):
-        assert directive in app_csp, f"Missing {directive!r} in @app_pages CSP"
-
-    pdf_csp = pdf_csp_match.group(1)
-    for directive in (
+    ]
+    assert pdf_csp_match.group(1).split("; ") == [
         "default-src 'none'",
         "style-src 'unsafe-inline'",
+        "img-src 'self' data: blob:",
         "object-src 'self'",
         "frame-ancestors 'none'",
         "base-uri 'none'",
         "form-action 'none'",
-    ):
-        assert directive in pdf_csp, f"Missing {directive!r} in @pdf_docs CSP"
+    ]
 
 
 def test_cd_azure_workflow_contract() -> None:

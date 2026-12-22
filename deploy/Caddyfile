@@ -22,7 +22,7 @@
     route {
         # Apply the CSP after proxying, then remove the internal import-map header.
         header -X-CSP-Import-Map
-        header @app_pages >Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com {http.response.header.X-CSP-Import-Map}; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://challenges.cloudflare.com; worker-src 'none'; object-src 'none'; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        header @app_pages >Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com {http.response.header.X-CSP-Import-Map}; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://challenges.cloudflare.com; worker-src 'none'; object-src 'none'; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         header @pdf_docs >Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; object-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     }
 

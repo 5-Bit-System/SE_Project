@@ -80,3 +80,24 @@ def test_get_audit_trail_bounds(monkeypatch):
         limit=200,  # Clamped to max 200
         offset=0,  # Clamped to min 0
     )
+
+
+def test_list_total_and_metrics_read_the_same_relation_without_client_data():
+    from app.audit import repository
+
+    conn = MagicMock()
+    conn.execute.return_value.scalar_one.return_value = 0
+    conn.execute.return_value.mappings.return_value.all.return_value = []
+    conn.execute.return_value.mappings.return_value.one.return_value = {"total_events": 0}
+
+    repository.query_audit_logs(conn, action_group="auth", query="50%_x")
+    repository.get_audit_summary_metrics(conn)
+
+    statements = [str(call.args[0]) for call in conn.execute.call_args_list]
+    assert len(statements) == 3
+    assert all(repository._AUDIT_EVENTS in statement for statement in statements)
+    for private in ("client_ip", "ip_digest", "user_agent"):
+        assert private not in repository._AUDIT_EVENTS
+    params = conn.execute.call_args_list[0].args[1]
+    assert params["q"] == "%50!%!_x%"
+    assert params["action_prefix"] == "auth.%"

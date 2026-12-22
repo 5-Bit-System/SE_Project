@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import text
 
+from app.audit.service import log_admin_action
 from app.auth import repository
 from app.auth.dependencies import call, require_account
 
@@ -139,12 +140,26 @@ def change_status(account, report_id, status):
         live = repository.current(conn, account["session_id"], lock=True)
         if live["role"] != "admin":
             raise repository.AuthFailure("forbidden", 403)
+        previous = conn.execute(text("SELECT status FROM beta_feedback WHERE id=:id FOR UPDATE"),
+                                {"id": report_id}).scalar_one_or_none()
+        if previous is None:
+            raise repository.AuthFailure("feedback_not_found", 404)
         row = conn.execute(text("""
             UPDATE beta_feedback SET status=:status, updated_at=now()
             WHERE id=:id RETURNING id, status, updated_at
-        """), {"id": report_id, "status": status}).mappings().one_or_none()
-        if row is None:
-            raise repository.AuthFailure("feedback_not_found", 404)
+        """), {"id": report_id, "status": status}).mappings().one()
+        if previous != status:
+            # Identifiers and statuses only: never the report text, images or student.
+            log_admin_action(
+                conn,
+                actor_id=live["account_id"],
+                actor_email=live.get("email"),
+                action="feedback.update_status",
+                target_type="beta_feedback",
+                target_id=str(report_id),
+                summary=f"Changed beta feedback #BL-{report_id:03} status from {previous} to {status}",
+                details={"old_status": previous, "new_status": status},
+            )
         return dict(row)
 
 

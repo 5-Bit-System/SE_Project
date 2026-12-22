@@ -785,21 +785,19 @@ def update_user(principal, target, changes):
         conn.execute(text('UPDATE auth_login_challenges SET used_at=now() WHERE account_id=:id AND used_at IS NULL'),
                      {'id': target})
         audit(conn, actor['account_id'], target, 'update_user')
-        try:
-            from app.audit.service import log_admin_action
+        from app.audit.service import log_admin_action
 
-            log_admin_action(
-                conn,
-                actor_id=actor['account_id'],
-                actor_email=actor.get('email'),
-                action="account.update_user",
-                target_type="account",
-                target_id=str(target),
-                summary=f"Updated account {row.get('email') or target} (role={role}, is_active={active})",
-                details={"changes": changes, "target_email": row.get('email')},
-            )
-        except Exception:
-            pass
+        log_admin_action(
+            conn,
+            actor_id=actor['account_id'],
+            actor_email=actor.get('email'),
+            action="account.update_user",
+            target_type="account",
+            target_id=str(target),
+            summary=f"Updated account {row.get('email') or target} (role={role}, is_active={active})",
+            details={"changes": changes, "target_email": row.get('email')},
+        )
+
 
 def count_accounts() -> int:
     with engine().connect() as conn:
