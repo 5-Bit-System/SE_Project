@@ -44,6 +44,40 @@ def main():
     save_mode = 'saved'
     enhance_mode = 'llm'
     required_track = required_path = True
+    blocked_path_alert = {
+        'severity': 'blocked',
+        'root_code': 'MAT3423',
+        'root_name': 'Giải tích hàm <img src=x onerror=alert(1)>',
+        'root_name_en': 'Functional Analysis <img src=x onerror=alert(1)>',
+        'reason': 'prerequisite_unknown',
+        'chain': ['MAT3423', 'MAT3407', 'MAT3362'],
+        'affected': [
+            {
+                'code': 'MAT3362',
+                'name': 'Cơ học giải tích',
+                'name_en': 'Analytical Mechanics',
+                'requirement': 'graduation',
+            },
+        ],
+        'alternative_path_ids': ['thesis'],
+    }
+    extra_course_alert = {
+        'severity': 'extra_course',
+        'root_code': 'FLF1107',
+        'root_name': 'Tiếng Anh B1',
+        'root_name_en': 'English B1',
+        'reason': 'choice_group_full',
+        'chain': ['FLF1107', 'MAT1205E'],
+        'affected': [
+            {
+                'code': 'MAT1205E',
+                'name': 'Tiếng Anh chuyên ngành',
+                'name_en': 'English for Specific Purposes',
+                'requirement': 'required',
+            },
+        ],
+        'alternative_path_ids': [],
+    }
 
     def revision(query):
         return 'synthetic-' + query.get('selected_track_id', ['none'])[0] + '-' + query.get('selected_graduation_path_id', ['none'])[0]
@@ -127,7 +161,8 @@ def main():
                 'selections': {'track_required': required_track, 'path_required': required_path,
                     'tracks': [{'id': 'track-ai', 'name': 'Trí tuệ nhân tạo'}, {'id': 'track-software', 'name': 'Phần mềm'}],
                     'paths': [{'id': 'thesis', 'name': 'Khóa luận tốt nghiệp', 'allowed_track_ids': ['track-ai', 'track-software']},
-                              {'id': 'courses', 'name': 'Học phần thay thế', 'allowed_track_ids': ['track-ai', 'track-software']}] if required_path else []},
+                              {'id': 'courses', 'name': 'Học phần thay thế', 'allowed_track_ids': ['track-ai', 'track-software'],
+                               'prerequisite_alerts': [blocked_path_alert]}] if required_path else []},
                 'courses': {'completed': [metadata['A100']], 'eligible': copy.deepcopy(rows), 'blocked': []},
                 'progress': {'total': {'earned_credits': 3, 'required_credits': 120, 'remaining_credits': 117}},
                 'plan': {'course_codes': ['B200', 'C300'] if ready else [],
@@ -176,6 +211,29 @@ def main():
                         'balanced': build_variant_response('balanced', payload['expected_revision']),
                         'graduation': build_variant_response('graduation', payload['expected_revision']),
                         'direction': {'status': 'error', 'status_code': 503, 'error': 'temporary_failure'},
+                    },
+                })
+                return
+            if mode == 'prereq_alerts':
+                route.fulfill(json={
+                    'context_revision': payload['expected_revision'],
+                    'variants': {
+                        'balanced': {
+                            **build_variant_response('balanced', payload['expected_revision']),
+                            'prerequisite_alerts': [blocked_path_alert],
+                        },
+                        'graduation': {
+                            **build_variant_response('graduation', payload['expected_revision']),
+                            'prerequisite_alerts': [extra_course_alert],
+                        },
+                        'direction': {
+                            'context_revision': payload['expected_revision'],
+                            'catalog_status': 'verified',
+                            'recommendations': [],
+                            'warnings': [],
+                            'plan_explanation': None,
+                            'prerequisite_alerts': [blocked_path_alert, extra_course_alert],
+                        },
                     },
                 })
                 return
@@ -327,12 +385,39 @@ def main():
         page.locator('#rec-step-next').click()
         expect(page.locator('#rec-goal')).to_have_count(0)
         thesis_option = page.locator('[data-rec-path="thesis"]')
+        courses_option = page.locator('[data-rec-path="courses"]')
         assert 'is-recommended' in (thesis_option.get_attribute('class') or '')
         expect(thesis_option.locator('.rec-choice-badge.is-recommended')).to_contain_text('Đề xuất')
         expect(thesis_option.locator('.rec-choice-badge.is-recommended')).to_contain_text('3,45')
+        expect(thesis_option.locator('[data-rec-prereq-badge]')).to_have_count(0)
+        expect(courses_option).to_be_enabled()
+        expect(courses_option.locator('[data-rec-prereq-badge="blocked"]')).to_be_visible()
+        expect(page.locator('.rec-question [role="note"]')).to_have_count(0)
         expect(page.locator('#rec-step-next')).to_be_disabled()
+        courses_option.click()
+        expect(courses_option).to_have_attribute('aria-pressed', 'true')
+        wizard_notice = page.locator('.rec-question [role="note"][data-rec-prereq-notice="true"]')
+        expect(wizard_notice).to_be_visible()
+        choices_box = page.locator('.rec-question .rec-choices').bounding_box()
+        notice_box = wizard_notice.bounding_box()
+        assert choices_box is not None and notice_box is not None
+        assert notice_box['y'] >= choices_box['y'] + choices_box['height'] - 2
+        wizard_notice_text = wizard_notice.inner_text()
+        assert 'Giải tích hàm' in wizard_notice_text and 'MAT3423' in wizard_notice_text
+        assert 'Cơ học giải tích' in wizard_notice_text and 'MAT3362' in wizard_notice_text
+        assert 'Khóa luận tốt nghiệp' in wizard_notice_text
+        assert 'Khoa' in wizard_notice_text
+        assert wizard_notice.locator('img').count() == 0
+        page.set_viewport_size({'width': 375, 'height': 812})
+        page.locator('[data-theme-choice="dark"]').click()
+        page.wait_for_timeout(150)
+        expect(wizard_notice).to_be_visible()
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.locator('[data-theme-choice="light"]').click()
+        page.set_viewport_size({'width': 1440, 'height': 1000})
         thesis_option.click()
         expect(thesis_option).to_have_attribute('aria-pressed', 'true')
+        expect(page.locator('.rec-question [role="note"]')).to_have_count(0)
         expect(page.locator('#rec-goal')).to_have_count(0)
         page.locator('#rec-step-next').click()
         expect(page.locator('#rec-goal')).to_be_visible()
@@ -359,6 +444,7 @@ def main():
         assert ('/me/recommendations', 'POST') not in requests
         assert len(variants_payloads) == 1 and variants_payloads[0]['include_narrative'] is False
         expect(page.locator('.rec-course')).to_have_count(3)
+        expect(results_modal.locator('[data-rec-prereq-notice]')).to_have_count(0)
         expect(page.locator('.rec-course').first).to_contain_text('Phù hợp 88%')
         assert page.locator('.rec-course img').count() == 0
         assert '10 / 20 tín chỉ' in page.locator('.rec-plan-caption').inner_text()
@@ -371,6 +457,7 @@ def main():
         page.locator('#rec-enhance-explanation').click()
         expect(page.locator('.rec-plan-enhance-notice')).to_contain_text('Không kết nối được dịch vụ AI lúc này')
         expect(page.locator('.rec-course')).to_have_count(3)
+        expect(results_modal.locator('[data-rec-prereq-notice]')).to_have_count(0)
         expect(page.locator('.rec-plan-explanation')).to_have_attribute('data-explanation-source', 'deterministic_fallback')
         enhance_mode = 'llm'
         page.locator('#rec-enhance-explanation').click()
@@ -446,6 +533,7 @@ def main():
         expect(page.locator('.rec-constraint-bar')).to_contain_text('Ghim: B200')
         expect(page.locator('.rec-stale-banner')).to_be_visible()
         expect(page.locator('.rec-course')).to_have_count(3)
+        expect(results_modal.locator('[data-rec-prereq-notice]')).to_have_count(0)
         page.locator('[data-rec-pin="B200"]').click()
         expect(page.locator('.rec-constraint-bar')).to_have_count(0)
         results_modal.locator('.rec-course').first.get_by_role('button', name='Vì sao môn này?', exact=True).click()
@@ -480,6 +568,7 @@ def main():
         # Co-enrolled bundle (G600 + B200 + E400) where dependent G600 precedes B200:
         results_modal.locator('[data-rec-variant="graduation"]').click()
         expect(page.locator('.rec-course')).to_have_count(3)
+        expect(results_modal.locator('[data-rec-prereq-notice]')).to_have_count(0)
         assert page.locator('[data-rec-course]').nth(0).get_attribute('data-rec-course') == 'G600'
         results_modal.locator('[data-rec-course="G600"]').get_by_role('button', name='Vì sao môn này?', exact=True).click()
         expect(course_subview).to_be_visible()
@@ -691,6 +780,59 @@ def main():
         assert len(variants_payloads) == 1
         assert 'Thêm' in variants_payloads[0]['goal']
         close_results_modal()
+        mode = 'prereq_alerts'
+        page.locator('#rec-generate').click()
+        expect(results_modal).to_be_visible(timeout=15000)
+        results_modal.locator('[data-rec-variant="balanced"]').click()
+        results_notice = results_modal.locator('#rec-plan-content [role="note"][data-rec-prereq-notice="true"]')
+        expect(results_notice).to_be_visible()
+        expect(results_modal.locator('.rec-course')).to_have_count(3)
+        res_notice_box = results_notice.bounding_box()
+        res_grid_box = results_modal.locator('.rec-course-grid').bounding_box()
+        assert res_notice_box is not None and res_grid_box is not None
+        assert res_notice_box['y'] + res_notice_box['height'] <= res_grid_box['y'] + 2
+        blocked_text = results_notice.inner_text()
+        assert 'Giải tích hàm' in blocked_text and 'MAT3423' in blocked_text
+        assert 'Cơ học giải tích' in blocked_text and 'MAT3362' in blocked_text
+        assert 'Khóa luận tốt nghiệp' in blocked_text and 'Khoa' in blocked_text
+        assert results_notice.locator('img').count() == 0
+        results_modal.locator('[data-rec-variant="graduation"]').click()
+        expect(results_notice).to_be_visible()
+        expect(results_modal.locator('.rec-course')).to_have_count(3)
+        extra_vi = results_notice.inner_text()
+        assert 'FLF1107' in extra_vi and 'Tiếng Anh B1' in extra_vi and 'MAT1205E' in extra_vi
+        assert 'học thêm' in extra_vi and 'nhóm tự chọn đã tích lũy đủ' in extra_vi and 'Khoa' in extra_vi
+        assert 'được phép' not in extra_vi.lower() and 'allowed' not in extra_vi.lower() and 'permitted' not in extra_vi.lower()
+        close_results_modal()
+        page.locator('[data-language-choice=en]').click()
+        reopen_btn.click()
+        expect(results_modal).to_be_visible()
+        extra_en = results_notice.inner_text()
+        assert 'FLF1107' in extra_en and 'English B1' in extra_en and 'MAT1205E' in extra_en
+        assert 'in addition to an elective group you have already completed' in extra_en and 'Faculty' in extra_en
+        assert 'allowed' not in extra_en.lower() and 'permitted' not in extra_en.lower()
+        close_results_modal()
+        page.locator('[data-language-choice=vi]').click()
+        reopen_btn.click()
+        expect(results_modal).to_be_visible()
+        results_modal.locator('[data-rec-variant="direction"]').click()
+        expect(results_notice).to_be_visible()
+        expect(results_modal.locator('.rec-empty')).to_be_visible()
+        expect(results_modal.locator('.rec-empty')).to_contain_text('Chưa tìm được môn phù hợp')
+        assert results_modal.locator('.rec-course').count() == 0
+        close_results_modal()
+        page.set_viewport_size({'width': 375, 'height': 812})
+        page.locator('[data-theme-choice="dark"]').click()
+        page.wait_for_timeout(150)
+        reopen_btn.click()
+        expect(results_modal).to_be_visible()
+        expect(results_notice).to_be_visible()
+        expect(results_modal.locator('.rec-empty')).to_be_visible()
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        assert results_modal.evaluate('element => element.scrollWidth <= element.clientWidth + 1')
+        close_results_modal()
+        page.locator('[data-theme-choice="light"]').click()
+        page.set_viewport_size({'width': 1440, 'height': 1000})
         expect(page.locator('.rec-algorithm-guide')).to_have_count(0)
         page.emulate_media(reduced_motion='no-preference')
         mode = 'pending'
