@@ -39,6 +39,8 @@ def common_route(route, *, authenticated=True):
         route.fulfill(json={'enabled': False, 'pending_setup': False, 'enrolled_at': None, 'backup_codes_remaining': 0})
     elif path == '/me/semester-plans':
         route.fulfill(json={'plans': []})
+    elif path == '/academic/announcements':
+        route.fulfill(json=[])
     elif path == '/hus/config':
         route.fulfill(json={
             'release_sha256': 'synthetic-sha256',
