@@ -127,7 +127,7 @@ def main():
         elif path == "/auth/logout":
             state["signed_in"] = False
             route.fulfill(content_type="application/json", body="{}")
-        elif path == "/auth/vnu":
+        elif path == "/auth/signin":
             pending_login.append(route)
         elif path == "/" or path.startswith(("/static/", "/curricula/reference")):
             route.continue_()
@@ -227,22 +227,22 @@ def main():
         page.screenshot(path=str(evidence / "courses-error-390.png"), full_page=True, animations="disabled")
         page.locator("#tab-btn-profile").click()
         page.locator("#system-logout").click()
-        page.wait_for_selector("#auth-vnu-username")
-        submit = page.locator('#auth-student-form button[type=submit]')
+        page.wait_for_selector("#auth-login-username")
+        submit = page.locator('#auth-login-form button[type=submit]')
         for theme in ("light", "dark"):
             page.locator(f'[data-theme-choice="{theme}"]').click()
             page.screenshot(path=str(evidence / f"login-{theme}-390.png"), full_page=True, animations="disabled")
-            assert rendered_button_contrast(page, "#auth-student-form button[type=submit]") >= 4.5
-            assert contrast(page, "#auth-vnu-username", "borderTopColor") >= 3
-        page.locator("#auth-vnu-username").fill("synthetic-only")
-        page.locator("#auth-vnu-password").fill("synthetic-password")
+            assert rendered_button_contrast(page, "#auth-login-form button[type=submit]") >= 4.5
+            assert contrast(page, "#auth-login-username", "borderTopColor") >= 3
+        page.locator("#auth-login-username").fill("synthetic-only")
+        page.locator("#auth-login-password").fill("synthetic-password")
         submit.click()
-        page.wait_for_function("document.querySelector('#auth-student-form button[type=submit]').disabled")
+        page.wait_for_function("document.querySelector('#auth-login-form button[type=submit]').disabled")
         assert pending_login
         pending_login.pop().fulfill(status=409, json={"detail": "interaction_required"})
-        page.wait_for_function("!document.querySelector('#auth-student-form button[type=submit]').disabled")
+        page.wait_for_function("!document.querySelector('#auth-login-form button[type=submit]').disabled")
         assert "CAPTCHA" in page.locator("#auth-notice").inner_text()
-        assert page.locator("#auth-vnu-password").input_value() == ""
+        assert page.locator("#auth-login-password").input_value() == ""
         page.emulate_media(reduced_motion="reduce")
         assert submit.evaluate("n => getComputedStyle(n).transitionDuration") == "0s"
         assert not errors, errors

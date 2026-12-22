@@ -50,8 +50,7 @@ def main():
             # 1. Sign in as admin
             page.goto(BASE_URL)
             page.wait_for_function("document.body.dataset.authState !== 'loading'")
-            page.locator("#auth-login-tab").click()
-            page.locator("#auth-login-email").fill("admin")
+            page.locator("#auth-login-username").fill("admin")
             page.locator("#auth-login-password").fill("admin123")
             page.locator("#auth-login-form button[type=submit]").click()
 
@@ -141,8 +140,7 @@ def main():
             mobile_page.on("dialog", handle_dialog)
             mobile_page.goto(BASE_URL)
             mobile_page.wait_for_function("document.body.dataset.authState !== 'loading'")
-            mobile_page.locator("#auth-login-tab").click()
-            mobile_page.locator("#auth-login-email").fill("admin")
+            mobile_page.locator("#auth-login-username").fill("admin")
             mobile_page.locator("#auth-login-password").fill("admin123")
             mobile_page.locator("#auth-login-form button[type=submit]").click()
 

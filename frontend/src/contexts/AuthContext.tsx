@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { authApi } from '../api/auth';
-import { setCsrfToken } from '../api/client';
+import { ApiError, setCsrfToken } from '../api/client';
 import type { AccountPrincipal } from '../api/types';
 
 interface AuthContextValue {
@@ -10,8 +10,7 @@ interface AuthContextValue {
   portalName: string | null;
   setPortalName: (name: string | null) => void;
   refreshSession: () => Promise<void>;
-  loginVnu: (username: string, password: string) => Promise<{ warning?: string | null }>;
-  loginAdmin: (identifier: string, password: string) => Promise<void>;
+  signIn: (username: string, password: string) => Promise<{ warning?: string | null }>;
   logout: () => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
 }
@@ -51,23 +50,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refreshSession();
   }, [refreshSession]);
 
-  const loginVnu = useCallback(
+  const signIn = useCallback(
     async (username: string, password: string) => {
-      const res = await authApi.loginVnu({ username: username.trim(), password });
+      const res = await authApi.signIn({ username: username.trim(), password });
+      // This UI has no second-factor step; say so instead of silently staying signed out.
+      if (res.requires_2fa) throw new ApiError(403, 'totp_required');
       await refreshSession();
       return { warning: res.warning };
-    },
-    [refreshSession],
-  );
-
-  const loginAdmin = useCallback(
-    async (identifier: string, password: string) => {
-      const trimmed = identifier.trim();
-      const payload = trimmed.includes('@')
-        ? { email: trimmed, password }
-        : { username: trimmed, password };
-      await authApi.loginAdmin(payload);
-      await refreshSession();
     },
     [refreshSession],
   );
@@ -103,8 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         portalName,
         setPortalName,
         refreshSession,
-        loginVnu,
-        loginAdmin,
+        signIn,
         logout,
         changePassword,
       }}

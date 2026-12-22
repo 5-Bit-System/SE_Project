@@ -42,8 +42,7 @@ def test_provenance_modal_ui():
         # 1. Sign in as admin
         page.goto(BASE_URL)
         page.wait_for_function("document.body.dataset.authState !== 'loading'")
-        page.locator("#auth-login-tab").click()
-        page.locator("#auth-login-email").fill("admin")
+        page.locator("#auth-login-username").fill("admin")
         page.locator("#auth-login-password").fill("admin123")
         page.locator("#auth-login-form button[type=submit]").click()
 
@@ -88,8 +87,7 @@ def test_provenance_modal_ui():
         page_m.on("dialog", handle_dialog)
         page_m.goto(BASE_URL)
         page_m.wait_for_function("document.body.dataset.authState !== 'loading'")
-        page_m.locator("#auth-login-tab").click()
-        page_m.locator("#auth-login-email").fill("admin")
+        page_m.locator("#auth-login-username").fill("admin")
         page_m.locator("#auth-login-password").fill("admin123")
         page_m.locator("#auth-login-form button[type=submit]").click()
 

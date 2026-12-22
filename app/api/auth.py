@@ -189,13 +189,19 @@ async def login(request: Request):
     if ('email' in value) == ('username' in value):
         value.clear()
         raise HTTPException(400, 'invalid_auth_request')
-    normalized = value.get('username', value.get('email', '')).strip().lower()
+    normalized = repository.normalize_identifier(value.get('username', value.get('email', '')))
     if not 1 <= len(normalized) <= 254:
         value.clear()
         raise HTTPException(400, 'invalid_auth_request')
     if not 1 <= len(value['password']) <= 128:
         value.clear()
         raise HTTPException(400, 'invalid_auth_request')
+    return await sign_in_admin(request, value, normalized)
+
+
+async def sign_in_admin(request, value, normalized, *, extra=None):
+    """Complete the local administrator path. Clears the submitted secrets in every case."""
+    extra = extra or {}
     turnstile_token = value.get('turnstile_token')
     try:
         try:
@@ -220,11 +226,12 @@ async def login(request: Request):
             'requires_2fa': True,
             'challenge_token': result['challenge_token'],
             'expires_in': result['expires_in'],
+            **extra,
         })
     previous = await call(repository.revoke_token, request.cookies.get(COOKIE, ''))
     for session_id in previous:
         revoke_connections(session_id=session_id)
-    response = JSONResponse({'authenticated': True})
+    response = JSONResponse({'authenticated': True, **extra})
     set_session(response, result['session_token'])
     _alert_after_response(response, result.get('login_alert'))
     return response

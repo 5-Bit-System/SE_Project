@@ -4,10 +4,8 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  GraduationCap,
   KeyRound,
   Lock,
-  ShieldCheck,
 } from 'lucide-react';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
@@ -17,13 +15,13 @@ import './AuthPage.css';
 function formatAuthError(err: unknown, lang: 'vi' | 'en'): string {
   if (err instanceof ApiError) {
     const map: Record<string, { vi: string; en: string }> = {
-      identity_unverified: {
-        vi: 'Sai tài khoản hoặc mật khẩu cổng đào tạo VNU.',
-        en: 'Invalid VNU portal credentials.',
+      signin_failed: {
+        vi: 'Tài khoản hoặc mật khẩu chưa đúng, hoặc chưa xác minh được danh tính.',
+        en: 'The account or password is incorrect, or your identity could not be verified.',
       },
-      invalid_credentials: {
-        vi: 'Sai tên đăng nhập hoặc mật khẩu.',
-        en: 'Invalid username or password.',
+      totp_required: {
+        vi: 'Tài khoản này cần mã xác thực 2 bước, giao diện này chưa hỗ trợ.',
+        en: 'This account needs a two-factor code, which this interface does not support yet.',
       },
       origin_rejected: {
         vi: 'Yêu cầu chưa được cấp phép từ tên miền hiện tại.',
@@ -130,10 +128,9 @@ function LoginStudyScene() {
 }
 
 export function AuthPage() {
-  const { account, authenticated, loginVnu, loginAdmin, changePassword } = useAuth();
+  const { account, authenticated, signIn, changePassword } = useAuth();
   const { lang, t } = useI18n();
 
-  const [mode, setMode] = useState<'student' | 'admin'>('student');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -231,12 +228,8 @@ export function AuthPage() {
     setWarning(null);
     setBusy(true);
     try {
-      if (mode === 'student') {
-        const res = await loginVnu(identifier, password);
-        if (res.warning) setWarning(res.warning);
-      } else {
-        await loginAdmin(identifier, password);
-      }
+      const res = await signIn(identifier, password);
+      if (res.warning) setWarning(res.warning);
     } catch (err) {
       setError(formatAuthError(err, lang));
     } finally {
@@ -256,33 +249,6 @@ export function AuthPage() {
             <p className="card-subtitle">{t('loginSubtitle')}</p>
           </div>
 
-          <div className="subtabs study-login-modes" role="group" aria-label={lang === 'vi' ? 'Loại tài khoản' : 'Account type'}>
-            <button
-              type="button"
-              className={`subtab-btn ${mode === 'student' ? 'active' : ''}`}
-              aria-pressed={mode === 'student'}
-              onClick={() => {
-                setMode('student');
-                setError(null);
-              }}
-            >
-              <GraduationCap size={14} style={{ marginRight: 6, verticalAlign: 'text-bottom' }} />
-              {t('studentTab')}
-            </button>
-            <button
-              type="button"
-              className={`subtab-btn ${mode === 'admin' ? 'active' : ''}`}
-              aria-pressed={mode === 'admin'}
-              onClick={() => {
-                setMode('admin');
-                setError(null);
-              }}
-            >
-              <ShieldCheck size={14} style={{ marginRight: 6, verticalAlign: 'text-bottom' }} />
-              {t('adminTab')}
-            </button>
-          </div>
-
           {error && (
             <div className="alert alert-danger" role="alert">
               <span className="row" style={{ gap: 8 }}>
@@ -299,9 +265,7 @@ export function AuthPage() {
 
           <form className="stack" onSubmit={onSubmit}>
             <div className="field">
-              <label htmlFor="auth-identifier">
-                {mode === 'student' ? t('studentCodeLabel') : t('adminUserLabel')}
-              </label>
+              <label htmlFor="auth-identifier">{t('accountLabel')}</label>
               <input
                 id="auth-identifier"
                 type="text"
@@ -309,9 +273,10 @@ export function AuthPage() {
                 autoComplete="username"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder={mode === 'student' ? '2300xxxx' : 'admin'}
+                aria-describedby="auth-identifier-hint"
                 required
               />
+              <small id="auth-identifier-hint">{t('accountHint')}</small>
             </div>
 
             <div className="field">
@@ -350,14 +315,9 @@ export function AuthPage() {
 
             <button type="submit" className="btn btn-primary" disabled={busy}>
               <Lock size={15} />
-              <span>
-                {busy
-                  ? t('signingIn')
-                  : mode === 'student'
-                    ? t('signInVnu')
-                    : t('signInAdmin')}
-              </span>
+              <span>{busy ? t('signingIn') : t('signIn')}</span>
             </button>
+            <small>{t('vnuPrivacyHint')}</small>
           </form>
         </section>
         <section className="study-login-intro" aria-labelledby="study-login-hero">

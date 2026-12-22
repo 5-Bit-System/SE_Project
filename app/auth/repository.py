@@ -358,10 +358,23 @@ def _issue_login_challenge(conn, account):
     return raw, ttl
 
 
+ADMIN_IDENTIFIER = "role='admin' AND (email_normalized=:email OR lower(username)=:email)"
+
+
+def normalize_identifier(value):
+    return value.strip().lower()
+
+
+def is_admin_identifier(normalized):
+    """True for any administrator row, active or not, so its password never goes to VNU."""
+    with engine().connect() as conn:
+        return bool(conn.execute(text('SELECT EXISTS(SELECT 1 FROM accounts WHERE ' + ADMIN_IDENTIFIER + ')'),
+                                 {'email': normalized}).scalar_one())
+
+
 def begin_login(normalized, password):
     with engine().connect() as conn:
-        rows = conn.execute(text("SELECT * FROM accounts WHERE role='admin' AND "
-                                 '(email_normalized=:email OR lower(username)=:email)'),
+        rows = conn.execute(text('SELECT * FROM accounts WHERE ' + ADMIN_IDENTIFIER),
                             {'email': normalized}).mappings().all()
         row = rows[0] if len(rows) == 1 else None
     if not password_matches(row['password_hash'] if row else None, password) or row is None:

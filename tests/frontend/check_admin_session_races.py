@@ -14,8 +14,7 @@ def main():
         try:
             page = browser.new_page(viewport={'width': 1440, 'height': 900})
             page.goto(BASE_URL)
-            page.locator('#auth-login-tab').click()
-            page.locator('#auth-login-email').fill('admin')
+            page.locator('#auth-login-username').fill('admin')
             page.locator('#auth-login-password').fill('admin123')
             page.locator('#auth-login-form button[type=submit]').click()
             expect(page.locator('#system-admin')).to_be_visible()

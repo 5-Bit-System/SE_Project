@@ -31,8 +31,9 @@ ALERT = {
     'reason': 'new_ip_and_device',
 }
 LOGIN = ('/auth/login', {'email': RECIPIENT, 'password': 'synthetic password'})
+SIGNIN = ('/auth/signin', {'username': RECIPIENT, 'password': 'synthetic password'})
 LOGIN_2FA = ('/auth/login/2fa', {'challenge_token': 'c' * 40, 'code': '123456'})
-both_logins = pytest.mark.parametrize('path, payload', [LOGIN, LOGIN_2FA], ids=['login', '2fa'])
+both_logins = pytest.mark.parametrize('path, payload', [LOGIN, SIGNIN, LOGIN_2FA], ids=['login', 'signin', '2fa'])
 
 
 @pytest.fixture
@@ -45,6 +46,7 @@ def stub_repository(monkeypatch):
     for name in ('rate', 'check_lockout', 'clear_auth_failures', 'record_auth_failure'):
         monkeypatch.setattr(repository, name, lambda *a, **kw: None)
     monkeypatch.setattr(repository, 'revoke_token', lambda raw: [])
+    monkeypatch.setattr(repository, 'is_admin_identifier', lambda normalized: True)
     monkeypatch.setattr(repository, 'begin_login', lambda *a: dict(result))
     monkeypatch.setattr(
         repository, 'complete_login_2fa',

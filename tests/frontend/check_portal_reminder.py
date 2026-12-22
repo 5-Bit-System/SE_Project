@@ -129,7 +129,7 @@ def main():
             page.wait_for_function("!document.getElementById('portal-sync').disabled")
             assert page.locator("#portal-refresh-time").inner_text() == ""
             assert "Sign in" in page.locator("#portal-refresh-message").inner_text()
-            assert page.locator('#auth-student-form').is_visible()
+            assert page.locator('#auth-login-form').is_visible()
             assert requests.count("/me/portal-sync") == 3
             assert not errors, errors
         finally:

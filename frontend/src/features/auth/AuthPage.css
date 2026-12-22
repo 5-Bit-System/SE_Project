@@ -118,36 +118,6 @@
   line-height: 1.25;
 }
 .study-login-card .card-subtitle { margin: 8px 0 0; }
-.study-login-card .study-login-modes {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  background: var(--bg-surface-soft);
-}
-.study-login-modes .subtab-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 44px;
-  min-width: 0;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  padding: 5px 4px;
-  background: transparent;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.study-login-modes .subtab-btn svg { display: none; }
-.study-login-modes .subtab-btn.active {
-  border-color: var(--border-medium);
-  background: var(--bg-surface);
-  color: var(--text-main);
-  box-shadow: var(--shadow-sm);
-}
 .study-login-card .input { min-height: 44px; border-color: var(--border-medium); font-size: 16px; }
 .study-login-card button[type='submit'] {
   min-height: 44px;
