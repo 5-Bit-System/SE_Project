@@ -352,7 +352,14 @@
     const box = $('admin-module-switches');
     if (!box) return;
     const table = document.createElement('table');
-    table.className = 'admin-table';
+    table.className = 'admin-data-table';
+    const head = table.createTHead().insertRow();
+    ['Chức năng', 'Công tắc', 'Tình trạng', 'Thao tác'].forEach(label => {
+      const cell = document.createElement('th');
+      cell.scope = 'col';
+      cell.textContent = label;
+      head.append(cell);
+    });
     const body = table.createTBody();
     modules.forEach(item => {
       const [name, effect] = moduleInfo[item.id] || [item.id, ''];
