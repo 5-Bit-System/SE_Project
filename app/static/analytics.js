@@ -116,7 +116,6 @@ if (typeof document !== 'undefined') {
     $('detail-table').replaceChildren();
     $('detail-title').textContent = '';
     $('detail-meta').textContent = '';
-    $('detail-hint').textContent = '';
     syncDetailControls();
     if (restoreFocus) (trigger?.isConnected ? trigger : $('year')).focus({preventScroll: true});
   }
@@ -131,7 +130,6 @@ if (typeof document !== 'undefined') {
     const title = `${t('Bảng điểm', 'Transcript')} · ${label}`;
     $('detail-title').textContent = title;
     $('detail-close').setAttribute('aria-label', t('Đóng bảng điểm', 'Close transcript'));
-    $('detail-hint').textContent = t('Vuốt ngang trong bảng để xem đầy đủ các cột.', 'Swipe across the table to see all columns.');
     $('detail-meta').textContent = selection.kind === 'term'
       ? `${t('Hệ', 'Scale')} ${selection.scale} · ${rows.length} ${t('lượt học', 'attempts')} · ${t('Gồm cả lượt chưa có điểm', 'Includes ungraded attempts')}`
       : `${year ? `${t('Năm học', 'Academic year')} ${year}` : t('Tất cả năm học', 'All academic years')} · ${rows.length} ${t('lượt học', 'attempts')}`;

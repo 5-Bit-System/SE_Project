@@ -198,3 +198,19 @@ def test_semester_charts_fit_the_phone():
             assert len(labels) == 7
             assert all(left["right"] <= right["left"] for left, right in zip(labels, labels[1:])), chart
         expect(page.locator("#analytics-trend .chart-term").first).to_have_text("HK122–23")
+
+
+@pytest.mark.parametrize("table", ["analytics-detail-table", "portal-table"])
+def test_transcript_grades_show_without_sideways_scrolling(table):
+    with open_app("student", replies=transcript()) as page:
+        if table == "portal-table":
+            page.locator("#tab-btn-profile").click()
+        else:
+            page.locator("#analytics-trend .chart-point").first.click()
+        grade = page.locator(f"#{table} tbody tr:not(.portal-term):not(.analytics-detail-term) td:last-child").first
+        expect(grade).to_have_text("3.7")
+        scroller = page.locator(f"div:has(> #{table})")
+        assert scroller.evaluate("node => node.scrollWidth <= node.clientWidth")
+        name = page.locator(f"#{table} td:nth-child(2)").first.bounding_box()
+        assert name["width"] >= 100
+        expect(page.locator("#analytics-detail-hint")).to_have_count(0)

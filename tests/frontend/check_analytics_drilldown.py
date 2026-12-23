@@ -140,14 +140,11 @@ def main():
         assert page.locator("#analytics-detail-table tr[data-source-code]").count() == 2
         page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        assert page.locator("#analytics-detail-hint").is_visible()
-        assert "Vuốt ngang" in page.locator("#analytics-detail-hint").inner_text()
+        assert page.locator('.analytics-detail-scroll').evaluate('node => node.scrollWidth <= node.clientWidth')
         bounds = dialog.bounding_box()
         assert bounds['x'] >= 0 and bounds['x'] + bounds['width'] <= 390
         assert bounds['y'] >= 0 and bounds['y'] + bounds['height'] <= 844
         page.screenshot(path=str(evidence / 'popup-mobile.png'))
-        page.locator('.analytics-detail-scroll').evaluate('node => node.scrollLeft = node.scrollWidth')
-        assert page.locator('.analytics-detail-scroll').evaluate('node => node.scrollLeft > 0')
         page.evaluate("document.dispatchEvent(new CustomEvent('workspace:portal-data', {detail: null}))")
         assert page.locator("#analytics-detail").is_hidden()
         assert page.locator("#analytics-detail-table tr").count() == 0
