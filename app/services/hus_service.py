@@ -65,6 +65,7 @@ class HUSRAGRuntime:
         asset_root: Path | None = None,
         api_key_for_redaction: str | tuple[str, ...] = "",
         degraded_checkpointer: bool = False,
+        pipeline: str = "v1",
     ):
         self.data = data
         self.programs = data.program_scopes()
@@ -77,17 +78,20 @@ class HUSRAGRuntime:
         self.chat_model = chat_model
         self._api_key = api_key_for_redaction
         self._degraded_checkpointer = degraded_checkpointer
-        self._graph = build_hus_rag_graph(
-            HUSGraphNodes(
-                data,
-                self.citation_resolver,
-                chat_model=chat_model,
-                structured_model=structured_model,
-                vector_store=vector_store,
-                api_key_for_redaction=api_key_for_redaction,
-            ),
-            checkpointer=checkpointer,
+        nodes = HUSGraphNodes(
+            data,
+            self.citation_resolver,
+            chat_model=chat_model,
+            structured_model=structured_model,
+            vector_store=vector_store,
+            api_key_for_redaction=api_key_for_redaction,
         )
+        if pipeline == "v2":
+            from app.hus.v2.workflow import build_v2_graph
+
+            self._graph = build_v2_graph(nodes, checkpointer=checkpointer)
+        else:
+            self._graph = build_hus_rag_graph(nodes, checkpointer=checkpointer)
 
     def chat(self, request: HUSQuestion, *, account_id: str, conversation_id: UUID | None = None) -> HUSChatReply:
         return invoke_chat(
@@ -232,6 +236,7 @@ def build_hus_runtime(
         asset_root=asset_root,
         api_key_for_redaction=api_keys,
         degraded_checkpointer=degraded_checkpointer,
+        pipeline=getattr(resolved_settings, "hus_pipeline", "v1"),
     )
 
 
