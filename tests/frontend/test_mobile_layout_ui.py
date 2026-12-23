@@ -304,3 +304,11 @@ def test_landscape_phone_uses_the_compact_header():
         expect(page.locator("#system-menu-toggle")).to_be_visible()
         assert box(page, ".app-header")["height"] <= 80
         assert box(page, ".beta-launch")["bottom"] <= box(page, ".app-header")["bottom"]
+
+
+def test_lookup_conversation_stays_on_a_landscape_phone():
+    with open_app("student", LANDSCAPE) as page:
+        page.locator("#tab-btn-lookup").click()
+        expect(page.locator("#lookup-question")).to_be_enabled()
+        assert box(page, "#lookup-messages")["height"] >= LANDSCAPE[1] / 3
+        assert box(page, "#lookup-send")["bottom"] <= LANDSCAPE[1]

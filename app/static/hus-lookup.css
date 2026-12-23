@@ -1191,7 +1191,7 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
   }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 520px), (max-width: 1000px) and (max-height: 540px) {
   body[data-auth-state="workspace"]:has(#tab-lookup.active) .sub-header-bar {
     display: none;
   }
@@ -1215,11 +1215,6 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
     display: none;
   }
 
-  #tab-lookup .lookup-topbar-title {
-    position: absolute;
-    clip-path: inset(50%);
-  }
-
   #tab-lookup .lookup-toolbar-btn,
   #tab-lookup .lookup-new-chat-btn {
     flex: 1 1 auto;
@@ -1234,20 +1229,6 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
 
   #tab-lookup .lookup-disclaimer {
     font-size: 10px;
-  }
-}
-
-/* Short viewport fallback so chat never crushes below usable height */
-@media (max-height: 540px) {
-  body[data-auth-state="workspace"]:has(#tab-lookup.active) {
-    height: auto;
-    max-height: none;
-    min-height: 100dvh;
-    overflow: auto;
-  }
-
-  #tab-lookup .lookup-workspace {
-    min-height: 360px;
   }
 }
 
