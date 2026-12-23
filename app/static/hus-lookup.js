@@ -1014,6 +1014,10 @@
         if (result.hus_answer.facts?.field === 'prerequisites'
             && result.hus_answer.facts?.prerequisite_status === 'unknown') {
           setStatus('Đã đối chiếu nguồn. Điều kiện tiên quyết vẫn chưa rõ.');
+        } else if (result.generation_mode === 'ai_knowledge') {
+          setStatus('Dữ liệu chưa có phần này; câu trả lời dùng kiến thức chung của AI.');
+        } else if (result.hus_answer.dataset === 'f3') {
+          setStatus('Đã trả lời theo nội dung tham khảo do AI soạn, chưa đối chiếu đề cương.');
         } else if (result.generation_mode === 'grounded_llm') {
           setStatus('Trợ lý AI HUS đã trả lời dựa trên nguồn đã kiểm chứng.');
         } else {
