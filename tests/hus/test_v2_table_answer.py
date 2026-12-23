@@ -64,7 +64,7 @@ def test_not_needing_a_course_is_read_from_its_prerequisites(data, tables):
     answer, _ = run(data, CS, "khối V.2.2 cái nào ko cần học máy",
                     {"kind": "filter", "blocks": ["V.2.2"], "not_needs": ["MAT3533"]})
     assert codes(answer) == [c for c in tables[CS].courses if c in {x.course_code for x in tables[CS].in_group("V.2.2")}
-                             and "MAT3533" not in tables[CS].direct(c)]
+                             and "MAT3533" not in tables[CS].path_to(c)]
     assert "MAT3562E" not in codes(answer) and "MAT3534" in codes(answer)
 
 
@@ -73,7 +73,7 @@ def test_a_filter_the_question_does_not_state_is_dropped(data):
              "credits": 3, "limit": 2, "not_needs": ["MAT3387"]}
     answer, _ = run(data, DS, "có những môn nào về thống kê", stale)
     # The required course is back, and the title holding the topic is found although the model left it out.
-    assert {"MAT2323", "MAT3386", "MAT3387"} == set(codes(answer))
+    assert {"MAT2323", "MAT3379", "MAT3386", "MAT3387", "MAT3388", "MAT3389"} == set(codes(answer))
 
 
 @pytest.mark.parametrize("question,expected", [
@@ -145,7 +145,7 @@ def test_the_path_is_numbered(data):
 
 
 def test_fields_left_empty_are_asked_for_once_more(data):
-    answer, calls = run(data, MI, "học xong xác suất thì học thống kê bayes được chưa", {"kind": "eligibility"},
+    answer, calls = run(data, MI, "học môn này được chưa", {"kind": "eligibility"},
                         {"kind": "eligibility", "targets": ["MAT3370"], "learned": ["MAT2405"]})
     assert answer.reply.startswith("Được.") and "chưa điền đủ ô" in calls[1]
     answer, calls = run(data, MI, "câu hỏi", {"kind": "filter"})
@@ -263,7 +263,7 @@ def test_whether_one_course_needs_another_needs_no_model(data, major, question, 
 def test_not_needing_one_course_is_not_having_no_prerequisite(data):
     answer, _ = run(data, CS, "khối V.2.2 cái nào ko cần học máy", {
         "kind": "filter", "blocks": ["V.2.2"], "not_needs": ["MAT3533"], "prerequisites": "none"})
-    assert len(codes(answer)) == 11
+    assert len(codes(answer)) == 10  # MAT3563 needs it through MAT3562E
 
 
 def flag_with(*course_codes):
@@ -275,7 +275,7 @@ def flag_with(*course_codes):
 def test_finished_courses_open_others_whatever_kind_the_model_picks(data, fields):
     answer, _ = run(data, CS, "học xong oop với csdl rồi thì đk được những môn tự chọn nào", fields,
                     flag=flag_with("MAT1202", "MAT3507"))
-    assert "Sau khi học xong" in answer.reply and "MAT3562E" not in codes(answer)
+    assert "Học xong" in answer.reply and "MAT3562E" not in codes(answer)
     answer, _ = run(data, MA, "rớt gt2 thì ko học được những môn nào", {"kind": "filter", "needs": ["MAT2303"]},
                     flag=flag_with("MAT2303"))
     assert "MAT3301" in codes(answer)

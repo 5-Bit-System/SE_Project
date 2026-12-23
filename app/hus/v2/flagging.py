@@ -15,6 +15,7 @@ from app.hus.graph.nodes import fallback_route_decision
 from app.hus.text_utils import COURSE_FIELD_TERMS, extract_course_codes, extract_group_keys
 from app.hus.v2.contracts import FlagPart, QuestionFlag
 from app.hus.v2.f2_answer import parent_groups
+from app.hus.v2.mentions import named_courses, plain
 from app.hus.v2.model_call import ask_model
 from app.hus.v2.series import (
     ASK_COURSE,
@@ -132,7 +133,7 @@ _CONTENT = frozenset({"course_content", "course_objectives"})
 
 def _check_part(
     part: FlagPart, *, known: set[str], groups: set[str], series: Series | None, settled: str | None,
-    unknown_course: bool,
+    unknown_course: bool, lists_courses: bool = False,
 ) -> tuple[dict[str, Any], bool]:
     """Checked fields of one request, and whether it asks about a whole course series."""
     codes = [c for c in part.course_codes if c in known]
@@ -152,11 +153,14 @@ def _check_part(
     if (part.dataset in {"f3", "clarify"} or part.intent in _COURSE_F2) and not codes and unknown_course:
         # Named, but not in this programme: the table step says so and names the closest course.
         return update | {"dataset": "f2", "intent": "table_question"}, False
+    if part.intent in _COURSE_F2 and not codes and lists_courses:
+        return update | {"dataset": "f2", "intent": "table_question"}, False
     if (part.dataset == "f3" or part.intent in _COURSE_F2) and not codes:
         return update | {"dataset": "clarify", "intent": "none", "reason": ASK_COURSE}, False
     return update, False
 
 
+_WHICH_COURSES = re.compile(r"\bmon (?:\w+ ){0,3}?nao\b|\b(?:nhung|cac|may) mon\b")
 _ASKS_COURSES = re.compile(r"\b(?:gom|co (?:gi|nhung)|mon (?:nao|gi)|nhung mon|cac mon|ke ra|liet ke)\b")
 _OTHER_BLOCKS = re.compile(r"\b(?:2|3|hai|ba|may|cac) (?:dinh huong|huong|khoi|nhom)(?: \w+)? (?:kia|con lai)\b")
 # "in those", "the rest": a filter over the courses of the previous reply.
@@ -195,11 +199,15 @@ def _settle_intent(flag: QuestionFlag, question: str, named: list[str], keys: li
         return flag.model_copy(update={"intent": "table_question", "course_codes": asked, "second": None})
     if flag.second is not None:
         return flag
+    if flag.intent == "course_content" and len(named) == 1 and re.search(
+            r"\bcan (?:phai )?(?:hoc )?(?:truoc )?(?:nhung )?(?:mon )?gi(?: truoc)?(?: khong| vay| a| nhi)*$", plain(question)):
+        return flag.model_copy(update={"intent": "prerequisites", "course_codes": named})
     about_programme = bool(_PROGRAMME_WORDS.search(text))
     if flag.dataset == "f2" and (_OTHER_BLOCKS.search(text) or _WITHIN_LISTED.search(text) or (
             flag.intent in {"prerequisites", "dependents"} and (_FAILED.search(text) or _WHOLE_PATH.search(text)))):
         update = {"intent": "table_question"}
-    elif flag.intent in {"course_list", "course_count"} and _CONDITION.search(text):
+    elif (flag.intent in {"course_list", "course_count"} or flag.dataset == "f1" and _WHICH_COURSES.search(text)) and (
+            _CONDITION.search(text)):
         update = {"intent": "table_question"}
     elif flag.dataset == "f2" and (_ADDS_UP.search(text) or (
             flag.intent in {"prerequisites", "dependents"} and len(named) == 2 and re.search(r"\bco (?:can|phai)\b", text))):
@@ -226,7 +234,7 @@ def _settle_intent(flag: QuestionFlag, question: str, named: list[str], keys: li
 
 _NEXT_COURSE = re.compile(
     r"(?:(?:the|vay|r|roi|a|ua|nham|nham roi) )*(?:con (?:mon |cai )?|y (?:minh|em|e|toi|m|t) (?:la |hoi )?"
-    r"|(?:minh|em|e|toi) (?:hoi|noi) (?:la )?|(?<=nham )|(?=.+ thi sao$))(?:la )?(.+?)(?: (?:thi sao|thi|sao|nua|nhi|a|vay|co|nhe|nha|ma))*")
+    r"|(?:minh|em|e|toi) (?:hoi|noi) (?:la )?|(?<=nham )|(?<=the )|(?<=vay )|(?=.+ thi sao$))(?:la )?(.+?)(?: (?:thi sao|thi|sao|nua|nhi|a|vay|co|nhe|nha|ma))*")
 _NEW_QUESTION = re.compile(r"\b(?:gi|j|nao|may|bao nhieu|khong|ko|k|hoc|tin|khac|kho)\b")
 _ASK_AGAIN = {
     "course_content": "Môn {name} học những gì?", "course_objectives": "Học xong môn {name} thì làm được gì?",
@@ -261,8 +269,15 @@ def same_question_next_course(
                         detail=last.get("detail") or "brief")
 
 
-def about_referred(flag: QuestionFlag, codes: list[str], question: str, courses: Sequence[Any]) -> QuestionFlag:
+def about_referred(
+    flag: QuestionFlag, codes: list[str], question: str, courses: Sequence[Any], *, pair: Sequence[str] = (),
+) -> QuestionFlag:
     """'mấy môn đó', 'môn còn lại': the courses come from the earlier turns, not from the model."""
+    if not codes and flag.dataset == "f3" and len(pair) == 2 and re.search(r"\bmon (?:kia|con lai)\b", title_norm(question)):
+        names = [c.course["course_name"] for code in pair for c in courses if c.course_code == code]
+        if len(names) == 2 and not named_courses(question, courses):
+            return QuestionFlag(dataset="clarify", intent="none", standalone_question=flag.standalone_question,
+                                reason=f"Bạn đang nói tới {names[0]} hay {names[1]}? {ASK_WHICH}")
     if not codes or flag.dataset in {"f1", "out_of_scope"} or flag.other_major:
         return flag
     if len(codes) == 1:
@@ -274,10 +289,8 @@ def about_referred(flag: QuestionFlag, codes: list[str], question: str, courses:
                             standalone_question=flag.standalone_question)
     if flag.dataset == "f3":
         return flag.model_copy(update={"course_codes": codes[:8]})
-    named = resolve_course_details(expand_short_names(question, courses), courses, major_aliases=DEFAULT_MAJOR_ALIASES,
-                                   field_terms=COURSE_FIELD_TERMS)
     return flag.model_copy(update={"dataset": "f2", "intent": "table_question", "second": None, "group_key": None,
-                                   "course_codes": list(dict.fromkeys(h["course_code"] for h in named))[:8]})
+                                   "course_codes": named_courses(question, courses)[:8]})
 
 
 def check_flag(
@@ -288,13 +301,15 @@ def check_flag(
     """Drop what the model made up, settle course series, and undo a second request that is not one."""
     series = find_series(question, courses, hints)
     keys = [g["group_key"] for g in groups]
-    named = list(dict.fromkeys(h["course_code"] for h in hints if h["match_type"] != "fuzzy"))
+    named = list(dict.fromkeys([*named_courses(question, courses, whole_series=False),
+                                *(h["course_code"] for h in hints if h["match_type"] != "fuzzy")]))
     flag = _settle_intent(flag, question, named, keys, major)
     scope = {
         "known": {c.course_code for c in courses} | set(extract_course_codes(question)),
         "groups": {*keys, *parent_groups(keys), *extract_group_keys(question)},
         "series": series,
         "settled": settled_course(series, history, last_course) if series else None,
+        "lists_courses": bool(_WHICH_COURSES.search(title_norm(question))),
         "unknown_course": bool(flag.unknown_course and title_norm(flag.unknown_course)
                                and f" {title_norm(flag.unknown_course)} " in f" {title_norm(question)} "),
     }
@@ -308,7 +323,27 @@ def check_flag(
     return _one_or_two(flag, question)
 
 
+_ASKS_CREDITS = re.compile(r"\b(?:may|bao nhieu) tin\b")
+_ASKS_BEFORE = re.compile(r"\b(?:tien quyet|hoc truoc|can (?:phai )?(?:hoc )?(?:truoc )?(?:mon )?gi)\b")
+_ASKS_CONTENT = re.compile(r"\bnoi dung\b|(?<!can )(?<!phai )\bhoc (?:nhung )?gi\b(?! truoc)|\bday (?:nhung )?gi\b")
+
+
+def _three_about_a_course(flag: QuestionFlag, question: str) -> QuestionFlag:
+    """"học gì, mấy tín, cần gì trước": credits and prerequisites are one table answer, so all three fit in two parts."""
+    text, codes = plain(question), flag.course_codes
+    kinds = {flag.intent, flag.second.intent if flag.second else "none"}
+    if not codes or not (_ASKS_CREDITS.search(text) and _ASKS_BEFORE.search(text) and _ASKS_CONTENT.search(text)):
+        return flag
+    if not kinds <= {"course_info", "credits", "prerequisites", "course_content", "none"} or (
+            flag.second and flag.second.dataset not in {"f2", "f3"}):
+        return flag
+    content = FlagPart(dataset="f3", intent="course_content", course_codes=codes,
+                       standalone_question="Nội dung chính của môn học là gì?")
+    return flag.model_copy(update={"dataset": "f2", "intent": "course_info", "second": content, "has_more": False})
+
+
 def _one_or_two(flag: QuestionFlag, question: str) -> QuestionFlag:
+    flag = _three_about_a_course(flag, question)
     second = flag.second
     if second is None:
         return flag
@@ -323,6 +358,10 @@ def _one_or_two(flag: QuestionFlag, question: str) -> QuestionFlag:
         # "X cần học gì trước, chưa học Y thì sao": the table step prints the prerequisites and the verdict together.
         return flag.model_copy(update={"second": None, "intent": "table_question", "standalone_question":
                                        f"{flag.standalone_question} {second.standalone_question}"[:1000]})
+    if {flag.intent, second.intent} == {"program_credits", "table_question"} and re.search(
+            r"\bk(?:hoa)? ?\d\d\b", title_norm(question)):
+        # The intake answer states the total as well.
+        return flag.model_copy(update={"second": None, "intent": "table_question", "standalone_question": question[:1000]})
     repeated = (flag.intent, flag.group_key, flag.course_type) == (
         second.intent, second.group_key, second.course_type) and same_courses
     if second.dataset == "clarify" and flag.dataset == "f2":

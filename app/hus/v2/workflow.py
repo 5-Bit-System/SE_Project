@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
 from typing import Any
 
 from langchain_core.messages import HumanMessage
@@ -17,7 +18,8 @@ from app.hus.graph.nodes import HUSGraphNodes, _extract_message_text, _turn_mess
 from app.hus.graph.state import HUSRAGState
 from app.hus.text_utils import tokens
 from app.hus.v2.compose import compose
-from app.hus.v2.contracts import PipelineAnswer, QuestionFlag
+from app.hus.v2.contracts import FlagPart, PipelineAnswer, QuestionFlag
+from app.hus.v2.direct import answer_directly, plain_course_question
 from app.hus.v2.evidence import answer_from_evidence
 from app.hus.v2.f2_answer import answer_f2
 from app.hus.v2.flagging import (
@@ -27,8 +29,10 @@ from app.hus.v2.flagging import (
     keyword_flag,
     same_question_next_course,
 )
-from app.hus.v2.table_answer import answer_table_question
-from app.hus.v2.turns import add_turn, referred_courses
+from app.hus.v2.mentions import named_courses
+from app.hus.v2.program_table import ProgramTable
+from app.hus.v2.table_answer import BUSY, answer_table_question, table_reply
+from app.hus.v2.turns import add_turn, last_pair, points_at_list, referred_courses
 from app.schemas.hus import HUSQuestion
 
 LOGGER = logging.getLogger(__name__)
@@ -47,7 +51,7 @@ OUT_OF_SCOPE = f"Câu hỏi nằm ngoài phạm vi tra cứu ngành học và ch
 _ABOUT_BOT_RE = re.compile(
     r"(?:ban|bot|ad) (?:co the |co )?(?:lam|giup|ho tro|tra loi|biet)(?: duoc| cho| minh| em| toi)*"
     r" (?:nhung )?(?:gi|cau hoi nao|cau nao)(?: vay| the| a| nhi| cho minh| cho em| khong)*"
-    r"|(?:ban|bot|ad) la (?:ai|gi|bot|nguoi)(?: \w+){0,2}")
+    r"|(?:(?:xin )?(?:chao|hi|hello|alo|hey)(?: (?:ban|ad|bot|em|shop))? )?(?:ban|bot|ad) la (?:ai|gi|bot|nguoi)(?: \w+){0,2}")
 _THANKS_RE = re.compile(r"(?:\w+ ){0,3}(?:cam on|cam un|thanks?|thank you|tks|chuc ngu ngon|tam biet|bye)(?: \w+){0,7}")
 _OKAY_RE = re.compile(
     r"(?:da |a |uh |um |uhm )*(?:ok|oke|okay|okie|okela|uh|um|uhm|vang|da|hieu roi|duoc roi|ro roi|hay qua|tot qua)"
@@ -61,6 +65,7 @@ class HUSV2State(HUSRAGState, total=False):
     flag: dict[str, Any]
     turns: list[dict[str, Any]]  # the last answered turns as data; see app/hus/v2/turns.py
     refers_to: list[str]  # the courses "mấy môn đó" points to in this question
+    direct: dict[str, Any] | None  # an answer code settled without an AI call; see app/hus/v2/direct.py
     next_course: str | None  # the course of a "còn môn X" follow-up to a table question
 
 
@@ -70,10 +75,16 @@ class V2Nodes:
 
     def guard(self, state: HUSV2State) -> dict[str, Any]:
         """Only greetings and hard scope errors stop here; every other keyword guess is a hint."""
-        found = self.base.input_guard(state) | {"flag": {}, "refers_to": [], "next_course": None}
+        found = self.base.input_guard(state) | {"flag": {}, "refers_to": [], "next_course": None, "direct": None}
         req = HUSQuestion.model_validate(state["request"])
         if found.get("route") == "basic":
             return found
+        if found.get("route") == "out_of_scope" and "nang cao" in " ".join(tokens(req.question)):
+            courses = self.base.data.f2_courses(major=req.major, version=found["version"])
+            titles = {c.course_code: c.course["course_name"].casefold() for c in courses}
+            if any("nâng cao" in titles[c] for c in named_courses(req.question, courses)):
+                # The shared guard only knows "Giải tích số"; the question also names "Giải tích số nâng cao".
+                found |= {"route": None, "status": "answered", "diagnostic": None, "reply": ""}
         plain = " ".join(tokens(req.question))
         last = (state.get("turns") or [{}])[-1].get("flag") or {}
         reply = None
@@ -99,10 +110,29 @@ class V2Nodes:
         turns = state.get("turns") or []
         refers_to = referred_courses(req.question, turns)
         last_course = req.course_code or next((t["codes"][0] for t in reversed(turns) if len(t["codes"]) == 1), None)
+        direct = None
+        if self.base.data.get_f2_program(major=req.major, version=version) is not None:
+            table = ProgramTable(self.base.data, req.major, version)
+            last = turns[-1] if turns else {}
+            if not refers_to and any(last.get("groups") or []) and not last.get("codes") and points_at_list(req.question):
+                # "trong đó" after a reply about one block means the courses of that block.
+                inside = {c.course_code for key in last["groups"] if key for c in table.in_group(key)}
+                refers_to = [c for c in table.courses if c in inside]
+            direct = answer_directly(req.question, turns, table, refers_to)
+        if direct:
+            second = FlagPart(dataset="f3", intent="course_content", course_codes=direct.named,
+                              standalone_question=req.question) if direct.compare_content else None
+            flag = QuestionFlag(dataset="f2", intent="table_question", course_codes=direct.named,
+                                standalone_question=req.question, second=second)
+            return self._flagged(flag, "code", refers_to=refers_to, direct=asdict(direct))
         flag = same_question_next_course(
             req.question, turns[-1]["flag"] if turns else None, courses, last_course=last_course)
         next_course = flag.course_codes[0] if flag and flag.intent == "table_question" else None
         source = "same question"
+        if flag is None and len(refers_to) < 2 and (flag := plain_course_question(
+                req.question, list(courses), next(iter(refers_to), None) or req.course_code or _just_discussed(turns),
+                pointed=bool(refers_to))):
+            source = "code"
         if flag is None and self.base.structured_model is not None:
             try:
                 flag = flag_question(
@@ -115,14 +145,20 @@ class V2Nodes:
             source = "keywords"
             flag = check_flag(keyword_flag(state, req.question), question=req.question, courses=courses,
                               groups=groups, history=history, last_course=req.course_code)
-        flag = about_referred(flag, refers_to, req.question, courses)
+            if flag.dataset == "clarify" and self.base.structured_model is not None:
+                # The assistant is unreachable; asking the student to rephrase would blame the question.
+                flag = flag.model_copy(update={"reason": BUSY})
+        flag = about_referred(flag, refers_to, req.question, courses, pair=last_pair(turns))
+        return self._flagged(flag, source, refers_to=refers_to, next_course=next_course)
+
+    @staticmethod
+    def _flagged(flag: QuestionFlag, source: str, **state: Any) -> dict[str, Any]:
         hidden = {"standalone_question", "reason"}
         LOGGER.info("Lookup v2 flag source=%s %s", source, flag.model_dump(exclude={**dict.fromkeys(hidden, True),
                                                                                     "second": hidden}))
         return {
             "flag": flag.model_dump(),
-            "refers_to": refers_to,
-            "next_course": next_course,
+            **state,
             "route": flag.dataset,
             "field": flag.intent if flag.intent != "none" else None,
             "course_code": _only_course(flag),
@@ -174,6 +210,12 @@ class V2Nodes:
         if flag.dataset == "clarify":
             return PipelineAnswer(flag.reason or CLARIFY, status="needs_clarification", generation_mode=None,
                                   diagnostic="clarification_required")
+        if flag.intent == "table_question" and (direct := state.get("direct")):
+            table = ProgramTable(self.base.data, req.major, state["version"])
+            fields = direct["fields"]
+            return table_reply(self.base.citation_resolver, table, direct["text"], direct["codes"], facts={
+                "field": "table_question", "kind": "direct", "fields": fields, "targets": fields.get("targets") or [],
+                "focus": direct["codes"] if direct["focus"] is None else direct["focus"]})
         if flag.intent == "table_question":
             return answer_table_question(
                 self.base.data, self.base.citation_resolver, question=req, flag=flag, history=history,
@@ -194,6 +236,12 @@ class V2Nodes:
         question = HUSQuestion.model_validate(state["request"]).question
         turns = add_turn(state.get("turns") or [], state["flag"], state.get("response_facts") or {}, question)
         return {"messages": messages, "turns": turns}
+
+
+def _just_discussed(turns: list[dict[str, Any]]) -> str | None:
+    """The course of the last turn, when it was about one course only."""
+    codes = turns[-1]["codes"] if turns else []
+    return codes[0] if len(codes) == 1 else None
 
 
 def _only_course(flag: QuestionFlag) -> str | None:

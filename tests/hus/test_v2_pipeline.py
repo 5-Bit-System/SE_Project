@@ -93,7 +93,7 @@ def test_f3_uses_ai_knowledge_only_without_data(data):
     chosen = flag("f3", "course_content", course_codes=["MAT4080"])
     model = FakeModel(QuestionFlag=chosen, EvidenceAnswer=EvidenceAnswer(verdict="enough", summary="Đọc", summary_sources=[1]))
     assert ask(data, model, "khóa luận học những gì").generation_mode == "grounded_llm"
-    assert model.calls == ["QuestionFlag", "EvidenceAnswer"]
+    assert model.calls == ["EvidenceAnswer"]  # the wording is plain enough to need no flagging call
     model = FakeModel(QuestionFlag=chosen, EvidenceAnswer=EvidenceAnswer(verdict="none"),
                       KnowledgeAnswer=KnowledgeAnswer(can_answer=True, summary="Chọn đề tài sớm."))
     reply = ask(data, model, "khóa luận học những gì")
@@ -103,7 +103,7 @@ def test_f3_uses_ai_knowledge_only_without_data(data):
 
 def test_history_reaches_the_flag_step(data):
     model = FakeModel(QuestionFlag=flag("f2", "course_info", course_codes=["MAT3533"]))
-    ask(data, model, "học máy", "nó mấy tín")
+    ask(data, model, "học máy", "nó có đáng học không")
     assert "môn đang nói tới: MAT3533" in model.prompts[-1]
 
 

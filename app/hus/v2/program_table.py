@@ -157,6 +157,10 @@ class ProgramTable:
     def direct(self, code: str) -> set[str]:
         return {c for options in self.conditions(code) for c in options}
 
+    def needed_directly(self, code: str) -> list[str]:
+        """The courses that list this one as a condition."""
+        return [c for c in self.courses if code in self.direct(c)]
+
     def with_earlier(self, codes: set[str]) -> set[str]:
         """Taking Giải tích 2 means Giải tích 1 was taken as well."""
         done, todo = set(), list(codes)
@@ -196,7 +200,7 @@ class ProgramTable:
         if code in self.courses:
             return self.courses[code].course["course_name"]
         name = _course_name(self.data, code, major=self.major, version=self.version)
-        return f"{name} (ngoài ngành)" if name else code
+        return f"{name} (ngoài ngành)" if name else f"{code} (không có trong danh mục ngành)"
 
     def condition_text(self, conditions: list[set[str]], *, outside: bool = False) -> str:
         """'(A hoặc B) và C' by name. Courses of other programmes only show on request, and only with a title."""
@@ -205,7 +209,7 @@ class ProgramTable:
             shown = [c for c in self.courses if c in options]
             if outside or not shown:
                 others = sorted(c for c in options if c not in self.courses)
-                shown += [c for c in others if self.name(c) != c] or ([] if shown else others)
+                shown += [c for c in others if not self.name(c).startswith(c)] or ([] if shown else others)
             parts.append(" hoặc ".join(dict.fromkeys(self.name(c) for c in shown)))
         parts = list(dict.fromkeys(parts))
         return " và ".join(f"({p})" if " hoặc " in p and len(parts) > 1 else p for p in parts)

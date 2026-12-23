@@ -49,7 +49,7 @@ _NO_DATA = "Dữ liệu của ngành này chưa có thông tin để trả lời
 _HARD_RE = re.compile(r"\bkho (?:khong|ko|k|hong|hok|the nao|den muc)\b|\bco kho\b|\bkho hay de\b|\bde hay kho\b")
 _EXAM_RE = re.compile(r"\b(?:thi|kiem tra)\b")
 _EXAM_FORM_RE = re.compile(
-    r"\b(?:thi|kiem tra)\b.*\b(?:dang|de|ra|hinh thuc|trac nghiem|tu luan|van dap)\b|\bde (?:thi|cuoi ky|giua ky)\b")
+    r"\b(?:thi|kiem tra)\b.*\b(?:dang|de|ra|hinh thuc|trac nghiem|tu luan|van dap)\b|\bde (?:thi|cuoi ki|giua ki)\b")
 _NO_OUTCOMES = (
     "Dữ liệu tra cứu chưa có danh sách chuẩn đầu ra của ngành; dưới đây là mục tiêu đào tạo. "
     "Chuẩn đầu ra đầy đủ nằm trong chương trình đào tạo trên trang của Khoa.")

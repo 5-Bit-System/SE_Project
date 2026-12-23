@@ -25,6 +25,7 @@ from app.hus.text_utils import COURSE_FIELD_TERMS
 from app.hus.v2.contracts import PipelineAnswer, QuestionFlag
 from app.hus.v2.f2_answer import TYPE_LABELS, parent_groups
 from app.hus.v2.layout import badly_written_text, plain_line
+from app.hus.v2.mentions import named_courses
 from app.hus.v2.model_call import ask_model
 from app.hus.v2.program_table import CODE, ProgramTable
 from app.hus.v2.series import expand_short_names
@@ -33,7 +34,7 @@ from app.schemas.hus import HUSQuestion
 LOGGER = logging.getLogger(__name__)
 NO_ANSWER = "Bảng chương trình đào tạo không có thông tin để trả lời câu này."
 BUSY = "Trợ lý AI đang bận nên chưa trả lời được câu này. Bạn hỏi lại sau ít phút nhé."
-_BLANK_NOTE = "Ô học trước để trống trong nguồn chưa chắc là không có điều kiện; bạn hỏi Khoa trước khi đăng ký."
+BLANK_NOTE = "Ô học trước để trống trong nguồn chưa chắc là không có điều kiện; bạn hỏi Khoa trước khi đăng ký."
 _NUMBER = re.compile(r"(?<![\w.])\d+(?![\w])")
 # "in the history", "the assistant said": the model talking about its own input.
 _LEAK = re.compile(r"lịch sử (?:hội thoại|trò chuyện|chat|chưa|không|ghi)|trong lịch sử|bảng bên dưới", re.IGNORECASE)
@@ -114,13 +115,14 @@ Khi kind=explain:
 ])
 
 
-def _names(table: ProgramTable, codes: Any, joiner: str = ", ") -> str:
+def course_names(table: ProgramTable, codes: Any, joiner: str = ", ") -> str:
     order = list(table.courses)
     ranked = sorted(codes, key=lambda c: order.index(c) if c in table.courses else len(order))
-    return joiner.join(table.name(c) for c in ranked)
+    names = [table.name(c) for c in ranked]
+    return joiner.join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else "".join(names)
 
 
-def _lines(table: ProgramTable, codes: list[str], *, before: bool, facts: bool = True, numbered: bool = False) -> str:
+def course_lines(table: ProgramTable, codes: list[str], *, before: bool, facts: bool = True, numbered: bool = False) -> str:
     lines = []
     facts = facts or not before
     for number, code in enumerate(codes, 1):
@@ -136,16 +138,26 @@ def _lines(table: ProgramTable, codes: list[str], *, before: bool, facts: bool =
 
 _MOST = re.compile(r"\bnhieu (?:tin|tc)(?: chi)? (?:nhat|hon)\b|\bnhieu nhat\b")
 _LEAST = re.compile(r"\bit (?:tin|tc)(?: chi)? (?:nhat|hon)\b|\bit nhat\b")
-_PREREQUISITE_WORDS = re.compile(r"\b(?:tien quyet|hoc truoc|dieu kien|truoc|can|yeu cau|doi hoi|hoc luon|hoc ngay)\b")
+_PREREQUISITE_WORDS = re.compile(r"\b(?:tien quyet|hoc truoc|dieu kien|truoc|can|yeu cau|doi hoi|hoc luon|hoc ngay|dinh|lien quan|dung|phai hoc)\b")
 _MOST_NEEDED = re.compile(r"\bnhieu (?:mon )?(?:tien quyet|dieu kien|hoc truoc)(?: \w+)? nhat\b")
 _WITHOUT = re.compile(r"\b(?:tru|bo|loai|ngoai|(?:khong|ko|k) (?:tinh|ke))\b")
 _NOT_DONE = re.compile(
-    r"\b(?:chua|khong|ko|k) (?:duoc |co )?(?:hoc|qua|xong|dat)\b|\bchua (?:co|dang ky|dk)\b|\b(?:rot|truot|no mon|thieu|bo)\b")
+    r"\b(?:chua|khong|ko|k) (?:duoc |co )?(?:hoc|qua|xong|dat)\b|\bchua (?:co|dang ki|dk)\b|\b(?:rot|truot|no mon|thieu|bo)\b")
 _DONE = re.compile(r"\b(?:xong|roi|r|da hoc|qua|moi (?:hoc|co)|chi co|co (?!can|phai)|them)\b")
 _FAILED = re.compile(r"\b(?:rot|truot|no mon)\b|\bchua (?:hoc|qua)\b")
 _FINISHED = re.compile(r"\bxong\b|\bda hoc\b|\bhoc (?:roi|r)\b|\bqua (?:mon|roi)\b")
 _NEEDS_WHAT = re.compile(r"\b(?:can|yeu cau|doi hoi) (?:hoc )?(?:truoc )?(?:nhung )?(?:mon )?(?:gi|j|nao)\b(?! nhat)")
-_SUM = re.compile(r"\b(?:tong|cong lai|cong het)\b")
+_SUM = re.compile(r"\b(?:tong|cong lai|cong het|cong)\b")
+_LIMIT = re.compile(r"\b(?:cho|xin|lay|chi)(?! .*\bhoi\b)(?: \w+){0,3}? (\d|mot|hai|ba|bon|nam) (?:mon|cai)\b|^(\d|hai|ba|bon|nam) (?:mon|cai) thoi\b")
+_DIGITS = {"mot": 1, "hai": 2, "ba": 3, "bon": 4, "nam": 5}
+_BLOCK_WORDS = re.compile(
+    r"\b(?:khoi|nhom|huong|chuyen nganh|co so nganh|kien thuc|linh vuc|dai cuong|thay the|phan (?:mem|nganh)|[iv]+(?: \d)*)\b")
+# Titles that belong to a field although they do not carry its name.
+_FIELDS = {
+    "xac suat thong ke": r"xac suat|thong ke|ngau nhien|lay mau|chon mau|chuoi thoi gian|quy hoach thuc nghiem|hoi quy",
+    "thong ke": r"thong ke|lay mau|chon mau|chuoi thoi gian|quy hoach thuc nghiem|hoi quy",
+    "phan tich du lieu": r"phan tich.*du lieu|hoi quy|chuoi thoi gian|khai pha|thong ke nhieu chieu|khai thac du lieu",
+}
 _THAT_BLOCK = re.compile(r"\b(?:khoi|nhom|huong|dinh huong)\b")
 _WHICH_COURSES = re.compile(r"\b(?:mon|cai) (?:\w+ ){0,3}?(?:nao|gi)\b|\bnhung (?:mon|gi)\b|\bcac mon\b")
 
@@ -158,7 +170,7 @@ def _asked_type(text: str) -> str:
 
 
 def _keep_what_was_asked(
-    a: TableAnswer, question: str, previous: list[str], named: list[str] | None = None,
+    a: TableAnswer, question: str, previous: list[str], named: list[str] | None = None, *, earlier_blocks: bool = False,
 ) -> TableAnswer:
     """The model carries filters over from earlier turns; a filter counts only when this question states it."""
     text = title_norm(question)
@@ -171,6 +183,15 @@ def _keep_what_was_asked(
     if not re.search(r"\d|\b(?:mot|hai|ba|bon|nam)\b", text):
         update |= {"credits": None, "limit": None}
     needs_words = bool(_PREREQUISITE_WORDS.search(text))
+    if named and re.search(r"\b(?:khong|ko|k) (?:\w+ )?(?:can|dinh|lien quan|dung|yeu cau)\b", text) and not (
+            a.not_needs or re.search(r"\bgi khac\b|\bcan .*\b(?:khong|ko|k) can\b", text)):
+        # "không dính tới học máy" is about what a course needs, not about its field.
+        a = a.model_copy(update={"not_needs": named, "needs": [], "topic": None, "topic_codes": []})
+    if a.blocks and not _BLOCK_WORDS.search(text) and not a.topic and not earlier_blocks:
+        update["blocks"] = []  # "bắt buộc của ngành" is the whole programme, not one block the model picked
+    if wanted := _LIMIT.search(text):
+        number = wanted[1] or wanted[2]
+        update["limit"] = _DIGITS.get(number) or int(number)
     if not _WITHOUT.search(text):
         update |= {"exclude": [], "exclude_blocks": []}
     elif a.not_needs and not needs_words:
@@ -226,7 +247,7 @@ def _keep_what_was_done(a: TableAnswer, question: str, named: list[str], outside
     return a
 
 
-def _filter(
+def filter_courses(
     a: TableAnswer, table: ProgramTable, previous: list[str], *, show_before: bool = False,
 ) -> tuple[str, list[str]]:
     known = {*table.rules, *parent_groups(table.rules)}
@@ -243,7 +264,8 @@ def _filter(
         rows = [c for c in rows if c.membership.get("course_type") == a.course_type]
     if a.topic:
         # The model finds titles with the same meaning; titles holding the very words are added by code.
-        words = re.compile(rf"\b{re.escape(title_norm(a.topic))}\b")
+        topic = title_norm(a.topic)
+        words = re.compile(rf"\b(?:{_FIELDS.get(topic, re.escape(topic))})\b")
         rows = [c for c in rows if c.course_code in a.topic_codes or words.search(title_norm(c.course["course_name"]))]
         label += f" về {plain_line(a.topic)}"
     if a.credits is not None:
@@ -255,16 +277,18 @@ def _filter(
         rows = [c for c in rows if needs & table.direct(c.course_code)]
         if a.only_needs:
             rows = [c for c in rows if all(needs & options for options in table.conditions(c.course_code))]
-        label += f" {'chỉ ' if a.only_needs else ''}cần học trước {_names(table, needs, ' hoặc ')}"
+        label += f" {'chỉ ' if a.only_needs else ''}cần học trước {course_names(table, needs, ' hoặc ')}"
     if not_needs:
-        rows = [c for c in rows if not not_needs & table.direct(c.course_code)]
-        label += f" không cần học trước {_names(table, not_needs)}"
+        # Also through another course: Thống kê ứng dụng needs Xác suất, so what needs the first needs both.
+        rows = [c for c in rows if c.course_code not in not_needs
+                and not not_needs & {*table.direct(c.course_code), *table.path_to(c.course_code)}]
+        label += f" không cần học trước {course_names(table, not_needs)}"
     out = {c for c in a.exclude if c in table.courses}
     out_blocks = [b for b in dict.fromkeys(a.exclude_blocks) if b in known]
     if out or out_blocks:
         hidden = out | {c.course_code for b in out_blocks for c in table.in_group(b)}
         rows = [c for c in rows if c.course_code not in hidden]
-        left = [*([f"khối {', '.join(out_blocks)}"] if out_blocks else []), *([_names(table, out)] if out else [])]
+        left = [*([f"khối {', '.join(out_blocks)}"] if out_blocks else []), *([course_names(table, out)] if out else [])]
         label += f" (không tính {', '.join(left)})"
     if a.prerequisites != "any":
         blank = a.prerequisites == "none"
@@ -302,13 +326,13 @@ def _filter(
         head = f"{head[:-1]}, tổng {sum(c.course.get('credits') or 0 for c in rows)} tín chỉ:"
     codes = [c.course_code for c in rows]
     before = bool(needs or not_needs or a.prerequisites == "some" or a.most_prerequisites or show_before)
-    blocks_text = [f"**{head}** [1]", _lines(table, codes, before=before)]
+    blocks_text = [f"**{head}** [1]", course_lines(table, codes, before=before)]
     if a.prerequisites == "none":
-        blocks_text.append(_BLANK_NOTE)
+        blocks_text.append(BLANK_NOTE)
     return "\n\n".join(blocks_text), codes
 
 
-def _verdict(
+def verdict_sentence(
     table: ProgramTable, target: str, learned: set[str], not_learned: set[str], *, asks_need: bool = False,
 ) -> tuple[str, set[str]]:
     """One sentence about one course, and the courses still missing."""
@@ -325,13 +349,13 @@ def _verdict(
     blocked = table.blocked_by(not_learned)
     stuck = [options for options in open_groups if table._usual(options) <= blocked]
     if not stuck and not learned:
-        others = _names(table, not_learned)
+        others = course_names(table, not_learned)
         if asks_need:
             return f"Không. {name} không cần học trước {others}, chỉ cần {table.condition_text(conditions)}.", set()
         return (f"Được, nếu bạn đã học {table.condition_text(conditions)}. "
                 f"{name} không cần học trước {others}."), set()
     if asks_need and not learned:
-        others = _names(table, not_learned, " và ")
+        others = course_names(table, not_learned, " và ")
         if not_learned & table.direct(target):
             return f"Có. {needs}.", set()
         return f"Không trực tiếp, nhưng vẫn phải qua {others}: {needs}, và môn đó lại cần {others}.", {
@@ -342,71 +366,88 @@ def _verdict(
         c for options in missing for c in table._usual(options)}
 
 
-def _order(table: ProgramTable, targets: list[str]) -> str:
+def order_sentence(table: ProgramTable, targets: list[str]) -> str:
     """Which of the courses has to come first."""
     pairs = [(a, b) for a in targets for b in targets if a != b and a in table.path_to(b)]
     if not pairs:
-        return f"{_names(table, targets, ' và ')} không cần học trước nhau, bạn học môn nào trước cũng được."
+        return f"{course_names(table, targets, ' và ')} không cần học trước nhau, bạn học môn nào trước cũng được."
     return " ".join(f"{table.name(a)} phải học trước {table.name(b)}." for a, b in pairs)
 
 
-def _open_to(a: TableAnswer, table: ProgramTable, learned: set[str]) -> tuple[str, list[str]]:
-    """Courses whose written conditions are all met by what the student has done."""
+def open_courses(a: TableAnswer, table: ProgramTable, learned: set[str]) -> tuple[str, list[str]]:
+    """What a finished course opens: the courses that need it first, then what the earlier courses already allow."""
     done = table.with_earlier(learned)
     known = {*table.rules, *parent_groups(table.rules)}
     blocks = [b for b in dict.fromkeys(a.blocks) if b in known]
     inside = {c.course_code for b in blocks for c in table.in_group(b)}
-    rows = [c for c in table.courses.values() if c.course_code not in done and (not blocks or c.course_code in inside)
+    rows = [c.course_code for c in table.courses.values()
+            if c.course_code not in done and (not blocks or c.course_code in inside)
             and (a.course_type == "all" or c.membership.get("course_type") == a.course_type)]
-    ready = [c.course_code for c in rows if (groups := table.conditions(c.course_code)) and all(g & done for g in groups)]
-    blank = sum(not table.conditions(c.course_code) for c in rows)
+    missing = {c: [g for g in table.conditions(c) if not g & done] for c in rows}
+    ready = [c for c in rows if table.conditions(c) and not missing[c]]
+    needs_it = [c for c in ready if table.direct(c) & learned]
+    others = [c for c in ready if c not in needs_it]
+    later = [c for c in rows if missing[c] and table.direct(c) & learned]
+    blank = sum(not table.conditions(c) for c in rows)
     label = "học phần" + (f" {TYPE_LABELS[a.course_type]}" if a.course_type != "all" else "") + (
         f" ở khối {', '.join(blocks)}" if blocks else "")
-    after = f"học xong {_names(table, learned, ' và ')}"
-    text = (f"**Sau khi {after}, bạn đủ môn học trước cho {len(ready)} {label}:** [1]\n\n"
-            f"{_lines(table, ready, before=True)}" if ready else f"Mới {after} thì chưa đủ môn học trước cho {label} nào. [1]")
+    name = course_names(table, learned, " và ")
+    this = "môn này" if len(learned) == 1 else "các môn này"
+    if needs_it:
+        text = [f"**Học xong {name}, bạn đủ môn học trước cho {len(needs_it)} {label} cần {this}:** [1]",
+                course_lines(table, needs_it, before=True)]
+    elif later:
+        text = [f"Mới học xong {name} thì chưa đủ môn học trước cho {label} nào cần {this}. [1]"]
+    else:
+        text = [f"Không có {label} nào cần học trước {name}. [1]"]
+    if later:
+        text.append("**Cần thêm môn khác:**\n" + "\n".join(
+            f"- {c} — {table.name(c)} (còn thiếu {table.condition_text(missing[c])})" for c in later))
+    if others:
+        text.append(f"Ngoài ra, {len(others)} {label} không cần {this} nhưng bạn cũng đủ điều kiện, nhờ các môn học trước đó: "
+                    f"{course_names(table, others)}.")
     if blank:
-        text += f"\n\nNgoài ra có {blank} {label} không ghi môn học trước. {_BLANK_NOTE}"
-    return text, ready
+        text.append(f"Còn {blank} {label} không ghi môn học trước. {BLANK_NOTE}")
+    return "\n\n".join(text), [*needs_it, *others]
 
 
-def _eligibility(a: TableAnswer, table: ProgramTable, question: str = "") -> tuple[str, list[str]] | None:
+def eligibility_answer(a: TableAnswer, table: ProgramTable, question: str = "") -> tuple[str, list[str]] | None:
     targets = [c for c in dict.fromkeys(a.targets) if c in table.courses]
     learned, not_learned = ({c for c in codes if CODE.fullmatch(c)} for codes in (a.learned, a.not_learned))
     if not targets:
         if learned and not not_learned:
-            return _open_to(a.model_copy(update={"course_type": _asked_type(title_norm(question))}), table, learned)
+            return open_courses(a.model_copy(update={"course_type": _asked_type(title_norm(question))}), table, learned)
         if not not_learned:
             return None
         blocked = table.blocked_by(not_learned) - not_learned
         codes = [c for c in table.courses if c in blocked]
-        name = _names(table, not_learned)
+        name = course_names(table, not_learned)
         if not codes:
             return f"Không có học phần nào cần học trước {name}. [1]", []
         head = f"Chưa học {name} thì bạn chưa học được {len(codes)} học phần, tính cả môn bị chặn gián tiếp:"
-        return f"**{head}** [1]\n\n{_lines(table, codes, before=len(codes) <= 15)}", codes
+        return f"**{head}** [1]\n\n{course_lines(table, codes, before=len(codes) <= 15)}", codes
     if not learned and not not_learned:
         if len(targets) < 2:
             return None
-        text, missing = _order(table, targets), set()
+        text, missing = order_sentence(table, targets), set()
     else:
         asks_need = bool(re.search(r"\bco (?:can|phai)\b", title_norm(question)))
-        verdicts = [_verdict(table, t, learned, not_learned, asks_need=asks_need) for t in targets]
+        verdicts = [verdict_sentence(table, t, learned, not_learned, asks_need=asks_need) for t in targets]
         missing = {c for _, codes in verdicts for c in codes}
         text = verdicts[0][0] if len(targets) == 1 else "\n".join(
             f"- **{table.name(t)}:** {v[0].lower()}{v[1:]}" for t, (v, _) in zip(targets, verdicts, strict=True))
     codes = [*targets, *(c for c in table.courses if c in missing and c not in targets)]
-    return f"{text} [1]\n\n{_lines(table, codes, before=True, facts=False)}", codes
+    return f"{text} [1]\n\n{course_lines(table, codes, before=True, facts=False)}", codes
 
 
-def _path(a: TableAnswer, table: ProgramTable) -> tuple[str, list[str]] | None:
+def path_answer(a: TableAnswer, table: ProgramTable) -> tuple[str, list[str]] | None:
     target = next((c for c in a.targets if c in table.courses), None)
     if target is None:
         return None
     done = table.with_earlier({c for c in a.learned if CODE.fullmatch(c)})
     before = table.path_to(target)
     left = [c for c in before if c not in done]
-    name, last = table.name(target), _lines(table, [target], before=True, facts=False)
+    name, last = table.name(target), course_lines(table, [target], before=True, facts=False)
     if not before:
         return f"Bảng không ghi môn học trước của {name}. [1]", [target]
     if not left:
@@ -414,8 +455,8 @@ def _path(a: TableAnswer, table: ProgramTable) -> tuple[str, list[str]] | None:
     head = (f"Để tới {name}, bạn còn {len(left)} môn, theo thứ tự này:" if len(left) < len(before)
             else f"Trước khi học {name}, bạn đi qua {len(before)} môn, theo thứ tự này:")
     if a.learned and len(left) == len(before):
-        head = f"{_names(table, set(a.learned))} không nằm trong chuỗi này. {head}"
-    return (f"**{head}** [1]\n\n{_lines(table, left, before=True, facts=False, numbered=True)}\n\n"
+        head = f"{course_names(table, set(a.learned))} không nằm trong chuỗi này. {head}"
+    return (f"**{head}** [1]\n\n{course_lines(table, left, before=True, facts=False, numbered=True)}\n\n"
             f"Sau đó là môn đích:\n\n{last}"), [*left, target]
 
 
@@ -448,6 +489,20 @@ def _problem(answer: TableAnswer, context: str, question: str) -> str | None:
     return None
 
 
+def _blocks_sentence(table: ProgramTable, keys: list[str], question: str) -> str:
+    keys = [k for k in dict.fromkeys(keys) if k in table.rules]
+    counts = {k: len(table.in_group(k)) for k in keys}
+    text = title_norm(question)
+    if len(keys) > 1 and re.search(r"\b(?:nhieu|it) mon (?:hon|nhat)\b", text):
+        least = bool(re.search(r"\bit mon\b", text))
+        best = (min if least else max)(counts.values())
+        first = [k for k in keys if counts[k] == best]
+        if len(first) == len(keys):
+            return f"Các khối này có số môn bằng nhau: {best} học phần."
+        return f"{table.title(first[0])} có {'ít' if least else 'nhiều'} môn hơn: {best} học phần."
+    return "Số liệu của khối này trong chương trình:" if len(keys) == 1 else "Số liệu của các khối này trong chương trình:"
+
+
 def _explain(a: TableAnswer, table: ProgramTable) -> tuple[str, list[str]]:
     blocks = [f"{plain_line(a.summary)} [1]"]
     codes = [c for c in dict.fromkeys(a.course_codes) if c in table.courses]
@@ -462,12 +517,12 @@ def _explain(a: TableAnswer, table: ProgramTable) -> tuple[str, list[str]]:
     if codes:
         total = f", tổng {sum(table.courses[c].course.get('credits') or 0 for c in codes)} tín chỉ" if a.show_total else ""
         head = f"**{len(codes)} học phần{total}:**\n" if len(codes) > 1 else ""
-        blocks.append(head + _lines(table, codes, before=False))
+        blocks.append(head + course_lines(table, codes, before=False))
     return "\n\n".join(blocks), codes
 
 
 _COUNTS = re.compile(
-    r"\b(?:co |duoc |ko |khong |k )?tinh (?:vao |trong |vo )?(?:tong|tin|tc|gpa|chuong trinh|diem)\b|\bgom (?:ca )?.+ chua\b")
+    r"\b(?:co |duoc |ko |khong |k )?tinh (?:vao |trong |vo )?(?:tong|tin|tc|gpa|chuong trinh|diem|\d+)\b|\bgom (?:ca )?.+ chua\b")
 _CARRIED = {"kind", "blocks", "course_type", "needs", "not_needs", "targets", "learned", "not_learned", "topic"}
 
 
@@ -539,7 +594,10 @@ def answer_table_question(
     if not version or data.get_f2_program(major=question.major, version=version) is None:
         return _stop("Chưa có dữ liệu chương trình cho ngành đã chọn.", "evidence_unavailable")
     table = ProgramTable(data, question.major, version)
-    known = [c for c in flag.course_codes if c in table.courses]
+    known = [c for c in dict.fromkeys([*named_courses(question.question, list(table.courses.values())), *flag.course_codes])
+             if c in table.courses]
+    if previous:
+        known = [c for c in known if c in flag.course_codes or c not in previous] or known
     settled = None
     if next_course:
         settled = (TableAnswer(kind="counted", targets=[next_course]) if asks_if_counted(last.get("question") or "")
@@ -581,16 +639,22 @@ def answer_table_question(
                 answer = answer.model_copy(update={"kind": "filter"})
         LOGGER.info("Table question fields: %s", answer.model_dump(exclude_defaults=True, exclude={"summary"}))
         if answer.kind == "filter":
-            answer = _keep_what_was_asked(answer, question.question, previous, known)
+            answer = _keep_what_was_asked(answer, question.question, previous, known,
+                                           earlier_blocks=bool((last.get("fields") or {}).get("blocks")))
             show_before = bool(re.search(r"\b(?:tien quyet|hoc truoc|can (?:gi|hoc))\b", title_norm(question.question)))
-            found = (_filter(answer, table, previous, show_before=show_before)
+            found = (filter_courses(answer, table, previous, show_before=show_before)
                      if _has_criteria(answer) or previous else None)
         elif answer.kind == "eligibility":
-            found = _eligibility(answer, table, question.question)
+            found = eligibility_answer(answer, table, question.question)
         elif answer.kind == "path":
-            found = _path(answer, table)
+            found = path_answer(answer, table)
         elif answer.kind == "counted":
             found = _counted(answer, table, question.question)
+        elif answer.can_answer and not answer.summary.strip() and any(k in table.rules for k in answer.group_keys):
+            # The model found the blocks but wrote nothing: their figures answer it.
+            found = _explain(answer.model_copy(update={
+                "summary": _blocks_sentence(table, answer.group_keys, question.question),
+                "show_total": bool(_SUM.search(title_norm(question.question)))}), table)
         elif not answer.can_answer or not answer.summary.strip():
             pass
         elif problem := _problem(answer, context, asked):
@@ -615,15 +679,24 @@ def answer_table_question(
 
     text, codes = found
     groups = [k for k in dict.fromkeys([*answer.group_keys, *answer.blocks]) if k in table.rules]
-    citation = resolver.program_record(table.program, {"course_codes": codes, "group_keys": groups}, 1)
+    return table_reply(resolver, table, text, codes, groups=groups, by_model=answer.kind == "explain", facts={
+        **facts, "kind": answer.kind, "targets": answer.targets,
+        "fields": answer.model_dump(exclude_defaults=True, include=_CARRIED | {"kind"})})
+
+
+def table_reply(
+    resolver: CitationResolver, table: ProgramTable, text: str, codes: list[str], *, facts: dict[str, Any],
+    groups: Sequence[str] = (), by_model: bool = False,
+) -> PipelineAnswer:
+    """The reply with its source: the rows of the courses shown and of the blocks used."""
+    citation = resolver.program_record(table.program, {"course_codes": codes, "group_keys": list(groups)}, 1)
     pointers = {p for c in codes for p in table.courses[c].provenance["source_row_pointers"]}
     pointers |= {table.rules[k]["citation"]["json_pointer"] for k in groups or table.rules}
     citation = citation.model_copy(update={"locator": {
         "evidence_path": citation.locator["evidence_path"], "json_pointers": sorted(pointers)}})
     warnings = [program_review_note(table.program)]
-    facts |= {"program_id": table.program["program_id"], "course_codes": codes, "group_keys": groups, "kind": answer.kind,
-              "targets": answer.targets, "fields": answer.model_dump(exclude_defaults=True, include=_CARRIED | {"kind"})}
+    facts = {**facts, "program_id": table.program["program_id"], "course_codes": codes, "group_keys": list(groups)}
     return PipelineAnswer(
         "\n\n".join([text, *render_notes(warnings), citation_line(citation)]),
-        generation_mode="grounded_llm" if answer.kind == "explain" else "extractive",
+        generation_mode="grounded_llm" if by_model else "extractive",
         citations=[citation], facts=facts, warnings=warnings)
