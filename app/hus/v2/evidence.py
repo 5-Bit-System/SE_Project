@@ -10,7 +10,7 @@ from langchain_core.prompts import ChatPromptTemplate
 
 from app.hus.citations import CitationResolver
 from app.hus.diagnostics import MAJOR_LABELS
-from app.hus.f2_lookup import lookup_f2_course_facts
+from app.hus.f2_lookup import lookup_f2_course_facts, title_norm
 from app.hus.graph.nodes import _order_by_program_type, _program_type, _reflow_pdf_text
 from app.hus.graph.retriever import HUSHybridRetriever, HUSRetrievalScope
 from app.hus.rag_loader import HUSRAGData, RAGChunk
@@ -25,6 +25,7 @@ from app.hus.v2.contracts import (
     QuestionFlag,
 )
 from app.hus.v2.layout import badly_written, render
+from app.hus.v2.model_call import ask_model
 from app.hus.v2.series import ASK_SERIES
 from app.schemas.hus import HUSQuestion
 
@@ -44,6 +45,10 @@ _OFFICIAL_REFUSAL = (
     "Bạn hãy đối chiếu đề cương học phần chính thức của khoa."
 )
 _NO_DATA = "Chưa tìm thấy đoạn dữ liệu phù hợp trong phạm vi ngành/phiên bản đã chọn."
+# No source rates difficulty or describes exams, so the reply says so before it shows what the course covers.
+_HARD_RE = re.compile(r"\bkho (?:khong|ko|k|hong|hok|the nao|den muc)\b|\bco kho\b|\bkho hay de\b|\bde hay kho\b")
+_EXAM_RE = re.compile(r"\b(?:thi|kiem tra)\b")
+_NO_RATING = "Dữ liệu không có đánh giá môn này khó hay dễ. Bạn có thể tự ước lượng qua nội dung và phần cần chú ý dưới đây."
 _CREDIT_CLAIM_RE = re.compile(r"\d\s*(?:tín chỉ|TC\b)", re.IGNORECASE)
 # AI knowledge knows nothing about how the school runs or grades a course.
 _ADMIN_CLAIM_RE = re.compile(
@@ -221,6 +226,12 @@ def answer_from_evidence(
             return _stop("Cần bật “Cho phép kiến thức AI tham khảo” để xem nội dung học phần F3 do AI sinh.",
                          "permission_required", "needs_clarification")
     header = [F3_NOTICE, *course_lines] if dataset == "f3" else []
+    asked = title_norm(question.question)
+    if flag.intent == "course_content" and _HARD_RE.search(asked):
+        if _EXAM_RE.search(asked):
+            return _stop(_OFFICIAL_REFUSAL.replace("tỷ lệ điểm", "đề thi, độ khó của bài thi, tỷ lệ điểm"),
+                         "evidence_unavailable")
+        header.append(_NO_RATING)
     if flag.series and len(codes) > 1 and dataset == "f3":
         passages = list(data.chunks("f3", major=question.major, version=version, allow_generated=True))
         ask = ASK_SERIES.get(flag.intent, ASK_SERIES[None])
@@ -238,7 +249,7 @@ def answer_from_evidence(
         prompt_value = prompt.invoke({**values, "history": past, "question": flag.standalone_question})
         for _ in range(2):  # one retry, only for a badly written answer
             facts["ai_calls"] += 1
-            result = schema.model_validate(structured_model.with_structured_output(schema).invoke(prompt_value))
+            result = schema.model_validate(ask_model(structured_model, schema, prompt_value))
             if not badly_written(result):
                 return result
         raise ValueError("answer not in proper Vietnamese")

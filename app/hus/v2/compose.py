@@ -13,7 +13,7 @@ TITLES = {
     "course_info": "Thông tin học phần", "credits": "Số tín chỉ", "prerequisites": "Môn cần học trước",
     "dependents": "Môn học tiếp theo", "hours": "Số giờ học", "program_credits": "Tổng số tín chỉ của ngành",
     "program_structure": "Khung chương trình", "course_list": "Danh sách học phần",
-    "course_count": "Số lượng học phần", "course_content": "Nội dung môn học",
+    "course_count": "Số lượng học phần", "table_question": "Theo bảng chương trình", "course_content": "Nội dung môn học",
     "course_objectives": "Mục tiêu môn học", "how_to_study": "Cách học",
     "suggested_assessment": "Gợi ý tự kiểm tra", "official_assessment": "Đánh giá chính thức",
 }

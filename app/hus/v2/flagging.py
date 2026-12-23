@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Sequence
 from typing import Any
 
@@ -9,12 +10,17 @@ from langchain_core.prompts import ChatPromptTemplate
 
 from app.hus.course_aliases import DEFAULT_MAJOR_ALIASES, resolve_course_details
 from app.hus.diagnostics import MAJOR_LABELS
+from app.hus.f2_lookup import title_norm
 from app.hus.graph.nodes import fallback_route_decision
 from app.hus.text_utils import COURSE_FIELD_TERMS, extract_course_codes, extract_group_keys
 from app.hus.v2.contracts import FlagPart, QuestionFlag
+from app.hus.v2.f2_answer import parent_groups
+from app.hus.v2.model_call import ask_model
 from app.hus.v2.series import (
     ASK_COURSE,
+    ASK_WHICH,
     Series,
+    expand_short_names,
     find_series,
     join_reply_to_question,
     settled_course,
@@ -35,12 +41,23 @@ F1 - giới thiệu ngành, chương trình:
 - program_objectives: mục tiêu, chuẩn đầu ra của NGÀNH
 
 F2 - số liệu trong bảng chương trình đào tạo:
-- course_info: thông tin chung của một môn, hoặc hỏi cùng lúc tín chỉ và môn học trước, thuộc nhóm nào
+- course_info: thông tin chung của một môn, chỉ gõ mã môn, hoặc hỏi cùng lúc tín chỉ và môn học trước, thuộc nhóm nào
 - credits / prerequisites / hours: số tín chỉ / môn phải học trước / số tiết của một môn
-- dependents: môn nào cần môn này làm tiên quyết
+- dependents: môn nào cần môn này làm tiên quyết, môn này mở ra môn nào
 - program_credits: tổng tín chỉ của ngành
 - program_structure: khung chương trình, các nhóm kiến thức, một nhóm cần bao nhiêu tín
-- course_list: GỒM NHỮNG MÔN NÀO, liệt kê môn; course_count: có bao nhiêu môn
+- course_list: GỒM NHỮNG MÔN NÀO, liệt kê cả một khối hoặc cả ngành, kể cả khi hỏi thêm khối đó phải chọn mấy tín; course_count: có bao nhiêu môn
+- table_question: câu khác về bảng chương trình mà các loại trên không trả lời thẳng được:
+  + lọc môn theo điều kiện: "môn nào trong khối V.1 không cần học trước gì", "môn nào về AI"
+  + hỏi một lúc nhiều môn vừa nhắc: "mấy môn đó cần học gì trước", "trong đó môn nào nhiều tín nhất", "tổng mấy môn đó bao nhiêu tín"
+  + so sánh hoặc chọn giữa các khối, các hướng: "V.2.1 khác V.2.2 chỗ nào", "còn hai hướng kia thì sao"
+  + có tính vào tổng tín chỉ không, phải học bao nhiêu tín tự chọn, bao nhiêu môn bắt buộc và bao nhiêu môn tự chọn, môn cùng khối với một môn
+  + ngoại ngữ, thể dục, quốc phòng trong chương trình; khóa nào học chương trình này
+  + câu điều kiện về học trước: "chưa học X có đăng ký Y được không", "rớt X thì học Y được không", "học xong X rồi học Z luôn được không", "X với Y môn nào học trước"
+  + trường, ngành có dạy môn hoặc chủ đề nào đó không: "có môn web không", "có dạy blockchain không"
+  + môn học ở học kỳ mấy
+  Hai MÔN khác nhau chỗ nào ("gt1 với gt3 khác gì") thì KHÔNG phải table_question mà là course_content với cả hai mã
+  + hỏi về môn có tên KHÔNG khớp môn nào trong danh sách ("xử lý ảnh mấy tín", "môn blockchain"): course_codes để trống, không thay bằng môn gần giống
 
 F3 - bên trong MỘT môn dạy gì:
 - course_content: môn này là gì, học những gì, nội dung, có khó không
@@ -54,10 +71,11 @@ Không thuộc F1, F2, F3:
 - clarify: chỉ khi đọc cả lịch sử vẫn không biết hỏi gì. Viết câu hỏi lại ngắn vào reason
 
 Các ô còn lại:
-- course_codes: chỉ lấy mã trong danh sách môn bên dưới, nhận cả tên thiếu dấu, viết tắt, viết sai nhẹ. Chỉ điền môn được hỏi. Nếu sinh viên tự gõ một mã không có trong danh sách thì giữ nguyên mã đó. Tên viết tắt thì theo dòng "Code nhận ra". Tên chung cho nhiều môn mà không có số (như "giải tích") thì vẫn chọn intent bình thường và điền mã của tất cả các môn đó, code sẽ xử lý tiếp
-- group_key: chỉ khi hỏi về một nhóm cụ thể; lấy trong danh sách nhóm
+- course_codes: chỉ lấy mã trong danh sách môn bên dưới, nhận cả tên thiếu dấu, viết tắt, viết sai nhẹ. Chỉ điền môn được hỏi. Nếu sinh viên tự gõ một mã không có trong danh sách thì giữ nguyên mã đó. Tên viết tắt thì theo dòng "Code nhận ra"; AI là môn nhập môn trí tuệ nhân tạo, OS là hệ điều hành. Tên chung cho nhiều môn mà không có số (như "giải tích") thì vẫn chọn intent bình thường và điền mã của tất cả các môn đó, code sẽ xử lý tiếp
+- group_key: chỉ khi hỏi về một nhóm cụ thể; lấy trong danh sách nhóm. Hỏi cả khối thì lấy khối cha ("phần ngành" là V, "môn thay khóa luận" là V.3)
 - course_type: required khi hỏi môn/kiến thức bắt buộc, elective khi hỏi môn tự chọn, còn lại all
 - detail: mặc định brief, kể cả khi hỏi khung chương trình, gồm những gì, liệt kê. Chỉ full khi câu hiện tại xin chi tiết hơn, nói kỹ, đầy đủ, cụ thể
+- unknown_course: tên môn sinh viên gõ mà không khớp môn nào trong danh sách, chép đúng chữ trong câu hỏi; bình thường để trống
 - other_major: chỉ khi câu hỏi nói về ngành khác ngành đang chọn
 - standalone_question: viết lại cho đủ ý, có tên môn; khi có hai ý thì mỗi ý chỉ viết riêng phần của nó
 
@@ -68,12 +86,14 @@ Câu có hai ý:
 - "học máy khó không, học sao cho tốt": course_content, second là how_to_study
 - "ngành này ra làm gì, tổng bao nhiêu tín chỉ": careers, second là program_credits
 - "ngành này là gì, có những môn bắt buộc nào": introduction, second là course_list
-- Vẫn là MỘT ý: so sánh hai môn; câu điều kiện ("chưa học xác suất thì theo kịp học máy không" là course_content); nói rõ thêm ("gồm những gì, cụ thể thuật toán nào"); nói lại cùng một điều
+- Vẫn là MỘT ý: so sánh hai môn; câu điều kiện ("chưa học xác suất thì theo kịp học máy không" là table_question); nói rõ thêm ("gồm những gì, cụ thể thuật toán nào"); nói lại cùng một điều
 - Một ý ngoài phạm vi hoặc chưa rõ thì chỉ ý đó mang out_of_scope hoặc clarify, ý kia vẫn gắn bình thường và đứng trước
 - Có từ ba ý thì lấy hai ý đầu và đặt has_more=true
 
 Câu nói tiếp thì dùng lịch sử:
-- "liệt kê", "chi tiết hơn", "còn môn tự chọn thì sao": giữ ý định, nhóm và loại môn của câu trước, chỉ đổi phần sinh viên vừa nói
+- "liệt kê", "chi tiết hơn", "còn môn tự chọn thì sao": giữ ý định, nhóm (kể cả khối cha) và loại môn của câu trước, chỉ đổi phần sinh viên vừa nói
+- "môn nào cần học X trước", "X học xong thì học được môn nào" là dependents của X; "X cần học môn nào trước" là prerequisites của X
+- "còn học máy", "thế còn csdl": giữ nguyên intent của câu trước (kể cả dependents), chỉ đổi môn
 - "môn đó", "nó", "học như thế nào": lấy môn đang được nói tới gần nhất
 - Trợ lý vừa hỏi lại là môn nào, sinh viên chỉ đáp tên hoặc số môn: giữ ý định của câu hỏi trước đó, điền môn vừa chọn
 - "<tên một môn> là gì" là course_content, kể cả khi tên môn trùng tên nhóm (Khóa luận tốt nghiệp)
@@ -108,6 +128,7 @@ _CONTENT = frozenset({"course_content", "course_objectives"})
 
 def _check_part(
     part: FlagPart, *, known: set[str], groups: set[str], series: Series | None, settled: str | None,
+    unknown_course: bool,
 ) -> tuple[dict[str, Any], bool]:
     """Checked fields of one request, and whether it asks about a whole course series."""
     codes = [c for c in part.course_codes if c in known]
@@ -117,29 +138,75 @@ def _check_part(
     if series is not None and set(codes) <= set(series.codes):
         if part.dataset == "clarify":
             names = ", ".join(f"{series.name} {title.rsplit(' ', 1)[1].upper()}" for title in series.titles.values())
-            return update | {"reason": f"Chương trình có {names}. Bạn muốn hỏi môn nào, về điều gì?"}, False
+            return update | {"reason": f"Chương trình có {names}. {ASK_WHICH}"}, False
         if part.intent in {"course_list", "course_count"} and not update["group_key"]:
             return update | {"dataset": "f2", "intent": "course_info", "course_codes": series.codes}, True
         if part.dataset == "f3" or part.intent in _COURSE_F2:
             if settled:
                 return update | {"course_codes": [settled]}, False
             return update | {"course_codes": series.codes}, True
+    if (part.dataset in {"f3", "clarify"} or part.intent in _COURSE_F2) and not codes and unknown_course:
+        # Named, but not in this programme: the table step says so and names the closest course.
+        return update | {"dataset": "f2", "intent": "table_question"}, False
     if (part.dataset == "f3" or part.intent in _COURSE_F2) and not codes:
         return update | {"dataset": "clarify", "intent": "none", "reason": ASK_COURSE}, False
     return update, False
 
 
+_ASKS_COURSES = re.compile(r"\b(?:gom|co (?:gi|nhung)|mon (?:nao|gi)|nhung mon|cac mon|ke ra|liet ke)\b")
+_OTHER_BLOCKS = re.compile(r"\b(?:2|3|hai|ba|may|cac) (?:dinh huong|huong|khoi|nhom)(?: \w+)? (?:kia|con lai)\b")
+_HOW_MANY_CREDITS = re.compile(r"\b(?:bao nhieu|may) (?:tin|tc)\b")
+_COMPARES = re.compile(r"\b(?:khac (?:nhau|gi|j|cho|the nao)|so sanh)\b")
+_TABLE_WORDS = re.compile(r"\b(?:tin|tc|tien quyet|hoc truoc|truoc|khoi|bat buoc|tu chon)\b")
+_PROGRAMME_WORDS = re.compile(r"\b(?:nganh|chuong trinh|khoa|tot nghiep|ra truong|viec lam|nghe)\b")
+
+
+def _settle_intent(flag: QuestionFlag, question: str, named: list[str], keys: list[str], major: str | None) -> QuestionFlag:
+    """Questions whose wording leaves one reading, where the model still wavers between two intents."""
+    text = title_norm(question)
+    update: dict[str, Any] = {}
+    if major and flag.other_major is None:
+        others = [m for m, names in DEFAULT_MAJOR_ALIASES.items() if m != major and any(
+            re.search(rf"(?:^|\bnganh ){re.escape(name)}\b", text) for name in names)]
+        if len(others) == 1 and not re.search(r"\b(?:khac|so voi|hay)\b", text) and not named:
+            return flag.model_copy(update={"other_major": others[0]})
+    if flag.second is not None:
+        return flag
+    about_programme = bool(_PROGRAMME_WORDS.search(text))
+    if _OTHER_BLOCKS.search(text) and flag.dataset == "f2":
+        update = {"intent": "table_question"}
+    elif flag.intent == "program_credits" and named and not about_programme:
+        update = {"intent": "credits", "course_codes": named}
+    elif flag.intent == "program_structure" and flag.group_key in keys and _ASKS_COURSES.search(text) and not any(
+            k.startswith(f"{flag.group_key}.") for k in keys):
+        update = {"intent": "course_list"}
+    elif flag.intent in {"program_structure", "program_credits"} and not flag.group_key and "tu chon" in text and (
+            _HOW_MANY_CREDITS.search(text)):
+        update = {"intent": "table_question"}
+    elif flag.intent == "table_question" and len(named) == 2 and _COMPARES.search(text) and not _TABLE_WORDS.search(text):
+        update = {"dataset": "f3", "intent": "course_content", "course_codes": named}
+    elif flag.dataset == "f1" and named and not about_programme:
+        update = {"dataset": "f3", "intent": "course_content", "course_codes": named}
+    return flag.model_copy(update=update) if update else flag
+
+
 def check_flag(
     flag: QuestionFlag, *, question: str, courses: Sequence[Any], groups: Iterable[Any],
     history: Sequence[tuple[str, str]] = (), hints: Sequence[dict[str, str]] = (), last_course: str | None = None,
+    major: str | None = None,
 ) -> QuestionFlag:
     """Drop what the model made up, settle course series, and undo a second request that is not one."""
     series = find_series(question, courses, hints)
+    keys = [g["group_key"] for g in groups]
+    named = list(dict.fromkeys(h["course_code"] for h in hints if h["match_type"] != "fuzzy"))
+    flag = _settle_intent(flag, question, named, keys, major)
     scope = {
         "known": {c.course_code for c in courses} | set(extract_course_codes(question)),
-        "groups": {g["group_key"] for g in groups} | set(extract_group_keys(question)),
+        "groups": {*keys, *parent_groups(keys), *extract_group_keys(question)},
         "series": series,
         "settled": settled_course(series, history, last_course) if series else None,
+        "unknown_course": bool(flag.unknown_course and title_norm(flag.unknown_course)
+                               and f" {title_norm(flag.unknown_course)} " in f" {title_norm(question)} "),
     }
     update, whole_series = _check_part(flag, **scope)
     second = flag.second
@@ -162,6 +229,10 @@ def _one_or_two(flag: QuestionFlag, question: str) -> QuestionFlag:
                                        f"{flag.standalone_question} {second.standalone_question}"[:1000]})
     if same_courses and {flag.intent, second.intent} <= {"course_info", "credits", "prerequisites"}:
         return flag.model_copy(update={"second": None, "intent": "course_info"})
+    if {flag.intent, second.intent} == {"prerequisites", "table_question"}:
+        # "X cần học gì trước, chưa học Y thì sao": the table step prints the prerequisites and the verdict together.
+        return flag.model_copy(update={"second": None, "intent": "table_question", "standalone_question":
+                                       f"{flag.standalone_question} {second.standalone_question}"[:1000]})
     repeated = (flag.intent, flag.group_key, flag.course_type) == (
         second.intent, second.group_key, second.course_type) and same_courses
     if repeated or (second.dataset == "clarify" and flag.dataset == "clarify"):
@@ -185,24 +256,28 @@ def flag_question(
 ) -> QuestionFlag:
     """Raise when the model fails or breaks the contract; the caller then uses keyword_flag."""
     if joined := join_reply_to_question(question, history, courses):
-        question, history = joined, history[:-2]
+        # "còn 1" repeats the previous question, so that turn has to stay in the history.
+        question, history = joined, history if "ở câu trước)" in joined else history[:-2]
+    question = expand_short_names(question, courses)
+    keys = [g["group_key"] for g in groups]
     hints = resolve_course_details(
         question, courses, major_aliases=DEFAULT_MAJOR_ALIASES, field_terms=COURSE_FIELD_TERMS)
-    flag = (FLAG_PROMPT | structured_model.with_structured_output(QuestionFlag)).invoke({
+    flag = ask_model(structured_model, QuestionFlag, FLAG_PROMPT.invoke({
         "major": major,
         "major_label": MAJOR_LABELS[major],
         "version": version,
-        "groups": "\n".join(f"- {g['group_key']}: {g['group_title']}" for g in groups),
+        "groups": "\n".join([*(f"- {g['group_key']}: {g['group_title']}" for g in groups), *(
+            f"- {key}: khối cha của các nhóm {key}.x" for key in parent_groups(keys))]),
         "courses": "\n".join(f"- {c.course_code}: {c.course['course_name']}" for c in courses),
         "hints": ", ".join(f"{h['course_code']} ({h['course_name']})" for h in hints[:5]) or "(không có)",
         "last_course": last_course or "(không có)",
         "history": _history_text(history),
         "question": question,
-    })
+    }))
     if not isinstance(flag, QuestionFlag):
         raise ValueError("no structured flag returned")
     return check_flag(flag, question=question, courses=courses, groups=groups, history=history, hints=hints,
-                      last_course=last_course)
+                      last_course=last_course, major=major)
 
 
 _OLD_FIELDS = {

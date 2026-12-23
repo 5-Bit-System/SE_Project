@@ -11,6 +11,7 @@ from app.hus.f2_lookup import title_norm
 
 _NUMBERED = re.compile(r"(.+) (\d+|i{1,3}|iv|v)")
 _NUMERAL = re.compile(r"\d+|i{1,3}|iv|v")
+_SHORT_WITH_NUMBER = re.compile(r"\b[a-z]{2,6} ?\d\b")
 _NAME_TAIL = re.compile(r"\s+(?:\d+|[IVX]+)\s*$")
 _OPEN_COURSE = re.compile(r"\(môn đang nói tới: ([A-Z]{3}\d{4}[A-Z]?)\)")
 
@@ -22,8 +23,14 @@ ASK_SERIES = {
     "suggested_assessment": "Bạn muốn tự kiểm tra môn nào?",
     None: "Bạn muốn xem kỹ môn nào?",
 }
-_ASKED = (ASK_COURSE, *ASK_SERIES.values())
+# Asked when only the name of a series was typed, with no question.
+ASK_WHICH = "Bạn muốn hỏi môn nào, về điều gì?"
+_ASKED = (ASK_COURSE, ASK_WHICH, *ASK_SERIES.values())
 _ONLY_NUMBER = re.compile(r"(?:(?:mon|so|cai|hoc phan|thu)\s+)*(\d)(?:\s+(?:nhe|nha|a|di|ay|do))*")
+
+
+_ALL = re.compile(r"(?:the )?(?:ca|tat ca|het)(?: (?:2|3|4|hai|ba|bon))?(?: (?:mon|cai))?(?: (?:do|nay|luon|nhe|nha|a|di))*")
+_NEXT_NUMBER = re.compile(r"(?:the )?con (?:(?:mon|so|cai|phan) )*(\d)(?: thi sao| sao| nua)?")
 
 
 @dataclass(frozen=True)
@@ -66,6 +73,8 @@ def find_series(question: str, courses: Sequence[Any], hints: Sequence[dict[str,
             return None
         return series[base]
     # A short name ("ĐSTT") reaches every course of the series through the alias table.
+    if _SHORT_WITH_NUMBER.search(text):
+        return None  # "gt1 với gt3"
     codes = {h["course_code"] for h in hints}
     if len(codes) > 1 and all(h["match_type"] in {"alias", "fuzzy"} for h in hints):
         return next((s for s in series.values() if codes <= set(s.codes)), None)
@@ -87,6 +96,8 @@ def settled_course(series: Series, history: Sequence[tuple[str, str]], last_cour
 
 def join_reply_to_question(question: str, history: Sequence[tuple[str, str]], courses: Sequence[Any]) -> str | None:
     """'số 1' right after we asked which course: the earlier question with that course named, else None."""
+    if next_number := _NEXT_NUMBER.fullmatch(title_norm(question)):
+        return _same_question_other_number(question, next_number[1], history, courses)
     if len(history) < 2 or history[-2][0] != "user" or not any(ask in history[-1][1] for ask in _ASKED):
         return None
     earlier, asked = history[-2][1], title_norm(history[-1][1])
@@ -94,9 +105,43 @@ def join_reply_to_question(question: str, history: Sequence[tuple[str, str]], co
     plain = title_norm(question)
     if plain in titles:
         return f"{earlier} (ý là môn {titles[plain]})"
+    if _ALL.fullmatch(plain):
+        chosen = [name for title, name in titles.items() if f" {title} " in f" {asked} "]
+        return f"{earlier} (ý là các môn {', '.join(chosen)})" if chosen else None
     if number := _ONLY_NUMBER.fullmatch(plain):
         chosen = [name for title, name in titles.items()
                   if title.endswith(f" {number[1]}") and f" {title} " in f" {asked} "]
         if len(chosen) == 1:
             return f"{earlier} (ý là môn {chosen[0]})"
     return None
+
+
+def _same_question_other_number(
+    question: str, number: str, history: Sequence[tuple[str, str]], courses: Sequence[Any],
+) -> str | None:
+    """'còn 1' while Đại số tuyến tính 2 is open: name Đại số tuyến tính 1, so nobody has to guess."""
+    opened = next((m[1] for _, text in reversed(history) if (m := _OPEN_COURSE.search(text))), None)
+    for series in _all_series(courses).values():
+        if opened in series.titles:
+            code = next((c for c, title in series.titles.items() if title.endswith(f" {number}")), None)
+            name = next((c.course["course_name"] for c in courses if c.course_code == code), None)
+            return f"{question} (ý là môn {name}, hỏi đúng điều vừa hỏi ở câu trước)" if name else None
+    return None
+
+
+# "ai" is also the Vietnamese word for "who", so it only counts as the course next to words asked about a course.
+_AI_COURSE = re.compile(
+    r"(?<!may )(?<!nhung )(?<!cac )(?<!nhieu )\bmon ai\b(?! nao)"
+    r"|^(?:(?:the )?con |mon )?ai (?:may|bao nhieu|la mon|can|hoc (?:gi|truoc|nhung)|intro|co may)\b|\bai intro\b")
+_GT = re.compile(r"(?<![&\w])(?<!và )(?<!va )gt(?=\s|[?.,!]|$)", re.IGNORECASE)
+
+
+def expand_short_names(question: str, courses: Sequence[Any]) -> str:
+    """Short names the shared alias table leaves out because they are ambiguous in general text."""
+    names = {title_norm(c.course["course_name"]): c.course["course_name"] for c in courses}
+    if any(title.startswith("giai tich") for title in names):
+        question = _GT.sub("giải tích", question)
+    ai = next((name for title, name in names.items() if title == "nhap mon tri tue nhan tao"), None)
+    if ai and _AI_COURSE.search(title_norm(question)):
+        question = f"{question} (AI là môn {ai})"
+    return question

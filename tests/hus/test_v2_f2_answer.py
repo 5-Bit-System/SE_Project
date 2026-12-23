@@ -86,7 +86,7 @@ def test_computer_science_v1_has_16_required_courses_and_49_credits(ask):
 
     assert answer.facts["course_count"] == 16
     assert answer.facts["groups"][0]["credits"] == 49
-    assert "16 học phần bắt buộc, 49 tín chỉ" in answer.reply.split("\n\n")[1]
+    assert "16 học phần bắt buộc; cả khối cần tối thiểu 49 tín chỉ" in answer.reply.split("\n\n")[1]
     assert answer.reply.count("[1]") == 1 + 1  # headline and source line
     assert "MAT4080" not in answer.reply
 

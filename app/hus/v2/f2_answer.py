@@ -16,7 +16,8 @@ from app.schemas.hus import HUSCitation, HUSQuestion
 
 _COURSE_INTENTS = frozenset({"course_info", "credits", "prerequisites", "dependents", "hours"})
 _ROMAN = {"I": 1, "V": 5, "X": 10}
-_TYPE_LABELS = {"required": "bắt buộc", "elective": "tự chọn", "thesis": "khóa luận"}
+TYPE_LABELS = {"required": "bắt buộc", "elective": "tự chọn", "thesis": "khóa luận"}
+_SEMESTER_RE = re.compile(r"\b(?:hoc )?k[yi] (?:may|nao|thu may)\b")
 _HOUR_LABELS = {"lecture": "lý thuyết", "practice": "thực hành", "self_study": "tự học"}
 
 
@@ -111,11 +112,13 @@ def _courses_answer(
     if flag.intent == "dependents":
         replies += render_notes(warnings)
     elif len(replies) > 1 and flag.intent == "credits":
-        replies = _credit_lines(replies, facts, warnings, flag.series)
+        replies = _credit_lines(replies, facts, warnings, flag.series, question=request.question)
     elif len(replies) > 1:
         # Keep one copy of a note that every section repeats.
         blocks = [reply.split("\n\n") for reply in replies]
         replies = list(dict.fromkeys(b for parts in blocks for b in parts))
+    if _SEMESTER_RE.search(title_norm(request.question)):
+        replies.append("Bảng chương trình không ghi môn học ở học kỳ nào; bạn xem kế hoạch học tập của Khoa.")
     reply = "\n\n".join([*replies, *(text for text, _ in missing), *map(citation_line, citations)])
     return PipelineAnswer(reply=reply, citations=citations, facts=merged, warnings=warnings)
 
@@ -141,12 +144,16 @@ def _drop_prerequisite_note(answer: PipelineAnswer) -> None:
         answer.warnings = kept
 
 
-def _credit_lines(replies: list[str], facts: list[dict[str, Any]], warnings: list[str], series: str | None) -> list[str]:
+def _credit_lines(replies: list[str], facts: list[dict[str, Any]], warnings: list[str], series: str | None,
+                  *, question: str) -> list[str]:
     """Several courses asked for their credits only: one line each instead of one heading each."""
     lines = []
     for reply, fact in zip(replies, facts, strict=True):
         value = next(line for line in reply.split("\n") if line.startswith("- **Số tín chỉ:**"))
         lines.append(f"- **{fact['course_code']} — {fact['course_name']}:**{value.removeprefix('- **Số tín chỉ:**')}")
+    values = [int(m[1]) if (m := re.search(r":\*\* (\d+) tín chỉ", line)) else None for line in lines]
+    if re.search(r"\b(?:tong|cong lai)\b", title_norm(question)) and None not in values:
+        lines.append(f"\n**Tổng: {sum(values)} tín chỉ.**")
     head = [f"{series} gồm {len(lines)} môn:"] if series else []
     return [*head, "\n".join(lines), *render_notes(warnings)]
 
@@ -163,7 +170,7 @@ def _add_group(data: HUSRAGData, request: HUSQuestion, code: str, answer: Pipeli
     kind = course.membership.get("course_type")
     refs = "".join(f" [{i}]" for i in range(1, len(course.source_rows) + 1))
     line = (f"- **Thuộc khối:** {'; '.join(f'{k} — {titles[k]}' for k in keys)} "
-            f"({_TYPE_LABELS.get(kind, kind)}){refs}")
+            f"({TYPE_LABELS.get(kind, kind)}){refs}")
     head, credits, rest = answer.reply.split("\n", 2)
     answer.reply = "\n".join([head, credits, line, rest])
 
@@ -204,11 +211,18 @@ def _hours_text(match: re.Match[str]) -> str:
 
 # --- course lists, counts and program structure -----------------------------
 
-def _group_order(key: str) -> tuple[int, ...]:
+def group_order(key: str) -> tuple[int, ...]:
     head, *rest = key.split(".")
     values = [_ROMAN.get(ch, 0) for ch in head]
     roman = sum(-v if v < following else v for v, following in zip(values, [*values[1:], 0], strict=True))
     return (roman, *(int(part) for part in rest if part.isdigit()))
+
+
+def parent_groups(keys: Any) -> list[str]:
+    """'V' and 'V.2' for V.2.1: students name a block by its parent, which often has no row of its own."""
+    known = list(keys)
+    parents = {k.rsplit(".", n)[0] for k in known for n in range(1, k.count(".") + 1)}
+    return sorted(parents - set(known), key=group_order)
 
 
 def _note_parts(rule: Row) -> list[str]:
@@ -230,7 +244,7 @@ class _Catalog:
         major: str, version: str, flag: QuestionFlag,
     ):
         self.resolver, self.program, self.version, self.flag = resolver, program, version, flag
-        rules = sorted(data.f2_group_rules(major=major, version=version), key=lambda r: _group_order(r["group_key"]))
+        rules = sorted(data.f2_group_rules(major=major, version=version), key=lambda r: group_order(r["group_key"]))
         self.rules = {r["group_key"]: r for r in rules}
         # A course may be printed in several group tables, so membership comes from every source row.
         members: dict[str, dict[str, tuple[int, F2Course]]] = {key: {} for key in self.rules}
@@ -308,7 +322,7 @@ class _Catalog:
         lines = []
         for c in courses:
             kind = c.membership.get("course_type")
-            label = f", {_TYPE_LABELS.get(kind, kind)}" if labelled else ""
+            label = f", {TYPE_LABELS.get(kind, kind)}" if labelled else ""
             lines.append(f"- **{c.course_code}** — {c.course['course_name']} "
                          f"({_shown(c.course.get('credits'))} tín chỉ{label})")
         return "\n".join(lines)
@@ -318,7 +332,7 @@ class _Catalog:
 
     def _label(self) -> str:
         kind = self.flag.course_type
-        return "học phần" if kind == "all" else f"học phần {_TYPE_LABELS[kind]}"
+        return "học phần" if kind == "all" else f"học phần {TYPE_LABELS[kind]}"
 
     def _scope(self) -> str:
         if not self.flag.group_key:
@@ -376,8 +390,8 @@ class _Catalog:
         codes = {c.course_code for _, cs in sections for c in cs}
         single = len(sections) == 1 and sections[0][0] == self.flag.group_key
         headline = f"{self._scope()[0].upper()}{self._scope()[1:]}: {len(codes)} {self._label()}"
-        if single and (credits := _credit_sum(sections[0][1])) is not None:
-            headline += f", {credits} tín chỉ"
+        if single:
+            headline += self._need(sections[0][0])
         if not codes:
             headline = f"Danh mục {self._scope()} không có {self._label()}"
         body = [f"**{headline}** [1]."]
@@ -386,9 +400,7 @@ class _Catalog:
             body += self._choice_lines([key], seen)
             block = self._extra_notes(key)
             if not single:
-                count = f"{len(courses)} học phần"
-                if required:
-                    count += f", {_shown(_credit_sum(courses))} tín chỉ"
+                count = f"{len(courses)} học phần{self._need(key)}"
                 block.insert(0, f"**{self._heading(key)}** ({count}) [1]")
             body.append("\n".join([*block, self._lines(courses, labelled=self.flag.course_type == "all")]))
         if required:
@@ -418,6 +430,11 @@ class _Catalog:
     def _minimum(self, key: str) -> str:
         minimum = self.rules[key].get("min_credits_if_selected")
         return "chưa ghi tín chỉ tối thiểu" if minimum is None else f"{minimum} tín chỉ"
+
+    def _need(self, key: str) -> str:
+        """The credits a student needs in the block, never the sum of the catalogue: most blocks offer more."""
+        minimum = self.rules[key].get("min_credits_if_selected")
+        return "" if minimum is None else f"; cả khối cần tối thiểu {minimum} tín chỉ"
 
     def _outline(self) -> str:
         """Groups as nested bullets: a group sits under its parent, alternatives under their choice."""

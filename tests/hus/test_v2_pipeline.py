@@ -1,13 +1,17 @@
 """v2 Lookup: flag checks and graph wiring, offline."""
 
+import threading
+
 import pytest
 from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.hus.rag_loader import HUSRAGData
+from app.hus.v2 import model_call
 from app.hus.v2.contracts import EvidenceAnswer, FlagPart, KnowledgeAnswer, QuestionFlag
 from app.hus.v2.flagging import flag_question, keyword_flag
-from app.hus.v2.series import find_series, settled_course
+from app.hus.v2.series import expand_short_names, find_series, settled_course
+from app.hus.v2.table_answer import TableAnswer
 from app.schemas.hus import HUSQuestion
 from app.services.hus_service import HUSRAGRuntime
 
@@ -276,3 +280,140 @@ def test_course_questions_are_not_about_the_bot(data):
     model = FakeModel(QuestionFlag=flag("f3", "course_content", course_codes=["MAT3533"]))
     ask(data, model, "học máy làm được gì")
     assert model.calls[0] == "QuestionFlag"
+
+
+def test_a_reply_naming_all_or_the_next_course_is_completed(data):
+    model = FakeModel(QuestionFlag=flag("f3", "course_content", course_codes=["MAT2501"]))
+    ask(data, model, "giải tích học những gì", "cả 3 môn")
+    assert "(ý là các môn Giải tích 1, Giải tích 2, Giải tích 3)" in flag_prompt(model)
+    model = FakeModel(QuestionFlag=flag("f2", "prerequisites", course_codes=["MAT2502"]))
+    ask(data, model, "giải tích 2 cần học gì trước", "còn 1")
+    assert "còn 1 (ý là môn Giải tích 1, hỏi đúng điều vừa hỏi ở câu trước)" in flag_prompt(model)
+    assert "giải tích 2 cần học gì trước" in flag_prompt(model)
+
+
+def table_answer(**values):
+    return TableAnswer(**{"can_answer": True, "summary": "Bạn chưa đăng ký được môn này.", **values})
+
+
+def test_a_condition_is_answered_from_the_table(data):
+    model = FakeModel(
+        QuestionFlag=flag("f2", "table_question"),
+        TableAnswer=table_answer(course_codes=["MAT3533", "MAT0000"], show="prerequisites"))
+    reply = ask(data, model, "chưa học xác suất thì đăng ký học máy được không")
+    assert reply.reply.startswith("Bạn chưa đăng ký được môn này. [1]")
+    assert "- **MAT3533** — Học máy (học trước: " in reply.reply and "MAT0000" not in reply.reply
+    assert "MAT2406 (Thống kê ứng dụng, không có trong danh mục ngành) hoặc MAT2323" in reply.reply
+    assert reply.hus_answer.citations and model.calls == ["QuestionFlag", "TableAnswer"]
+
+
+def test_the_table_answer_may_not_invent_a_number(data):
+    model = FakeModel(QuestionFlag=flag("f2", "table_question"),
+                      TableAnswer=table_answer(summary="Bạn cần 987 tín chỉ.", course_codes=["MAT3533"]))
+    reply = ask(data, model, "cần bao nhiêu tín")
+    assert "987" not in reply.reply and "MAT3533" in reply.reply
+    assert model.calls.count("TableAnswer") == 2
+
+
+def test_the_total_is_added_by_code_only_when_asked(data):
+    codes = ["MAT3507", "MAT3514"]
+    for wanted in (True, False):
+        model = FakeModel(QuestionFlag=flag("f2", "table_question"),
+                          TableAnswer=table_answer(summary="Hai môn đó đây.", course_codes=codes, show_total=wanted))
+        assert ("**2 học phần, tổng 8 tín chỉ:**" in ask(data, model, "tổng 2 môn đó mấy tín").reply) is wanted
+
+
+def test_difficulty_is_said_to_be_unrated_and_exams_are_refused(data):
+    model = FakeModel(QuestionFlag=flag("f3", "course_content", course_codes=["MAT3533"]), EvidenceAnswer=EvidenceAnswer(
+        verdict="enough", summary="Môn học dựa trên dữ liệu và mô hình.", summary_sources=[1]))
+    assert "không có đánh giá môn này khó hay dễ" in ask(data, model, "học máy khó k").reply
+    model = FakeModel(QuestionFlag=flag("f3", "course_content", course_codes=["MAT3533"]))
+    assert "đề thi" in ask(data, model, "thi học máy có khó ko").reply and model.calls == ["QuestionFlag"]
+
+
+def test_a_hanging_model_call_is_asked_once_more(monkeypatch):
+    monkeypatch.setattr(model_call, "SLOW_SECONDS", 0.05)
+    release, calls = threading.Event(), []
+
+    class Slow:
+        def with_structured_output(self, schema):
+            return self
+
+        def invoke(self, prompt):
+            calls.append(prompt)
+            if len(calls) == 1:
+                release.wait(5)
+            return f"reply {len(calls)}"
+
+    try:
+        assert model_call.ask_model(Slow(), TableAnswer, "p") == "reply 2" and len(calls) == 2
+    finally:
+        release.set()
+
+
+def test_a_failing_model_call_raises_without_waiting():
+    class Broken:
+        def with_structured_output(self, schema):
+            return self
+
+        def invoke(self, prompt):
+            raise ValueError("bad")
+
+    with pytest.raises(ValueError, match="bad"):
+        model_call.ask_model(Broken(), TableAnswer, "p")
+
+
+def test_totals_and_semesters_in_a_credits_question(data):
+    model = FakeModel(QuestionFlag=flag("f2", "credits", course_codes=["MAT3507", "MAT3514"]))
+    assert "**Tổng: 8 tín chỉ.**" in ask(data, model, "tổng 2 môn đó mấy tín").reply
+    assert "Tổng" not in ask(data, model, "2 môn đó mấy tín").reply
+    model = FakeModel(QuestionFlag=flag("f2", "credits", course_codes=["MAT3506"]))
+    assert "không ghi môn học ở học kỳ nào" in ask(data, model, "mạng máy tính mấy tín và học kỳ mấy").reply
+
+
+def test_short_names_with_numbers_are_not_a_whole_series(data):
+    courses = data.f2_courses(major=MAJOR, version=VERSION)
+    hints = [{"course_code": c, "match_type": "alias"} for c in ("MAT2501", "MAT2503")]
+    assert find_series("gt1 vs gt3 khác nhau gì", courses, hints) is None
+
+
+@pytest.mark.parametrize(("question", "expected"), [
+    ("AI may tin chi", True), ("AI intro là môn bắt buộc à", True), ("môn này ai cũng học được", False),
+    ("muốn làm AI thì học gì", False), ("ai dạy môn này", False), ("các môn AI", False),
+])
+def test_ai_is_the_course_only_next_to_course_words(data, question, expected):
+    got = expand_short_names(question, data.f2_courses(major=MAJOR, version=VERSION))
+    assert ("AI là môn Nhập môn Trí tuệ nhân tạo" in got) is expected
+
+
+def test_a_course_the_programme_does_not_have_goes_to_the_table(data):
+    got = run_flag(data, flag("f2", "credits", unknown_course="xử lý ảnh"), "xử lý ảnh mấy tín")
+    assert (got.dataset, got.intent, got.course_codes) == ("f2", "table_question", [])
+    assert run_flag(data, flag("f2", "credits", unknown_course="xử lý ảnh"), "mấy tín").dataset == "clarify"
+
+
+@pytest.mark.parametrize(("question", "given", "expected"), [
+    ("ctdl với csdl tổng bao nhiêu tín", flag("f2", "program_credits"), ("f2", "credits", None)),
+    ("V.2.1 gồm gì và cần chọn mấy tín", flag("f2", "program_structure", group_key="V.2.1"), ("f2", "course_list", "V.2.1")),
+    ("khối V có gì", flag("f2", "program_structure", group_key="V"), ("f2", "program_structure", "V")),
+    ("thế còn 2 hướng kia", flag("f2", "course_list", group_key="V.2"), ("f2", "table_question", "V.2")),
+    ("phải học ít nhất bao nhiêu tín tự chọn", flag("f2", "program_structure"), ("f2", "table_question", None)),
+    ("cơ sở dữ liệu khác gì học máy", flag("f2", "table_question"), ("f3", "course_content", None)),
+    ("cơ sở dữ liệu học để làm gì", flag("f1", "careers"), ("f3", "course_content", None)),
+    ("ngành này ra làm gì", flag("f1", "careers"), ("f1", "careers", None)),
+    ("tổng tín chỉ của ngành", flag("f2", "program_credits"), ("f2", "program_credits", None)),
+])
+def test_wording_with_one_reading_settles_the_intent(data, question, given, expected):
+    got = run_flag(data, given, question)
+    assert (got.dataset, got.intent, got.group_key) == expected
+
+
+def test_another_major_named_first_is_never_answered_for_this_one(data):
+    assert run_flag(data, flag("f2", "program_credits"), "toan tin co bao nhieu tin chi").other_major == "mathematics_informatics"
+    assert run_flag(data, flag("f1", "introduction"), "khoa học máy tính là gì").other_major is None
+
+
+def test_prerequisites_with_a_condition_are_one_table_question(data):
+    got = run_flag(data, flag("f2", "prerequisites", course_codes=["MAT3533"], q="Học máy cần học gì trước?",
+                              second=second("f2", "table_question", q="Chưa học xác suất thì sao?")))
+    assert got.second is None and got.intent == "table_question" and "Chưa học" in got.standalone_question

@@ -21,6 +21,7 @@ from app.hus.v2.contracts import PipelineAnswer, QuestionFlag
 from app.hus.v2.evidence import answer_from_evidence
 from app.hus.v2.f2_answer import answer_f2
 from app.hus.v2.flagging import check_flag, flag_question, keyword_flag
+from app.hus.v2.table_answer import answer_table_question
 from app.schemas.hus import HUSQuestion
 
 LOGGER = logging.getLogger(__name__)
@@ -31,7 +32,7 @@ ABILITIES = (
     "- **Từng môn:** số tín chỉ, môn cần học trước, nội dung, cách học.")
 OUT_OF_SCOPE = f"Câu hỏi nằm ngoài phạm vi tra cứu ngành học và chương trình đào tạo HUS.\n\n{ABILITIES}"
 _ABOUT_BOT_RE = re.compile(
-    r"(?:(?:ban|bot|ad|em|minh) )?(?:co the |co )?(?:lam|giup|ho tro|tra loi|biet)(?: duoc| cho| minh| em| toi)*"
+    r"(?:ban|bot|ad) (?:co the |co )?(?:lam|giup|ho tro|tra loi|biet)(?: duoc| cho| minh| em| toi)*"
     r" (?:nhung )?(?:gi|cau hoi nao|cau nao)(?: vay| the| a| nhi| cho minh| cho em| khong)*|ban la ai|bot la ai")
 CLARIFY = "Bạn hãy nói rõ hơn ngành, khối kiến thức hoặc môn học cần tra cứu."
 
@@ -125,6 +126,10 @@ class V2Nodes:
         if flag.dataset == "clarify":
             return PipelineAnswer(flag.reason or CLARIFY, status="needs_clarification", generation_mode=None,
                                   diagnostic="clarification_required")
+        if flag.intent == "table_question":
+            return answer_table_question(
+                self.base.data, self.base.citation_resolver, question=req, flag=flag, history=history,
+                structured_model=self.base.structured_model)
         if flag.dataset == "f2":
             return answer_f2(self.base.data, self.base.citation_resolver, req, flag)
         return answer_from_evidence(

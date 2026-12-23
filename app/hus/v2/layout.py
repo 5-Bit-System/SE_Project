@@ -24,7 +24,7 @@ _LEAD = re.compile(r"^(?:#{1,6}\s+|[-*•+]\s+|\d{1,2}[.)]\s+)+")
 _INLINE_ITEM = re.compile(r"\s+(?=\d{1,2}[.)]\s+\S)")
 
 
-def _plain(text: str) -> str:
+def plain_line(text: str) -> str:
     """One line without list signs, bold signs or typed source markers."""
     text = _MARKER.sub("", " ".join(text.split()).replace("**", "").replace("__", ""))
     text = _LEAD.sub("", text).strip()
@@ -37,14 +37,16 @@ def tidy_markers(reply: str) -> str:
                      for line in reply.split("\n"))
 
 
-def badly_written(parts: AnswerParts) -> bool:
+def badly_written_text(text: str) -> bool:
     """The model sometimes drops the accents ('Hoc may nghien cuu...') or slips into Chinese ('phân类')."""
-    text = " ".join([parts.summary, *(f"{p.title} {p.text}" for p in parts.points)])
-    if _FOREIGN.search(text):
-        return True
     letters = [c for c in text if c.isalpha()]
     # Accented letters are about a quarter of normal Vietnamese text.
-    return len(letters) >= 40 and sum(not c.isascii() for c in letters) < 0.08 * len(letters)
+    return bool(_FOREIGN.search(text)) or (
+        len(letters) >= 40 and sum(not c.isascii() for c in letters) < 0.08 * len(letters))
+
+
+def badly_written(parts: AnswerParts) -> bool:
+    return badly_written_text(" ".join([parts.summary, *(f"{p.title} {p.text}" for p in parts.points)]))
 
 
 def _split_inline_list(text: str) -> tuple[str, list[Point]]:
@@ -54,9 +56,9 @@ def _split_inline_list(text: str) -> tuple[str, list[Point]]:
         return text, []
     points = []
     for item in items:
-        title, colon, body = _plain(item).partition(":")
+        title, colon, body = plain_line(item).partition(":")
         points.append(Point(title=title, text=body.strip()) if colon and body.strip() and len(title) <= 80
-                      else Point(text=_plain(item)[:700]))
+                      else Point(text=plain_line(item)[:700]))
     return head, points
 
 
@@ -67,15 +69,15 @@ def render(parts: AnswerParts, numbers: Mapping[int, int] | None = None, *, miss
         return " " + "".join(f"[{n}]" for n in found) if found else ""
 
     summary, extra = _split_inline_list(parts.summary)
-    blocks = [_plain(summary) + marks(parts.summary_sources)]
+    blocks = [plain_line(summary) + marks(parts.summary_sources)]
     lines = []
     for point in [*extra, *parts.points]:
-        title, text = _plain(point.title).rstrip(":."), _plain(point.text)
+        title, text = plain_line(point.title).rstrip(":."), plain_line(point.text)
         if text:
             lines.append((f"**{title}:** " if title else "") + text + marks(point.sources))
     ordered = parts.ordered or bool(extra)
     if lines:
         blocks.append("\n".join(f"{f'{i}.' if ordered else '-'} {line}" for i, line in enumerate(lines, 1)))
-    if _plain(missing):
-        blocks.append(f"**Dữ liệu chưa có:** {_plain(missing)}")
+    if plain_line(missing):
+        blocks.append(f"**Dữ liệu chưa có:** {plain_line(missing)}")
     return "\n\n".join(block for block in blocks if block.strip())

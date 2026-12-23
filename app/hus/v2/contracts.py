@@ -1,7 +1,7 @@
 """Fixed inputs and outputs of every step in the v2 Lookup pipeline.
 
 question -> [AI 1] QuestionFlag with one or two requests, then for each request:
-    F2: code answers from the tables
+    F2: code answers from the tables; for "table_question" [AI] TableAnswer picks rows and code prints them
     F1/F3: [AI 2] EvidenceAnswer over candidates picked by code
            -> F3 without data only: [AI 3] KnowledgeAnswer
 Every request ends in a PipelineAnswer; `compose` joins two of them. Models never state credits, course lists or prerequisites.
@@ -22,7 +22,7 @@ Intent = Literal[
     "introduction", "careers", "further_study", "program_objectives",
     # F2: facts in the curriculum tables
     "course_info", "credits", "prerequisites", "dependents", "hours",
-    "program_credits", "program_structure", "course_list", "course_count",
+    "program_credits", "program_structure", "course_list", "course_count", "table_question",
     # F3: what one course teaches
     "course_content", "course_objectives", "how_to_study", "suggested_assessment",
     # Never answered from data or AI knowledge
@@ -32,7 +32,7 @@ Intent = Literal[
 INTENT_DATASET: dict[str, str] = {
     **dict.fromkeys(("introduction", "careers", "further_study", "program_objectives"), "f1"),
     **dict.fromkeys(("course_info", "credits", "prerequisites", "dependents", "hours", "program_credits",
-                     "program_structure", "course_list", "course_count"), "f2"),
+                     "program_structure", "course_list", "course_count", "table_question"), "f2"),
     **dict.fromkeys(("course_content", "course_objectives", "how_to_study", "suggested_assessment",
                      "official_assessment"), "f3"),
 }
@@ -86,6 +86,8 @@ class QuestionFlag(FlagPart):
     second: FlagPart | None = Field(default=None, description="Ý thứ hai độc lập; bỏ trống khi câu chỉ có một ý.")
     has_more: bool = Field(default=False, description="true khi câu có từ ba ý độc lập trở lên.")
     other_major: HUSMajor | None = Field(default=None, description="Chỉ điền khi hỏi về ngành khác.")
+    unknown_course: str | None = Field(
+        default=None, max_length=200, description="Tên môn sinh viên gõ mà không khớp môn nào trong danh sách.")
     series: str | None = Field(default=None, description="Luôn bỏ trống; code tự điền.")
 
     @field_validator("second", mode="before")
