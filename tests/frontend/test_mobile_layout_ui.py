@@ -143,3 +143,14 @@ def test_beta_button_never_covers_phone_content():
         page.evaluate("scrollTo(0, 0)")
         launch.click()
         expect(page.get_by_role("dialog", name="Báo lỗi beta")).to_be_visible()
+
+
+def test_lookup_conversation_fills_half_the_phone_screen():
+    with open_app("student") as page:
+        page.locator("#tab-btn-lookup").click()
+        expect(page.locator("#lookup-question")).to_be_enabled()
+        assert box(page, "#lookup-messages")["height"] >= PHONE[1] / 2
+        assert box(page, "#lookup-send")["bottom"] <= PHONE[1]
+        for control in ("#lookup-major", "#lookup-history-toggle", "#lookup-new-chat"):
+            expect(page.locator(control)).to_be_visible()
+        expect(page.get_by_role("button", name="+ Đoạn chat mới", exact=True)).to_be_visible()

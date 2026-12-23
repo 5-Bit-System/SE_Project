@@ -136,4 +136,18 @@
   body[data-auth-state="workspace"]:has(#tab-lookup.active) .main-content {
     padding-inline: 16px !important;
   }
+
+  /* The controls take one row so the conversation keeps most of a phone screen. */
+  #tab-lookup .workspace-hero.workspace-page-header {
+    margin-bottom: 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  #tab-lookup .workspace-hero .lookup-version-field { display: none; }
+  #tab-lookup .workspace-hero .lookup-toolbar-actions { grid-column: auto; width: auto; flex-wrap: nowrap; }
+  /* Only the plus sign shows; the full label stays the accessible name. */
+  #tab-lookup .workspace-hero #lookup-new-chat { min-width: 44px; font-size: 0; }
+  #tab-lookup #lookup-new-chat::before { content: "+"; content: "+" / ""; font-size: 22px; }
 }
