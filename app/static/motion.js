@@ -104,6 +104,7 @@
       indicator.style.width = `${selected.offsetWidth}px`;
       indicator.style.height = `${selected.offsetHeight}px`;
       indicator.style.transform = `translate(${selected.offsetLeft}px, ${selected.offsetTop}px)`;
+      navigation.scrollLeft = selected.offsetLeft - (navigation.clientWidth - selected.offsetWidth) / 2;
       navigation.dataset.motionReady = 'true';
     });
   }

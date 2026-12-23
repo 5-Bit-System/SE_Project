@@ -113,3 +113,14 @@ def test_student_tabs_share_one_row_above_the_content():
             assert box(page, ".nav-tabs")["height"] <= 60, tab
             assert box(page, ".tab-panel.active")["top"] <= PHONE[1] * 0.4, tab
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), tab
+
+
+def test_deep_link_scrolls_the_active_tab_into_view():
+    with open_app("student") as page:
+        page.goto("http://127.0.0.1:8000/#lookup")
+        page.wait_for_function("""() => {
+          const tab = document.getElementById('tab-btn-lookup').getBoundingClientRect();
+          const row = document.querySelector('.nav-tabs').getBoundingClientRect();
+          return tab.left >= row.left - 1 && tab.right <= row.right + 1;
+        }""", timeout=3000)
+        assert page.evaluate("scrollY") == 0
