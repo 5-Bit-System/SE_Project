@@ -279,3 +279,10 @@ def test_account_search_text_clears_its_icon():
         text_start = page.locator("#admin-query").evaluate(
             "node => node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft)")
         assert text_start >= box(page, "#admin-search-form .admin-search-icon")["right"] + 4
+
+
+def test_announcement_audience_field_is_readable_on_phones():
+    with open_app("admin") as page:
+        open_admin_dialog(page, "announcements", "admin-ann-modal")
+        assert box(page, "#admin-ann-input-audience")["width"] >= 200
+        assert box(page, "#admin-ann-input-effective")["right"] <= box(page, "#admin-ann-form")["right"] + 1
