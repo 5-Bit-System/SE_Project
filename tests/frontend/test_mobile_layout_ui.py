@@ -77,3 +77,12 @@ def test_document_review_stacks_only_on_phones(size):
         else:
             assert preview["right"] <= form["left"]
             assert preview["width"] > form["width"]
+
+
+def test_login_introduction_sits_above_the_card():
+    with open_app() as page:
+        heading, card = box(page, ".auth-intro h2"), box(page, ".auth-card")
+        assert heading["bottom"] <= card["top"]
+        assert box(page, ".auth-feature-list")["top"] >= card["bottom"]
+        # The sign-in button must stay reachable without scrolling.
+        assert box(page, "#auth-login-form button[type=submit]")["bottom"] <= PHONE[1]
