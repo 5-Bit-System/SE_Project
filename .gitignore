@@ -7,6 +7,8 @@ __pycache__/
 .env.*
 !.env.example
 !.env.auth.example
+# Real staging settings (.env.staging) stay ignored by .env.* above.
+!.env.staging.example
 .coverage
 
 # Local Memory

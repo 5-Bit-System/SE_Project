@@ -1,0 +1,101 @@
+# Staging copy of the full web app for one machine. Guide: docs/STAGING.md
+# Run it through `python -m tools.staging`, which checks the rendered config first.
+#
+# Every setting the app reads is listed here on purpose: there is no `env_file`,
+# so a value from .env / .env.auth / production cannot slip into staging. The only
+# outside inputs are the STAGING_* variables from .env.staging.
+name: se_staging
+
+x-app-environment: &app-environment
+  APP_ENV: local
+  STORAGE_BACKEND: postgres
+  DATABASE_MODEL: hus
+  SERVE_REACT_FRONTEND: "false"
+  AUTH_TOKEN_PEPPER: "${STAGING_AUTH_TOKEN_PEPPER:?Run python -m tools.staging init}"
+  AUTH_TOTP_ENCRYPTION_KEY: "${STAGING_TOTP_ENCRYPTION_KEY:?Run python -m tools.staging init}"
+  PUBLIC_BASE_URL: "http://localhost:${STAGING_PORT:-8100}"
+  AUTH_ALLOWED_ORIGINS: "http://localhost:${STAGING_PORT:-8100}"
+  # Mail is never sent from staging.
+  EMAIL_BACKEND: fake
+  AUTH_ADMIN_LOGIN_ALERTS: "false"
+  # AI stays off unless a separate staging key is supplied and switched on.
+  HUS_RAG_LLM_ENABLED: "${STAGING_AI_ENABLED:-false}"
+  RECOMMENDATION_LLM_ENABLED: "${STAGING_AI_ENABLED:-false}"
+  GEMINI_API_KEY: "${STAGING_GEMINI_API_KEY:-}"
+  GEMINI_API_KEYS: ""
+  GEMINI_API_KEYS_FILE: ""
+  GEMINI_BASE_URL: ""
+  AUTO_SYNC_DOCUMENT_REVIEWS: "false"
+  HUS_WARMUP_ON_STARTUP: "true"
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: se_staging_db
+    environment:
+      POSTGRES_USER: se_staging
+      POSTGRES_PASSWORD: "${STAGING_POSTGRES_PASSWORD:?Run python -m tools.staging init}"
+      # The account seed tool only accepts a database called ai07. This is a separate
+      # server and volume, not the local development database of the same name.
+      POSTGRES_DB: ai07
+    volumes:
+      - se_staging_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U se_staging -d ai07"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    networks: [staging]
+    restart: "no"
+
+  app:
+    image: se-project-app:staging
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: se_staging_app
+    environment:
+      <<: *app-environment
+      DATABASE_URL: "postgresql+psycopg2://se_staging:${STAGING_POSTGRES_PASSWORD}@db:5432/ai07?sslmode=disable"
+      HUS_DATABASE_URL: "postgresql+psycopg2://se_staging:${STAGING_POSTGRES_PASSWORD}@db:5432/ai07?sslmode=disable"
+    ports:
+      - "127.0.0.1:${STAGING_PORT:-8100}:8000"
+    # A real VNU password typed into staging must not reach the real portal.
+    extra_hosts:
+      - "daotao.vnu.edu.vn:127.0.0.1"
+    shm_size: "512m"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks: [staging]
+    restart: "no"
+
+  # One-off commands (migrate, publish, seed, index). It shares the database
+  # container's network so the seed tool sees 127.0.0.1, as it requires.
+  tools:
+    image: se-project-app:staging
+    pull_policy: never
+    profiles: [tools]
+    network_mode: "service:db"
+    environment:
+      <<: *app-environment
+      DATABASE_URL: "postgresql+psycopg2://se_staging:${STAGING_POSTGRES_PASSWORD}@127.0.0.1:5432/ai07?sslmode=disable"
+      HUS_DATABASE_URL: "postgresql+psycopg2://se_staging:${STAGING_POSTGRES_PASSWORD}@127.0.0.1:5432/ai07?sslmode=disable"
+    depends_on:
+      db:
+        condition: service_healthy
+
+networks:
+  staging:
+    name: se_staging_net
+
+volumes:
+  se_staging_pgdata:
+    name: se_staging_pgdata
