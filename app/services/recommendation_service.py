@@ -274,11 +274,14 @@ def _critical_chain_boosts(
     done: set[str],
     graduation_path_id: str | None,
     remaining_terms: int | None,
+    *,
+    allow_full_groups: bool = False,
 ) -> dict[str, float]:
     """Điểm ưu tiên cho môn đứng đầu chuỗi tiên quyết không còn kịp hoãn.
 
     Chuỗi của một môn là số môn bắt buộc phải học lần lượt, mỗi kỳ một môn, bắt đầu từ môn đó.
     Chuỗi dài bằng hoặc hơn số kỳ còn lại thì hoãn môn đầu chuỗi là chậm tốt nghiệp.
+    ``allow_full_groups`` tính cả môn thuộc nhóm tự chọn đã đủ tín chỉ (học thêm ngoài nhóm).
     """
     if not remaining_terms or remaining_terms < 1:
         return {}
@@ -286,7 +289,11 @@ def _critical_chain_boosts(
     out_of_scope = {
         blocked.code
         for blocked in eligibility.blocked_courses
-        if any(r.kind != "missing_prerequisites" for r in blocked.reasons)
+        if any(
+            r.kind != "missing_prerequisites"
+            and not (allow_full_groups and r.kind == "choice_group_full")
+            for r in blocked.reasons
+        )
     }
     courses = {c.code: c for c in catalog.courses}
     done = done & courses.keys()
@@ -471,6 +478,7 @@ def _select_optimal_bundle(
     group_required: dict[str, int],
     pinned_codes: set[str] | None = None,
     group_pools: dict[str, dict[str, int]] | None = None,
+    surplus_penalty: float = _SURPLUS_PENALTY_PER_CREDIT,
     needed_codes: set[str] | None = None,
 ) -> list[_CandidateEval]:
     """Chọn tổ hợp môn tối ưu tổng điểm phù hợp sao cho tổng TC nằm trong [L, U].
@@ -581,6 +589,7 @@ def _select_optimal_bundle(
                 group_required=group_required,
                 pinned_codes=None,
                 group_pools=group_pools,
+                surplus_penalty=surplus_penalty,
                 needed_codes=needed_codes,
             )
 
@@ -726,7 +735,7 @@ def _select_optimal_bundle(
         return _bundle_key(
             credits_sum,
             sum(utilities[item.course.code] + 0.05 for item in chosen),
-            _SURPLUS_PENALTY_PER_CREDIT * surplus_credits(mask, mask & exempt_mask),
+            surplus_penalty * surplus_credits(mask, mask & exempt_mask),
             target_credits,
             lower_credits,
             upper_credits,
@@ -887,7 +896,7 @@ def _select_optimal_bundle(
                 lower_credits <= credits_sum <= upper_credits
                 and round(
                     util_sum
-                    - _SURPLUS_PENALTY_PER_CREDIT * surplus_floor
+                    - surplus_penalty * surplus_floor
                     - 0.08 * abs(credits_sum - target_credits),
                     6,
                 )
@@ -901,7 +910,7 @@ def _select_optimal_bundle(
                 cand_key = _bundle_key(
                     credits_sum,
                     util_sum,
-                    _SURPLUS_PENALTY_PER_CREDIT * surplus,
+                    surplus_penalty * surplus,
                     target_credits,
                     lower_credits,
                     upper_credits,
@@ -921,7 +930,7 @@ def _select_optimal_bundle(
             rem_slots = max_courses - count
             k_cap = rem_slots if rem_slots <= max_k else max_k
             # Phần trừ chắc chắn: dư đã phát sinh và độ lệch mục tiêu không thể thu hẹp.
-            loss = _SURPLUS_PENALTY_PER_CREDIT * surplus_floor + 0.08 * max(
+            loss = surplus_penalty * surplus_floor + 0.08 * max(
                 0,
                 credits_sum - target_credits,
                 target_credits - credits_sum - suffix_max_credits[idx],
@@ -1035,6 +1044,7 @@ def _select_optimal_bundle(
             group_required=group_required,
             pinned_codes=None,
             group_pools=group_pools,
+            surplus_penalty=surplus_penalty,
             needed_codes=needed_codes,
         )
     assert _is_bundle_prereq_valid(best_chosen)
@@ -1432,13 +1442,40 @@ def _prepare_recommendation_context(
         request.selected_graduation_path_id,
         request.target_remaining_terms,
     )
+    # Môn mở khóa nằm ngoài nhóm tự chọn đã đủ: không tự xếp, nhưng phải báo nếu không hoãn được.
+    all_chains = _critical_chain_boosts(
+        catalog,
+        eligibility,
+        effective_passed,
+        request.selected_graduation_path_id,
+        request.target_remaining_terms,
+        allow_full_groups=True,
+    )
+    full_group_only = {
+        blocked.code
+        for blocked in eligibility.blocked_courses
+        if blocked.reasons and all(r.kind == "choice_group_full" for r in blocked.reasons)
+    }
+    for code in sorted(full_group_only & all_chains.keys()):
+        if all_chains[code] > 1.0:
+            continue  # Chuỗi dài hơn số kỳ còn lại: ``_deadline_pace`` báo hạn không kịp.
+        name = next(c.name for c in catalog.courses if c.code == code)
+        warnings.append(
+            f"{code} must be taken next term to keep your graduation goal: it is the only way to unlock a required "
+            "course. It is outside an elective group you have already completed, so it is not added "
+            "automatically; ask your Faculty how to register."
+            if is_en
+            else f"Cần học {code} ({name}) ngay kỳ tới mới kịp hạn tốt nghiệp bạn đặt, vì đây là lối duy nhất mở "
+            "khóa một môn bắt buộc. Môn này nằm ngoài nhóm tự chọn bạn đã đủ tín chỉ nên hệ thống không tự "
+            "xếp; hãy hỏi Khoa cách đăng ký."
+        )
     deadline_warning, deadline_credits = _deadline_pace(
         transcript_ctx.remaining_total_credits,
         request.target_remaining_terms,
         target_credits=target_credits,
         upper_credits=upper_credits,
         normal_max=normal_max,
-        chains=urgency_boosts,
+        chains=all_chains,
         is_en=is_en,
     )
     if deadline_warning:
@@ -1999,6 +2036,8 @@ def _score_and_select_bundle(
             group_required=limits.transcript_ctx.group_required,
             pinned_codes=limits.valid_pinned or None,
             group_pools=group_pools,
+            # Tín chỉ dư chỉ làm phương án tốt nghiệp nặng thêm, không về đích sớm hơn.
+            surplus_penalty=_SURPLUS_PENALTY_PER_CREDIT * (2 if fast_track else 1),
             needed_codes=needed_codes,
         )
 

@@ -317,6 +317,16 @@ export function constrainRecommendations(response, board, budget, inProgress = [
     studying: [...studying], assumedInProgress: [...assumed]};
 }
 
+// Said on every plan, so they stay in the collapsed list; anything else is about this request.
+const STANDING_WARNINGS = [
+  'Trạng thái mở lớp trong học kỳ chưa được xác minh', 'Catalog chưa được xác minh đầy đủ',
+  'Course offering status', 'Catalog is not fully verified',
+];
+export function splitWarnings(warnings = []) {
+  const standing = warnings.filter(text => STANDING_WARNINGS.some(start => text.startsWith(start)));
+  return {standing, important: warnings.filter(text => !standing.includes(text))};
+}
+
 export function comparePlans(left, right) {
   const leftCodes = new Set((left?.rows || []).map(row => row.code));
   const rightCodes = new Set((right?.rows || []).map(row => row.code));
