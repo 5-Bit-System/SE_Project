@@ -31,7 +31,7 @@
     auditLogs = []; auditTotal = 0; auditOffset = 0;
     announcementsList = []; announcementsTotal = 0;
     currentPreviewCourses = []; previewProgramsLoaded = false; healthMetricsData = null;
-    ['ad-status-cards', 'admin-health-kpi-grid', 'admin-consultation-health-details', 'admin-health-scope'].forEach(id => $(id)?.replaceChildren());
+    ['ad-status-cards', 'admin-module-switches', 'admin-health-kpi-grid', 'admin-consultation-health-details', 'admin-health-scope'].forEach(id => $(id)?.replaceChildren());
     document.querySelectorAll('#system-admin dialog').forEach(dialog => dialog.close());
     document.querySelectorAll('#system-admin tbody, #admin-overview-grid, #admin-student-insights, #admin-course-insights, #admin-recommendation-insights, #admin-feedback-insights, .admin-system-highlights strong, #admin-doc-preview-pane, #admin-audit-detail-json, #admin-prov-checksum, #admin-prov-publisher, #admin-prov-reason').forEach(node => node.replaceChildren());
     document.querySelectorAll('#system-admin input, #system-admin textarea').forEach(node => {
@@ -308,6 +308,7 @@
 
   async function loadOverview(force = false) {
     if (isFetching) return;
+    loadModules();
     if (overviewData && !force) {
       renderOverview(overviewData);
       loadAdminInsights();
@@ -334,6 +335,66 @@
     } finally {
       isFetching = false;
       if (refreshBtn) refreshBtn.disabled = false;
+    }
+  }
+
+  const moduleInfo = {
+    lookup: ['Tra cứu HUS', 'Sinh viên không dùng được Tra cứu HUS.'],
+    recommendation: ['Gợi ý môn học', 'Sinh viên không tạo được gợi ý mới. Kế hoạch đã lưu vẫn xem được.'],
+    vnu_portal: ['Kết nối cổng VNU', 'Sinh viên không đăng nhập mới và không cập nhật được bảng điểm. Người đang đăng nhập và quản trị viên không bị ảnh hưởng.'],
+  };
+  const moduleHealth = {
+    ok: 'Bình thường', not_loaded: 'Chưa tải', failed: 'Đang lỗi, sẽ tự thử lại',
+    paused: 'Tự ngắt do lỗi liên tiếp', retrying: 'Đang chờ lượt thử lại',
+  };
+
+  function renderModules(modules) {
+    const box = $('admin-module-switches');
+    if (!box) return;
+    const table = document.createElement('table');
+    table.className = 'admin-table';
+    const body = table.createTBody();
+    modules.forEach(item => {
+      const [name, effect] = moduleInfo[item.id] || [item.id, ''];
+      const row = body.insertRow();
+      row.dataset.module = item.id;
+      row.insertCell().textContent = name;
+      row.insertCell().textContent = item.enabled ? 'Đang bật' : `Đang tắt: ${item.reason || ''}`;
+      row.insertCell().textContent = moduleHealth[item.health] || item.health;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'portal-button';
+      button.textContent = item.enabled ? 'Tắt' : 'Bật lại';
+      button.setAttribute('aria-label', `${button.textContent} ${name}`);
+      button.addEventListener('click', () => switchModule(item, name, effect, button));
+      row.insertCell().append(button);
+    });
+    box.replaceChildren(table);
+  }
+
+  async function switchModule(item, name, effect, button) {
+    const turnOn = !item.enabled;
+    const reason = window.prompt(turnOn ? `Bật lại ${name}. Nhập lý do:` : `Tắt ${name}. ${effect}\n\nNhập lý do:`);
+    if (reason === null) return;
+    if (reason.trim().length < 3) { alert('Vui lòng nhập lý do (tối thiểu 3 ký tự).'); return; }
+    button.disabled = true;
+    try {
+      const data = await adminRequest(`/admin/modules/${item.id}`, 'PUT', {enabled: turnOn, reason: reason.trim()});
+      renderModules(data.modules);
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      button.disabled = false;
+      alert('Chưa đổi được công tắc. Trạng thái cũ được giữ nguyên.');
+    }
+  }
+
+  async function loadModules() {
+    try {
+      renderModules((await adminRequest('/admin/modules')).modules);
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      const box = $('admin-module-switches');
+      if (box) box.textContent = 'Chưa tải được trạng thái công tắc. Hãy thử làm mới.';
     }
   }
 
@@ -2097,6 +2158,7 @@
     account: ['Quản lý tài khoản (account)', 'Account management (account)'],
     announcement: ['Thông báo (announcement)', 'Announcements (announcement)'],
     feedback: ['Phản hồi beta (feedback)', 'Beta feedback (feedback)'],
+    system: ['Công tắc chức năng (system)', 'Module switches (system)'],
     auth: ['Bảo mật đăng nhập quản trị (auth)', 'Admin sign-in security (auth)']
   };
   const auditTargetLabels = {
@@ -2108,9 +2170,11 @@
     document: ['Tài liệu', 'Document'],
     account: ['Tài khoản', 'Account'],
     announcement: ['Thông báo', 'Announcement'],
-    beta_feedback: ['Phản hồi beta', 'Beta feedback']
+    beta_feedback: ['Phản hồi beta', 'Beta feedback'],
+    module: ['Chức năng', 'Module']
   };
   const auditActionLabels = {
+    'system.module_switch': ['Bật/tắt chức năng', 'Module switched'],
     'feedback.update_status': ['Đổi trạng thái phản hồi', 'Feedback status changed'],
     'auth.login': ['Đăng nhập', 'Signed in'],
     'auth.logout': ['Đăng xuất', 'Signed out'],

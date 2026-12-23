@@ -1907,6 +1907,7 @@ function errorMessage(failure) {
     semester_plan_course_unavailable: copy('Có môn không còn đủ điều kiện lập kế hoạch. Hãy tạo lại gợi ý.', 'A course is no longer eligible for planning. Generate new suggestions.'),
     semester_plan_limit: copy('Đã đạt giới hạn phương án. Xóa phương án không cần dùng trước khi lưu thêm.', 'The saved-plan limit was reached. Remove an unused alternative before saving another.'),
   };
+  if (failure?.message === 'recommendation_disabled') return copy('Gợi ý môn học đang tạm tắt để bảo trì. Các chức năng khác vẫn dùng bình thường.', 'Course suggestions are paused for maintenance. Other features still work.');
   if (planErrors[failure?.message]) return planErrors[failure.message];
   if (failure?.status === 401) return copy('Phiên đăng nhập đã hết. Đăng nhập lại để tiếp tục.', 'Your session expired. Sign in again to continue.');
   if (failure?.message === 'academic_context_not_ready') return copy('Dữ liệu học vụ chưa đủ xác minh để tạo gợi ý. Mở phần kiểm tra dữ liệu để xem điều kiện cần hoàn tất.', 'Academic data needs review before suggestions can be generated. Open the data review for details.');

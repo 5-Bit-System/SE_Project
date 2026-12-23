@@ -11,7 +11,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -24,6 +24,8 @@ from app.api.portal import router as portal_router
 from app.api.routes import router as api_router
 from app.config import get_settings
 from app.errors import StorageDataError, StorageUnavailable
+from app.services.module_switches import require_module
+from app.services.module_switches import reset as reset_module_switches
 from app.services.operational_metrics import classify_route_group, metrics_recorder
 
 logger = logging.getLogger(__name__)
@@ -119,6 +121,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     _readiness_state.clear()
     _readiness_state.update(_initial_readiness_state())
     startup_t0 = time.perf_counter()
+    reset_module_switches()
 
     check_storage_ready()
     _readiness_state["subsystems"]["storage"]["ready"] = True
@@ -243,7 +246,7 @@ app.include_router(beta_feedback_router)
 app.include_router(portal_router)
 app.include_router(academic_router)
 app.include_router(admin_router)
-app.include_router(hus_router)
+app.include_router(hus_router, dependencies=[Depends(require_module("lookup"))])
 
 
 @app.middleware("http")

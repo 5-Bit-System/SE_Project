@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -63,6 +63,7 @@ from app.services.course_status_service import (
     course_board_display,
     reviewed_course_board,
 )
+from app.services.module_switches import require_module
 from app.services.operational_metrics import measured_consultation, metrics_recorder
 from app.services.recommendation_service import recommend
 from app.services.study_intent_service import WORKLOAD_RANGES, resolve_study_intent
@@ -76,6 +77,7 @@ except ImportError:
     explain_selected_bundle = None  # type: ignore[assignment]
     recommend_variants = None  # type: ignore[assignment]
 
+RECOMMENDATION_SWITCH = [Depends(require_module("recommendation"))]
 router = APIRouter()
 # Server-reviewed policies only; no route accepts a policy or review flag from a student.
 
@@ -979,7 +981,7 @@ def _build_recommendation_request(
     )
 
 
-@router.post("/me/recommendations")
+@router.post("/me/recommendations", dependencies=RECOMMENDATION_SWITCH)
 @measured_consultation('recommendation')
 async def recommendations(request: Request):
     query, catalog, context, passed, saved = await _operation_with_saved(request)
@@ -1017,7 +1019,7 @@ async def recommendations(request: Request):
     return {**payload, "context_revision": context["revision"]}
 
 
-@router.post("/me/recommendations/variants")
+@router.post("/me/recommendations/variants", dependencies=RECOMMENDATION_SWITCH)
 @measured_consultation('recommendation')
 async def recommendations_variants(request: Request):
     query, catalog, context, passed, saved = await _operation_with_saved(
@@ -1075,7 +1077,7 @@ async def recommendations_variants(request: Request):
     return {"context_revision": context["revision"], "variants": variants_payload}
 
 
-@router.post("/me/recommendations/explain")
+@router.post("/me/recommendations/explain", dependencies=RECOMMENDATION_SWITCH)
 async def recommendations_explain(request: Request):
     query, catalog, context, passed, saved = await _operation_with_saved(
         request, model_cls=ExplainOperation
@@ -1141,14 +1143,14 @@ async def get_study_intent(request: Request):
     }
 
 
-@router.post("/me/recommendations/what-if")
+@router.post("/me/recommendations/what-if", dependencies=RECOMMENDATION_SWITCH)
 async def what_if(request: Request):
     # A ready context alone is not a baseline. No fabricated what-if comparison.
     await operation(request)
     raise HTTPException(409, "academic_baseline_not_available")
 
 
-@router.post("/me/advisor/chat")
+@router.post("/me/advisor/chat", dependencies=RECOMMENDATION_SWITCH)
 async def advisor(request: Request):
     query, catalog, context, passed = await operation(request)
     if not query.message.strip():

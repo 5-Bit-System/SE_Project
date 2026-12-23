@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from app.integrations.daotao.breaker import CircuitBreaker, classify
 from app.integrations.daotao.session_state import MAX_INPUT_BYTES, validated_cookies
 from app.integrations.daotao.snapshot import PortalFailure
+from app.services.module_switches import is_enabled
 
 slots = asyncio.Semaphore(2)
 breaker = CircuitBreaker()
@@ -156,6 +157,8 @@ def breaker_status():
 
 async def collect(credentials):
     """Run one worker, failing fast while the VNU portal keeps failing for everyone."""
+    if not await asyncio.to_thread(is_enabled, "vnu_portal"):
+        raise PortalFailure("vnu_portal_disabled")
     ticket = breaker.acquire()
     if ticket is None:
         raise PortalFailure("vnu_circuit_open")
