@@ -545,6 +545,13 @@ body[data-auth-state="admin"] #system-header-controls .system-account-actions{ o
 body[data-auth-state="admin"] #system-header-controls #system-logout{ width: 100%; min-height: 42px; text-align: left; font-size: 12px; padding: 10px 12px; }
 body[data-auth-state="admin"] #system-header-controls #system-logout:hover{ border-color: var(--border-focus); background: var(--selected-surface); }
 
+/* The switch button must stay visible without sideways scrolling. */
+#admin-module-switches table{ min-width: 0; }
+@media (max-width: 1200px){
+  #admin-module-switches :is(th, td){ padding: 10px 8px; }
+  #admin-module-switches .portal-button{ padding: 8px 10px; }
+}
+
 @media (prefers-reduced-motion: reduce){
   #system-admin *, #system-admin *:before, #system-admin *:after{ animation: none !important; transition: none !important; }
 }
