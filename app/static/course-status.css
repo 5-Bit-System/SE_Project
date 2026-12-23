@@ -31,10 +31,15 @@
 .course-status-notice .portal-button { margin-top: 12px; }
 .course-status-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .course-status-column { min-width: 0; border: 1px solid var(--border-subtle); border-radius: 14px; overflow: hidden; background: var(--bg-card); box-shadow: var(--shadow-panel); }
-.course-status-column > header { padding: 14px 16px; border-top: 2px solid var(--state-color); background: var(--state-bg); border-bottom: 1px solid var(--border-subtle); }
+.course-status-column header { padding: 14px 16px; border-top: 2px solid var(--state-color); background: var(--state-bg); border-bottom: 1px solid var(--border-subtle); }
 .course-status-column h3 { color: var(--state-color); font-size: 15px; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .course-status-column h3 span { font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--bg-card); border: 1px solid var(--border-subtle); font-variant-numeric: tabular-nums; }
 .course-status-column header p { font-size: var(--text-xs); color: var(--text-muted); margin-top: 5px; }
+.course-status-column summary { position: relative; display: block; cursor: pointer; }
+.course-status-column summary::-webkit-details-marker { display: none; }
+.course-status-column summary > header { padding-right: 44px; }
+.course-status-column summary::after { content: ""; position: absolute; right: 18px; top: 50%; width: 8px; height: 8px; border: solid var(--state-color); border-width: 0 2px 2px 0; transform: translateY(-70%) rotate(45deg); }
+.course-status-column details[open] > summary::after { transform: translateY(-30%) rotate(225deg); }
 .course-status-list { display: grid; gap: 0; padding: 0; }
 .course-status-card { padding: 14px 16px; border: 0; border-bottom: 1px solid var(--border-subtle); border-left: 2px solid var(--state-color); border-radius: 0; min-width: 0; overflow-wrap: anywhere; transition: background-color 140ms ease; }
 .course-status-card:hover { background: var(--hover-surface); }

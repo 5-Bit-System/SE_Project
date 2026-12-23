@@ -214,3 +214,44 @@ def test_transcript_grades_show_without_sideways_scrolling(table):
         name = page.locator(f"#{table} td:nth-child(2)").first.bounding_box()
         assert name["width"] >= 100
         expect(page.locator("#analytics-detail-hint")).to_have_count(0)
+
+
+def course_board():
+    def courses(prefix, count, **extra):
+        return [{"code": f"{prefix}{n}", "name": f"Môn {prefix}{n}", "name_en": None, "credits": 3,
+                 "requirement_type": "required", "counted_in_total": True, "groups": [], "reasons": [],
+                 "suggested": False, **extra} for n in range(count)]
+    follow_up = {"eligibility_basis": "available_prerequisites", "prerequisite_clauses": [["DONE39"]]}
+    return {**transcript(1), "/me/course-status": {
+        "status": "ready", "can_plan": True, "context_revision": "synthetic", "blocking_reasons": [],
+        "catalog_status": "verified", "selections": {}, "prerequisite_courses": {},
+        "courses": {"completed": courses("DONE", 40), "eligible": courses("OPEN", 20, **follow_up),
+                    "blocked": courses("WAIT", 20)},
+        "progress": {"total": {"earned_credits": 3, "required_credits": 120, "remaining_credits": 117}},
+        "plan": {"max_credits": 20, "suggested_credits": 0, "course_codes": [], "offering_status": "unknown"}}}
+
+
+def test_course_groups_fold_on_phones():
+    with open_app("student", replies=course_board()) as page:
+        page.locator("#tab-btn-rules").click()
+        cards, groups = page.locator(".course-status-card"), page.locator(".course-status-column summary")
+        expect(groups).to_have_count(3)
+        expect(cards.first).to_be_hidden()
+        assert page.evaluate("document.documentElement.scrollHeight") <= 5 * PHONE[1]
+        groups.nth(1).click()
+        expect(page.locator("[data-course-code=OPEN0]")).to_be_visible()
+        # Tapping a course opens the group that holds its prerequisite.
+        page.locator("[data-course-code=OPEN0]").click()
+        expect(page.locator("[data-course-code=DONE39]")).to_be_in_viewport()
+        # A redraw keeps the opened group; a search shows matches from every group.
+        page.evaluate("window.workspaceI18n.setLanguage?.('en')")
+        expect(page.locator("[data-course-code=OPEN0]")).to_be_visible()
+        page.locator(".course-status-search input").fill("WAIT7")
+        expect(page.locator("[data-course-code=WAIT7]")).to_be_visible()
+
+
+def test_course_groups_stay_open_on_desktop():
+    with open_app("student", DESKTOP, replies=course_board()) as page:
+        page.locator("#tab-btn-rules").click()
+        expect(page.locator("[data-course-code=DONE0]")).to_be_visible()
+        expect(page.locator(".course-status-column summary")).to_have_count(0)
