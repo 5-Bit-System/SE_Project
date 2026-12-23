@@ -53,6 +53,8 @@ F2 - số liệu trong bảng chương trình đào tạo:
   + so sánh hoặc chọn giữa các khối, các hướng: "V.2.1 khác V.2.2 chỗ nào", "còn hai hướng kia thì sao"
   + có tính vào tổng tín chỉ không, phải học bao nhiêu tín tự chọn, bao nhiêu môn bắt buộc và bao nhiêu môn tự chọn, môn cùng khối với một môn
   + ngoại ngữ, thể dục, quốc phòng trong chương trình; khóa nào học chương trình này
+  + lọc trong các môn vừa liệt kê: "trong đó cái nào bắt buộc", "bỏ mấy môn cần csdl ra còn lại gì", "cho xin 3 môn thôi"
+  + cả chuỗi môn phải học từ đầu để tới một môn
   + câu điều kiện về học trước: "chưa học X có đăng ký Y được không", "rớt X thì học Y được không", "học xong X rồi học Z luôn được không", "X với Y môn nào học trước"
   + trường, ngành có dạy môn hoặc chủ đề nào đó không: "có môn web không", "có dạy blockchain không"
   + môn học ở học kỳ mấy
@@ -155,6 +157,13 @@ def _check_part(
 
 _ASKS_COURSES = re.compile(r"\b(?:gom|co (?:gi|nhung)|mon (?:nao|gi)|nhung mon|cac mon|ke ra|liet ke)\b")
 _OTHER_BLOCKS = re.compile(r"\b(?:2|3|hai|ba|may|cac) (?:dinh huong|huong|khoi|nhom)(?: \w+)? (?:kia|con lai)\b")
+# "in those", "the rest": a filter over the courses of the previous reply.
+_WITHIN_LISTED = re.compile(
+    r"\b(?:cai|mon) nao (?:trong|o) (?:do|(?:may|cac|nhung) mon do)\b|\btrong (?:do|so do|(?:may|cac|nhung) mon do)\b"
+    r"|\b(?:mon|cai) con lai\b|\bcon lai (?:mon|cai|nhung)\b")
+_FAILED = re.compile(r"\b(?:rot|truot|chua hoc|chua qua|hoc xong|moi hoc)\b")
+_TOPIC = re.compile(r"\b(?:thich|ve|lien quan|linh vuc|mang|theo huong|muon lam)\b")
+_WHOLE_PATH = re.compile(r"\b(?:ca chuoi|chuoi mon|tu dau|tu mon dau|mon dau tien|lo trinh)\b")
 _HOW_MANY_CREDITS = re.compile(r"\b(?:bao nhieu|may) (?:tin|tc)\b")
 _COMPARES = re.compile(r"\b(?:khac (?:nhau|gi|j|cho|the nao)|so sanh)\b")
 _TABLE_WORDS = re.compile(r"\b(?:tin|tc|tien quyet|hoc truoc|truoc|khoi|bat buoc|tu chon)\b")
@@ -173,7 +182,11 @@ def _settle_intent(flag: QuestionFlag, question: str, named: list[str], keys: li
     if flag.second is not None:
         return flag
     about_programme = bool(_PROGRAMME_WORDS.search(text))
-    if _OTHER_BLOCKS.search(text) and flag.dataset == "f2":
+    if flag.dataset == "f2" and (_OTHER_BLOCKS.search(text) or _WITHIN_LISTED.search(text) or (
+            flag.intent in {"prerequisites", "dependents"} and (_FAILED.search(text) or _WHOLE_PATH.search(text)))):
+        update = {"intent": "table_question"}
+    elif (flag.intent in {"course_list", "course_count"} and _TOPIC.search(text) and not named
+          and (not flag.group_key or any(k.startswith(f"{flag.group_key}.") for k in keys))):
         update = {"intent": "table_question"}
     elif flag.intent == "program_credits" and named and not about_programme:
         update = {"intent": "credits", "course_codes": named}
@@ -188,6 +201,36 @@ def _settle_intent(flag: QuestionFlag, question: str, named: list[str], keys: li
     elif flag.dataset == "f1" and named and not about_programme:
         update = {"dataset": "f3", "intent": "course_content", "course_codes": named}
     return flag.model_copy(update=update) if update else flag
+
+
+_NEXT_COURSE = re.compile(r"(?:the |vay |r |roi |a )?con (?:mon |cai )?(.+?)(?: (?:thi sao|thi|sao|nua|nhi|a|vay))*")
+_NEW_QUESTION = re.compile(r"\b(?:gi|j|nao|may|bao nhieu|khong|ko|k|hoc|tin|khac|kho)\b")
+_ASK_AGAIN = {
+    "course_content": "Môn {name} học những gì?", "course_objectives": "Học xong môn {name} thì làm được gì?",
+    "how_to_study": "Học môn {name} thế nào cho tốt?", "suggested_assessment": "Tự kiểm tra môn {name} thế nào?",
+}
+
+
+def same_question_next_course(question: str, last: dict[str, Any] | None, courses: Sequence[Any]) -> QuestionFlag | None:
+    """'còn thị giác máy tính' repeats the last question for another course, so no AI call has to guess it."""
+    match = _NEXT_COURSE.fullmatch(title_norm(question))
+    if not last or not match or last.get("second") or last.get("other_major"):
+        return None
+    intent = last.get("intent")
+    if intent not in _COURSE_F2 and intent not in _ASK_AGAIN and intent != "table_question":
+        return None
+    hints = resolve_course_details(
+        match[1], courses, major_aliases=DEFAULT_MAJOR_ALIASES, field_terms=COURSE_FIELD_TERMS)
+    codes = {h["course_code"]: h["course_name"] for h in hints}
+    if len(codes) != 1 or (title_norm(next(iter(codes.values()))) != match[1] and _NEW_QUESTION.search(match[1])):
+        return None
+    (code, name), = codes.items()
+    if intent == "table_question":
+        ask, codes = f"{question} (hỏi lại đúng điều vừa hỏi ở câu trước, đổi sang môn {name})", {}
+    else:
+        ask = _ASK_AGAIN.get(intent, "{name}").format(name=name)
+    return QuestionFlag(dataset=last["dataset"], intent=intent, course_codes=[code] if codes else [],
+                        standalone_question=ask, detail=last.get("detail") or "brief")
 
 
 def check_flag(

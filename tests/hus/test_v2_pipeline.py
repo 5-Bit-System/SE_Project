@@ -293,18 +293,7 @@ def test_a_reply_naming_all_or_the_next_course_is_completed(data):
 
 
 def table_answer(**values):
-    return TableAnswer(**{"can_answer": True, "summary": "Bạn chưa đăng ký được môn này.", **values})
-
-
-def test_a_condition_is_answered_from_the_table(data):
-    model = FakeModel(
-        QuestionFlag=flag("f2", "table_question"),
-        TableAnswer=table_answer(course_codes=["MAT3533", "MAT0000"], show="prerequisites"))
-    reply = ask(data, model, "chưa học xác suất thì đăng ký học máy được không")
-    assert reply.reply.startswith("Bạn chưa đăng ký được môn này. [1]")
-    assert "- **MAT3533** — Học máy (học trước: " in reply.reply and "MAT0000" not in reply.reply
-    assert "MAT2406 (Thống kê ứng dụng, không có trong danh mục ngành) hoặc MAT2323" in reply.reply
-    assert reply.hus_answer.citations and model.calls == ["QuestionFlag", "TableAnswer"]
+    return TableAnswer(**{"kind": "explain", "summary": "Bạn xem các môn sau.", **values})
 
 
 def test_the_table_answer_may_not_invent_a_number(data):

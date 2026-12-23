@@ -20,7 +20,7 @@ from app.hus.v2.compose import compose
 from app.hus.v2.contracts import PipelineAnswer, QuestionFlag
 from app.hus.v2.evidence import answer_from_evidence
 from app.hus.v2.f2_answer import answer_f2
-from app.hus.v2.flagging import check_flag, flag_question, keyword_flag
+from app.hus.v2.flagging import check_flag, flag_question, keyword_flag, same_question_next_course
 from app.hus.v2.table_answer import answer_table_question
 from app.schemas.hus import HUSQuestion
 
@@ -39,6 +39,7 @@ CLARIFY = "Bạn hãy nói rõ hơn ngành, khối kiến thức hoặc môn h�
 
 class HUSV2State(HUSRAGState, total=False):
     flag: dict[str, Any]
+    last_flag: dict[str, Any]  # of the previous answered turn, for "còn môn X"
 
 
 class V2Nodes:
@@ -47,7 +48,7 @@ class V2Nodes:
 
     def guard(self, state: HUSV2State) -> dict[str, Any]:
         """Only greetings and hard scope errors stop here; every other keyword guess is a hint."""
-        found = self.base.input_guard(state)
+        found = self.base.input_guard(state) | {"last_flag": state.get("flag") or state.get("last_flag") or {}}
         req = HUSQuestion.model_validate(state["request"])
         if _ABOUT_BOT_RE.fullmatch(" ".join(tokens(req.question))):
             return {**found, "flag": {}, "mode": "basic_chat", "route": "basic", "reply": ABILITIES, "messages": _turn_messages(
@@ -60,8 +61,9 @@ class V2Nodes:
         history = _history(state)
         courses = self.base.data.f2_courses(major=req.major, version=version)
         groups = self.base.data.f2_group_rules(major=req.major, version=version)
-        flag = None
-        if self.base.structured_model is not None:
+        flag = same_question_next_course(req.question, state.get("last_flag"), courses)
+        source = "same question"
+        if flag is None and self.base.structured_model is not None:
             try:
                 flag = flag_question(
                     self.base.structured_model, question=req.question, major=req.major, version=version,
