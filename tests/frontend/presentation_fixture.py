@@ -27,6 +27,17 @@ def open_plan_tools(page):
     }""")
 
 
+def click_header_control(page, selector):
+    """Phones keep the language, theme and sign-out controls inside the account menu."""
+    menu = page.locator('#system-menu-toggle')
+    in_menu = menu.is_visible()
+    if in_menu:
+        menu.click()
+    page.locator(selector).click()
+    if in_menu:
+        page.keyboard.press('Escape')
+
+
 def common_route(route, *, authenticated=True):
     path = urlsplit(route.request.url).path
     if path == '/auth/session':

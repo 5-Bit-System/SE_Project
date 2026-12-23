@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlparse
 from playwright.sync_api import sync_playwright
 
 from tests.frontend.auth_fixture import session_payload
-from tests.frontend.presentation_fixture import open_plan_tools
+from tests.frontend.presentation_fixture import click_header_control, open_plan_tools
 
 
 def course(code, name, credits=3, **changes):
@@ -209,7 +209,7 @@ def main():
         planner.locator('.course-status-toolbar select').nth(1).select_option('synthetic-path')
         page.wait_for_function("document.activeElement?.dataset.courseStatusFocus === 'path'")
         page.locator('#tab-btn-rules').click()
-        page.locator('[data-language-choice="en"]').click()
+        click_header_control(page, '[data-language-choice="en"]')
         assert root.get_by_role('heading', name='Eligibility', exact=True).count() == 1
         assert root.locator('.course-status-columns input[type=checkbox]').count() == 0
         assert 'Available to study' in root.locator('.course-state-eligible h3').inner_text()
@@ -227,7 +227,7 @@ def main():
         assert root.locator('[data-course-code="TEST-A2"] .course-status-improvable').inner_text() == 'Improvable (D/D+)'
         assert 'Completed with grade D/D+; under VNU policy, you may retake to improve your GPA.' in root.locator('[data-course-code="TEST-A2"]').inner_text()
         assert root.locator('.course-status-search-results').inner_text() == 'Search cleared. Showing 7 courses.'
-        page.locator('[data-language-choice="vi"]').click()
+        click_header_control(page, '[data-language-choice="vi"]')
         mode = 'paused'
         root.get_by_role('button', name='Cập nhật', exact=True).click()
         page.wait_for_function("document.querySelector('#course-planning-panel').textContent.includes('Chọn nhánh tốt nghiệp')")
@@ -256,7 +256,7 @@ def main():
         evidence = Path('backups/local_runtime/course-status')
         evidence.mkdir(parents=True, exist_ok=True)
         for theme in ('light', 'dark'):
-            page.locator(f'[data-theme-choice="{theme}"]').click()
+            click_header_control(page, f'[data-theme-choice="{theme}"]')
             for width in (1600, 390):
                 page.set_viewport_size({"width": width, "height": 1050})
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')

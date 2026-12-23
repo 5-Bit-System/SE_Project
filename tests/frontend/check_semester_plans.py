@@ -9,7 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from tests.frontend.auth_fixture import session_payload
 from tests.frontend.check_course_status import course
-from tests.frontend.presentation_fixture import open_plan_tools
+from tests.frontend.presentation_fixture import click_header_control, open_plan_tools
 
 
 def main():
@@ -130,7 +130,7 @@ def main():
             evidence = Path('backups/local_runtime/semester-plans')
             evidence.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(evidence / 'mobile.png'), full_page=True)
-            page.locator('[data-language-choice=en]').click()
+            click_header_control(page, '[data-language-choice=en]')
             assert page.locator('#semester-plans').get_by_text('Saved semester plans', exact=True).is_visible()
             page.on('dialog', lambda dialog: dialog.accept())
             page.locator('#semester-plans').get_by_role('button', name='Delete alternative', exact=True).click()
