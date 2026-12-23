@@ -1,17 +1,27 @@
 """v2 Lookup: flag checks and graph wiring, offline."""
 
 import threading
+import time
+from types import SimpleNamespace
 
 import pytest
 from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.hus.rag_loader import HUSRAGData
-from app.hus.v2 import model_call
-from app.hus.v2.contracts import EvidenceAnswer, FlagPart, KnowledgeAnswer, QuestionFlag
+from app.hus.v2 import evidence, model_call
+from app.hus.v2.contracts import (
+    AI_KNOWLEDGE_NOTICE,
+    EvidenceAnswer,
+    FlagPart,
+    KnowledgeAnswer,
+    QuestionFlag,
+)
+from app.hus.v2.direct import plain_course_question
 from app.hus.v2.flagging import flag_question, keyword_flag
 from app.hus.v2.series import expand_short_names, find_series, settled_course
-from app.hus.v2.table_answer import TableAnswer
+from app.hus.v2.table_answer import BUSY, TableAnswer
+from app.hus.v2.workflow import OLDER_COHORT, _older_cohort, _unflagged_reply
 from app.schemas.hus import HUSQuestion
 from app.services.hus_service import HUSRAGRuntime
 
@@ -36,6 +46,12 @@ class FakeModel:
 @pytest.fixture(scope="module")
 def data():
     return HUSRAGData.load_current()
+
+
+@pytest.fixture
+def no_briefs(monkeypatch):
+    """Courses without a brief written in advance, so the answer comes from the model."""
+    monkeypatch.setattr(evidence, "brief_for", lambda code: None)
 
 
 def flag(dataset, intent, **kw):
@@ -89,7 +105,7 @@ def test_greeting_and_other_major_need_no_call(data):
     assert model.calls == []
 
 
-def test_f3_uses_ai_knowledge_only_without_data(data):
+def test_f3_uses_ai_knowledge_only_without_data(data, no_briefs):
     chosen = flag("f3", "course_content", course_codes=["MAT4080"])
     model = FakeModel(QuestionFlag=chosen, EvidenceAnswer=EvidenceAnswer(verdict="enough", summary="Đọc", summary_sources=[1]))
     assert ask(data, model, "khóa luận học những gì").generation_mode == "grounded_llm"
@@ -97,7 +113,7 @@ def test_f3_uses_ai_knowledge_only_without_data(data):
     model = FakeModel(QuestionFlag=chosen, EvidenceAnswer=EvidenceAnswer(verdict="none"),
                       KnowledgeAnswer=KnowledgeAnswer(can_answer=True, summary="Chọn đề tài sớm."))
     reply = ask(data, model, "khóa luận học những gì")
-    assert reply.generation_mode == "ai_knowledge" and "kiến thức chung của AI" in reply.reply
+    assert reply.generation_mode == "ai_knowledge" and AI_KNOWLEDGE_NOTICE in reply.reply
     assert reply.hus_answer.citations == []
 
 
@@ -151,14 +167,14 @@ def test_the_conversation_settles_a_series(data):
     assert settled_course(series, [], "MAT2501") == "MAT2501"
 
 
-def test_a_series_shows_every_course_instead_of_picking_one(data):
+def test_a_series_shows_every_course_instead_of_picking_one(data, no_briefs):
     model = FakeModel(QuestionFlag=flag("f2", "credits", course_codes=["MAT2501"]))
     reply = ask(data, model, "giải tích mấy tín chỉ")
     assert all(code in reply.reply for code in ("MAT2501", "MAT2502", "MAT2503"))
     model = FakeModel(QuestionFlag=flag("f3", "how_to_study", course_codes=["MAT2501"]))
     reply = ask(data, model, "giải tích học ra sao")
     assert reply.hus_answer.status == "needs_clarification" and model.calls == ["QuestionFlag"]
-    assert "Giải tích 3" in reply.reply and "cách học môn nào" in reply.reply
+    assert "Giải tích 3" in reply.reply and "xem kỹ môn nào" in reply.reply
 
 
 # --- Two requests in one question ------------------------------------------------------------
@@ -168,12 +184,12 @@ def second(dataset, intent, **kw):
     return FlagPart(dataset=dataset, intent=intent, standalone_question=kw.pop("q", "ý hai"), **kw)
 
 
-def test_two_requests_are_both_answered(data):
+def test_two_requests_are_both_answered(data, no_briefs):
     model = FakeModel(
         QuestionFlag=flag("f2", "prerequisites", course_codes=["MAT2503"],
                           second=second("f3", "how_to_study", course_codes=["MAT2503"])),
         KnowledgeAnswer=KnowledgeAnswer(can_answer=True, summary="Luyện xét hội tụ."))
-    reply = ask(data, model, "giải tích 3 cần học trước môn gì, học ra sao")
+    reply = ask(data, model, "giải tích 3 cần học trước môn gì, ôn thế nào cho tốt")
     assert reply.reply.index("## Môn cần học trước") < reply.reply.index("## Cách học")
     assert "MAT2502" in reply.reply and "Luyện xét hội tụ" in reply.reply
     assert sorted(model.calls) == ["KnowledgeAnswer", "QuestionFlag"]
@@ -320,24 +336,64 @@ def test_difficulty_is_said_to_be_unrated_and_exams_are_refused(data):
     assert "đề thi" in ask(data, model, "thi học máy có khó ko").reply and model.calls == ["QuestionFlag"]
 
 
-def test_a_hanging_model_call_is_asked_once_more(monkeypatch):
-    monkeypatch.setattr(model_call, "SLOW_SECONDS", 0.05)
-    release, calls = threading.Event(), []
+class Hanging:
+    """A model that never replies in time."""
 
-    class Slow:
-        def with_structured_output(self, schema):
-            return self
+    def __init__(self):
+        self.calls, self.release = [], threading.Event()
 
-        def invoke(self, prompt):
-            calls.append(prompt)
-            if len(calls) == 1:
-                release.wait(5)
-            return f"reply {len(calls)}"
+    def with_structured_output(self, schema):
+        def invoke(prompt):
+            self.calls.append(schema.__name__)
+            self.release.wait(5)
+            raise RuntimeError("released")
+        return RunnableLambda(invoke)
 
+
+def test_a_hanging_model_call_ends_at_the_deadline_without_a_second_request(monkeypatch):
+    monkeypatch.setattr(model_call, "ANSWER_SECONDS", 0.05)
+    model = Hanging()
     try:
-        assert model_call.ask_model(Slow(), TableAnswer, "p") == "reply 2" and len(calls) == 2
+        with pytest.raises(TimeoutError):
+            model_call.ask_model(model, TableAnswer, "p")
+        assert model.calls == ["TableAnswer"]
     finally:
-        release.set()
+        model.release.set()
+
+
+def test_nothing_is_sent_once_the_turn_is_out_of_time():
+    model = Hanging()
+    with model_call.turn_budget(0), pytest.raises(TimeoutError):
+        model_call.ask_model(model, TableAnswer, "p")
+    assert model.calls == []
+
+
+@pytest.mark.parametrize("two_parts", [False, True])
+def test_the_turn_budget_reaches_every_node_and_pool_thread(data, no_briefs, monkeypatch, two_parts):
+    """The flag call spends most of the turn; the answer calls only get what is left."""
+    monkeypatch.setattr(model_call, "TURN_SECONDS", 2.0)
+    monkeypatch.setattr(model_call, "ANSWER_SECONDS", 30.0)
+    chosen = flag("f3", "how_to_study", course_codes=["MAT2503"],
+                  second=second("f3", "how_to_study", course_codes=["MAT3533"]) if two_parts else None)
+    hanging = Hanging()
+
+    class Model:
+        def with_structured_output(self, schema):
+            if schema is not QuestionFlag:
+                return hanging.with_structured_output(schema)
+
+            def slow_flag(prompt):
+                time.sleep(1.0)
+                return chosen
+            return RunnableLambda(slow_flag)
+
+    started = time.monotonic()
+    try:
+        reply = ask(data, Model(), "so sánh cách tiếp cận hai thứ này giúp mình")
+        elapsed = time.monotonic() - started
+    finally:
+        hanging.release.set()
+    assert hanging.calls and elapsed < 5 and reply.reply
 
 
 def test_a_failing_model_call_raises_without_waiting():
@@ -406,3 +462,101 @@ def test_prerequisites_with_a_condition_are_one_table_question(data):
     got = run_flag(data, flag("f2", "prerequisites", course_codes=["MAT3533"], q="Học máy cần học gì trước?",
                               second=second("f2", "table_question", q="Chưa học xác suất thì sao?")))
     assert got.second is None and got.intent == "table_question" and "Chưa học" in got.standalone_question
+
+
+# --- When the AI cannot flag a question -------------------------------------------------------
+
+
+@pytest.mark.parametrize("question", ["hôm nay nên ăn gì", "kể chuyện cười đi"])
+def test_a_question_about_nothing_we_hold_is_not_blamed_on_a_busy_assistant(data, question):
+    for model in (FakeModel(QuestionFlag=TimeoutError()), None):
+        reply = ask(data, model, question)
+        assert "Mình chưa hiểu câu này" in reply.reply and "môn cần học trước" in reply.reply
+        assert BUSY not in reply.reply and reply.hus_answer.status == "needs_clarification"
+
+
+def test_a_study_question_the_ai_could_not_read_says_it_is_busy(data):
+    reply = ask(data, FakeModel(QuestionFlag=TimeoutError()), "môn gì đó mình quên tên rồi ấy")
+    assert reply.reply == BUSY
+
+
+def test_one_course_with_no_clear_request_offers_questions_code_can_answer(data):
+    model = FakeModel(QuestionFlag=TimeoutError())
+    reply = ask(data, model, "giai tich3 hmm")
+    offered = [line.removeprefix("- ") for line in reply.reply.splitlines() if line.startswith("- ")]
+    assert "Bạn muốn hỏi gì về Giải tích 3?" in reply.reply and len(offered) == 3
+    for question in offered:
+        silent = FakeModel()
+        answer = ask(data, silent, question)
+        assert silent.calls == [] and answer.hus_answer.status == "answered", question
+
+
+def test_every_offered_question_is_read_by_code(data):
+    for major, version in data.program_scopes().values():
+        courses = list(data.f2_courses(major=major, version=version))
+        for course in courses:
+            reply = _unflagged_reply(f"{course.course_code} hmm", courses)
+            for line in (line for line in reply.splitlines() if line.startswith("- ")):
+                flagged = plain_course_question(line.removeprefix("- "), courses, None)
+                assert flagged and flagged.course_codes == [course.course_code], line
+
+
+def test_an_off_topic_flag_ends_the_turn_after_one_call(data):
+    model = FakeModel(QuestionFlag=flag("out_of_scope", "none"))
+    reply = ask(data, model, "hôm nay nên ăn gì")
+    assert model.calls == ["QuestionFlag"] and reply.hus_answer.status == "no_information"
+    assert "ngoài phạm vi" in reply.reply
+
+
+def test_a_content_flag_without_a_course_never_reaches_ai_knowledge(data):
+    model = FakeModel(QuestionFlag=flag("f3", "course_content"),
+                      KnowledgeAnswer=KnowledgeAnswer(can_answer=True, summary="Ăn phở."))
+    reply = ask(data, model, "hôm nay nên ăn gì")
+    assert model.calls == ["QuestionFlag"] and reply.hus_answer.status == "needs_clarification"
+    assert "Ăn phở" not in reply.reply
+
+
+# --- Older intakes ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("intake", ["khóa 2020", "K64", "tuyển sinh năm 2021", "k66", "khoá 65"])
+def test_an_older_intake_is_told_the_tables_may_not_be_theirs(data, intake):
+    model = FakeModel(QuestionFlag=flag("f2", "program_credits"))
+    reply = ask(data, model, f"mình {intake} thì ngành cần bao nhiêu tín")
+    assert reply.reply.count(OLDER_COHORT) == 1
+    assert reply.reply.split("\n\n")[-1].startswith("Nguồn [1]:")
+
+
+@pytest.mark.parametrize("question", [
+    "K67 cần bao nhiêu tín", "khóa 2022 cần bao nhiêu tín", "MAT2500 với 64 tín chỉ", "còn k 60 tín nữa thì sao",
+    "khóa luận mấy tín", "học kỳ 2 năm 2021 ngành cần mấy tín",
+])
+def test_other_numbers_are_not_an_older_intake(question):
+    assert not _older_cohort(question)
+
+
+def test_the_cohort_note_stays_off_answers_that_are_not_from_the_tables(data):
+    model = FakeModel(QuestionFlag=flag("out_of_scope", "none"))
+    assert OLDER_COHORT not in ask(data, model, "K64 học phí bao nhiêu").reply
+
+
+# --- Runtime ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("pipeline", ["v1", "v2"])
+def test_only_v1_builds_embeddings_and_the_vector_store(data, monkeypatch, pipeline):
+    from app.services import hus_service
+
+    built = []
+    monkeypatch.setattr(hus_service, "configured_api_keys", lambda settings: ("key",))
+    monkeypatch.setattr(hus_service, "resolve_hus_postgres_url", lambda settings: "postgresql://x")
+    monkeypatch.setattr(hus_service, "build_embeddings", lambda settings: built.append("embeddings"))
+    monkeypatch.setattr(hus_service, "build_pgvector_store", lambda *a, **kw: built.append("store"))
+    settings = SimpleNamespace(storage_backend="postgres", hus_pipeline=pipeline,
+                               hus_pgvector_collection="c", hus_embedding_dimensions=1024)
+    options = dict(data=data, chat_model=None, checkpointer=MemorySaver(), settings=settings)
+    runtime = hus_service.build_hus_runtime(**options)
+    assert built == (["embeddings", "store"] if pipeline == "v1" else [])
+    assert runtime.retrieve_context(HUSQuestion(question="học máy học gì", major=MAJOR)) is not None
+    given = object()
+    assert hus_service.build_hus_runtime(**options, vector_store=given).vector_store is given

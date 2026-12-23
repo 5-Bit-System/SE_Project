@@ -14,11 +14,15 @@ from app.hus.v2.contracts import PipelineAnswer, QuestionFlag
 from app.hus.v2.layout import tidy_markers
 from app.schemas.hus import HUSCitation, HUSQuestion
 
-_COURSE_INTENTS = frozenset({"course_info", "credits", "prerequisites", "dependents", "hours"})
+_COURSE_INTENTS = frozenset({"course_info", "course_code", "credits", "prerequisites", "dependents", "hours"})
 _ROMAN = {"I": 1, "V": 5, "X": 10}
 TYPE_LABELS = {"required": "bắt buộc", "elective": "tự chọn", "thesis": "khóa luận"}
 _SEMESTER_RE = re.compile(r"\b(?:hoc )?k[yi] (?:may|nao|thu may)\b")
 _HOUR_LABELS = {"lecture": "lý thuyết", "practice": "thực hành", "self_study": "tự học"}
+_INTAKE_RE = re.compile(r"áp dụng từ khóa tuyển sinh (\d{4})")
+# The two ways a block title says that one course of a set is enough.
+_ONE_OF_SLASH = re.compile(r"(?P<label>[^;,]*?)\s*chọn 1/(?P<total>\d+)", re.IGNORECASE)
+_ONE_OF_WORDS = re.compile(r"chọn 1 trong (?P<total>\d+) (?P<label>[^;,.]+)", re.IGNORECASE)
 
 
 def answer_f2(
@@ -63,9 +67,11 @@ def _finish(
     facts: dict[str, Any], notes: tuple[str, ...] = (),
 ) -> PipelineAnswer:
     warnings = [*notes, program_review_note(program)]
-    reply = "\n\n".join([
-        f"### {program['major_name']} ({version})", *body, *render_notes(warnings), citation_line(citation)
-    ])
+    heading = f"### {program['major_name']} ({version})"
+    # Older students follow another programme, so say whose this is whenever the source does.
+    if intake := _INTAKE_RE.search(program.get("source_note") or ""):
+        heading += f"\nChương trình áp dụng từ khóa tuyển sinh {intake[1]}."
+    reply = "\n\n".join([heading, *body, *render_notes(warnings), citation_line(citation)])
     return PipelineAnswer(reply=reply, citations=[citation], facts=facts, warnings=warnings)
 
 
@@ -89,6 +95,8 @@ def _courses_answer(
     for code in flag.course_codes:
         if flag.intent == "dependents":
             answer = _dependents(data, resolver, request, code)
+        elif flag.intent == "course_code":
+            answer = _course_code(data, resolver, request, code)
         else:
             field = "credits_and_prerequisites" if flag.intent == "course_info" else flag.intent
             answer = _delegated(data, resolver, request, code, field)
@@ -109,7 +117,9 @@ def _courses_answer(
     codes = [f["course_code"] for f in facts]
     merged = {**facts[0], "course_codes": codes} if len(facts) == 1 else {
         "field": flag.intent, "course_codes": codes, "courses": facts}
-    if flag.intent == "dependents":
+    if flag.intent == "course_code":
+        replies = ["\n".join(replies)]
+    elif flag.intent == "dependents":
         replies += render_notes(warnings)
     elif len(replies) > 1 and flag.intent == "credits":
         replies = _credit_lines(replies, facts, warnings, flag.series, question=request.question)
@@ -133,6 +143,19 @@ def _delegated(
     body = "\n\n".join(b for b in answer.reply.split("\n\n") if not b.startswith("Nguồn ["))
     body = re.sub(r"\{[^{}]*\}", _hours_text, body)
     return PipelineAnswer(reply=body, citations=answer.citations, facts=answer.facts, warnings=answer.warnings)
+
+
+def _course_code(
+    data: HUSRAGData, resolver: CitationResolver, request: HUSQuestion, code: str
+) -> PipelineAnswer:
+    """Only the code was asked for: one sentence with the course's own sources, nothing else about it."""
+    answer = _delegated(data, resolver, request, code, "name")
+    if answer.status != "answered":
+        return answer
+    refs = "".join(f" [{c.citation_id}]" for c in answer.citations)
+    reply = f"Mã học phần của **{answer.facts['course_name']}** là **{code}**{refs}."
+    facts = {**answer.facts, "field": "course_code", "value": code}
+    return PipelineAnswer(reply=reply, citations=answer.citations, facts=facts)
 
 
 def _drop_prerequisite_note(answer: PipelineAnswer) -> None:
@@ -169,8 +192,10 @@ def _add_group(data: HUSRAGData, request: HUSQuestion, code: str, answer: Pipeli
         return
     kind = course.membership.get("course_type")
     refs = "".join(f" [{i}]" for i in range(1, len(course.source_rows) + 1))
-    line = (f"- **Thuộc khối:** {'; '.join(f'{k} — {titles[k]}' for k in keys)} "
-            f"({TYPE_LABELS.get(kind, kind)}){refs}")
+    blocks, label = "; ".join(f"{k} — {titles[k]}" for k in keys), TYPE_LABELS.get(kind, str(kind))
+    # "Kiến thức nhóm ngành bắt buộc (bắt buộc)" says it twice.
+    said = title_norm(label) in title_norm(blocks)
+    line = f"- **Thuộc khối:** {blocks}{'' if said else f' ({label})'}{refs}"
     head, credits, rest = answer.reply.split("\n", 2)
     answer.reply = "\n".join([head, credits, line, rest])
 
@@ -193,7 +218,7 @@ def _dependents(data: HUSRAGData, resolver: CitationResolver, request: HUSQuesti
         "evidence_path": citation.locator["evidence_path"], "json_pointers": pointers}})
     head = (f"**{len(codes)} học phần ghi môn này trong điều kiện tiên quyết** [1]:" if codes
             else "Không có học phần nào trong chương trình ghi môn này là tiên quyết [1].")
-    lines = [f"- **{c.course_code}** — {c.course['course_name']}" for c in dependents]
+    lines = [f"- {_named(c)}" for c in dependents]
     warnings = [program_review_note(program)]
     body = "\n".join([f"### {code} — {course.course['course_name']} ({request.version})", head, *lines])
     facts = {"field": "dependents", "course_code": code, "course_name": course.course["course_name"],
@@ -229,6 +254,10 @@ def _note_parts(rule: Row) -> list[str]:
     return [part.strip().rstrip(".") for part in (rule.get("group_note") or "").split(";") if part.strip()]
 
 
+def _named(course: F2Course) -> str:
+    return f"{course.course['course_name']} ({course.course_code})"
+
+
 def _credit_sum(courses: list[F2Course]) -> int | None:
     values = [c.course.get("credits") for c in courses]
     return None if None in values else sum(values)
@@ -236,6 +265,12 @@ def _credit_sum(courses: list[F2Course]) -> int | None:
 
 def _shown(credits: int | None) -> str:
     return "chưa rõ" if credits is None else str(credits)
+
+
+def _kind_order(course: F2Course) -> int:
+    """Required courses are shown first; "môn đầu tiên đó" must mean the same order as the reply."""
+    kind = course.membership.get("course_type")
+    return list(TYPE_LABELS).index(kind) if kind in TYPE_LABELS else len(TYPE_LABELS)
 
 
 class _Catalog:
@@ -252,7 +287,7 @@ class _Catalog:
             for row in course.source_rows:
                 members.setdefault(row["group_key"], {})[course.course_code] = (row["source_row_number"] or 0, course)
         self.members = {
-            key: [c for _, c in sorted(found.values(), key=lambda v: (v[0], v[1].course_code))]
+            key: [c for _, c in sorted(found.values(), key=lambda v: (_kind_order(v[1]), v[0], v[1].course_code))]
             for key, found in members.items()
         }
         # Groups whose notes share the same "chọn một ..." sentence are alternatives of each other.
@@ -307,25 +342,74 @@ class _Catalog:
         name, *rules = [p.strip() for p in self.rules[key]["group_title"].split(";") if p.strip()]
         return name, [f"{p[0].upper()}{p[1:].rstrip('.')}." for p in rules]
 
-    def _extra_notes(self, key: str) -> list[str]:
-        """Rules inside one group that change how its list must be read."""
+    def _one_of(self, key: str) -> tuple[str, int] | None:
+        """(what is chosen, out of how many) when the block's title says to take one course of a set."""
+        title = self.rules[key].get("group_title") or ""
+        found = _ONE_OF_SLASH.search(title) or _ONE_OF_WORDS.search(title)
+        if not found:
+            return None
+        label = found["label"].strip()
+        return f"{label[0].upper()}{label[1:]}", int(found["total"])
+
+    def _set_to_choose(self, key: str, courses: list[F2Course]) -> list[F2Course]:
+        """The listed courses that are that set; empty unless their number and credits match what one line says."""
+        choice = self._one_of(key)
+        found = [c for c in courses if c.membership.get("course_type") == "elective"]
+        same_credits = len({c.course.get("credits") for c in found}) == 1 and found[0].course.get("credits") is not None
+        return found if choice and len(found) == choice[1] and same_credits else []
+
+    def _readable(self, part: str) -> str:
+        """'CME1000, PES1000 không tính ...' -> the same sentence with the course names of this programme."""
+        names = {c.course_code: c.course["course_name"] for cs in self.members.values() for c in cs}
+
+        def spell(match: re.Match[str]) -> str:
+            found = [names.get(code, code) for code in match[0].split(", ")]
+            return " và ".join([", ".join(found[:-1]), found[-1]]) if len(found) > 1 else found[0]
+
+        return re.sub(r"[A-Z]{3}\d{4}[A-Z]?(?:, [A-Z]{3}\d{4}[A-Z]?)*", spell, part)
+
+    def _extra_notes(self, key: str, *, choice_listed: bool = False) -> list[str]:
+        """Rules inside one group that change how its list must be read; `choice_listed` drops the one-of rule."""
         rule = self.rules[key]
         title = title_norm(rule.get("group_title") or "")
         # The note repeats the rules of the title with exact course codes, so it wins when both exist.
-        return [
-            f"{part[0].upper()}{part[1:]}." for part in _note_parts(rule)
+        parts = [
+            part for part in _note_parts(rule)
             if not any(part in clause for clause in self.alternatives) and title_norm(part) not in title
             and any(t in title_norm(part) for t in ("chon mot", "khong tinh vao tong"))
-        ] or self._title(key)[1]
+        ]
+        notes = [f"{self._readable(p)[0].upper()}{self._readable(p)[1:]}." for p in parts
+                 if not (self._one_of(key) and "chon mot" in title_norm(p))]
+        choice = self._one_of(key)
+        if not parts:
+            notes = [r for r in self._title(key)[1] if not (choice and _ONE_OF_WORDS.search(r))]
+        if choice and not choice_listed:
+            notes.insert(0, f"{choice[0]}, chọn 1 trong {choice[1]}.")
+        return notes
 
-    def _lines(self, courses: list[F2Course], *, labelled: bool) -> str:
+    def _lines(self, key: str, courses: list[F2Course]) -> str:
+        """Course lines of one block, split by kind only when the block holds more than one."""
+        chosen = self._set_to_choose(key, courses)
+        kinds = list(dict.fromkeys(c.membership.get("course_type") for c in courses))
         lines = []
-        for c in courses:
-            kind = c.membership.get("course_type")
-            label = f", {TYPE_LABELS.get(kind, kind)}" if labelled else ""
-            lines.append(f"- **{c.course_code}** — {c.course['course_name']} "
-                         f"({_shown(c.course.get('credits'))} tín chỉ{label})")
+        for kind in kinds:
+            if len(kinds) > 1:
+                label = TYPE_LABELS.get(kind, str(kind))
+                lines.append(f"**{label[0].upper()}{label[1:]}**")
+            own = [c for c in courses if c.membership.get("course_type") == kind]
+            if kind == "elective" and chosen:
+                what, total = self._one_of(key)
+                names = ", ".join(_named(c) for c in chosen)
+                lines.append(f"- {what}, chọn 1 trong {total}: {names}, mỗi môn {chosen[0].course.get('credits')} tín chỉ")
+            else:
+                lines += [f"- {_named(c)}, {_shown(c.course.get('credits'))} tín chỉ" for c in own]
         return "\n".join(lines)
+
+    def _only_kind(self, key: str, courses: list[F2Course]) -> str:
+        """The kind to state once for a whole block; empty when mixed or when its name already says it."""
+        kinds = {c.membership.get("course_type") for c in courses}
+        label = TYPE_LABELS.get(kinds.pop(), "") if len(kinds) == 1 else ""
+        return "" if title_norm(label) in title_norm(self._title(key)[0]) else label
 
     def _heading(self, key: str) -> str:
         return f"{key} — {self._title(key)[0]}"
@@ -345,7 +429,7 @@ class _Catalog:
         for keys in self._thesis_shown():
             blocks.append(f"**Khóa luận hoặc học phần thay thế ({' / '.join(keys)}): chỉ chọn một phương án**, "
                           "không tính vào số học phần bắt buộc ở trên [1].")
-            blocks += [f"**{self._heading(k)}**\n{self._lines(self.members[k], labelled=False)}" for k in keys]
+            blocks += [f"**{self._heading(k)}**\n{self._lines(k, self.members[k])}" for k in keys]
         return blocks
 
     def _facts(self, sections: list[tuple[str, list[F2Course]]]) -> dict[str, Any]:
@@ -398,11 +482,15 @@ class _Catalog:
         seen: set[str] = set()
         for key, courses in sections:
             body += self._choice_lines([key], seen)
-            block = self._extra_notes(key)
+            block = self._extra_notes(key, choice_listed=bool(self._set_to_choose(key, courses)))
+            # A filtered list already names the kind in its headline.
+            kind = self._only_kind(key, courses) if self.flag.course_type == "all" else ""
             if not single:
-                count = f"{len(courses)} học phần{self._need(key)}"
+                count = f"{len(courses)} học phần{f' {kind}' if kind else ''}{self._need(key)}"
                 block.insert(0, f"**{self._heading(key)}** ({count}) [1]")
-            body.append("\n".join([*block, self._lines(courses, labelled=self.flag.course_type == "all")]))
+            elif kind:
+                block.insert(0, f"Đều là học phần {kind}.")
+            body.append("\n".join([*block, self._lines(key, courses)]))
         if required:
             body += self._thesis_section()
         else:
@@ -456,7 +544,7 @@ class _Catalog:
                 key.startswith(k + ".") for k in self.keys)
             indent = "  " if nested else ""
             lines.append(f"{indent}- **{self._heading(key)}:** {self._minimum(key)}")
-            lines += [f"{indent}  - {rule}" for rule in self._title(key)[1]]
+            lines += [f"{indent}  - {rule}" for rule in self._extra_notes(key)]
         return "\n".join(lines)
 
     def _details(self) -> tuple[list[str], list[tuple[str, list[F2Course]]]]:
@@ -466,10 +554,13 @@ class _Catalog:
             blocks += self._choice_lines([key], seen)
             children = [k for k in self.rules if k.startswith(key + ".")]
             inside = f", gồm các nhóm {', '.join(children)}" if children else ""
-            block = [f"**{self._heading(key)}** ({self._minimum(key)}{inside}) [1]", *self._extra_notes(key)]
-            courses = self._filtered(key)
-            if courses and not children:
-                block.append(self._lines(courses, labelled=self.flag.course_type == "all"))
+            courses = [] if children else self._filtered(key)
+            kind = self._only_kind(key, courses)
+            need = self._minimum(key) + (f", {kind}" if kind else "")
+            block = [f"**{self._heading(key)}** ({need}{inside}) [1]",
+                     *self._extra_notes(key, choice_listed=bool(courses and self._set_to_choose(key, courses)))]
+            if courses:
+                block.append(self._lines(key, courses))
                 listed.append((key, courses))
             blocks.append("\n".join(block))
         return blocks, listed

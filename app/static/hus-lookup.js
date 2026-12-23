@@ -1019,9 +1019,9 @@
         } else if (Array.isArray(result.hus_answer.facts?.parts)) {
           setStatus('Đã trả lời từng ý; xem ghi chú nguồn trong mỗi phần.');
         } else if (result.generation_mode === 'ai_knowledge') {
-          setStatus('Dữ liệu chưa có phần này; câu trả lời dùng kiến thức chung của AI.');
+          setStatus('AI trả lời bằng kiến thức chung, chưa có trong dữ liệu tra cứu.');
         } else if (result.hus_answer.dataset === 'f3') {
-          setStatus('Đã trả lời theo nội dung tham khảo do AI soạn, chưa đối chiếu đề cương.');
+          setStatus('Nội dung tham khảo do AI soạn, chưa có đề cương chính thức.');
         } else if (result.hus_answer.dataset === 'f2') {
           setStatus('Đã trả lời theo bảng chương trình đào tạo của ngành đã chọn.');
         } else if (result.generation_mode === 'grounded_llm') {

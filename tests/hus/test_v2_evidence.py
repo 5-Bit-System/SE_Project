@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from langchain_core.runnables import RunnableLambda
 
 from app.hus.citations import CitationResolver
 from app.hus.rag_loader import HUSRAGData
+from app.hus.retrieval import _body
+from app.hus.v2 import evidence as evidence_module
 from app.hus.v2.contracts import (
     AI_KNOWLEDGE_NOTICE,
     F3_NOTICE,
@@ -15,10 +19,30 @@ from app.hus.v2.contracts import (
     Point,
     QuestionFlag,
 )
-from app.hus.v2.evidence import MAX_CANDIDATES, answer_from_evidence
+from app.hus.v2.course_briefs import CourseBrief
+from app.hus.v2.evidence import answer_from_evidence
 from app.schemas.hus import HUSQuestion
 
 NONE = EvidenceAnswer(verdict="none")
+MARKER = re.compile(r"\[\d+\]")
+
+
+def brief(code):
+    return CourseBrief(
+        codes=[code], name="Môn mẫu", about="Môn này giới thiệu cách học từ dữ liệu.",
+        topics=[{"title": f"Chủ đề {i}", "text": f"Nội dung số {i} của môn."} for i in (1, 2, 3)],
+        tips=["Làm bài tập đều tay."])
+
+
+@pytest.fixture(autouse=True)
+def no_briefs(monkeypatch):
+    # The tests below the brief ones must not change when course_briefs.json appears.
+    monkeypatch.setattr(evidence_module, "brief_for", lambda code: None)
+
+
+@pytest.fixture
+def briefs(monkeypatch):
+    monkeypatch.setattr(evidence_module, "brief_for", brief)
 
 
 class FakeModel:
@@ -47,9 +71,9 @@ def loaded():
     return data, CitationResolver(data)
 
 
-def ask(loaded, model, intent, *, codes=(), text="Câu hỏi", allow=True):
+def ask(loaded, model, intent, *, codes=(), text="Câu hỏi", allow=True, **flags):
     question = HUSQuestion(question=text, major="computer_science", allow_generated_reference=allow)
-    flag = QuestionFlag(dataset="f1", intent=intent, course_codes=list(codes), standalone_question=text)
+    flag = QuestionFlag(dataset="f1", intent=intent, course_codes=list(codes), standalone_question=text, **flags)
     return answer_from_evidence(*loaded, question=question, flag=flag,
                                 history=[("user", "xin chào")], structured_model=model)
 
@@ -81,11 +105,12 @@ def test_mat4080_content_has_candidates_and_notice(loaded):
     result = ask(loaded, model, "course_content", codes=["MAT4080"], text="MAT4080 học gì?")
     assert result.reply.startswith(F3_NOTICE)
     assert "**MAT4080 — " in result.reply and "tín chỉ" in result.reply
-    assert {c.metadata["course_code"] for c in result.citations} == {"MAT4080"}
+    assert result.citations == [] and result.warnings == [] and not MARKER.search(result.reply)
+    assert result.reply.count(F3_NOTICE) == 1
     assert result.facts == {"field": "content", "course_code": "MAT4080", "ai_calls": 1}
     course_chunks = loaded[0].chunks("f3", major="computer_science", course_code="MAT4080",
                                      allow_generated=True)
-    assert model.prompts[0].count("] (") == len(course_chunks) <= MAX_CANDIDATES
+    assert model.prompts[0].count("] (") == len(course_chunks)
 
 
 def test_advice_skips_the_evidence_call(loaded):
@@ -127,8 +152,11 @@ def test_bad_or_failed_call_2_is_extractive_without_call_3(loaded, evidence, cap
     model = FakeModel(evidence)
     result = ask(loaded, model, "course_content", codes=["MAT4080"])
     assert (result.status, result.generation_mode) == ("answered", "extractive")
-    assert result.reply.startswith(F3_NOTICE) and "[1] " in result.reply
-    assert len(result.citations) == 3
+    assert result.reply.startswith(F3_NOTICE) and not MARKER.search(result.reply)
+    assert result.citations == [] and result.warnings == []
+    content = [c for c in loaded[0].chunks("f3", major="computer_science", course_code="MAT4080",
+                                           allow_generated=True) if c.metadata["field"] == "content"]
+    assert all(evidence_module._text(c) in result.reply for c in content[:3])
     assert model.calls == ["EvidenceAnswer"]
     assert "secret-key" not in caplog.text + result.reply
 
@@ -165,3 +193,142 @@ def test_answer_without_accents_is_asked_again_once(loaded):
     result = ask(loaded, model, "course_content", codes=["MAT4080"])
     assert model.calls == ["EvidenceAnswer"] * 2 and result.facts["ai_calls"] == 2
     assert result.generation_mode == "extractive" and bad not in result.reply
+
+
+def candidates(loaded, dataset, field, codes=()):
+    data = loaded[0]
+    question = HUSQuestion(question="x", major="computer_science", allow_generated_reference=True)
+    version = next(v for m, v in data.program_scopes().values() if m == "computer_science")
+    return evidence_module._candidates(data, question, dataset=dataset, field=field, version=version,
+                                       codes=list(codes))
+
+
+def test_f3_candidates_are_every_passage_with_the_asked_field_first(loaded):
+    source = loaded[0].chunks("f3", major="computer_science", course_code="MAT4080", allow_generated=True)
+    found = candidates(loaded, "f3", "objectives", ["MAT4080"])
+    expected = sorted(source, key=lambda c: c.metadata["field"] != "objectives")  # stable: source order
+    assert [c.chunk_id for c in found] == [c.chunk_id for c in expected]
+
+
+def test_f1_candidates_are_every_passage_of_the_programme(loaded):
+    source = loaded[0].chunks("f1", major="computer_science")
+    found = candidates(loaded, "f1", "careers")
+    assert {_body(c) for c in found} == {_body(c) for c in source}
+    assert len({c.chunk_id for c in found}) == len(found)
+    assert not hasattr(evidence_module, "HUSHybridRetriever")
+
+
+def test_the_length_cap_is_shared_between_the_asked_courses(loaded, monkeypatch):
+    monkeypatch.setattr(evidence_module, "MAX_CONTEXT_CHARS", 3000)
+    model = FakeModel(enough("Hai môn.", (1, 2)))
+    ask(loaded, model, "course_content", codes=["MAT4080", "MAT2400"])
+    assert " - MAT4080 " in model.prompts[0] and " - MAT2400 " in model.prompts[0]
+
+
+@pytest.mark.parametrize("intent", ["course_content", "course_objectives", "how_to_study"])
+def test_a_general_question_is_answered_by_the_brief_without_ai(loaded, briefs, intent):
+    model = FakeModel()
+    result = ask(loaded, model, intent, codes=["MAT4080"], overview=True)
+    assert model.calls == []
+    assert (result.status, result.generation_mode, result.facts["ai_calls"]) == ("answered", "extractive", 0)
+    assert (result.citations, result.warnings) == ([], [])
+    head = re.escape(F3_NOTICE) + r"\n\n\*\*[^*\n]+ \(MAT4080\)\*\* là một học phần \d+ tín chỉ\. Môn này giới thiệu"
+    assert re.match(head, result.reply)
+    assert "- **Chủ đề 1:** Nội dung số 1 của môn." in result.reply and "- Làm bài tập đều tay." in result.reply
+    assert result.reply.count(F3_NOTICE) == 1 and not MARKER.search(result.reply)
+    tips, topics = result.reply.index("**Khi học nên lưu ý:**"), result.reply.index("**Các chủ đề thường gặp:**")
+    assert (tips < topics) == (intent == "how_to_study")
+
+
+def test_several_briefs_share_one_notice(loaded, briefs):
+    result = ask(loaded, FakeModel(), "course_content", codes=["MAT4080", "MAT2400"], overview=True)
+    assert result.reply.count(F3_NOTICE) == 1 and result.reply.count("là một học phần") == 2
+    assert result.reply.index("(MAT4080)") < result.reply.index("(MAT2400)")
+
+
+def test_brief_without_known_credits_drops_them(loaded, briefs):
+    blocks = evidence_module._brief_blocks({"course_name": "Môn A", "credits": None}, "ABC1000",
+                                           brief("ABC1000"), tips_first=False)
+    assert blocks[0] == "**Môn A (ABC1000)** là một học phần. Môn này giới thiệu cách học từ dữ liệu."
+
+
+@pytest.mark.parametrize("flags", [{}, {"overview": True, "detail": "full"}])
+def test_a_specific_or_full_question_still_asks_the_model(loaded, briefs, flags):
+    model = FakeModel(enough("Học theo nội dung.", (1,)))
+    result = ask(loaded, model, "course_content", codes=["MAT4080"], **flags)
+    assert model.calls == ["EvidenceAnswer"] and result.generation_mode == "grounded_llm"
+
+
+def test_a_missing_brief_for_one_course_answers_with_the_model(loaded, monkeypatch):
+    monkeypatch.setattr(evidence_module, "brief_for", lambda code: brief(code) if code == "MAT4080" else None)
+    model = FakeModel(enough("Hai môn.", (1, 2)))
+    ask(loaded, model, "course_content", codes=["MAT4080", "MAT2400"], overview=True)
+    assert model.calls == ["EvidenceAnswer"]
+
+
+def test_more_than_three_courses_are_not_answered_by_briefs(loaded, briefs):
+    model = FakeModel(enough("Bốn môn.", (1,)))
+    chunks = loaded[0].chunks("f3", major="computer_science", allow_generated=True)
+    codes = list(dict.fromkeys(c.metadata["course_code"] for c in chunks))[:4]
+    ask(loaded, model, "course_content", codes=codes, overview=True)
+    assert model.calls == ["EvidenceAnswer"]
+
+
+def test_difficulty_says_there_is_no_rating_then_shows_the_brief(loaded, briefs):
+    result = ask(loaded, FakeModel(), "course_content", codes=["MAT4080"], overview=True, text="MAT4080 có khó không?")
+    assert result.reply.startswith(f"{F3_NOTICE}\n\n{evidence_module._NO_RATING}\n\n**")
+
+
+def test_refusals_and_permission_come_before_the_brief(loaded, briefs):
+    for text in ("Đề thi MAT4080 ra dạng gì?", "Thi MAT4080 có khó không?"):
+        result = ask(loaded, FakeModel(), "course_content", codes=["MAT4080"], overview=True, text=text)
+        assert result.diagnostic == "evidence_unavailable" and "Chủ đề" not in result.reply
+    result = ask(loaded, FakeModel(), "course_content", codes=["MAT4080"], overview=True, allow=False)
+    assert result.diagnostic == "permission_required" and "Chủ đề" not in result.reply
+
+
+@pytest.mark.parametrize("model", [None, FakeModel(RuntimeError("secret-key"))])
+@pytest.mark.parametrize("intent", ["course_content", "course_objectives"])
+def test_failed_call_2_falls_back_to_the_brief(loaded, briefs, model, intent):
+    result = ask(loaded, model, intent, codes=["MAT4080"])
+    assert (result.status, result.generation_mode, result.citations) == ("answered", "extractive", [])
+    assert "**Các chủ đề thường gặp:**" in result.reply and "secret-key" not in result.reply
+
+
+@pytest.mark.parametrize("model", [None, FakeModel(knowledge=RuntimeError("secret-key"))])
+@pytest.mark.parametrize("intent", ["how_to_study", "suggested_assessment"])
+def test_failed_advice_falls_back_to_the_brief_with_tips_first(loaded, briefs, model, intent):
+    result = ask(loaded, model, intent, codes=["MAT4080"])
+    assert (result.status, result.generation_mode) == ("answered", "extractive")
+    assert result.reply.startswith(F3_NOTICE) and AI_KNOWLEDGE_NOTICE not in result.reply
+    assert result.reply.index("**Khi học nên lưu ý:**") < result.reply.index("**Các chủ đề thường gặp:**")
+
+
+@pytest.mark.parametrize("intent", ["how_to_study", "suggested_assessment"])
+def test_specific_advice_is_ai_knowledge(loaded, briefs, intent):
+    model = FakeModel(knowledge=KnowledgeAnswer(can_answer=True, summary="Nên luyện bài tập."))
+    result = ask(loaded, model, intent, codes=["MAT4080"])
+    assert model.calls == ["KnowledgeAnswer"] and result.reply.startswith(AI_KNOWLEDGE_NOTICE)
+    assert result.citations == [] and result.reply.count(AI_KNOWLEDGE_NOTICE) == 1
+
+
+@pytest.mark.parametrize("intent", ["how_to_study", "course_content"])
+def test_no_ai_knowledge_without_a_course_of_the_programme(loaded, briefs, intent):
+    data = loaded[0]
+    codes = {major: {c.course_code for c in data.f2_courses(major=major, version=version)}
+             for major, version in data.program_scopes().values()}
+    other = sorted(set().union(*codes.values()) - codes["computer_science"])[0]
+    for asked in ([], [other], ["MAT4080", other]):
+        model = FakeModel(NONE, KnowledgeAnswer(can_answer=True, summary="Nên luyện bài tập."))
+        result = ask(loaded, model, intent, codes=asked, overview=True)
+        assert model.calls == [] and result.generation_mode is None
+        assert AI_KNOWLEDGE_NOTICE not in result.reply
+
+
+def test_the_brief_never_passes_for_the_answer_to_a_specific_question(loaded, briefs):
+    failing = FakeModel(RuntimeError("down"), RuntimeError("down"))
+    for intent in ("course_content", "how_to_study"):
+        specific = ask(loaded, failing, intent, codes=["MAT4080"], text="Có học chuỗi Fourier không?")
+        general = ask(loaded, failing, intent, codes=["MAT4080"], overview=True)
+        assert evidence_module._GENERAL_ONLY in specific.reply
+        assert evidence_module._GENERAL_ONLY not in general.reply

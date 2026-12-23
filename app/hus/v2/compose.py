@@ -30,7 +30,7 @@ def compose(parts: list[tuple[QuestionFlag, PipelineAnswer]], *, has_more: bool 
             answer.reply = f"{body}\n\n{MORE}{mark}{tail}"
         return answer
 
-    sections: list[str] = []
+    sections: list[tuple[str, str]] = []
     sources: list[str] = []
     citations, warnings, facts = [], [], []
     seen: set[str] = set()
@@ -45,12 +45,14 @@ def compose(parts: list[tuple[QuestionFlag, PipelineAnswer]], *, has_more: bool 
         blocks = [b for b in blocks if not b.startswith("Nguồn [")]
         if flag.dataset == "out_of_scope":
             blocks = [f"“{flag.standalone_question.strip()}” nằm ngoài phạm vi tra cứu ngành học và chương trình đào tạo."]
-        sections.append("\n\n".join([f"## {TITLES.get(flag.intent, 'Phần còn lại')}", *blocks]))
+        if blocks:  # "học gì và cách học" of one course is one brief; the second time nothing is left to say
+            sections.append((TITLES.get(flag.intent, "Phần còn lại"), "\n\n".join(blocks)))
         citations += [c.model_copy(update={"citation_id": str(offset + i)})
                       for i, c in enumerate(answer.citations, 1)]
         warnings += [w for w in answer.warnings if w not in warnings]
         facts.append({"intent": flag.intent, "status": answer.status, **answer.facts})
 
+    texts = [f"## {title}\n\n{text}" for title, text in sections] if len(sections) > 1 else [t for _, t in sections]
     answers = [answer for _, answer in parts]
     statuses = {a.status for a in answers}
     status = next(s for s in ("answered", "needs_clarification", "no_information") if s in statuses)
@@ -60,7 +62,7 @@ def compose(parts: list[tuple[QuestionFlag, PipelineAnswer]], *, has_more: bool 
     if len(codes) == 1:
         merged["course_code"] = codes.pop()
     return PipelineAnswer(
-        reply="\n\n".join([*sections, *([MORE] if has_more else []), *sources]),
+        reply="\n\n".join([*texts, *([MORE] if has_more else []), *sources]),
         status=status,
         generation_mode=next((m for m in _MODES if m in modes), None),
         citations=citations,

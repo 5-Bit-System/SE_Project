@@ -70,7 +70,7 @@ def test_course_list_and_count_follow_the_filter(ask, data, major, course_type):
 
     assert set(listed.facts["course_codes"]) == expected
     assert listed.facts["course_count"] == counted.facts["course_count"] == len(expected)
-    assert all(f"**{code}**" in listed.reply for code in expected)
+    assert all(f"({code})" in listed.reply for code in expected)
     assert "không phải số môn mỗi sinh viên phải học" in counted.reply
     assert [g["group_key"] for g in counted.facts["groups"]] == [g["group_key"] for g in listed.facts["groups"]]
     for group in listed.facts["groups"]:
@@ -105,7 +105,7 @@ def test_required_list_keeps_the_thesis_as_a_choice(ask, data, major):
     assert not thesis & set(answer.facts["course_codes"])
     assert {"V.3.1", "V.3.2"} <= set(answer.facts["thesis_options"])
     assert "chọn một phương án" in answer.reply
-    assert all(f"**{code}**" in answer.reply for codes in answer.facts["thesis_options"].values() for code in codes)
+    assert all(f"({code})" in answer.reply for codes in answer.facts["thesis_options"].values() for code in codes)
 
 
 @pytest.mark.parametrize("major", MAJORS)
@@ -143,9 +143,9 @@ def test_program_structure_brief_and_full(ask, data, major):
         assert {g["group_key"]: g["min_credits"] for g in answer.facts["program_groups"]} == {
             key: rule["min_credits_if_selected"] for key, rule in rules.items()}
     assert brief.facts["course_codes"] == []
-    assert not re.search(r"\*\*[A-Z]{3}\d{4}", brief.reply)
+    assert not re.search(r"[A-Z]{3}\d{4}", brief.reply)
     assert set(full.facts["course_codes"]) == {c.course_code for c in courses}
-    assert all(f"**{c.course_code}**" in full.reply for c in courses)
+    assert all(f"({c.course_code})" in full.reply for c in courses)
 
 
 @pytest.mark.parametrize("major", MAJORS)
@@ -216,8 +216,77 @@ def test_unknown_course_missing_code_and_unknown_version(ask):
 
 def test_outline_nests_children_rules_and_alternatives(ask):
     reply = ask("program_structure", "computer_science").reply
-    assert "- **I — Kiến thức chung:** 21 tín chỉ\n  - Ngoại ngữ B1 chọn 1/7" in reply
+    assert "- **I — Kiến thức chung:** 21 tín chỉ\n  - Ngoại ngữ B1, chọn 1 trong 7.\n  - Giáo dục quốc phòng - an ninh, " in reply
     assert ("- **V.3.1 / V.3.2:** Chỉ chọn một phương án hoàn thành khóa luận/thay thế phù hợp.\n"
             "  - **V.3.1 — Khóa luận tốt nghiệp:** 7 tín chỉ\n  - **V.3.2 — ") in reply
     data_science = ask("program_structure", "data_science").reply
     assert "- **V.2 — Các học phần tự chọn:** 28 tín chỉ\n  - **V.2.1 — " in data_science
+
+
+LANGUAGES = [f"FLF1{n}07" for n in range(1, 8)]
+
+
+@pytest.mark.parametrize("major", MAJORS)
+@pytest.mark.parametrize("intent,course_type", [
+    ("program_structure", "all"), ("course_list", "all"), ("course_list", "required"), ("course_list", "elective")])
+def test_lists_are_readable_and_keep_every_course(ask, data, major, intent, course_type):
+    courses, _ = _courses(data, major)
+    flag = {"course_type": course_type, **({"detail": "full"} if intent == "program_structure" else {})}
+    answer = ask(intent, major, **flag)
+    shown = answer.reply.split("\n\nNguồn [")[0]
+    expected = {c.course_code: c for c in courses
+                if course_type == "all" or c.membership["course_type"] == course_type}
+    listed = set(answer.facts["course_codes"]) | {
+        c for codes in answer.facts.get("thesis_options", {}).values() for c in codes}
+
+    assert set(expected) <= listed
+    for code, course in expected.items():
+        name, credits = course.course["course_name"], course.course["credits"]
+        # A course of a choose-one set sits on the single line of that set, which ends with the shared credits.
+        assert f"- {name} ({code}), {credits} tín chỉ" in shown or any(
+            "chọn 1 trong" in x and f"{name} ({code})" in x and x.endswith(f"mỗi môn {credits} tín chỉ")
+            for x in shown.split("\n"))
+    # The kind is a heading, never a label repeated on course lines.
+    assert not [line for line in shown.split("\n") if re.search(r"\([A-Z]{3}\d{4}.*(?:bắt buộc|tự chọn)", line)]
+    assert "CME1000, PES1000" not in shown and "mã FLF" not in shown
+    notes = [line for line in shown.split("\n") if "không tính vào tổng" in line or "chọn 1 trong 7" in line]
+    assert len(notes) == len(set(notes))
+
+
+@pytest.mark.parametrize("major", MAJORS)
+def test_the_foreign_languages_are_one_line(ask, data, major):
+    courses = {c.course_code: c for c in _courses(data, major)[0]}
+    reply = ask("course_list", major, group_key="I").reply
+    line, = [x for x in reply.split("\n") if "FLF" in x and not x.startswith("Nguồn")]
+
+    assert line == "- Ngoại ngữ B1, chọn 1 trong 7: " + ", ".join(
+        f"{courses[c].course['course_name']} ({c})" for c in LANGUAGES) + ", mỗi môn 5 tín chỉ"
+    assert "**Bắt buộc**" in reply and "**Tự chọn**" in reply
+    assert reply.count("chọn 1 trong 7") == 1
+    assert ("Giáo dục quốc phòng - an ninh, Giáo dục thể chất và Kỹ năng bổ trợ "
+            "không tính vào tổng tín chỉ chương trình.") in reply
+
+
+@pytest.mark.parametrize("major", MAJORS)
+def test_the_program_says_which_intake_it_is_for(ask, major):
+    for intent in ("program_structure", "course_list", "program_credits"):
+        assert ask(intent, major).reply.count("từ khóa tuyển sinh 2022") == 1
+
+
+def test_course_code_is_one_sentence(ask, data):
+    answer = ask("course_code", course_codes=["MAT2503"])
+
+    assert answer.reply.split("\n\n")[0] == "Mã học phần của **Giải tích 3** là **MAT2503**. [1]"
+    assert answer.reply.split("\n\n")[1].startswith("Nguồn [1]")
+    assert len(answer.reply.split("\n\n")) == 2 and not answer.warnings
+    assert (answer.facts["field"], answer.facts["course_code"], answer.facts["course_codes"]) == (
+        "course_code", "MAT2503", ["MAT2503"])
+
+
+def test_course_codes_of_several_courses_are_one_line_each(ask):
+    answer = ask("course_code", course_codes=["MAT2503", "MAT3507", "XXX9999"])
+    lines = answer.reply.split("\n\n")[0].split("\n")
+
+    assert [line.rsplit(" ", 1)[1] for line in lines] == ["[1]", "[2]"]
+    assert "**MAT3507**" in lines[1] and "XXX9999" in answer.reply
+    assert answer.facts["course_codes"] == ["MAT2503", "MAT3507"]

@@ -44,6 +44,7 @@ F1 - giới thiệu ngành, chương trình:
 
 F2 - số liệu trong bảng chương trình đào tạo:
 - course_info: thông tin chung của một môn, chỉ gõ mã môn, hoặc hỏi cùng lúc tín chỉ và môn học trước, thuộc nhóm nào
+- course_code: chỉ hỏi mã của một môn ("gt3 mã gì", "cho xin mã môn csdl")
 - credits / prerequisites / hours: số tín chỉ / môn phải học trước / số tiết của một môn
 - dependents: môn nào cần môn này làm tiên quyết, môn này mở ra môn nào
 - program_credits: tổng tín chỉ của ngành
@@ -65,9 +66,9 @@ F2 - số liệu trong bảng chương trình đào tạo:
   + hỏi về môn có tên KHÔNG khớp môn nào trong danh sách ("xử lý ảnh mấy tín", "môn blockchain"): course_codes để trống, không thay bằng môn gần giống
 
 F3 - bên trong MỘT môn dạy gì:
-- course_content: môn này là gì, học những gì, nội dung, có khó không
+- course_content: môn này là gì, giới thiệu môn, học những gì, nội dung, có khó không; "học như nào / thế nào / ra sao / làm sao" mà không nói gì thêm
 - course_objectives: học xong môn này được gì
-- how_to_study: học môn này như thế nào, cần chuẩn bị gì, học sao cho tốt
+- how_to_study: CHỈ khi xin cách học: học sao cho tốt/hiệu quả, mẹo học, cách học, ôn thế nào, cần chuẩn bị gì
 - suggested_assessment: xin GỢI Ý cách đánh giá, tự kiểm tra, dạng bài tập
 - official_assessment: tỷ lệ điểm, cách tính điểm, quy định thi chính thức
 
@@ -80,6 +81,7 @@ Các ô còn lại:
 - group_key: chỉ khi hỏi về một nhóm cụ thể; lấy trong danh sách nhóm. Hỏi cả khối thì lấy khối cha ("phần ngành" là V, "môn thay khóa luận" là V.3)
 - course_type: required khi hỏi môn/kiến thức bắt buộc, elective khi hỏi môn tự chọn, còn lại all
 - detail: mặc định brief, kể cả khi hỏi khung chương trình, gồm những gì, liệt kê. Chỉ full khi câu hiện tại xin chi tiết hơn, nói kỹ, đầy đủ, cụ thể
+- overview (chỉ cho F3): true khi hỏi chung cả môn (môn là gì, học gì, học như nào, cách học nói chung); false khi hỏi một điểm cụ thể ("có học chuỗi Fourier không"), so sánh hai môn, hoặc kể hoàn cảnh riêng (mất gốc, ôn trong 2 tuần, chưa học môn khác)
 - unknown_course: tên môn sinh viên gõ mà không khớp môn nào trong danh sách, chép đúng chữ trong câu hỏi; bình thường để trống
 - other_major: chỉ khi câu hỏi nói về ngành khác ngành đang chọn
 - standalone_question: viết lại cho đủ ý, có tên môn; khi có hai ý thì mỗi ý chỉ viết riêng phần của nó
@@ -87,7 +89,7 @@ Các ô còn lại:
 Câu có hai ý:
 - Đọc hết câu: phần sau dấu phẩy, "và", "với", "rồi" có thể hỏi một chuyện khác. Lời xưng hô, đưa đẩy ("ad", "v ad", "ạ", "giúp mình") không phải một ý
 - Mặc định là MỘT ý, second để trống. Chỉ điền second khi câu có hai yêu cầu khác intent và mỗi yêu cầu tự trả lời được một mình
-- "giải tích 3 cần học trước môn gì, học ra sao": prerequisites, second là how_to_study
+- "giải tích 3 cần học trước môn gì, học ra sao": prerequisites, second là course_content
 - "học máy khó không, học sao cho tốt": course_content, second là how_to_study
 - "ngành này ra làm gì, tổng bao nhiêu tín chỉ": careers, second là program_credits
 - "ngành này là gì, có những môn bắt buộc nào": introduction, second là course_list
@@ -127,7 +129,8 @@ def _history_text(history: Sequence[tuple[str, str]]) -> str:
     return "\n".join(lines) or "(chưa có)"
 
 
-_COURSE_F2 = frozenset({"course_info", "credits", "prerequisites", "dependents", "hours"})
+_COURSE_F2 = frozenset({"course_info", "course_code", "credits", "prerequisites", "dependents", "hours"})
+_ONE_ROW = frozenset({"course_info", "course_code", "credits", "prerequisites"})  # one table answer covers them
 _CONTENT = frozenset({"course_content", "course_objectives"})
 
 
@@ -226,10 +229,32 @@ def _settle_intent(flag: QuestionFlag, question: str, named: list[str], keys: li
     elif flag.intent == "table_question" and len(named) == 1 and re.search(r"\bbat buoc hay (?:la )?tu chon\b", text):
         update = {"intent": "course_info", "course_codes": named}
     elif flag.intent == "table_question" and len(named) == 2 and _COMPARES.search(text) and not _TABLE_WORDS.search(text):
-        update = {"dataset": "f3", "intent": "course_content", "course_codes": named}
+        update = {"dataset": "f3", "intent": "course_content", "course_codes": named, "overview": False}
     elif flag.dataset == "f1" and named and not about_programme:
         update = {"dataset": "f3", "intent": "course_content", "course_codes": named}
     return flag.model_copy(update=update) if update else flag
+
+
+# "học như nào" asks about the course; only these words turn it into a request for study tips or a personal one.
+_HOW_WORDING = re.compile(r"\bhoc(?: \w+){0,8}? (?:nhu (?:the )?nao|the nao|ra (?:lam )?sao|lam sao|kieu gi|sao)\b")
+_WANTS_TIPS = re.compile(
+    r"\b(?:tot|hieu qua|gioi|meo|cach|bi quyet|kinh nghiem|phuong phap|on|chuan bi|qua|truot|rot|goc|diem|sao cho|de"
+    r"|lam sao de|chua|yeu|kem|dot|tuan|thang)\b")
+_GENERAL_CONTENT = re.compile(
+    r"\bhoc (?:ve )?(?:nhung )?gi\b(?! truoc)|\bnoi dung(?: mon)?(?: chinh)?(?: la)?(?: gom)?(?: nhung)? gi\b"
+    r"|\bla (?:mon )?gi\b|\bgioi thieu\b")
+
+
+def _bare_how(question: str) -> bool:
+    text = plain(question)
+    return bool(_HOW_WORDING.search(text)) and not _WANTS_TIPS.search(text)
+
+
+def _how_is_content(part: FlagPart, question: str) -> dict[str, Any]:
+    """The model still reads a bare "học ra sao" as tips now and then."""
+    if part.intent == "how_to_study" and _bare_how(question):
+        return {"intent": "course_content", "overview": True}
+    return {}
 
 
 _NEXT_COURSE = re.compile(
@@ -266,7 +291,7 @@ def same_question_next_course(
     (code, name), = codes.items()
     return QuestionFlag(dataset=last["dataset"], intent=intent, course_codes=[code],
                         standalone_question=_ASK_AGAIN.get(intent, "{name}").format(name=name),
-                        detail=last.get("detail") or "brief")
+                        detail=last.get("detail") or "brief", overview=bool(last.get("overview")))
 
 
 def about_referred(
@@ -285,7 +310,7 @@ def about_referred(
                   "none": "course_info"}.get(flag.intent, flag.intent)
         if intent not in _COURSE_F2 | set(_ASK_AGAIN):
             return flag
-        return QuestionFlag(dataset="f2", intent=intent, course_codes=codes, detail=flag.detail,
+        return QuestionFlag(dataset="f2", intent=intent, course_codes=codes, detail=flag.detail, overview=flag.overview,
                             standalone_question=flag.standalone_question)
     if flag.dataset == "f3":
         return flag.model_copy(update={"course_codes": codes[:8]})
@@ -304,6 +329,9 @@ def check_flag(
     named = list(dict.fromkeys([*named_courses(question, courses, whole_series=False),
                                 *(h["course_code"] for h in hints if h["match_type"] != "fuzzy")]))
     flag = _settle_intent(flag, question, named, keys, major)
+    if flag.second is not None:
+        flag = flag.model_copy(update={"second": flag.second.model_copy(update=_how_is_content(flag.second, question))})
+    flag = flag.model_copy(update=_how_is_content(flag, question))
     scope = {
         "known": {c.course_code for c in courses} | set(extract_course_codes(question)),
         "groups": {*keys, *parent_groups(keys), *extract_group_keys(question)},
@@ -334,7 +362,7 @@ def _three_about_a_course(flag: QuestionFlag, question: str) -> QuestionFlag:
     kinds = {flag.intent, flag.second.intent if flag.second else "none"}
     if not codes or not (_ASKS_CREDITS.search(text) and _ASKS_BEFORE.search(text) and _ASKS_CONTENT.search(text)):
         return flag
-    if not kinds <= {"course_info", "credits", "prerequisites", "course_content", "none"} or (
+    if not kinds <= {*_ONE_ROW, "course_content", "none"} or (
             flag.second and flag.second.dataset not in {"f2", "f3"}):
         return flag
     content = FlagPart(dataset="f3", intent="course_content", course_codes=codes,
@@ -350,9 +378,10 @@ def _one_or_two(flag: QuestionFlag, question: str) -> QuestionFlag:
     same_courses = set(second.course_codes) == set(flag.course_codes)
     if same_courses and {flag.intent, second.intent} == _CONTENT:
         # Both are answered from the same passages, so one AI call covers them.
-        return flag.model_copy(update={"second": None, "intent": "course_content", "standalone_question":
+        return flag.model_copy(update={"second": None, "intent": "course_content",
+                                       "overview": flag.overview and second.overview, "standalone_question":
                                        f"{flag.standalone_question} {second.standalone_question}"[:1000]})
-    if same_courses and {flag.intent, second.intent} <= {"course_info", "credits", "prerequisites"}:
+    if same_courses and {flag.intent, second.intent} <= _ONE_ROW:
         return flag.model_copy(update={"second": None, "intent": "course_info"})
     if {flag.intent, second.intent} == {"prerequisites", "table_question"}:
         # "X cần học gì trước, chưa học Y thì sao": the table step prints the prerequisites and the verdict together.
@@ -423,6 +452,11 @@ _OLD_FIELDS = {
 }
 
 
+# Without the AI, "có dạy SQL không" and "khó không" must not get a row of credits for an answer.
+_ASKS_ABOUT_CONTENT = re.compile(r"\bco (?:duoc )?(?:hoc|day|noi|de cap|thuc hanh|lam)\b.* khong$")
+_ASKS_IF_HARD = re.compile(r"\bkho (?:khong|the nao|den muc)\b|\bco kho\b|\bkho hay de\b|\bde hay kho\b")
+
+
 def keyword_flag(guard: dict[str, Any], question: str) -> QuestionFlag:
     """Keyword flag from the v1 rules, used only when AI call 1 is unavailable."""
     route, field = guard.get("route"), guard.get("field")
@@ -442,4 +476,10 @@ def keyword_flag(guard: dict[str, Any], question: str) -> QuestionFlag:
     else:
         intent = _OLD_FIELDS.get(field or "") or {
             "f1": "introduction", "f3": "course_content"}.get(route) or ("course_info" if code else "program_credits")
-    return QuestionFlag(dataset=route, intent=intent, **base)
+    if intent in {"course_info", "credits"} and len(base["course_codes"]) == 1:
+        text = plain(question)
+        hard = bool(_ASKS_IF_HARD.search(text))
+        if hard or (_ASKS_ABOUT_CONTENT.search(text) and not _TABLE_WORDS.search(text)):
+            return QuestionFlag(dataset="f3", intent="course_content", overview=hard, **base)
+    general = intent == "course_content" and (_bare_how(question) or bool(_GENERAL_CONTENT.search(plain(question))))
+    return QuestionFlag(dataset=route, intent=intent, overview=general, **base)

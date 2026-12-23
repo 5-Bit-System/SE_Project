@@ -15,7 +15,7 @@ from app.hus.v2.series import expand_short_names
 _CHAT = {
     "ko": "khong", "k": "khong", "hong": "khong", "hok": "khong", "kg": "khong", "dc": "duoc", "dk": "dang ki", "trc": "truoc",
     "j": "gi", "z": "vay", "v": "vay", "vs": "voi", "r": "roi", "hoc phan": "mon", "tq": "tien quyet", "tin chi": "tin",
-    "tc": "tin", "m": "minh", "mk": "minh",
+    "tc": "tin", "m": "minh", "mk": "minh", "ntn": "nhu the nao",
 }
 _CHAT_RE = re.compile(rf"\b(?!v \d)(?:{'|'.join(sorted(_CHAT, key=len, reverse=True))})\b")
 # Short form -> how the title starts. The first title of the programme that fits is meant, or every one with "*".
@@ -29,6 +29,7 @@ _SHORT = {
     r"python": "lap trinh python", r"julia": "lap trinh julia", r"cpp|c c|c plus plus": "lap trinh c c",
     r"linux": "moi truong lap trinh linux", r"galois": "li thuyet galois", r"do an tot nghiep|khoa luan(?: tot nghiep)?": "khoa luan tot nghiep",
     r"mat ma": "mat ma va an toan", r"xac suat thong ke|xac suat(?! \d)": "xac suat thong ke",
+    r"(?:tieng anh|anh van|ta) chuyen nganh|tacn": "tieng anh chuyen nganh",
     r"quan tri (?:dl|du lieu)(?: lon)?": "quan tri du lieu lon", r"tin sinh(?: hoc)?": "nhap mon tin sinh hoc",
 }
 _FIELD_NAMES = {"phan tich du lieu"}  # a subject area as often as the course named after it

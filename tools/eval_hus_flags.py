@@ -30,7 +30,7 @@ from app.schemas.hus import HUSQuestion
 ROOT = Path(__file__).resolve().parents[1]
 CASES_PATH = ROOT / "tests" / "hus" / "data" / "flag_cases.jsonl"
 FIELDS = ("dataset", "intent", "course_codes", "group_key", "course_type", "detail", "other_major",
-          "requests")
+          "requests", "overview")
 DATASETS = ("f1", "f2", "f3", "clarify", "out_of_scope")
 SPLITS = ("dev", "holdout")
 MAX_PARALLEL_CALLS = 4
@@ -234,7 +234,7 @@ def v1_flag(state: dict, decision: Any = None) -> dict:
         codes = [c["course_code"] for c in state.get("detected_courses") or []]
     return {
         "dataset": dataset, "intent": intent, "course_codes": codes,
-        "group_key": state.get("group_key"), "course_type": "all", "detail": "brief",
+        "group_key": state.get("group_key"), "course_type": "all", "detail": "brief", "overview": False,
         "other_major": diagnostic.get("suggested_major"),
         "requests": [dataset if intent == "none" else intent],
     }

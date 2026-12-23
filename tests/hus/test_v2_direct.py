@@ -8,7 +8,8 @@ import pytest
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.hus.rag_loader import HUSRAGData
-from app.hus.v2.direct import plain_course_question
+from app.hus.v2.direct import plain_course_question, plain_program_question
+from app.hus.v2.flagging import keyword_flag
 from app.hus.v2.mentions import named_courses, plain
 from app.schemas.hus import HUSQuestion
 from app.services.hus_service import HUSRAGRuntime
@@ -199,3 +200,117 @@ def test_the_first_course_of_the_list(data):
 
 def test_nothing_says_which_language_a_course_is_taught_in(data):
     assert "không ghi môn" in talk(data, CS, "môn an toàn máy tính mấy tín", "nó có phải tiếng anh ko")[1].reply
+
+
+def cs_courses(data):
+    return list(data.f2_courses(major=CS, version=next(v for m, v in data.program_scopes().values() if m == CS)))
+
+
+@pytest.mark.parametrize("question,intent,code", [
+    ("mã học phần của giải tích 3 là gì", "course_code", "MAT2503"), ("gt3 mã gì", "course_code", "MAT2503"),
+    ("cho mình xin mã môn giải tích 3 với", "course_code", "MAT2503"), ("ma hp csdl la gi", "course_code", "MAT3507"),
+    ("bạn cho tôi biết về ngành giải tích 3 đi", "course_content", "MAT2503"),
+    ("giới thiệu môn csdl", "course_content", "MAT3507"), ("gt3 là gì", "course_content", "MAT2503"),
+    ("nói qua về môn cơ sở dữ liệu", "course_content", "MAT3507"), ("noi ve mon giai tich 3", "course_content", "MAT2503"),
+    ("giai tich 3 hoc nhu nao", "course_content", "MAT2503"), ("gt3 học thế nào", "course_content", "MAT2503"),
+    ("gt3 học ra sao", "course_content", "MAT2503"), ("gt3 học làm sao", "course_content", "MAT2503"),
+    ("môn này học như nào", "course_content", "MAT3500"), ("gt3 học gì", "course_content", "MAT2503"),
+    ("tiếng anh chuyên ngành học như nào", "course_content", "MAT1205E"),
+    ("tieng anh chuyen nganh hoc ntn", "course_content", "MAT1205E"),
+    ("học gt3 sao cho tốt", "how_to_study", "MAT2503"), ("học gt3 như thế nào cho hiệu quả", "how_to_study", "MAT2503"),
+    ("làm sao để học tốt gt3", "how_to_study", "MAT2503"), ("cách học csdl", "how_to_study", "MAT3507"),
+    ("meo hoc ctdl", "how_to_study", "MAT3514"), ("ôn gt3 thế nào", "how_to_study", "MAT2503"),
+])
+def test_parts_of_a_question_about_one_course(data, question, intent, code):
+    flag = plain_course_question(question, cs_courses(data), "MAT3500")
+    assert flag and (flag.intent, flag.course_codes, flag.second) == (intent, [code], None)
+    assert flag.overview is (intent != "course_code")
+
+
+@pytest.mark.parametrize("question", [
+    "gt3 có được thay thế bằng môn nào không", "ngoài giải tích 3 còn môn nào", "chưa học gt2 học gt3 như nào được",
+    "ngành này học như nào", "ngành này học gì", "giới thiệu ngành khoa học dữ liệu", "ngành khoa học máy tính là gì",
+    "chương trình giải tích 3 là gì", "giải tích học ra sao", "gt3 với gt2 học như nào", "học gt3 như nào khi mất gốc",
+    "ôn gt3 trong 2 tuần thế nào", "không muốn học gt3 thì sao", "gt3 không học như nào", "miễn gt3 thế nào",
+    "nếu rớt gt3 thì học như nào", "gt3 học lại như nào", "gt3 thi như nào", "gt3 học kỳ mấy", "gt3 học ở đâu",
+    "mã lớp gt3 là gì", "mã ngành là gì", "điểm gt3 tính như nào", "đăng ký gt3 thế nào", "gt3 học online như nào",
+    "gt3 dùng để làm gì", "trong gt3 chuỗi fourier là gì", "gt3 khác gì", "gt3 có khó không", "thầy nào dạy gt3 hay",
+    "gt3 tiếng anh là gì", "học phí gt3 là gì", "mật mã là gì", "hôm nay nên ăn gì", "kể chuyện cười đi",
+])
+def test_a_word_that_changes_the_meaning_goes_to_the_model(data, question):
+    assert plain_course_question(question, cs_courses(data), "MAT3500") is None
+
+
+BRIEF_TURN = {"intent": "program_structure", "group_key": None}
+
+
+@pytest.mark.parametrize("question,last,intent,detail", [
+    ("khung chương trình của ngành này là gì", None, "program_structure", "brief"),
+    ("chương trình đào tạo gồm những khối nào", {}, "program_structure", "brief"),
+    ("cho mình xem khung chương trình", None, "program_structure", "brief"),
+    ("cho toi khung chuong trinh di", None, "program_structure", "brief"),
+    ("ctdt", None, "program_structure", "brief"),
+    ("ngành này tổng bao nhiêu tín chỉ", None, "program_credits", "brief"),
+    ("khung chương trình chi tiết từng khối", None, "program_structure", "full"),
+    ("chi tiết hơn đi, từng khối ngành có những cái gì", BRIEF_TURN, "program_structure", "full"),
+    ("chi tiết hơn", BRIEF_TURN, "program_structure", "full"),
+    ("nói rõ từng khối", BRIEF_TURN, "program_structure", "full"),
+    ("đầy đủ đi", BRIEF_TURN, "program_structure", "full"),
+    ("trả lời chi tiết hơn xem nào", BRIEF_TURN, "program_structure", "full"),
+])
+def test_plain_programme_questions(question, last, intent, detail):
+    flag = plain_program_question(question, last)
+    assert flag and (flag.intent, flag.detail, flag.course_codes) == (intent, detail, [])
+
+
+def test_more_detail_stays_on_the_same_block():
+    assert plain_program_question("chi tiết hơn", BRIEF_TURN | {"group_key": "V.2"}).group_key == "V.2"
+
+
+@pytest.mark.parametrize("question,last", [
+    ("chi tiết hơn", None), ("chi tiết hơn", {"intent": "careers"}), ("chi tiết hơn về csdl", BRIEF_TURN),
+    ("chi tiết khối V.1", BRIEF_TURN), ("khối V gồm gì", BRIEF_TURN), ("khối ngành có những gì", BRIEF_TURN),
+    ("ngành này học gì", None), ("ngành này là gì", None), ("ngành này học như nào", None), ("ngành này mấy năm", None),
+    ("khung chương trình ngành toán học", None), ("chương trình này có những môn nào", None),
+    ("mục tiêu chương trình đào tạo", None), ("chương trình tài năng là gì", None),
+    ("khung chương trình không có thể dục", None), ("chương trình đào tạo khác gì ngành toán", None),
+    ("bao nhiêu tín", None), ("ngành này tự chọn bao nhiêu tín", None),
+])
+def test_other_programme_questions_are_left_to_the_model(question, last):
+    assert plain_program_question(question, last) is None
+
+
+@pytest.mark.parametrize("question,code", [
+    ("môn học máy học ntn", "MAT3533"), ("môn học toán rời rạc là gì", "MAT3500"),
+    ("gt3 học gì và học như nào", "MAT2503"),
+])
+def test_course_names_that_start_like_common_words(data, question, code):
+    flag = plain_course_question(question, cs_courses(data), None)
+    assert flag and (flag.intent, flag.course_codes, flag.overview) == ("course_content", [code], True)
+
+
+@pytest.mark.parametrize("question", [
+    "gt3 có được thay thế bằng môn nào không", "chưa học gt2 học gt3 như nào được", "học lại giải tích 3 như nào",
+    "ngành khoa học dữ liệu học như nào", "ngành học máy tính là gì", "giải tích học như nào",
+    "học máy khác trí tuệ nhân tạo thế nào", "miễn tiếng anh chuyên ngành như nào", "mã đề thi giải tích 3",
+])
+def test_questions_that_only_look_general_go_to_the_model(data, question):
+    assert plain_course_question(question, cs_courses(data), None) is None
+    assert plain_program_question(question, None) is None
+
+
+@pytest.mark.parametrize("question", ["giải tích 3 có học chuỗi fourier không", "gt3 học về chuỗi hàm à"])
+def test_a_series_in_mathematics_is_not_a_path_of_courses(data, question):
+    with pytest.raises(AssertionError, match="fell through"):  # not settled by code: the model is asked
+        talk(data, "computer_science", question)
+
+
+@pytest.mark.parametrize("question,note", [
+    ("giải tích 3 có học chuỗi fourier không", "chưa trả lời được đúng câu này"),
+    ("csdl có dạy sql không", "chưa trả lời được đúng câu này"),
+    ("gt3 khó ko", "không có đánh giá môn này khó hay dễ"),
+])
+def test_content_questions_never_get_a_row_of_credits_without_the_model(data, monkeypatch, question, note):
+    monkeypatch.setattr("app.hus.v2.workflow.keyword_flag", keyword_flag)
+    reply = talk(data, "computer_science", question)[0].reply
+    assert note in reply and "Số tín chỉ" not in reply

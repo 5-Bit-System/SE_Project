@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import asdict
 from typing import Any
 
@@ -13,10 +14,12 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from app.hus.course_aliases import DEFAULT_MAJOR_ALIASES, resolve_course_details
 from app.hus.diagnostics import MAJOR_LABELS
+from app.hus.f2_lookup import title_norm
 from app.hus.graph.nodes import HUSGraphNodes, _extract_message_text, _turn_messages
 from app.hus.graph.state import HUSRAGState
-from app.hus.text_utils import tokens
+from app.hus.text_utils import COURSE_FIELD_TERMS, extract_course_codes, extract_group_keys, tokens
 from app.hus.v2.compose import compose
 from app.hus.v2.contracts import FlagPart, PipelineAnswer, QuestionFlag
 from app.hus.v2.direct import answer_directly, plain_course_question, plain_program_question
@@ -31,6 +34,7 @@ from app.hus.v2.flagging import (
 )
 from app.hus.v2.mentions import named_courses
 from app.hus.v2.program_table import ProgramTable
+from app.hus.v2.series import expand_short_names
 from app.hus.v2.table_answer import BUSY, answer_table_question, table_reply
 from app.hus.v2.turns import add_turn, last_pair, points_at_list, referred_courses
 from app.schemas.hus import HUSQuestion
@@ -62,6 +66,17 @@ _SEMESTER_RE = re.compile(r"\b(?:hoc )?k[yi] (?:\d|mot|hai|dau|nay|toi|sau|nao|m
 _REVIEW_LINE = re.compile(r"Trạng thái review: verified; chưa xác minh hiệu lực hiện tại\s+hoặc áp dụng cho từng sinh viên\.")
 _FOR_STUDENTS = "Số liệu theo quyết định ghi ở phần nguồn; bạn hỏi Khoa nếu cần xác nhận cho khóa của mình."
 CLARIFY = "Bạn hãy nói rõ hơn ngành, khối kiến thức hoặc môn học cần tra cứu."
+# Not BUSY: asking the same thing again would not help.
+UNCLEAR = f"Mình chưa hiểu câu này. Mình chỉ hỗ trợ tra cứu ngành học và chương trình đào tạo.\n\n{ABILITIES}"
+_STUDY_WORDS = re.compile(
+    r"\b(?:mon|nganh|hoc|tin|tc|chuong trinh|ctdt|dao tao|khoi|nhom|khoa|tot nghiep|tien quyet|bat buoc|tu chon"
+    r"|de thi|lich thi|diem|lop|truong|viec|nghe|de cuong|tai lieu)\b")
+# The programmes apply from the 2022 intake (curriculum note: "áp dụng từ khóa tuyển sinh 2022"); K67 entered then.
+OLDER_COHORT = (
+    "Dữ liệu hiện chỉ có chương trình áp dụng từ khóa tuyển sinh 2022, nên mình chưa xác nhận được cho khóa của bạn.")
+# title_norm has removed the accents. A bare "K64" must be written together: "k 64" may mean "không".
+_INTAKE_YEAR = re.compile(r"\b(?:khoa|tuyen sinh|nhap hoc|vao truong|qh)(?: tuyen sinh)?(?: nam)? (20[01]\d|202[01])\b")
+_INTAKE_K = re.compile(r"\b(?:k|(?:khoa|hoc) k ?|khoa )(?:5\d|6[0-6])\b(?! (?:tin|tc|tiet|gio)\b)")
 
 
 class HUSV2State(HUSRAGState, total=False):
@@ -70,6 +85,7 @@ class HUSV2State(HUSRAGState, total=False):
     refers_to: list[str]  # the courses "mấy môn đó" points to in this question
     direct: dict[str, Any] | None  # an answer code settled without an AI call; see app/hus/v2/direct.py
     next_course: str | None  # the course of a "còn môn X" follow-up to a table question
+    unflagged: str | None  # the reply to a question nothing could flag
 
 
 class V2Nodes:
@@ -78,7 +94,8 @@ class V2Nodes:
 
     def guard(self, state: HUSV2State) -> dict[str, Any]:
         """Only greetings and hard scope errors stop here; every other keyword guess is a hint."""
-        found = self.base.input_guard(state) | {"flag": {}, "refers_to": [], "next_course": None, "direct": None}
+        found = self.base.input_guard(state) | {"flag": {}, "refers_to": [], "next_course": None, "direct": None,
+                                               "unflagged": None}
         req = HUSQuestion.model_validate(state["request"])
         if found.get("route") == "basic":
             return found
@@ -150,11 +167,11 @@ class V2Nodes:
             source = "keywords"
             flag = check_flag(keyword_flag(state, req.question), question=req.question, courses=courses,
                               groups=groups, history=history, last_course=req.course_code)
-            if flag.dataset == "clarify" and self.base.structured_model is not None:
-                # The assistant is unreachable; asking the student to rephrase would blame the question.
-                flag = flag.model_copy(update={"reason": BUSY})
         flag = about_referred(flag, refers_to, req.question, courses, pair=last_pair(turns))
-        return self._flagged(flag, source, refers_to=refers_to, next_course=next_course)
+        unflagged = None
+        if source == "keywords" and flag.dataset == "clarify":
+            unflagged = _unflagged_reply(req.question, courses)
+        return self._flagged(flag, source, refers_to=refers_to, next_course=next_course, unflagged=unflagged)
 
     @staticmethod
     def _flagged(flag: QuestionFlag, source: str, **state: Any) -> dict[str, Any]:
@@ -189,9 +206,17 @@ class V2Nodes:
             if len(parts) == 1:
                 answers = [self._answer_part(req, parts[0], history, state)]
             else:
+                # Pool threads start with an empty context, which would drop the turn's time budget.
+                contexts = [copy_context() for _ in parts]
                 with ThreadPoolExecutor(max_workers=len(parts)) as pool:
-                    answers = list(pool.map(lambda part: self._answer_part(req, part, history, state), parts))
+                    answers = list(pool.map(
+                        lambda context, part: context.run(self._answer_part, req, part, history, state),
+                        contexts, parts))
             result = compose(list(zip(parts, answers, strict=True)), has_more=flag.has_more)
+            if _older_cohort(req.question) and any(
+                    part.dataset == "f2" and answer.status == "answered"
+                    for part, answer in zip(parts, answers, strict=True)):
+                result.reply = _before_sources(result.reply, OLDER_COHORT)
         diagnostic: dict[str, Any] | None = {"code": result.diagnostic} if result.diagnostic else None
         if result.diagnostic == "scope_conflict" and flag.other_major:
             diagnostic["suggested_major"] = flag.other_major
@@ -213,7 +238,8 @@ class V2Nodes:
             return PipelineAnswer(NO_SEMESTER if semester else OUT_OF_SCOPE, status="no_information", generation_mode=None,
                                   diagnostic="unsupported_operation")
         if flag.dataset == "clarify":
-            return PipelineAnswer(flag.reason or CLARIFY, status="needs_clarification", generation_mode=None,
+            reply = state.get("unflagged") or flag.reason or CLARIFY
+            return PipelineAnswer(reply, status="needs_clarification", generation_mode=None,
                                   diagnostic="clarification_required")
         if flag.intent == "table_question" and (direct := state.get("direct")):
             table = ProgramTable(self.base.data, req.major, state["version"])
@@ -241,6 +267,36 @@ class V2Nodes:
         question = HUSQuestion.model_validate(state["request"]).question
         turns = add_turn(state.get("turns") or [], state["flag"], state.get("response_facts") or {}, question)
         return {"messages": messages, "turns": turns}
+
+
+def _unflagged_reply(question: str, courses: list[Any]) -> str:
+    """What to say when the AI could not flag a question and the keywords cannot tell what it asks."""
+    hints = resolve_course_details(expand_short_names(question, courses), courses,
+                                   major_aliases=DEFAULT_MAJOR_ALIASES, field_terms=COURSE_FIELD_TERMS)
+    codes = {*named_courses(question, courses), *extract_course_codes(question),
+             *(h["course_code"] for h in hints if h["match_type"] != "fuzzy")}
+    if not codes and not extract_group_keys(question) and not _STUDY_WORDS.search(title_norm(question)):
+        return UNCLEAR
+    name = next((c.course["course_name"] for c in courses if codes == {c.course_code}), None)
+    if name is None:
+        return BUSY
+    # Each of these is answered by code, so it works while the AI does not. A few long names are not read
+    # by code; their course code is.
+    if plain_course_question(f"{name} mấy tín chỉ?", courses, None) is None:
+        name = next(iter(codes))
+    return (f"Bạn muốn hỏi gì về {name}?\n\n- {name} học những gì?\n- {name} mấy tín chỉ?\n"
+            f"- {name} cần học trước môn gì?")
+
+
+def _older_cohort(question: str) -> bool:
+    text = title_norm(question)
+    return bool(_INTAKE_YEAR.search(text) or _INTAKE_K.search(text))
+
+
+def _before_sources(reply: str, note: str) -> str:
+    """The page hides source lines only at the very end of a reply, so a note goes above them."""
+    body, mark, tail = reply.partition("\n\nNguồn [")
+    return f"{body}\n\n{note}{mark}{tail}"
 
 
 def _just_discussed(turns: list[dict[str, Any]]) -> str | None:

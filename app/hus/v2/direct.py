@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.hus.course_aliases import DEFAULT_MAJOR_ALIASES
+from app.hus.diagnostics import MAJOR_LABELS
 from app.hus.f2_lookup import title_norm
 from app.hus.v2.contracts import FlagPart, QuestionFlag
 from app.hus.v2.mentions import named_courses, plain
@@ -182,11 +183,17 @@ def _mark_names(text: str, courses: list[Any]) -> str:
     return " ".join(words)
 
 
+# Short names whose last word would otherwise be read as a plain "ngành".
+_ENDS_IN_OBJECT_WORD = re.compile(r"(?:(?:tieng anh|anh van|ta) chuyen nganh)")
+
+
 def _is_name(phrase: str, courses: list[Any]) -> bool:
     """The phrase is a course name or a short name with nothing around it."""
     titles = {plain(c.course["course_name"]) for c in courses}
     if phrase in titles:
         return True
+    if _ENDS_IN_OBJECT_WORD.fullmatch(phrase):
+        return bool(named_courses(phrase, courses))
     first, *_, last = [*phrase.split(), ""][:-1] * 2
     if first in _NEUTRAL - {"toan"} or last in _NEUTRAL or first in _COUNT or first.isdigit():
         return False
@@ -213,6 +220,32 @@ _TEACHES_WHAT = re.compile(r"\b(?:hoc|day)(?: ve)? (?:nhung |cai )?gi\b|\bnoi du
 _IT = re.compile(r"\b(?:no|mon (?:do|nay|ay)|cai (?:do|nay)|hoc phan nay)\b")
 
 
+# The parts a one-course question is made of, besides the course name and what _NEED_WHAT and friends match.
+# Polite and object words change nothing. không, chưa, khác, ngoài, trừ, miễn, thay, nếu, rớt must never be here.
+_POLITE = frozenset(
+    "cho toi minh em e tui ban ad bot xin hoi biet giup ho voi di nhe nha a oi ah uh da vang the vay thi la mon cai "
+    "nay do ay co con roi anh chi nhi ha ma cua".split())
+_HOW = r"(?:nhu the nao|nhu nao|the nao|ra lam sao|ra sao|lam sao|kieu gi|sao)"
+_GOOD = r"(?:tot|hieu qua|gioi)(?: (?:nhat|hon))?"
+_CODE_WHAT = re.compile(
+    r"\bma (?:so )?(?:mon|hp)(?: cua)?(?: (?:la )?(?:gi|bao nhieu|so may))?\b"
+    r"|\bma (?:cua )?(?:la )?(?:gi|bao nhieu|so may)\b|\bma cua\b|(?<=\bxin )ma\b")
+_TIPS = re.compile(
+    rf"\b(?:cach|meo|bi quyet|phuong phap|kinh nghiem)(?: de)? (?:hoc|on)(?: tap| thi)?(?:(?: sao)?(?: cho)? {_GOOD})?\b"
+    rf"|\b(?:lam {_HOW} (?:de )?)?hoc(?: tap)?(?: {_HOW})?(?: de)?(?: cho)? {_GOOD}(?: {_HOW})?(?!\w)"
+    rf"|\bon(?: tap| thi)? {_HOW}(?:(?: cho)? {_GOOD})?(?!\w)")
+# "học như nào" with nothing more: content and tips both fit, and the course brief shows both.
+_HOW_GENERAL = re.compile(rf"\bhoc(?: thi)? {_HOW}\b")
+_ABOUT = re.compile(
+    r"\b(?:gioi thieu|noi|chia se|tim hieu|biet|hoi)(?: (?:so|chut|them|cho|minh|toi|em))* ve(?: (?:cai )?gi)?\b"
+    r"|\bgioi thieu(?: (?:so|chut|them))*\b"
+    r"|\bla (?:mon |cai )?(?:hoc )?(?:ve )?(?:cai )?gi\b")
+# "ngành khoa học dữ liệu" is the programme, although a course has the same words.
+_PROGRAMMES = frozenset(
+    plain(name) for name in [*MAJOR_LABELS.values(), *(n for names in DEFAULT_MAJOR_ALIASES.values() for n in names)])
+_ASK_CONTENT, _ASK_TIPS = "Môn {name} học những gì?", "Học môn {name} thế nào cho tốt?"
+
+
 def plain_course_question(
     question: str, courses: list[Any], last_course: str | None, *, pointed: bool = False,
 ) -> QuestionFlag | None:
@@ -220,12 +253,14 @@ def plain_course_question(
 
     `pointed`: `last_course` is the very course that "môn đầu tiên đó" or "môn kia" stands for.
     """
-    text = plain(question)
+    text = re.sub(r"\b(gioi thieu|noi)(?: so)? qua\b", r"\1", plain(question))  # "nói qua về" is not "qua môn"
     if len(text.split()) > MAX_WORDS:
         return None
-    rest = _mark_names(text, courses)
+    rest = _mark_names(re.sub(r"\bmon hoc\b(?! may\b)", "mon", text), courses)  # not "môn Học máy"
     marks = re.findall(r"<[^<>]+>", rest)
-    if len(marks) > 1 or _FAILED.search(text) or _DONE.search(text):
+    if len(marks) > 1 or _FAILED.search(text) or _DONE.search(text.replace("hieu qua", "")):
+        return None  # "qua" in "hiệu quả" is not "đã qua môn"
+    if any(f"nganh <{name}>" in rest for name in _PROGRAMMES):
         return None
     named = named_courses(marks[0].strip("<>"), courses) if marks else []
     if not named and not pointed and (points_at_list(question) or re.search(r"\b(?:nganh|chuong trinh|kia|con lai|trong do|mon nao)\b", _OPENS_WHAT.sub(
@@ -233,7 +268,7 @@ def plain_course_question(
         return None
     if len(named) > 1 or (not named and not last_course) or (named and re.search(r"\bno\b", rest)):
         return None
-    kinds = set()
+    kinds: set[str] = set()
     for kind, pattern in (("dependents", _OPENS_WHAT), ("prerequisites", _NEED_WHAT), ("credits", _HOW_MANY_CREDITS),
                           ("course_info", _WHERE_IN_TABLE), ("course_content", _TEACHES_WHAT)):
         rest, found = pattern.subn(" ", rest)
@@ -241,34 +276,97 @@ def plain_course_question(
             return None  # "ngành bao nhiêu tín, học máy mấy tín" asks about two things
         if found:
             kinds.add(kind)
-    if not named and not kinds:
-        return None
-    if not kinds and not re.fullmatch(r"<[a-z]{3}\d{4}[a-z]?>", rest.strip()):
-        return None
+    code_only = re.fullmatch(r"<[a-z]{3}\d{4}[a-z]?>", rest.strip())
     if pointed and not named:
         rest = re.sub(r"\b(?:dau tien|dau|cuoi cung|cuoi|thu (?:\d|hai|ba|tu|nam)|so \d)\b", " ", rest)
-    rest = _IT.sub(" ", re.sub(r"<[^<>]+>", " ", rest))
-    if any(word not in _NEUTRAL | {"khong", "ca", "voi", "can"} for word in rest.split()):
+    referred = bool(named) or pointed or bool(_IT.search(rest))
+    # Students also call a course "ngành", and may add whose programme it is in.
+    rest = re.sub(r"\bnganh (?=<)|\b(?:cua|trong|o) nganh(?: (?:nay|minh|em|toi))?\b", " ", rest)
+    rest = " ".join(_IT.sub(" ", re.sub(r"<[^<>]+>", " ", rest)).split())
+    new_words = False
+    for kind, pattern in (("course_code", _CODE_WHAT), ("how_to_study", _TIPS), ("course_content", _HOW_GENERAL)):
+        rest, found = pattern.subn(" ", rest)
+        if found:
+            kinds.add(kind)
+            new_words = True
+    if not kinds and referred:  # "là gì" about nothing named or pointed at may be about an unknown word
+        rest, found = _ABOUT.subn(" ", rest)
+        if found:
+            kinds.add("course_content")
+            new_words = True
+    if not named and not kinds:
         return None
-    table_kinds = kinds - {"course_content"}
-    if "dependents" in kinds and len(kinds) > 1:
+    if not kinds and not code_only:
         return None
-    intent = next(iter(table_kinds)) if len(table_kinds) == 1 else "course_info"
+    if new_words:
+        rest = re.sub(r"\bduoc khong$", " ", rest.strip())
+    if kinds == {"course_content"}:
+        rest = re.sub(r"\bva\b", " ", rest)  # "học gì và học như nào": one brief answers both
+    allowed = _POLITE if new_words else _POLITE | _NEUTRAL | {"khong", "ca", "voi", "can"}
+    if any(word not in allowed for word in rest.split()):
+        return None
+    if len(kinds) > 1 and kinds & {"dependents", "how_to_study"}:
+        return None
     codes = named or [last_course]
     name = next((c.course["course_name"] for c in courses if c.course_code == codes[0]), "")
     if not name:
         return None
-    about = f"{question} (môn {name})"
-    content = FlagPart(dataset="f3", intent="course_content", course_codes=codes, standalone_question=f"Môn {name} học những gì?")
+    if kinds == {"how_to_study"}:
+        return QuestionFlag(dataset="f3", intent="how_to_study", course_codes=codes, overview=True,
+                            standalone_question=_ASK_TIPS.format(name=name))
+    table_kinds = kinds - {"course_content"}
+    intent = next(iter(table_kinds)) if len(table_kinds) == 1 else "course_info"
+    content = FlagPart(dataset="f3", intent="course_content", course_codes=codes, overview=True,
+                       standalone_question=_ASK_CONTENT.format(name=name))
     if kinds == {"course_content"}:
         return QuestionFlag(**content.model_dump())
-    return QuestionFlag(dataset="f2", intent=intent, course_codes=codes, standalone_question=about,
+    return QuestionFlag(dataset="f2", intent=intent, course_codes=codes, standalone_question=f"{question} (môn {name})",
                         second=content if "course_content" in kinds else None)
+
+
+# The parts of a question about the whole curriculum.
+_CURRICULUM = re.compile(r"\b(?:khung )?(?:chuong trinh(?: dao tao| hoc)?|ctdt)\b|\bkhung dao tao\b")
+_PROGRAMME = re.compile(r"\bnganh(?: (?:nay|minh|em|toi|hoc))?\b")
+# "khối ngành" alone is one block of the table, so a block word needs "từng", "các", "những"...
+_BLOCKS = re.compile(
+    r"\b(?:tung|cac|moi|nhung|may|bao nhieu) (?:khoi|nhom)(?: kien thuc| nganh| mon)?(?: (?:nao|gi))?\b"
+    r"|\b(?:khoi|nhom) kien thuc(?: (?:nao|gi))?\b")
+_FULL = re.compile(
+    r"\b(?:noi |ke |trinh bay |xem )?(?:chi tiet|cu the|day du|ro rang|ro|ky)(?: (?:hon|nhat|them))?\b|\btung (?:khoi|nhom)\b")
+_TOTAL_CREDITS = re.compile(r"\b(?:tong(?: cong| so)? )?(?:(?:co|can|la) )?(?:bao nhieu|may) tin\b|\btong(?: so)? tin\b")
+_PROGRAMME_FILLER = _POLITE - {"mon"} | frozenset(
+    "xem gom gi nao nhung cac nhu ra sao duoc ve can phai tat ca toan bo het luon hon nua them".split())
 
 
 def plain_program_question(question: str, last_flag: dict[str, Any] | None) -> QuestionFlag | None:
     """The flag of a question about the whole curriculum whose every word is understood: "khung chương trình là gì"."""
-    return None
+    text = plain(question)
+    # "khối V" reads as "khối vậy" once chat spellings are written out, so look before that.
+    if len(text.split()) > MAX_WORDS or re.search(r"\b(?:khoi|nhom) (?:[ivx]+|\d)\b", title_norm(question)):
+        return None
+    last = last_flag or {}
+    follows = last.get("intent") == "program_structure" and not last.get("other_major")
+    rest, curriculum = _CURRICULUM.subn(" ", re.sub(r"\bduoc khong$", " ", text))
+    full = bool(_FULL.search(rest))
+    rest, blocks = _BLOCKS.subn(" ", rest)
+    rest = _FULL.sub(" ", rest)
+    rest, programme = _PROGRAMME.subn(" ", rest)
+    rest, credits = _TOTAL_CREDITS.subn(" ", rest)
+    rest = re.sub(r"\btra loi\b", " ", rest)
+    if any(word not in _PROGRAMME_FILLER for word in rest.split()):
+        return None
+    if credits:
+        if blocks or full or not (curriculum or programme):
+            return None
+        return QuestionFlag(dataset="f2", intent="program_credits",
+                            standalone_question="Chương trình đào tạo của ngành có tổng bao nhiêu tín chỉ?")
+    if not (curriculum or (blocks and programme) or (full and follows)):
+        return None
+    return QuestionFlag(
+        dataset="f2", intent="program_structure", detail="full" if full else "brief",
+        group_key=last.get("group_key") if follows and not curriculum else None,
+        standalone_question="Khung chương trình đào tạo của ngành chi tiết từng khối" if full
+        else "Khung chương trình đào tạo của ngành gồm những khối nào?")
 
 
 def _group(text: str, named: list[str], refs: list[str], pair: list[str]) -> list[str]:
@@ -329,8 +427,10 @@ def _chain(text, table, named, refs, pair, last) -> DirectAnswer | None:
     return DirectAnswer(answer, listed, named=[target], focus=[target], fields=fields)
 
 
+# "chuỗi" is also a topic: "có học chuỗi Fourier không", "chuỗi thời gian".
 _WHOLE_PATH = re.compile(
-    r"\bchuoi\b|\btu (?:mon )?dau\b|\bphai (?:hoc )?qua (?:nhung |cac |may )?mon\b|\bqua nhung mon nao\b")
+    r"\b(?:ca|nguyen|het|toan bo) (?:cai )?chuoi\b(?! (?:so|ham|luy|thoi|ky|ki)\b)"
+    r"|\bchuoi (?:(?:cac|nhung) )?(?:mon|hoc phan|hoc truoc|tien quyet|phai hoc|can hoc|tu dau)\b|\btu (?:mon )?dau\b|\bphai (?:hoc )?qua (?:nhung |cac |may )?mon\b|\bqua nhung mon nao\b")
 
 
 def _whole_path(text, table, named, refs, pair, last) -> DirectAnswer | None:

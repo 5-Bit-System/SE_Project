@@ -36,6 +36,7 @@ from app.hus.graph.workflow import (
     retrieve_hybrid_bundle,
 )
 from app.hus.rag_loader import HUSRAGData
+from app.hus.v2.model_call import turn_budget
 from app.schemas.hus import (
     HUSAnswer,
     HUSChatMessage,
@@ -108,13 +109,14 @@ class HUSRAGRuntime:
                 reply=BUSY_REPLY, status="no_information", major=request.major, version=request.version,
                 diagnostic=HUSDiagnostic(code="busy")))
         try:
-            return invoke_chat(
-                self._graph,
-                request,
-                account_id=account_id,
-                conversation_id=conversation_id,
-                release_identity=self.data.release_identity,
-            )
+            with turn_budget():
+                return invoke_chat(
+                    self._graph,
+                    request,
+                    account_id=account_id,
+                    conversation_id=conversation_id,
+                    release_identity=self.data.release_identity,
+                )
         finally:
             self._turns.release()
 
@@ -221,9 +223,11 @@ def build_hus_runtime(
     else:
         resolved_cp = MemorySaver()
 
+    pipeline = getattr(resolved_settings, "hus_pipeline", "v1")
     if vector_store is not _UNSET:
         resolved_vs = vector_store
-    elif getattr(resolved_settings, "storage_backend", "json") == "postgres" and api_keys:
+    elif pipeline != "v2" and getattr(resolved_settings, "storage_backend", "json") == "postgres" and api_keys:
+        # v2 reads every passage of a programme or course, so it needs no embeddings and no vector store.
         try:
             conn_url = resolve_hus_postgres_url(resolved_settings)
             embeddings = build_embeddings(resolved_settings)
@@ -252,7 +256,7 @@ def build_hus_runtime(
         asset_root=asset_root,
         api_key_for_redaction=api_keys,
         degraded_checkpointer=degraded_checkpointer,
-        pipeline=getattr(resolved_settings, "hus_pipeline", "v1"),
+        pipeline=pipeline,
     )
 
 
