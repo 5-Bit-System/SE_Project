@@ -263,3 +263,11 @@ def test_course_badges_are_readable_on_phones():
         sizes = page.locator(".course-status-column :is(h3 span, .course-status-badge)").evaluate_all(
             "nodes => nodes.map(node => parseFloat(getComputedStyle(node).fontSize))")
         assert len(sizes) > 80 and min(sizes) >= 12
+
+
+@pytest.mark.parametrize("role", [None, "student", "admin"])
+def test_touch_fields_are_large_enough_to_avoid_ios_zoom(role):
+    with open_app(role, touch=True) as page:
+        small = page.locator("input:not([type=checkbox], [type=radio], [type=range], [type=file]), select, textarea").evaluate_all(
+            "nodes => nodes.filter(node => parseFloat(getComputedStyle(node).fontSize) < 16).map(node => node.id || node.name)")
+        assert small == []
