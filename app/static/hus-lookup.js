@@ -1008,12 +1008,16 @@
         setStatus('Đã phản hồi hội thoại.');
       } else if (result.hus_answer?.status === 'needs_clarification') {
         setStatus('Cần làm rõ câu hỏi; xem hướng dẫn trong phản hồi.');
+      } else if (['busy', 'provider_error'].includes(result.hus_answer?.diagnostic?.code)) {
+        setStatus('Trợ lý đang bận. Bạn gửi lại câu hỏi sau ít phút.');
       } else if (result.hus_answer?.status === 'no_information') {
         setStatus('Chưa có thông tin đủ căn cứ trong phạm vi đã chọn.');
       } else if (result.hus_answer?.status === 'answered') {
         if (result.hus_answer.facts?.field === 'prerequisites'
             && result.hus_answer.facts?.prerequisite_status === 'unknown') {
           setStatus('Đã đối chiếu nguồn. Điều kiện tiên quyết vẫn chưa rõ.');
+        } else if (Array.isArray(result.hus_answer.facts?.parts)) {
+          setStatus('Đã trả lời từng ý; xem ghi chú nguồn trong mỗi phần.');
         } else if (result.generation_mode === 'ai_knowledge') {
           setStatus('Dữ liệu chưa có phần này; câu trả lời dùng kiến thức chung của AI.');
         } else if (result.hus_answer.dataset === 'f3') {

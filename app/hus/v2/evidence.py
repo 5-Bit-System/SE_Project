@@ -44,14 +44,15 @@ _OFFICIAL_REFUSAL = (
 )
 _NO_DATA = "Chưa tìm thấy đoạn dữ liệu phù hợp trong phạm vi ngành/phiên bản đã chọn."
 _CREDIT_CLAIM_RE = re.compile(r"\d\s*(?:tín chỉ|TC\b)", re.IGNORECASE)
-_ADMIN_CLAIM_RE = re.compile(r"\d\s*tín chỉ|tiên quyết|trọng số điểm|\d\s*%", re.IGNORECASE)
-# The packaged F3 text describes content only, so "how to study" must not be answered by repeating it.
-_NEEDS = {
-    "how_to_study": (
-        "Câu hỏi cần CÁCH HỌC: chuẩn bị gì, luyện tập ra sao. Chỉ chọn enough khi các đoạn có lời khuyên học tập "
-        "viết sẵn. Các đoạn chỉ kể môn dạy gì thì verdict=none; không đổi nội dung môn thành lời khuyên."),
-    "suggested_assessment": "Câu hỏi cần gợi ý cách tự đánh giá hoặc dạng bài tập. Các đoạn không có thì verdict=none.",
-}
+# AI knowledge knows nothing about how the school runs or grades a course.
+_ADMIN_CLAIM_RE = re.compile(
+    r"\d\s*tín chỉ|tiên quyết|trọng số điểm|\d\s*%|đề thi|đề thường|cấu trúc đề|dạng đề|qua môn|trượt môn"
+    r"|thang điểm|điểm (?:quá trình|giữa kỳ|cuối kỳ|thành phần|số)|giảng viên (?:sẽ|thường|yêu cầu)", re.IGNORECASE)
+_BUSY = "Trợ lý AI đang bận nên chưa trả lời được phần này. Bạn hỏi lại sau ít phút nhé."
+_NO_AI = "Phần này cần trợ lý AI, hiện chưa được bật."
+# The packaged F3 text only says what a course teaches. Asking call 2 for advice there always ends in "none",
+# so these go straight to call 3 until the data holds chunks whose field is the intent itself.
+_ADVICE = frozenset({"how_to_study", "suggested_assessment"})
 
 # The model fills fields; app/hus/v2/layout.py decides how they look.
 _FIELD_RULES = (
@@ -72,9 +73,10 @@ _EVIDENCE_PROMPT = ChatPromptTemplate.from_messages([
      "none khi các đoạn không trả lời được câu hỏi.\n"
      "- Không trình bày chương trình tài năng, chất lượng cao, tiên tiến hay phiên bản cũ "
      "như chương trình chuẩn hiện hành.\n"
+     "- Hỏi môn có khó không: chỉ nói môn dựa trên những kiến thức nào và phần nào cần chú ý; không khẳng định môn dễ hay khó.\n"
      "- Không nêu số tín chỉ, học phần tiên quyết, trọng số điểm hay quy định thi."),
     ("human",
-     "Ngành: {major}\nLịch sử:\n{history}\nCâu hỏi: {question}\n{need}\n\n<doan>\n{context}\n</doan>"),
+     "Ngành: {major}\nLịch sử:\n{history}\nCâu hỏi: {question}\n\n<doan>\n{context}\n</doan>"),
 ])
 _KNOWLEDGE_PROMPT = ChatPromptTemplate.from_messages([
     ("system",
@@ -85,7 +87,8 @@ _KNOWLEDGE_PROMPT = ChatPromptTemplate.from_messages([
      "- Khi hỏi cách học: mỗi ý là MỘT VIỆC NÊN LÀM (luyện dạng bài nào, làm theo thứ tự nào, tránh lỗi nào), "
      "không phải mô tả môn dạy gì. Cụ thể cho đúng môn này, tránh câu môn nào cũng đúng. "
      "Ví dụ với Xác suất: 'Vẽ cây trường hợp trước khi áp dụng công thức Bayes, vì hay nhầm điều kiện với kết quả.'\n"
-     "- Không khẳng định điều gì về quy định của HUS, giảng viên, cách chấm điểm, số tín chỉ "
+     "- Khi hỏi cách tự kiểm tra: mỗi ý là một việc sinh viên tự làm để biết mình đã hiểu.\n"
+     "- Không nói gì về quy định của HUS, giảng viên, đề thi, cách chấm điểm, điều kiện qua môn, số tín chỉ "
      "hay học phần tiên quyết.\n"
      "- Nếu không trả lời được thì đặt can_answer=false."),
     ("human", "Học phần: {course}\nLịch sử:\n{history}\nCâu hỏi: {question}\n\n<noidung>\n{content}\n</noidung>"),
@@ -152,6 +155,17 @@ def _context(chunks: list[RAGChunk]) -> list[str]:
     return blocks
 
 
+def _series_overview(chunks: list[RAGChunk], codes: list[str], course_lines: list[str]) -> list[str]:
+    """One line per course of a series: its heading and the topics its passages open with."""
+    lines = []
+    for code, line in zip(codes, course_lines, strict=True):
+        topics = [_text(c).split("\n", 1)[0].strip() for c in chunks
+                  if c.metadata.get("course_code") == code and c.metadata.get("field") == "content"]
+        topics = list(dict.fromkeys(t for t in topics if t and not t.endswith((":", "."))))
+        lines.append(f"- {line}" + (f": {'; '.join(topics[:4])}." if topics else ""))
+    return lines
+
+
 def _numbers(result: EvidenceAnswer, count: int) -> dict[int, int]:
     """Candidate number -> citation number; an unknown candidate rejects the whole answer."""
     if any(not 1 <= n <= count for n in result.used):
@@ -206,6 +220,13 @@ def answer_from_evidence(
             return _stop("Cần bật “Cho phép kiến thức AI tham khảo” để xem nội dung học phần F3 do AI sinh.",
                          "permission_required", "needs_clarification")
     header = [F3_NOTICE, *course_lines] if dataset == "f3" else []
+    if flag.series and len(codes) > 1 and dataset == "f3":
+        passages = list(data.chunks("f3", major=question.major, version=version, allow_generated=True))
+        ask = {"how_to_study": "Bạn muốn mình gợi ý cách học môn nào?",
+               "suggested_assessment": "Bạn muốn tự kiểm tra môn nào?"}.get(flag.intent, "Bạn muốn xem kỹ môn nào?")
+        overview = "\n".join(_series_overview(passages, codes, course_lines))
+        return _stop("\n\n".join([F3_NOTICE, f"{flag.series} gồm {len(codes)} môn:", overview, ask]),
+                     "clarification_required", "needs_clarification")
 
     chunks = _candidates(data, question, dataset=dataset, query=flag.standalone_question, field=field,
                          version=version, codes=codes, vector_store=vector_store)
@@ -231,12 +252,13 @@ def answer_from_evidence(
                               facts=facts, warnings=list(dict.fromkeys(warnings)))
 
     blocks = _context(chunks)
-    if chunks:
+    advice_only = flag.intent in _ADVICE and not any(c.metadata.get("field") == flag.intent for c in chunks)
+    if chunks and not advice_only:
         try:
             if structured_model is None:
                 raise RuntimeError("no model")
             result = _ask(_EVIDENCE_PROMPT, EvidenceAnswer, {
-                "major": MAJOR_LABELS[question.major], "need": _NEEDS.get(flag.intent, ""),
+                "major": MAJOR_LABELS[question.major],
                 "context": "\n\n".join(blocks)})
             if result.verdict != "none":
                 numbers = _numbers(result, len(blocks))
@@ -259,17 +281,21 @@ def answer_from_evidence(
     if dataset == "f1":
         return _stop(_NO_DATA, "retrieval_empty")
     if structured_model is None:
-        return _stop(_NO_DATA, "configuration_error")
-    try:
-        knowledge = _ask(_KNOWLEDGE_PROMPT, KnowledgeAnswer, {
-            "course": "; ".join(courses), "content": "\n\n".join(blocks) or "(chưa có)"})
-    except Exception as exc:
-        LOGGER.warning("AI knowledge answer failed: %s", type(exc).__name__)
-        return _stop(_NO_DATA, "provider_error")
-    text = render(knowledge)
-    if not knowledge.can_answer or not text:
-        return _stop(_NO_DATA, "evidence_unavailable")
-    if _ADMIN_CLAIM_RE.search(text):
+        return _stop(_NO_AI, "configuration_error")
+    for _ in range(2):  # one more try when the summary itself makes a claim about school rules
+        try:
+            knowledge = _ask(_KNOWLEDGE_PROMPT, KnowledgeAnswer, {
+                "course": "; ".join(courses), "content": "\n\n".join(blocks) or "(chưa có)"})
+        except Exception as exc:
+            LOGGER.warning("AI knowledge answer failed: %s", type(exc).__name__)
+            return _stop(_BUSY, "provider_error")
+        if not knowledge.can_answer or not knowledge.summary.strip():
+            return _stop(_NO_DATA, "evidence_unavailable")
+        if not _ADMIN_CLAIM_RE.search(knowledge.summary):
+            break
+    else:
         return _stop(_NO_DATA, "output_rejected")
-    return PipelineAnswer("\n\n".join([AI_KNOWLEDGE_NOTICE, *course_lines, text]),
+    knowledge = knowledge.model_copy(update={
+        "points": [p for p in knowledge.points if not _ADMIN_CLAIM_RE.search(f"{p.title} {p.text}")]})
+    return PipelineAnswer("\n\n".join([AI_KNOWLEDGE_NOTICE, *course_lines, render(knowledge)]),
                           generation_mode="ai_knowledge", facts=facts)

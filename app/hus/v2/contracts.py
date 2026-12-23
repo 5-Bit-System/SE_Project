@@ -1,9 +1,10 @@
 """Fixed inputs and outputs of every step in the v2 Lookup pipeline.
 
-question -> [AI 1] QuestionFlag -> F2: code answers from the tables
-                                -> F1/F3: [AI 2] EvidenceAnswer over candidates picked by code
-                                          -> F3 without data only: [AI 3] KnowledgeAnswer
-Every step ends in a PipelineAnswer. Models never state credits, course lists or prerequisites.
+question -> [AI 1] QuestionFlag with one or two requests, then for each request:
+    F2: code answers from the tables
+    F1/F3: [AI 2] EvidenceAnswer over candidates picked by code
+           -> F3 without data only: [AI 3] KnowledgeAnswer
+Every request ends in a PipelineAnswer; `compose` joins two of them. Models never state credits, course lists or prerequisites.
 """
 
 from __future__ import annotations
@@ -43,26 +44,25 @@ AI_KNOWLEDGE_NOTICE = (
 )
 
 
-class QuestionFlag(BaseModel):
-    """Output of AI call 1. The intent decides the dataset, so the two can never disagree."""
+class FlagPart(BaseModel):
+    """One request inside a question. The intent decides the dataset, so the two can never disagree."""
 
     model_config = ConfigDict(extra="ignore")
 
     dataset: Dataset = Field(description="f1, f2, f3, clarify hoặc out_of_scope.")
-    intent: Intent = Field(description="Ý định chính của câu hỏi; none khi clarify hoặc out_of_scope.")
-    course_codes: list[str] = Field(default_factory=list, max_length=2, description="Mã học phần được hỏi.")
+    intent: Intent = Field(description="Ý định của ý này; none khi clarify hoặc out_of_scope.")
+    course_codes: list[str] = Field(default_factory=list, max_length=8, description="Mã học phần được hỏi.")
     group_key: str | None = Field(default=None, description="Khối kiến thức, ví dụ V.1.")
     course_type: Literal["all", "required", "elective"] = Field(
         default="all", description="Lọc môn bắt buộc hoặc tự chọn.")
     detail: Literal["brief", "full"] = Field(default="brief", description="full khi muốn chi tiết hoặc đầy đủ.")
-    standalone_question: str = Field(min_length=1, max_length=1000, description="Câu hỏi viết lại cho đủ ý.")
-    other_major: HUSMajor | None = Field(default=None, description="Chỉ điền khi hỏi về ngành khác.")
+    standalone_question: str = Field(min_length=1, max_length=1000, description="Riêng ý này, viết lại cho đủ ý.")
     reason: str | None = Field(default=None, max_length=300, description="Câu hỏi lại khi clarify.")
 
     @field_validator("course_codes", mode="before")
     @classmethod
     def _codes(cls, value: Any) -> Any:
-        return list(dict.fromkeys(str(v).strip().upper() for v in value or [] if str(v).strip()))
+        return list(dict.fromkeys(str(v).strip().upper() for v in value or [] if str(v).strip()))[:8]
 
     @field_validator("group_key", mode="before")
     @classmethod
@@ -70,7 +70,7 @@ class QuestionFlag(BaseModel):
         return (str(value).strip().upper() or None) if value else None
 
     @model_validator(mode="after")
-    def _one_dataset(self) -> "QuestionFlag":
+    def _one_dataset(self) -> "FlagPart":
         if self.dataset in {"clarify", "out_of_scope"}:
             self.intent = "none"
         elif self.intent == "none":
@@ -78,6 +78,33 @@ class QuestionFlag(BaseModel):
         else:
             self.dataset = INTENT_DATASET[self.intent]  # type: ignore[assignment]
         return self
+
+
+class QuestionFlag(FlagPart):
+    """Output of AI call 1: the first request, and a second one only when it stands on its own."""
+
+    second: FlagPart | None = Field(default=None, description="Ý thứ hai độc lập; bỏ trống khi câu chỉ có một ý.")
+    has_more: bool = Field(default=False, description="true khi câu có từ ba ý độc lập trở lên.")
+    other_major: HUSMajor | None = Field(default=None, description="Chỉ điền khi hỏi về ngành khác.")
+    series: str | None = Field(default=None, description="Luôn bỏ trống; code tự điền.")
+
+    @field_validator("second", mode="before")
+    @classmethod
+    def _usable_second(cls, value: Any) -> Any:
+        """A malformed second request must not throw away a good first one."""
+        if not value or isinstance(value, FlagPart):
+            return value or None
+        try:
+            return FlagPart.model_validate(value)
+        except ValueError:
+            return None
+
+    def parts(self) -> list["QuestionFlag"]:
+        """Each request as a flag of its own, so an answering step always handles exactly one."""
+        first = self.model_copy(update={"second": None, "has_more": False})
+        if self.second is None:
+            return [first]
+        return [first, QuestionFlag(**self.second.model_dump(include=set(FlagPart.model_fields)), series=self.series)]
 
 
 class Point(BaseModel):

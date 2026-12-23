@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from langchain_core.messages import HumanMessage
@@ -13,10 +14,11 @@ from langgraph.graph.state import CompiledStateGraph
 from app.hus.diagnostics import MAJOR_LABELS
 from app.hus.graph.nodes import HUSGraphNodes, _extract_message_text
 from app.hus.graph.state import HUSRAGState
+from app.hus.v2.compose import compose
 from app.hus.v2.contracts import PipelineAnswer, QuestionFlag
 from app.hus.v2.evidence import answer_from_evidence
 from app.hus.v2.f2_answer import answer_f2
-from app.hus.v2.flagging import flag_question, keyword_flag
+from app.hus.v2.flagging import check_flag, flag_question, keyword_flag
 from app.schemas.hus import HUSQuestion
 
 LOGGER = logging.getLogger(__name__)
@@ -41,25 +43,29 @@ class V2Nodes:
         req = HUSQuestion.model_validate(state["request"])
         version = state["version"]
         history = _history(state)
-        if self.base.structured_model is None:
-            flag, source = keyword_flag(state, req.question), "keywords"
-        else:
+        courses = self.base.data.f2_courses(major=req.major, version=version)
+        groups = self.base.data.f2_group_rules(major=req.major, version=version)
+        flag = None
+        if self.base.structured_model is not None:
             try:
                 flag = flag_question(
                     self.base.structured_model, question=req.question, major=req.major, version=version,
-                    history=history, last_course=req.course_code,
-                    courses=self.base.data.f2_courses(major=req.major, version=version),
-                    groups=self.base.data.f2_group_rules(major=req.major, version=version))
+                    history=history, last_course=req.course_code, courses=courses, groups=groups)
                 source = "ai"
             except Exception as exc:
                 LOGGER.warning("Lookup v2 flag step failed (%s); using keywords", type(exc).__name__)
-                flag, source = keyword_flag(state, req.question), "keywords"
-        LOGGER.info("Lookup v2 flag source=%s %s", source, flag.model_dump(exclude={"standalone_question", "reason"}))
+        if flag is None:
+            source = "keywords"
+            flag = check_flag(keyword_flag(state, req.question), question=req.question, courses=courses,
+                              groups=groups, history=history, last_course=req.course_code)
+        hidden = {"standalone_question", "reason"}
+        LOGGER.info("Lookup v2 flag source=%s %s", source, flag.model_dump(exclude={**dict.fromkeys(hidden, True),
+                                                                                    "second": hidden}))
         return {
             "flag": flag.model_dump(),
             "route": flag.dataset,
             "field": flag.intent if flag.intent != "none" else None,
-            "course_code": flag.course_codes[0] if len(flag.course_codes) == 1 else None,
+            "course_code": _only_course(flag),
             "group_key": flag.group_key,
             "detected_courses": [],
             "standalone_query": flag.standalone_question,
@@ -70,24 +76,21 @@ class V2Nodes:
     def answer(self, state: HUSV2State) -> dict[str, Any]:
         req = HUSQuestion.model_validate(state["request"])
         flag = QuestionFlag.model_validate(state["flag"])
+        parts = flag.parts()
         if flag.other_major and flag.other_major != req.major:
             label = MAJOR_LABELS[flag.other_major]
             result = PipelineAnswer(
                 f"Bạn đang chọn {MAJOR_LABELS[req.major]} nhưng câu hỏi nhắc đến {label}. "
                 f"Hãy chọn {label} ở ô ngành rồi hỏi lại.",
                 status="no_information", generation_mode=None, diagnostic="scope_conflict")
-        elif flag.dataset == "out_of_scope":
-            result = PipelineAnswer(OUT_OF_SCOPE, status="no_information", generation_mode=None,
-                                    diagnostic="unsupported_operation")
-        elif flag.dataset == "clarify":
-            result = PipelineAnswer(flag.reason or CLARIFY, status="needs_clarification", generation_mode=None,
-                                    diagnostic="clarification_required")
-        elif flag.dataset == "f2":
-            result = answer_f2(self.base.data, self.base.citation_resolver, req, flag)
         else:
-            result = answer_from_evidence(
-                self.base.data, self.base.citation_resolver, question=req, flag=flag, history=_history(state),
-                structured_model=self.base.structured_model, vector_store=self.base.vector_store)
+            history = _history(state)
+            if len(parts) == 1:
+                answers = [self._answer_part(req, parts[0], history)]
+            else:
+                with ThreadPoolExecutor(max_workers=len(parts)) as pool:
+                    answers = list(pool.map(lambda part: self._answer_part(req, part, history), parts))
+            result = compose(list(zip(parts, answers, strict=True)), has_more=flag.has_more)
         diagnostic: dict[str, Any] | None = {"code": result.diagnostic} if result.diagnostic else None
         if result.diagnostic == "scope_conflict" and flag.other_major:
             diagnostic["suggested_major"] = flag.other_major
@@ -101,10 +104,29 @@ class V2Nodes:
             "diagnostic": diagnostic,
         }
 
+    def _answer_part(self, req: HUSQuestion, flag: QuestionFlag, history: list[tuple[str, str]]) -> PipelineAnswer:
+        if flag.dataset == "out_of_scope":
+            return PipelineAnswer(OUT_OF_SCOPE, status="no_information", generation_mode=None,
+                                  diagnostic="unsupported_operation")
+        if flag.dataset == "clarify":
+            return PipelineAnswer(flag.reason or CLARIFY, status="needs_clarification", generation_mode=None,
+                                  diagnostic="clarification_required")
+        if flag.dataset == "f2":
+            return answer_f2(self.base.data, self.base.citation_resolver, req, flag)
+        return answer_from_evidence(
+            self.base.data, self.base.citation_resolver, question=req, flag=flag, history=history,
+            structured_model=self.base.structured_model, vector_store=self.base.vector_store)
+
     def finish(self, state: HUSV2State) -> dict[str, Any]:
         return {"messages": self.base._record_turn(
             state, state["reply"], citations=state.get("citations") or [],
             generation_mode=state.get("generation_mode"))}
+
+
+def _only_course(flag: QuestionFlag) -> str | None:
+    """The course the turn is about, kept for follow-up questions; None when there are several."""
+    codes = {code for part in flag.parts() for code in part.course_codes}
+    return codes.pop() if len(codes) == 1 else None
 
 
 def _history(state: HUSV2State) -> list[tuple[str, str]]:

@@ -89,7 +89,10 @@ def _courses_answer(
         if flag.intent == "dependents":
             answer = _dependents(data, resolver, request, code)
         else:
-            answer = _delegated(data, resolver, request, code, flag.intent)
+            field = "credits_and_prerequisites" if flag.intent == "course_info" else flag.intent
+            answer = _delegated(data, resolver, request, code, field)
+            if flag.intent == "course_info" and answer.status == "answered":
+                _add_group(data, request, code, answer)
         if answer.status != "answered":
             missing.append((f"{code}: {answer.reply}", answer.diagnostic or "evidence_unavailable"))
             continue
@@ -123,6 +126,23 @@ def _delegated(
     body = "\n\n".join(b for b in answer.reply.split("\n\n") if not b.startswith("Nguồn ["))
     body = re.sub(r"\{[^{}]*\}", _hours_text, body)
     return PipelineAnswer(reply=body, citations=answer.citations, facts=answer.facts, warnings=answer.warnings)
+
+
+def _add_group(data: HUSRAGData, request: HUSQuestion, code: str, answer: PipelineAnswer) -> None:
+    """Say which block of the curriculum the course is in, right after its credits."""
+    course = data.get_f2_course(code, major=request.major, version=request.version)
+    titles = {r["group_key"]: r["group_title"].split(";")[0].strip()
+              for r in data.f2_group_rules(major=request.major, version=request.version)}
+    keys = [k for k in dict.fromkeys(r["group_key"] for r in course.source_rows) if k in titles]
+    answer.facts = {**answer.facts, "field": "course_info", "group_keys": keys}
+    if not keys:
+        return
+    kind = course.membership.get("course_type")
+    refs = "".join(f" [{i}]" for i in range(1, len(course.source_rows) + 1))
+    line = (f"- **Thuộc khối:** {'; '.join(f'{k} — {titles[k]}' for k in keys)} "
+            f"({_TYPE_LABELS.get(kind, kind)}){refs}")
+    head, credits, rest = answer.reply.split("\n", 2)
+    answer.reply = "\n".join([head, credits, line, rest])
 
 
 def _dependents(data: HUSRAGData, resolver: CitationResolver, request: HUSQuestion, code: str) -> PipelineAnswer:

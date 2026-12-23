@@ -1,0 +1,63 @@
+"""Join the answers of a question with two requests into one reply with a titled section for each."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from app.hus.v2.contracts import PipelineAnswer, QuestionFlag
+
+TITLES = {
+    "introduction": "Giới thiệu ngành", "careers": "Việc làm sau khi ra trường",
+    "further_study": "Học lên cao", "program_objectives": "Mục tiêu đào tạo",
+    "course_info": "Thông tin học phần", "credits": "Số tín chỉ", "prerequisites": "Môn cần học trước",
+    "dependents": "Môn học tiếp theo", "hours": "Số giờ học", "program_credits": "Tổng số tín chỉ của ngành",
+    "program_structure": "Khung chương trình", "course_list": "Danh sách học phần",
+    "course_count": "Số lượng học phần", "course_content": "Nội dung môn học",
+    "course_objectives": "Mục tiêu môn học", "how_to_study": "Cách học",
+    "suggested_assessment": "Gợi ý tự kiểm tra", "official_assessment": "Đánh giá chính thức",
+}
+MORE = "Mình mới trả lời hai ý đầu của câu hỏi. Bạn hỏi tiếp phần còn lại nhé."
+_MODES = ("ai_knowledge", "grounded_llm", "extractive")
+
+
+def compose(parts: list[tuple[QuestionFlag, PipelineAnswer]], *, has_more: bool = False) -> PipelineAnswer:
+    """One answered request is enough for an answer; the other then says what is missing about it."""
+    if len(parts) == 1:
+        answer = parts[0][1]
+        if has_more:
+            answer.reply += f"\n\n{MORE}"
+        return answer
+
+    sections: list[str] = []
+    citations, warnings, facts = [], [], []
+    seen: set[str] = set()
+    for flag, answer in parts:
+        offset = len(citations)
+        text = re.sub(r"\[(\d+)\]", lambda m, o=offset: f"[{int(m[1]) + o}]", answer.reply)
+        # Both sections may open with the same course line or notice; say it once.
+        blocks = [b for b in text.split("\n\n") if b not in seen]
+        seen.update(blocks)
+        sections.append("\n\n".join([f"## {TITLES.get(flag.intent, 'Phần còn lại')}", *blocks]))
+        citations += [c.model_copy(update={"citation_id": str(offset + i)})
+                      for i, c in enumerate(answer.citations, 1)]
+        warnings += [w for w in answer.warnings if w not in warnings]
+        facts.append({"intent": flag.intent, "status": answer.status, **answer.facts})
+
+    answers = [answer for _, answer in parts]
+    statuses = {a.status for a in answers}
+    status = next(s for s in ("answered", "needs_clarification", "no_information") if s in statuses)
+    modes = {a.generation_mode for a in answers if a.status == "answered"}
+    merged: dict[str, Any] = {"parts": facts}
+    codes = {code for flag, _ in parts for code in flag.course_codes}
+    if len(codes) == 1:
+        merged["course_code"] = codes.pop()
+    return PipelineAnswer(
+        reply="\n\n".join([*sections, *([MORE] if has_more else [])]),
+        status=status,
+        generation_mode=next((m for m in _MODES if m in modes), None),
+        citations=citations,
+        facts=merged,
+        warnings=warnings,
+        diagnostic=None if status == "answered" else next(a.diagnostic for a in answers if a.status == status),
+    )

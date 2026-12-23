@@ -76,9 +76,9 @@ def test_f1_none_never_uses_call_3(loaded):
     assert model.calls == ["EvidenceAnswer"]
 
 
-def test_mat4080_how_to_study_has_candidates_and_notice(loaded):
+def test_mat4080_content_has_candidates_and_notice(loaded):
     model = FakeModel(enough("Học theo nội dung.", (1, 2)))
-    result = ask(loaded, model, "how_to_study", codes=["MAT4080"], text="MAT4080 học thế nào?")
+    result = ask(loaded, model, "course_content", codes=["MAT4080"], text="MAT4080 học gì?")
     assert result.reply.startswith(F3_NOTICE)
     assert "**MAT4080 — " in result.reply and "tín chỉ" in result.reply
     assert {c.metadata["course_code"] for c in result.citations} == {"MAT4080"}
@@ -88,9 +88,17 @@ def test_mat4080_how_to_study_has_candidates_and_notice(loaded):
     assert model.prompts[0].count("] (") == len(course_chunks) <= MAX_CANDIDATES
 
 
+def test_advice_skips_the_evidence_call(loaded):
+    model = FakeModel(knowledge=KnowledgeAnswer(can_answer=True, summary="Nên luyện bài tập.", points=[
+        Point(title="Luyện đều", text="Làm bài sau mỗi buổi."), Point(title="Đoán đề", text="Đề thi thường có 5 câu.")]))
+    result = ask(loaded, model, "how_to_study", codes=["MAT4080"])
+    assert model.calls == ["KnowledgeAnswer"] and "Luyện đều" in result.reply
+    assert "Đề thi" not in result.reply  # the claim is dropped, the rest of the answer stays
+
+
 def test_f3_none_uses_ai_knowledge(loaded):
     model = FakeModel(NONE, KnowledgeAnswer(can_answer=True, summary="Nên luyện bài tập."))
-    result = ask(loaded, model, "how_to_study", codes=["MAT4080"])
+    result = ask(loaded, model, "course_content", codes=["MAT4080"])
     assert result.reply.startswith(AI_KNOWLEDGE_NOTICE)
     assert result.reply.endswith("Nên luyện bài tập.")
     assert (result.generation_mode, result.citations, result.facts["ai_calls"]) == ("ai_knowledge", [], 2)

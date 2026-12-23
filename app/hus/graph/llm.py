@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Collection
 from itertools import cycle
@@ -16,6 +17,7 @@ from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmb
 
 from app.services.api_key_manager import get_key_pool, key_status
 
+LOGGER = logging.getLogger(__name__)
 EMBEDDING_DIMENSIONS = 1024
 MAX_KEYS_PER_MODEL = 3
 _DB_CRED_RE = re.compile(r"(://[^:\s/@]+):[^@\s/]+@")
@@ -97,6 +99,8 @@ class _RotatingClient:
             except APIError as exc:
                 if not self._pool.report_status(key, key_status(exc.code, str(exc))):
                     raise
+                LOGGER.warning("Gemini refused one key with HTTP %s (%d of %d tries)",
+                               exc.code, len(tried), MAX_KEYS_PER_MODEL)
                 # Indexing retries only on 429, so do not let a later 403 hide it.
                 if error is None or error.code != 429:
                     error = exc

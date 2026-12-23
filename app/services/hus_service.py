@@ -37,15 +37,21 @@ from app.hus.graph.workflow import (
 )
 from app.hus.rag_loader import HUSRAGData
 from app.schemas.hus import (
+    HUSAnswer,
     HUSChatMessage,
     HUSChatReply,
     HUSChatSessionSummary,
+    HUSDiagnostic,
     HUSQuestion,
     HUSRetrievalBundle,
 )
 
 LOGGER = logging.getLogger(__name__)
 _UNSET: Any = object()
+# One turn makes one to four model calls, and other pages share the same thread pool.
+MAX_TURNS_AT_ONCE = 8
+TURN_WAIT_SECONDS = 20.0
+BUSY_REPLY = "Đang có nhiều bạn hỏi cùng lúc. Bạn gửi lại câu hỏi sau ít giây nhé."
 _RUNTIME_LOCK = threading.Lock()
 _CACHED_RUNTIME: HUSRAGRuntime | None = None
 
@@ -78,6 +84,7 @@ class HUSRAGRuntime:
         self.chat_model = chat_model
         self._api_key = api_key_for_redaction
         self._degraded_checkpointer = degraded_checkpointer
+        self._turns = threading.BoundedSemaphore(MAX_TURNS_AT_ONCE)
         nodes = HUSGraphNodes(
             data,
             self.citation_resolver,
@@ -94,13 +101,22 @@ class HUSRAGRuntime:
             self._graph = build_hus_rag_graph(nodes, checkpointer=checkpointer)
 
     def chat(self, request: HUSQuestion, *, account_id: str, conversation_id: UUID | None = None) -> HUSChatReply:
-        return invoke_chat(
-            self._graph,
-            request,
-            account_id=account_id,
-            conversation_id=conversation_id,
-            release_identity=self.data.release_identity,
-        )
+        # A crowd waits a little here instead of burning every key's requests per minute at once.
+        if not self._turns.acquire(timeout=TURN_WAIT_SECONDS):
+            LOGGER.warning("Lookup is busy: no free turn after %ss", TURN_WAIT_SECONDS)
+            return HUSChatReply(mode="hus_rag", reply=BUSY_REPLY, hus_answer=HUSAnswer(
+                reply=BUSY_REPLY, status="no_information", major=request.major, version=request.version,
+                diagnostic=HUSDiagnostic(code="busy")))
+        try:
+            return invoke_chat(
+                self._graph,
+                request,
+                account_id=account_id,
+                conversation_id=conversation_id,
+                release_identity=self.data.release_identity,
+            )
+        finally:
+            self._turns.release()
 
     def get_history(self, account_id: str, *, major: str, conversation_id: UUID | None = None) -> list[HUSChatMessage]:
         return get_thread_history(self._graph, account_id=account_id, major=major, conversation_id=conversation_id)
