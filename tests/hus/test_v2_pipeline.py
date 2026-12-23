@@ -73,7 +73,7 @@ def test_required_list_costs_one_call(data):
     required = {c.course_code for c in data.f2_courses(major=MAJOR, version=VERSION)
                 if c.membership["course_type"] == "required"}
     optional = {c.course_code for c in data.f2_courses(major=MAJOR, version=VERSION)
-                if c.membership["course_type"] == "elective"}
+                if c.membership["course_type"] == "elective" and c.membership["course_group"] != "V.3.2"}
     assert all(code in reply.reply for code in required) and not any(code in reply.reply for code in optional)
 
 

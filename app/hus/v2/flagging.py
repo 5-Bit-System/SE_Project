@@ -7,9 +7,10 @@ from typing import Any
 
 from langchain_core.prompts import ChatPromptTemplate
 
+from app.hus.course_aliases import DEFAULT_MAJOR_ALIASES, resolve_course_details
 from app.hus.diagnostics import MAJOR_LABELS
 from app.hus.graph.nodes import fallback_route_decision
-from app.hus.text_utils import extract_course_codes, extract_group_keys
+from app.hus.text_utils import COURSE_FIELD_TERMS, extract_course_codes, extract_group_keys
 from app.hus.v2.contracts import QuestionFlag
 
 HISTORY_TURNS = 6
@@ -39,7 +40,7 @@ F3 - bên trong MỘT môn dạy gì:
 - course_content: môn này là gì, học những gì, nội dung, có khó không
 - course_objectives: học xong môn này được gì
 - how_to_study: học môn này như thế nào, cần chuẩn bị gì, học sao cho tốt
-- suggested_assessment: gợi ý tự kiểm tra, dạng bài tập
+- suggested_assessment: xin GỢI Ý cách đánh giá, tự kiểm tra, dạng bài tập
 - official_assessment: tỷ lệ điểm, cách tính điểm, quy định thi chính thức
 
 Không thuộc F1, F2, F3:
@@ -47,7 +48,7 @@ Không thuộc F1, F2, F3:
 - clarify: chỉ khi đọc cả lịch sử vẫn không biết hỏi gì. Viết câu hỏi lại ngắn vào reason
 
 Các ô còn lại:
-- course_codes: chỉ lấy mã trong danh sách môn bên dưới, nhận cả tên thiếu dấu, viết tắt, viết sai nhẹ. Chỉ điền môn được hỏi. Nếu sinh viên tự gõ một mã không có trong danh sách thì giữ nguyên mã đó
+- course_codes: chỉ lấy mã trong danh sách môn bên dưới, nhận cả tên thiếu dấu, viết tắt, viết sai nhẹ. Chỉ điền môn được hỏi. Nếu sinh viên tự gõ một mã không có trong danh sách thì giữ nguyên mã đó. Tên viết tắt thì theo dòng "Code nhận ra". Tên chung cho nhiều môn (như "giải tích") mà lịch sử không nói rõ thì clarify
 - group_key: chỉ khi hỏi về một nhóm cụ thể; lấy trong danh sách nhóm
 - course_type: required khi hỏi môn/kiến thức bắt buộc, elective khi hỏi môn tự chọn, còn lại all
 - detail: full khi muốn chi tiết hơn, đầy đủ, cụ thể
@@ -68,6 +69,7 @@ Các nhóm kiến thức:
 Các môn:
 {courses}
 
+Code nhận ra tên môn hoặc tên viết tắt trong câu: {hints}
 Môn vừa mở gần nhất: {last_course}
 Lịch sử gần đây:
 {history}
@@ -107,12 +109,15 @@ def flag_question(
     last_course: str | None = None,
 ) -> QuestionFlag:
     """Raise when the model fails or breaks the contract; the caller then uses keyword_flag."""
+    hints = resolve_course_details(
+        question, courses, major_aliases=DEFAULT_MAJOR_ALIASES, field_terms=COURSE_FIELD_TERMS)
     flag = (FLAG_PROMPT | structured_model.with_structured_output(QuestionFlag)).invoke({
         "major": major,
         "major_label": MAJOR_LABELS[major],
         "version": version,
         "groups": "\n".join(f"- {g['group_key']}: {g['group_title']}" for g in groups),
         "courses": "\n".join(f"- {c.course_code}: {c.course['course_name']}" for c in courses),
+        "hints": ", ".join(f"{h['course_code']} ({h['course_name']})" for h in hints[:5]) or "(không có)",
         "last_course": last_course or "(không có)",
         "history": _history_text(history),
         "question": question,
