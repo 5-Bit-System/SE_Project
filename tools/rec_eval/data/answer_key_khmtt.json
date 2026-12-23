@@ -1,0 +1,1116 @@
+{
+ "program_id": "khmtt_7480113qtd_2022",
+ "total_credits": 129,
+ "graduation_credits": 7,
+ "groups": [
+  {
+   "id": "language",
+   "name": "Ngoại ngữ B1",
+   "required_credits": 5,
+   "track_id": null
+  },
+  {
+   "id": "field",
+   "name": "Khối kiến thức theo lĩnh vực",
+   "required_credits": 5,
+   "track_id": null
+  },
+  {
+   "id": "V.2.1",
+   "name": "Tự chọn về kĩ năng phần mềm",
+   "required_credits": 4,
+   "track_id": null
+  },
+  {
+   "id": "V.2.2",
+   "name": "Tự chọn về Trí tuệ nhân tạo và phát triển phần mềm",
+   "required_credits": 12,
+   "track_id": null
+  }
+ ],
+ "paths": [
+  {
+   "id": "V.3.1",
+   "course_codes": [
+    "MAT4080"
+   ],
+   "track_ids": []
+  },
+  {
+   "id": "V.3.2",
+   "course_codes": [
+    "MAT1203",
+    "MAT3377"
+   ],
+   "track_ids": []
+  }
+ ],
+ "courses": [
+  {
+   "code": "PHI1006",
+   "name": "Triết học Mác - Lênin",
+   "credits": 3,
+   "kind": "required",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [],
+   "page": 9,
+   "stt": 1
+  },
+  {
+   "code": "PEC1008",
+   "name": "Kinh tế chính trị Mác - Lênin",
+   "credits": 2,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "PHI1006"
+    ]
+   ],
+   "prerequisites_raw": "PHI1006",
+   "group_ids": [],
+   "page": 9,
+   "stt": 2
+  },
+  {
+   "code": "PHI1002",
+   "name": "Chủ nghĩa xã hội khoa học",
+   "credits": 2,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "PHI1006"
+    ]
+   ],
+   "prerequisites_raw": "PHI1006",
+   "group_ids": [],
+   "page": 9,
+   "stt": 3
+  },
+  {
+   "code": "HIS1001",
+   "name": "Lịch sử Đảng Cộng sản Việt Nam",
+   "credits": 2,
+   "kind": "required",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [],
+   "page": 9,
+   "stt": 4
+  },
+  {
+   "code": "POL1001",
+   "name": "Tư tưởng Hồ Chí Minh",
+   "credits": 2,
+   "kind": "required",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [],
+   "page": 9,
+   "stt": 5
+  },
+  {
+   "code": "THL1057",
+   "name": "Nhà nước và pháp luật đại cương",
+   "credits": 2,
+   "kind": "required",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [],
+   "page": 9,
+   "stt": 6
+  },
+  {
+   "code": "HUS1011",
+   "name": "Tin học cơ sở",
+   "credits": 3,
+   "kind": "required",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [],
+   "page": 9,
+   "stt": 7
+  },
+  {
+   "code": "FLF1107",
+   "name": "Tiếng Anh B1",
+   "credits": 5,
+   "kind": "elective",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [
+    "language"
+   ],
+   "page": 9,
+   "stt": null
+  },
+  {
+   "code": "FLF1207",
+   "name": "Tiếng Nga B1",
+   "credits": 5,
+   "kind": "elective",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [
+    "language"
+   ],
+   "page": 9,
+   "stt": null
+  },
+  {
+   "code": "FLF1307",
+   "name": "Tiếng Pháp B1",
+   "credits": 5,
+   "kind": "elective",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [
+    "language"
+   ],
+   "page": 9,
+   "stt": null
+  },
+  {
+   "code": "FLF1407",
+   "name": "Tiếng Trung Quốc B1",
+   "credits": 5,
+   "kind": "elective",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [
+    "language"
+   ],
+   "page": 9,
+   "stt": null
+  },
+  {
+   "code": "FLF1507",
+   "name": "Tiếng Đức B1",
+   "credits": 5,
+   "kind": "elective",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [
+    "language"
+   ],
+   "page": 9,
+   "stt": null
+  },
+  {
+   "code": "FLF1607",
+   "name": "Tiếng Nhật Bản B1",
+   "credits": 5,
+   "kind": "elective",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [
+    "language"
+   ],
+   "page": 9,
+   "stt": null
+  },
+  {
+   "code": "FLF1707",
+   "name": "Tiếng Hàn Quốc B1",
+   "credits": 5,
+   "kind": "elective",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [
+    "language"
+   ],
+   "page": 9,
+   "stt": null
+  },
+  {
+   "code": "CME1000",
+   "name": "Giáo dục quốc phòng-an ninh",
+   "credits": 8,
+   "kind": "excluded",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [],
+   "page": 9,
+   "stt": 9
+  },
+  {
+   "code": "PES1000",
+   "name": "Giáo dục thể chất",
+   "credits": 4,
+   "kind": "excluded",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [],
+   "page": 9,
+   "stt": 10
+  },
+  {
+   "code": "HUS1012",
+   "name": "Kỹ năng bổ trợ",
+   "credits": 3,
+   "kind": "excluded",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [],
+   "page": 9,
+   "stt": 11
+  },
+  {
+   "code": "HUS1021",
+   "name": "Khoa học Trái Đất và sự sống",
+   "credits": 3,
+   "kind": "elective",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [
+    "field"
+   ],
+   "page": 10,
+   "stt": 12
+  },
+  {
+   "code": "HUS1022",
+   "name": "Nhập môn Internet kết nối vạn vật",
+   "credits": 2,
+   "kind": "elective",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [
+    "field"
+   ],
+   "page": 10,
+   "stt": 13
+  },
+  {
+   "code": "HUS1023",
+   "name": "Nhập môn phân tích dữ liệu",
+   "credits": 2,
+   "kind": "elective",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [
+    "field"
+   ],
+   "page": 10,
+   "stt": 14
+  },
+  {
+   "code": "HUS1024",
+   "name": "Nhập môn Robotic",
+   "credits": 3,
+   "kind": "elective",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [
+    "field"
+   ],
+   "page": 10,
+   "stt": 15
+  },
+  {
+   "code": "HIS1056",
+   "name": "Cơ sở văn hóa Việt Nam",
+   "credits": 3,
+   "kind": "elective",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [
+    "field"
+   ],
+   "page": 10,
+   "stt": 16
+  },
+  {
+   "code": "MAT2505",
+   "name": "Lập trình cơ bản",
+   "credits": 3,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "HUS1011"
+    ]
+   ],
+   "prerequisites_raw": "HUS1011",
+   "group_ids": [],
+   "page": 10,
+   "stt": 17
+  },
+  {
+   "code": "MAT2400",
+   "name": "Đại số tuyến tính",
+   "credits": 5,
+   "kind": "required",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [],
+   "page": 10,
+   "stt": 18
+  },
+  {
+   "code": "MAT2501",
+   "name": "Giải tích 1",
+   "credits": 4,
+   "kind": "required",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [],
+   "page": 10,
+   "stt": 19
+  },
+  {
+   "code": "MAT2502",
+   "name": "Giải tích 2",
+   "credits": 4,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT2501"
+    ]
+   ],
+   "prerequisites_raw": "MAT2501",
+   "group_ids": [],
+   "page": 10,
+   "stt": 20
+  },
+  {
+   "code": "MAT2503",
+   "name": "Giải tích 3",
+   "credits": 2,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT2502"
+    ]
+   ],
+   "prerequisites_raw": "MAT2502",
+   "group_ids": [],
+   "page": 10,
+   "stt": 21
+  },
+  {
+   "code": "MAT2403",
+   "name": "Phương trình vi phân",
+   "credits": 3,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT2400"
+    ],
+    [
+     "MAT2501"
+    ]
+   ],
+   "prerequisites_raw": "MAT2400\nMAT2501",
+   "group_ids": [],
+   "page": 10,
+   "stt": 22
+  },
+  {
+   "code": "MAT2323",
+   "name": "Xác suất - Thống kê",
+   "credits": 4,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT2502"
+    ]
+   ],
+   "prerequisites_raw": "MAT2502",
+   "group_ids": [],
+   "page": 10,
+   "stt": 23
+  },
+  {
+   "code": "MAT2407",
+   "name": "Tối ưu hóa",
+   "credits": 3,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT2301",
+     "MAT2321",
+     "MAT2400"
+    ],
+    [
+     "MAT2303",
+     "MAT2502"
+    ]
+   ],
+   "prerequisites_raw": "MAT2301/\nMAT2321/\nMAT2400\nMAT2303/\nMAT2502",
+   "group_ids": [],
+   "page": 10,
+   "stt": 24
+  },
+  {
+   "code": "MAT1204",
+   "name": "Phương pháp nghiên cứu khoa học",
+   "credits": 3,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT3507"
+    ],
+    [
+     "MAT3514"
+    ]
+   ],
+   "prerequisites_raw": "MAT3507\nMAT3514",
+   "group_ids": [],
+   "page": 10,
+   "stt": 25
+  },
+  {
+   "code": "MAT1205E",
+   "name": "Tiếng Anh chuyên ngành khoa học máy tính",
+   "credits": 2,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "FLF1107"
+    ]
+   ],
+   "prerequisites_raw": "FLF1107",
+   "group_ids": [],
+   "page": 10,
+   "stt": 26
+  },
+  {
+   "code": "MAT3500",
+   "name": "Toán rời rạc",
+   "credits": 4,
+   "kind": "required",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [],
+   "page": 11,
+   "stt": 27
+  },
+  {
+   "code": "MAT3557",
+   "name": "Môi trường lập trình Linux",
+   "credits": 2,
+   "kind": "required",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [],
+   "page": 11,
+   "stt": 28
+  },
+  {
+   "code": "MAT3550E",
+   "name": "Nguyên lí hệ điều hành",
+   "credits": 3,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT2505"
+    ]
+   ],
+   "prerequisites_raw": "MAT2505",
+   "group_ids": [],
+   "page": 11,
+   "stt": 29
+  },
+  {
+   "code": "MAT3507",
+   "name": "Cơ sở dữ liệu",
+   "credits": 4,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT2505"
+    ]
+   ],
+   "prerequisites_raw": "MAT2505",
+   "group_ids": [],
+   "page": 11,
+   "stt": 30
+  },
+  {
+   "code": "MAT1202",
+   "name": "Lập trình hướng đối tượng",
+   "credits": 3,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT2505"
+    ]
+   ],
+   "prerequisites_raw": "MAT2505",
+   "group_ids": [],
+   "page": 11,
+   "stt": 31
+  },
+  {
+   "code": "MAT3514",
+   "name": "Cấu trúc dữ liệu và thuật toán",
+   "credits": 4,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT2505"
+    ]
+   ],
+   "prerequisites_raw": "MAT2505",
+   "group_ids": [],
+   "page": 11,
+   "stt": 32
+  },
+  {
+   "code": "MAT3552E",
+   "name": "Thiết kế và đánh giá thuật toán",
+   "credits": 3,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT3514"
+    ]
+   ],
+   "prerequisites_raw": "MAT3514",
+   "group_ids": [],
+   "page": 11,
+   "stt": 33
+  },
+  {
+   "code": "MAT3505",
+   "name": "Kiến trúc máy tính",
+   "credits": 3,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT2505"
+    ],
+    [
+     "MAT3557"
+    ]
+   ],
+   "prerequisites_raw": "MAT2505\nMAT3557",
+   "group_ids": [],
+   "page": 11,
+   "stt": 34
+  },
+  {
+   "code": "MAT3373E",
+   "name": "Nhập môn an toàn máy tính",
+   "credits": 3,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT2505"
+    ]
+   ],
+   "prerequisites_raw": "MAT2505",
+   "group_ids": [],
+   "page": 11,
+   "stt": 35
+  },
+  {
+   "code": "MAT3506",
+   "name": "Mạng máy tính",
+   "credits": 3,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT2505"
+    ]
+   ],
+   "prerequisites_raw": "MAT2505",
+   "group_ids": [],
+   "page": 11,
+   "stt": 36
+  },
+  {
+   "code": "MAT1206E",
+   "name": "Nhập môn Trí tuệ nhân tạo",
+   "credits": 3,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT3507"
+    ],
+    [
+     "MAT1202"
+    ]
+   ],
+   "prerequisites_raw": "MAT3507\nMAT1202",
+   "group_ids": [],
+   "page": 11,
+   "stt": 37
+  },
+  {
+   "code": "MAT3374",
+   "name": "Thực tập thực tế phát triển phần mềm",
+   "credits": 3,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT1202"
+    ],
+    [
+     "MAT3507"
+    ]
+   ],
+   "prerequisites_raw": "MAT1202\nMAT3507",
+   "group_ids": [],
+   "page": 11,
+   "stt": 38
+  },
+  {
+   "code": "MAT1207",
+   "name": "Công nghệ phần mềm",
+   "credits": 3,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT3374"
+    ]
+   ],
+   "prerequisites_raw": "MAT3374",
+   "group_ids": [],
+   "page": 11,
+   "stt": 39
+  },
+  {
+   "code": "MAT3541E",
+   "name": "Nguyên lí các ngôn ngữ lập trình",
+   "credits": 3,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT1202"
+    ]
+   ],
+   "prerequisites_raw": "MAT1202",
+   "group_ids": [],
+   "page": 11,
+   "stt": 40
+  },
+  {
+   "code": "MAT3533",
+   "name": "Học máy",
+   "credits": 3,
+   "kind": "required",
+   "prerequisites": [
+    [
+     "MAT2406",
+     "MAT2323"
+    ]
+   ],
+   "prerequisites_raw": "MAT2406/\nMAT2323",
+   "group_ids": [],
+   "page": 11,
+   "stt": 41
+  },
+  {
+   "code": "MAT3519",
+   "name": "Ngôn ngữ lập trình thứ hai",
+   "credits": 2,
+   "kind": "elective",
+   "prerequisites": [
+    [
+     "MAT2505"
+    ]
+   ],
+   "prerequisites_raw": "MAT2505",
+   "group_ids": [
+    "V.2.1"
+   ],
+   "page": 11,
+   "stt": 42
+  },
+  {
+   "code": "MAT3558",
+   "name": "Lập trình mobile",
+   "credits": 2,
+   "kind": "elective",
+   "prerequisites": [
+    [
+     "MAT2505"
+    ]
+   ],
+   "prerequisites_raw": "MAT2505",
+   "group_ids": [
+    "V.2.1"
+   ],
+   "page": 11,
+   "stt": 43
+  },
+  {
+   "code": "MAT1208",
+   "name": "Xây dựng hệ thống nhúng",
+   "credits": 2,
+   "kind": "elective",
+   "prerequisites": [
+    [
+     "MAT1202"
+    ],
+    [
+     "MAT3505"
+    ]
+   ],
+   "prerequisites_raw": "MAT1202\nMAT3505",
+   "group_ids": [
+    "V.2.1"
+   ],
+   "page": 12,
+   "stt": 44
+  },
+  {
+   "code": "MAT3560",
+   "name": "Phát triển phần mềm trò chơi",
+   "credits": 2,
+   "kind": "elective",
+   "prerequisites": [
+    [
+     "MAT2505"
+    ]
+   ],
+   "prerequisites_raw": "MAT2505",
+   "group_ids": [
+    "V.2.1"
+   ],
+   "page": 12,
+   "stt": 45
+  },
+  {
+   "code": "MAT3148",
+   "name": "Tính toán song song",
+   "credits": 3,
+   "kind": "elective",
+   "prerequisites": [
+    [
+     "MAT3514"
+    ]
+   ],
+   "prerequisites_raw": "MAT3514",
+   "group_ids": [
+    "V.2.2"
+   ],
+   "page": 12,
+   "stt": 46
+  },
+  {
+   "code": "MAT3554E",
+   "name": "Ngôn ngữ hình thức và ôtômat",
+   "credits": 3,
+   "kind": "elective",
+   "prerequisites": [
+    [
+     "MAT2505"
+    ],
+    [
+     "MAT3500"
+    ]
+   ],
+   "prerequisites_raw": "MAT2505\nMAT3500",
+   "group_ids": [
+    "V.2.2"
+   ],
+   "page": 12,
+   "stt": 47
+  },
+  {
+   "code": "MAT3562E",
+   "name": "Thị giác máy tính",
+   "credits": 3,
+   "kind": "elective",
+   "prerequisites": [
+    [
+     "MAT3533"
+    ],
+    [
+     "MAT2400"
+    ]
+   ],
+   "prerequisites_raw": "MAT3533\nMAT2400",
+   "group_ids": [
+    "V.2.2"
+   ],
+   "page": 12,
+   "stt": 48
+  },
+  {
+   "code": "MAT3561E",
+   "name": "Xử lí ngôn ngữ tự nhiên và ứng dụng",
+   "credits": 3,
+   "kind": "elective",
+   "prerequisites": [
+    [
+     "MAT3533"
+    ]
+   ],
+   "prerequisites_raw": "MAT3533",
+   "group_ids": [
+    "V.2.2"
+   ],
+   "page": 12,
+   "stt": 49
+  },
+  {
+   "code": "MAT3563",
+   "name": "Một số vấn đề chọn lọc về thị giác máy tính",
+   "credits": 3,
+   "kind": "elective",
+   "prerequisites": [
+    [
+     "MAT3562E"
+    ]
+   ],
+   "prerequisites_raw": "MAT3562E",
+   "group_ids": [
+    "V.2.2"
+   ],
+   "page": 12,
+   "stt": 50
+  },
+  {
+   "code": "MAT3534",
+   "name": "Khai phá dữ liệu",
+   "credits": 3,
+   "kind": "elective",
+   "prerequisites": [
+    [
+     "MAT3507"
+    ],
+    [
+     "MAT2323"
+    ]
+   ],
+   "prerequisites_raw": "MAT3507\nMAT2323",
+   "group_ids": [
+    "V.2.2"
+   ],
+   "page": 12,
+   "stt": 51
+  },
+  {
+   "code": "MAT3542",
+   "name": "Phát triển ứng dụng web",
+   "credits": 3,
+   "kind": "elective",
+   "prerequisites": [
+    [
+     "MAT1202"
+    ],
+    [
+     "MAT3507"
+    ]
+   ],
+   "prerequisites_raw": "MAT1202\nMAT3507",
+   "group_ids": [
+    "V.2.2"
+   ],
+   "page": 12,
+   "stt": 52
+  },
+  {
+   "code": "MAT3539",
+   "name": "Mật mã và an toàn dữ liệu",
+   "credits": 3,
+   "kind": "elective",
+   "prerequisites": [
+    [
+     "MAT2301",
+     "MAT2400"
+    ],
+    [
+     "MAT2316",
+     "MAT2505",
+     "MAT2318",
+     "MAT2319"
+    ]
+   ],
+   "prerequisites_raw": "MAT2301/\nMAT2400\nMAT2316/\nMAT2505/\nMAT2318/\nMAT2319",
+   "group_ids": [
+    "V.2.2"
+   ],
+   "page": 12,
+   "stt": 53
+  },
+  {
+   "code": "MAT3452",
+   "name": "Phân tích thống kê nhiều chiều",
+   "credits": 3,
+   "kind": "elective",
+   "prerequisites": [
+    [
+     "MAT2311",
+     "MAT2406",
+     "MAT2323"
+    ]
+   ],
+   "prerequisites_raw": "MAT2311/\nMAT2406/\nMAT2323",
+   "group_ids": [
+    "V.2.2"
+   ],
+   "page": 12,
+   "stt": 54
+  },
+  {
+   "code": "MAT3453",
+   "name": "Phương pháp chọn mẫu dữ liệu",
+   "credits": 3,
+   "kind": "elective",
+   "prerequisites": [
+    [
+     "MAT2323"
+    ]
+   ],
+   "prerequisites_raw": "MAT2323",
+   "group_ids": [
+    "V.2.2"
+   ],
+   "page": 12,
+   "stt": 55
+  },
+  {
+   "code": "MAT2034",
+   "name": "Giải tích số",
+   "credits": 3,
+   "kind": "elective",
+   "prerequisites": [
+    [
+     "MAT2502"
+    ],
+    [
+     "MAT2403"
+    ]
+   ],
+   "prerequisites_raw": "MAT2502\nMAT2403",
+   "group_ids": [
+    "V.2.2"
+   ],
+   "page": 12,
+   "stt": 56
+  },
+  {
+   "code": "MAT3538",
+   "name": "Các hệ thống tri thức",
+   "credits": 3,
+   "kind": "elective",
+   "prerequisites": [
+    [
+     "MAT1206E"
+    ],
+    [
+     "MAT3514"
+    ]
+   ],
+   "prerequisites_raw": "MAT1206E\nMAT3514",
+   "group_ids": [
+    "V.2.2"
+   ],
+   "page": 12,
+   "stt": 57
+  },
+  {
+   "code": "MAT3535",
+   "name": "Tìm kiếm thông tin",
+   "credits": 3,
+   "kind": "elective",
+   "prerequisites": [
+    [
+     "MAT3514"
+    ],
+    [
+     "MAT2323"
+    ]
+   ],
+   "prerequisites_raw": "MAT3514\nMAT2323",
+   "group_ids": [
+    "V.2.2"
+   ],
+   "page": 12,
+   "stt": 58
+  },
+  {
+   "code": "MAT4080",
+   "name": "Khóa luận tốt nghiệp",
+   "credits": 7,
+   "kind": "graduation",
+   "prerequisites": [],
+   "prerequisites_raw": "",
+   "group_ids": [],
+   "page": 13,
+   "stt": 59
+  },
+  {
+   "code": "MAT1203",
+   "name": "Phân tích và thiết kế hệ thống thông tin",
+   "credits": 4,
+   "kind": "graduation",
+   "prerequisites": [
+    [
+     "MAT3374"
+    ],
+    [
+     "MAT3552E"
+    ],
+    [
+     "MAT1207"
+    ]
+   ],
+   "prerequisites_raw": "MAT3374\nMAT3552E\nMAT1207",
+   "group_ids": [],
+   "page": 13,
+   "stt": 60
+  },
+  {
+   "code": "MAT3377",
+   "name": "Một số vấn đề chọn lọc về Trí tuệ nhân tạo",
+   "credits": 3,
+   "kind": "graduation",
+   "prerequisites": [
+    [
+     "MAT1206E"
+    ]
+   ],
+   "prerequisites_raw": "MAT1206E",
+   "group_ids": [],
+   "page": 13,
+   "stt": 61
+  }
+ ],
+ "uncertain": [
+  {
+   "code": "language",
+   "field": "stt",
+   "note": "PDF page 9 numbers the Ngoại ngữ B1 heading as STT 8. The seven FLF course rows below it have blank STT cells, represented as null."
+  },
+  {
+   "code": "MAT2503",
+   "field": "prerequisites_raw",
+   "note": "On PDF page 10 a tiny stroke touches the final digit in the prerequisite cell. The legible code reads MAT2502. The stroke appears to be a print or scan mark."
+  },
+  {
+   "code": "MAT1205E",
+   "field": "prerequisites",
+   "note": "The printed prerequisite is specifically FLF1107. The language group lists seven choices, and the supplied pages give no substitution rule for this prerequisite."
+  },
+  {
+   "code": "MAT4080",
+   "field": "study_hours",
+   "note": "PDF page 13 prints 7 credits and 70 theory, 60 practical, and 215 self-study hours. Those hours total 345, compared with 350 under the formula on page 8. The credit value remains the printed 7."
+  },
+  {
+   "code": "MAT2407",
+   "field": "prerequisites",
+   "note": "The printed alternatives MAT2301, MAT2321, MAT2303 are absent from this programme's course list. The codes and their OR clauses are transcribed as printed."
+  },
+  {
+   "code": "MAT3533",
+   "field": "prerequisites",
+   "note": "The printed alternative MAT2406 is absent from this programme's course list. The codes and their OR clauses are transcribed as printed."
+  },
+  {
+   "code": "MAT3539",
+   "field": "prerequisites",
+   "note": "The printed alternatives MAT2301, MAT2316, MAT2318, MAT2319 are absent from this programme's course list. The codes and their OR clauses are transcribed as printed."
+  },
+  {
+   "code": "MAT3452",
+   "field": "prerequisites",
+   "note": "The printed alternatives MAT2311, MAT2406 are absent from this programme's course list. The codes and their OR clauses are transcribed as printed."
+  }
+ ]
+}

@@ -127,6 +127,7 @@ def test_remaining_obligations_dataclass_and_context_defaults() -> None:
     assert ctx.infeasible_group_ids == ()
 
 
+@pytest.mark.usefixtures("toy_catalog_without_credit_frame")
 def test_a1_surplus_elsewhere_does_not_hide_group_shortfalls() -> None:
     catalog = _catalog(
         "a1_demo",
@@ -187,6 +188,7 @@ def test_a1_surplus_elsewhere_does_not_hide_group_shortfalls() -> None:
         assert filled >= needed
 
 
+@pytest.mark.usefixtures("toy_catalog_without_credit_frame")
 def test_a2_total_short_zero_but_group_short_three() -> None:
     catalog = _catalog(
         "a2_demo",
@@ -228,6 +230,7 @@ def test_a2_total_short_zero_but_group_short_three() -> None:
     assert not any(w.startswith("Đã đủ tín chỉ") for w in res.warnings)
 
 
+@pytest.mark.usefixtures("toy_catalog_without_credit_frame")
 def test_a3_group_short_one_only_three_credit_course_left() -> None:
     catalog = _catalog(
         "a3_demo",

@@ -113,56 +113,45 @@ assert.equal(recommendationPayload(board, {...answers, confirmedDeadline: true, 
 assert.equal(recommendationPayload(board, {...answers, confirmedDeadline: true, cohort: '68', targetYear: 2027, targetSemester: 1}, 'balanced', 'rev', {now: autumnNow}).target_remaining_terms, 2);
 assert.equal(recommendationPayload(board, {...answers, confirmedDeadline: true, cohort: '68', targetYear: 2027, targetSemester: 2}, 'balanced', 'rev', {now: autumnNow}).target_remaining_terms, 3);
 
-// Same-semester prerequisite co-enrollment checks in constrainRecommendations
+// A prerequisite must be finished in an earlier term, even when both are recommended.
 const coBoard = {
   program_id: 'co-test',
   courses: {
     eligible: [
       course('PRE', 3),
       course('DEP', 3, {planning_eligible: true, eligibility_basis: 'available_prerequisites', prerequisite_clauses: [['PRE']]}),
-      course('DEP2', 3, {planning_eligible: true, eligibility_basis: 'available_prerequisites', prerequisite_clauses: [['DEP']]}),
-      course('UNSAFE', 3, {planning_eligible: false, eligibility_basis: 'available_prerequisites', prerequisite_clauses: [['PRE']]}),
-      course('LOOP1', 3, {planning_eligible: true, eligibility_basis: 'available_prerequisites', prerequisite_clauses: [['LOOP2']]}),
-      course('LOOP2', 3, {planning_eligible: true, eligibility_basis: 'available_prerequisites', prerequisite_clauses: [['LOOP1']]}),
     ],
   },
 };
-// Order-independent: DEP listed BEFORE PRE still keeps both when budget allows.
-const coOrdered = constrainRecommendations({
-  credit_tolerance: 0,
-  recommendations: ['DEP2', 'DEP', 'PRE', 'UNSAFE'].map(code => ({code, credits: 3})),
-  plan_explanation: {headline: 'Gợi ý DEP2, DEP, PRE', bundle_rationale: 'Học cùng kỳ DEP2 và DEP với PRE.', highlights: ['Loại UNSAFE.']},
-}, coBoard, 9);
-assert.deepEqual(coOrdered.rows.map(row => row.code), ['DEP2', 'DEP', 'PRE']);
-assert.equal(coOrdered.credits, 9);
-assert.deepEqual(coOrdered.omitted, ['UNSAFE']);
-assert.deepEqual(coOrdered.planExplanation.highlights, []);
-
-// Orphan DEP without PRE must be omitted cleanly.
-const coOrphan = constrainRecommendations({
-  credit_tolerance: 0,
-  recommendations: [{code: 'DEP', credits: 3}],
-  plan_explanation: {headline: 'Orphan', bundle_rationale: 'Only DEP'},
-}, coBoard, 20);
-assert.deepEqual(coOrphan.rows, []);
-assert.deepEqual(coOrphan.omitted, ['DEP']);
-assert.equal(coOrphan.planExplanation, null);
-
-// Tight budget (3 TC): DEP cannot fit with PRE, so DEP is omitted and PRE is kept!
-const coTight = constrainRecommendations({
+const sameTerm = constrainRecommendations({
   credit_tolerance: 0,
   recommendations: [{code: 'DEP', credits: 3}, {code: 'PRE', credits: 3}],
-}, coBoard, 3);
-assert.deepEqual(coTight.rows.map(row => row.code), ['PRE']);
-assert.equal(coTight.credits, 3);
-assert.deepEqual(coTight.omitted, ['DEP']);
-
-// Self-cycle LOOP1 <-> LOOP2 must never be accepted without a grounded root.
-const coCycle = constrainRecommendations({
-  credit_tolerance: 0,
-  recommendations: [{code: 'LOOP1', credits: 3}, {code: 'LOOP2', credits: 3}],
+  plan_explanation: {headline: 'Gợi ý DEP, PRE', bundle_rationale: 'Có DEP và PRE.'},
 }, coBoard, 20);
-assert.deepEqual(coCycle.rows, []);
+assert.deepEqual(sameTerm.rows.map(row => row.code), ['PRE']);
+assert.equal(sameTerm.credits, 3);
+assert.deepEqual(sameTerm.omitted, ['DEP']);
+assert.equal(sameTerm.planExplanation, null);
+
+// A prerequisite in progress now counts for next term; the in-progress course is not planned again.
+const studyingBoard = {
+  courses: {
+    eligible: [
+      course('GT2', 4),
+      course('GT3', 2, {planning_eligible: false, eligibility_basis: 'available_prerequisites', prerequisite_clauses: [['GT2']]}),
+      course('NEEDS_BOTH', 3, {planning_eligible: false, eligibility_basis: 'available_prerequisites', prerequisite_clauses: [['GT2'], ['GT3']]}),
+    ],
+    blocked: [course('AFTER_GT2', 3, {reasons: [{kind: 'missing_prerequisites', missing_prerequisites: [['GT2']]}]}),
+      course('OTHER_TRACK', 3, {reasons: [{kind: 'track_mismatch'}, {kind: 'missing_prerequisites', missing_prerequisites: [['GT2']]}]})],
+  },
+};
+const followUps = {recommendations: ['GT2', 'GT3', 'NEEDS_BOTH', 'AFTER_GT2', 'OTHER_TRACK'].map(code => ({code}))};
+const studying = constrainRecommendations(followUps, studyingBoard, 20, ['GT2']);
+assert.deepEqual(studying.rows.map(row => row.code), ['GT3', 'AFTER_GT2']);
+assert.deepEqual(studying.assumedInProgress, ['GT2']);
+const notStudying = constrainRecommendations(followUps, studyingBoard, 20);
+assert.deepEqual(notStudying.rows.map(row => row.code), ['GT2']);
+assert.deepEqual(notStudying.assumedInProgress, []);
 
 // Batch variantsPayload, explainPayload, and improvement/pin/match_score_pct preservation
 const vp = variantsPayload(board, answers, 'invented-revision', {
@@ -228,3 +217,12 @@ assert.equal(impResult.rows[1].is_pinned, false);
 assert.equal('is_improvement' in impResult.rows[1], false);
 assert.ok(impResult.omitted.includes('COMP_NO') && impResult.omitted.includes('C'));
 console.log('Recommendation model: variantsPayload, explainPayload, improvement quota exemption & match_score_pct/pin preservation passed');
+
+// Term credit frame: the heavy choice is capped at floor(3/2 * total / 8) when the total is known.
+for (const [total, high] of [[127, 23], [129, 24], [132, 24], [135, 25]]) {
+  assert.deepEqual(creditLimits('heavy', total), {min: 21, max: high});
+  assert.equal(creditsForWorkload('heavy', 30, total), high);
+  assert.deepEqual(creditLimits('moderate', total), {min: 18, max: 20});
+}
+for (const unknown of [null, undefined, 0]) assert.deepEqual(creditLimits('heavy', unknown), {min: 21, max: 30});
+console.log('Recommendation model: term credit frame cap passed');

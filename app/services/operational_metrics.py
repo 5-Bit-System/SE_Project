@@ -84,6 +84,8 @@ def _fit_category(reason: str) -> str:
         'Môn có độ tương đồng một phần',
     )):
         return 'keyword'
+    if reason.startswith(('Bạn chưa nêu sở thích', 'Môn này không trùng sở thích')):
+        return 'curriculum_progress'
     if reason.startswith('Catalog hiện chưa có metadata đủ'):
         return 'insufficient_metadata'
     return 'other'

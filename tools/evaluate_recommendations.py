@@ -39,12 +39,15 @@ from app.progress import calculate_progress, counts_toward_total
 from app.recommendation.explanation import compress_plan_context
 from app.recommendation.scoring import (
     compute_transcript_context,
+    early_thesis_reason,
     pref_fit_score,
     stage_alignment_factor,
 )
 from app.rules import _prepare_selection_context, evaluate_eligibility
 from app.services.recommendation_service import recommend, recommend_variants
+from app.services.study_intent_service import resolve_study_intent
 from database.hus_db.catalog_builder import build_catalogs
+from tools.goal_fit_ceiling import CeilingCourse, best_fit_sums, pooled_maximum
 
 EXPECTED_HUS_PROGRAMS: tuple[str, ...] = (
     "khdl_7460108_2022",
@@ -62,6 +65,9 @@ EVALUATION_AXES: tuple[str, ...] = (
     "budget_workload",
     "explainability_integrity",
 )
+
+# The product's pooled goal fit must reach this share of the best achievable value.
+MIN_GOAL_FIT_RATIO = 0.95
 
 VARIANT_WEIGHT_PRESETS: dict[str, RankingWeights] = {
     "balanced": RankingWeights(
@@ -1015,6 +1021,140 @@ def _check_bilingual_fidelity(
     return any(tok in headline_lower for tok in ("đề xuất", "gợi ý", "tổ hợp", "học phần", "tín chỉ", " tc)"))
 
 
+def _goal_fit_choices(
+    persona: GoldenPersona,
+    catalog: Catalog,
+    res: RecommendationResponse,
+    ctx: Any,
+) -> tuple[dict[int, float], dict[int, float], bool]:
+    """Best fit sums per course count for the bundles the product could have returned instead.
+
+    Every alternative has the product's credits and only courses takeable this term. The first
+    result keeps the product's required, retake, improvement and pinned courses; the second keeps
+    only retake, improvement and pinned ones. The flag is False when the product's own bundle is
+    not among the legal alternatives.
+    """
+    req = persona.request
+    by_code = {c.code: c for c in catalog.courses}
+    intent = resolve_study_intent(
+        req.goal,
+        catalog,
+        form_input=req.form_input,
+        legacy_preference=req.preference,
+        max_credits=req.max_credits,
+        max_courses=req.limit,
+    )
+    chosen = [r.code for r in res.recommendations]
+    in_progress = set(req.in_progress_course_codes)
+    passed = set(req.passed_course_codes) | in_progress
+    ui_pinned = set(req.pinned_course_codes) - set(req.excluded_course_codes)
+    excluded = set(req.excluded_course_codes) | (set(intent.excluded_course_codes) - ui_pinned)
+    pinned = (ui_pinned | set(intent.requested_course_codes)) - excluded
+    improvement = set(req.improvement_course_codes) & set(req.passed_course_codes)
+    improvement -= in_progress | excluded
+    preference = res.preference
+
+    eligibility = evaluate_eligibility(
+        catalog,
+        passed,
+        max_credits=30,
+        selected_track_id=req.selected_track_id,
+        selected_graduation_path_id=req.selected_graduation_path_id,
+    )
+    pool = {
+        c.code for c in eligibility.eligible_courses
+        if c.code not in in_progress | excluded and early_thesis_reason(c, ctx) is None
+    }
+    pool |= {
+        code for code in improvement
+        if by_code[code].requirement_type != "graduation"
+        and by_code[code].source_status == "verified"
+    }
+    only = preference.course_type if preference.course_type_mode == "only" else None
+    pool = {
+        code for code in pool
+        if counts_toward_total(catalog, by_code[code])
+        and (not only or by_code[code].requirement_type == only)
+    }
+
+    credits = sum(by_code[code].credits for code in chosen)
+    protected = set(req.failed_course_codes) | improvement | pinned
+
+    def best(kept: set[str]) -> dict[int, float]:
+        courses = [
+            CeilingCourse(
+                code,
+                by_code[code].credits,
+                pref_fit_score(by_code[code], preference, req.ranking_weights),
+                () if code in improvement else tuple(by_code[code].choice_group_ids),
+                code in kept,
+            )
+            for code in sorted(pool | kept)
+        ]
+        return best_fit_sums(
+            courses,
+            credits=credits,
+            max_courses=max(intent.max_courses, len(chosen)),
+            group_earned=ctx.group_earned,
+            group_required=ctx.group_required,
+        )
+
+    kept = {
+        code for code in chosen
+        if code in protected or by_code[code].requirement_type != "elective"
+    }
+    constrained = best(kept)
+    free = best(set(chosen) & protected)
+
+    # The product's own bundle always counts, so the ratio never exceeds 1; report if it was
+    # missing from the independent search.
+    own = sum(
+        pref_fit_score(by_code[code], preference, req.ranking_weights) for code in chosen
+    )
+    verified = set(chosen) <= pool and bool(
+        best_fit_sums(
+            [
+                CeilingCourse(
+                    code,
+                    by_code[code].credits,
+                    0.0,
+                    () if code in improvement else tuple(by_code[code].choice_group_ids),
+                    True,
+                )
+                for code in chosen
+            ],
+            credits=credits,
+            max_courses=len(chosen),
+            group_earned=ctx.group_earned,
+            group_required=ctx.group_required,
+        )
+    )
+    for choices in (constrained, free):
+        choices[len(chosen)] = max(own, choices.get(len(chosen), 0.0))
+    return constrained, free, verified
+
+
+def _goal_fit_metrics(evaluated: list[dict[str, Any]]) -> dict[str, Any]:
+    """Pooled goal fit, the best achievable value under the same pooling, and their ratio."""
+    scored = [r["metrics"] for r in evaluated if r["metrics"]["pref_scores"]]
+    fit = _safe_mean([v for m in scored for v in m["pref_scores"]], default=0.0)
+    maximum = pooled_maximum([m["goal_fit_choices"] for m in scored])
+    free = pooled_maximum([m["goal_fit_free_choices"] for m in scored])
+    if maximum > 0:
+        ratio = fit / maximum
+    else:
+        # Nothing could score: perfect if something was measured, a failure if nothing was.
+        ratio = 1.0 if scored else 0.0
+    assert ratio <= 1.0 + 1e-9, f"goal fit {fit} exceeds its maximum {maximum}"
+    return {
+        "goal_fit_avg": fit,
+        "goal_fit_max": maximum,
+        "goal_fit_ratio": min(1.0, ratio),
+        "goal_fit_max_free": free,
+        "goal_fit_unverified_bundles": sum(not m["goal_fit_bundle_verified"] for m in scored),
+    }
+
+
 def _evaluate_persona(
     persona: GoldenPersona,
     catalog: Catalog,
@@ -1109,6 +1249,9 @@ def _evaluate_persona(
         ]
         if has_pref_signal
         else []
+    )
+    goal_fit_choices, goal_fit_free_choices, goal_fit_bundle_verified = (
+        _goal_fit_choices(persona, catalog, res, ctx) if pref_scores else ({}, {}, True)
     )
     compact_text_en: str | None = None
     if req.language == "en" and "language" in inspect.signature(compress_plan_context).parameters:
@@ -1223,6 +1366,9 @@ def _evaluate_persona(
             "stage_alignment_avg": _safe_mean(stage_factors, default=1.0),
             "pref_scores": pref_scores,
             "goal_fit_avg": _safe_mean(pref_scores, default=0.0) if pref_scores else None,
+            "goal_fit_choices": goal_fit_choices,
+            "goal_fit_free_choices": goal_fit_free_choices,
+            "goal_fit_bundle_verified": goal_fit_bundle_verified,
             "bilingual_ok": bilingual_ok,
             "flexible_for_diversity": persona.flexible_for_diversity,
             "variant_diverse": variant_diverse,
@@ -1320,7 +1466,6 @@ def run_evaluation(catalogs: dict[str, Catalog] | None = None) -> dict[str, Any]
     included_imp_total = sum(r["metrics"]["included_improvements"] for r in evaluated)
 
     stage_factors = [v for r in evaluated for v in r["metrics"]["stage_factors"]]
-    pref_scores = [v for r in evaluated for v in r["metrics"]["pref_scores"]]
     credit_utils = [r["metrics"]["credit_utilization"] for r in evaluated]
     credit_gaps = [float(r["metrics"]["credit_gap"]) for r in evaluated]
     within_tol_count = sum(1 for r in evaluated if r["metrics"]["within_tolerance"])
@@ -1374,7 +1519,8 @@ def run_evaluation(catalogs: dict[str, Catalog] | None = None) -> dict[str, Any]
     exclusion_compliance_rate = _safe_ratio(exclusion_ok_count, total_personas, default=0.0)
     in_progress_isolation_rate = _safe_ratio(in_prog_isolated, in_prog_checked, default=1.0)
     thesis_gpa_advisory_rate = _safe_ratio(thesis_advisory_ok, thesis_checked, default=1.0)
-    goal_fit_avg = _safe_mean(pref_scores, default=0.0)
+    goal_fit = _goal_fit_metrics(evaluated)
+    goal_fit_avg = goal_fit["goal_fit_avg"]
     mean_variant_jaccard = _safe_mean(variant_jaccard_vals, default=0.0)
     bilingual_fidelity_rate = _safe_ratio(bilingual_ok_count, total_personas, default=0.0)
     within_tolerance_rate = _safe_ratio(within_tol_count, total_personas, default=0.0)
@@ -1464,10 +1610,11 @@ def run_evaluation(catalogs: dict[str, Catalog] | None = None) -> dict[str, Any]
             "passed": (
                 variant_diversity_rate >= 0.8
                 and bilingual_fidelity_rate == 1.0
-                and goal_fit_avg >= 0.25
+                and goal_fit["goal_fit_ratio"] >= MIN_GOAL_FIT_RATIO
+                and goal_fit["goal_fit_unverified_bundles"] == 0
             ),
             "metrics": {
-                "goal_fit_avg": goal_fit_avg,
+                **goal_fit,
                 "variant_diversity_rate": variant_diversity_rate,
                 "mean_variant_jaccard_distance": mean_variant_jaccard,
                 "bilingual_fidelity_rate": bilingual_fidelity_rate,

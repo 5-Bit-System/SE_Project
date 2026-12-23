@@ -298,16 +298,16 @@ def _stage_catalog() -> Catalog:
 
 def test_allow_co_enrollment_schema_defaults_and_strict_bool():
     req_default = RecommendationRequest(program_id="demo")
-    assert req_default.allow_co_enrollment is True
+    assert req_default.allow_co_enrollment is False
 
-    req_false = RecommendationRequest(program_id="demo", allow_co_enrollment=False)
-    assert req_false.allow_co_enrollment is False
+    req_true = RecommendationRequest(program_id="demo", allow_co_enrollment=True)
+    assert req_true.allow_co_enrollment is True
 
     op_default = academic.AcademicOperation(program_id="demo")
-    assert op_default.allow_co_enrollment is True
+    assert op_default.allow_co_enrollment is False
 
-    op_false = academic.AcademicOperation(program_id="demo", allow_co_enrollment=False)
-    assert op_false.allow_co_enrollment is False
+    op_true = academic.AcademicOperation(program_id="demo", allow_co_enrollment=True)
+    assert op_true.allow_co_enrollment is True
 
     for invalid_value in ("false", "true", 0, 1):
         with pytest.raises(ValidationError):
@@ -347,6 +347,7 @@ def test_allow_co_enrollment_false_strictly_blocks_co_enrolled_courses():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("toy_catalog_without_credit_frame")
 def test_co_enrollment_allows_one_layer_with_warning_and_blocks_two_layer_chain():
     catalog = _chain_catalog()
     pref = StructuredPreference(
@@ -362,6 +363,7 @@ def test_co_enrollment_allows_one_layer_with_warning_and_blocks_two_layer_chain(
             credit_tolerance=0,
             limit=5,
             preference=pref,
+            allow_co_enrollment=True,
         ),
     )
     codes = [item.code for item in res.recommendations]
@@ -380,6 +382,7 @@ def test_co_enrollment_allows_one_layer_with_warning_and_blocks_two_layer_chain(
             credit_tolerance=0,
             limit=5,
             preference=pref,
+            allow_co_enrollment=True,
         ),
     )
     codes_after_a = [item.code for item in res_after_a.recommendations]
@@ -596,6 +599,7 @@ def test_stage_alignment_factor_blocks_and_explicit_overrides():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("toy_catalog_without_credit_frame")
 def test_synthetic_preview_forwards_failed_codes_and_passes_catalog_to_adapters(monkeypatch):
     catalog = Catalog(
         program=Program(
@@ -707,6 +711,16 @@ def test_me_recommendations_forwards_allow_co_enrollment_false(verified_client, 
     rec_codes = {item["code"] for item in response.json()["recommendations"]}
     assert "B" not in rec_codes
     assert "C" not in rec_codes
+
+    studying = verified_client.post(
+        "/me/recommendations",
+        json={"program_id": "phase1_chain", "expected_revision": "a" * 64,
+              "max_credits": 9, "in_progress_course_codes": ["a"]},
+    ).json()
+    # The server reports the in-progress codes it used; the client keeps their follow-ups.
+    assert studying["in_progress_course_codes"] == ["A"]
+    codes = {item["code"] for item in studying["recommendations"]}
+    assert "B" in codes and not codes & {"A", "C"}
 
     bad_response = verified_client.post(
         "/me/recommendations",

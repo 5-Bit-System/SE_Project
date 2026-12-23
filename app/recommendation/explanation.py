@@ -675,12 +675,14 @@ def build_deterministic_plan_explanation(
                 if label not in matched_topics:
                     matched_topics.append(label)
 
+    # Chỉ nói "bám sát mục tiêu" khi sinh viên thật sự nêu chủ đề hoặc nghề nghiệp đó.
+    goal_topics = matched_topics if wanted_topics else []
     matched_careers: list[str] = []
     wanted_careers = set(preference.career_paths)
     for item in selected:
         course = course_by_code.get(item.code)
         for career_id in (course.career_paths or []) if course else []:
-            if not wanted_careers or career_id in wanted_careers:
+            if career_id in wanted_careers:
                 label = format_career_label(career_id, lang=lang)
                 if label not in matched_careers:
                     matched_careers.append(label)
@@ -730,7 +732,8 @@ def build_deterministic_plan_explanation(
                 f"Fulfills remaining elective group requirements: {', '.join(unmet_groups[:3])}."
             )
         if matched_topics:
-            rationale_parts.append(f"Aligns with interest topics: {', '.join(matched_topics[:4])}.")
+            label = "Aligns with interest topics" if goal_topics else "Course topics"
+            rationale_parts.append(f"{label}: {', '.join(matched_topics[:4])}.")
         if matched_careers:
             rationale_parts.append(f"Supports career path(s): {', '.join(matched_careers[:3])}.")
         if omitted_eligible_count > 0:
@@ -776,10 +779,10 @@ def build_deterministic_plan_explanation(
                     300,
                 )
             )
-        if matched_topics or matched_careers:
+        if goal_topics or matched_careers:
             alignment_bits: list[str] = []
-            if matched_topics:
-                alignment_bits.append("topics " + ", ".join(matched_topics[:3]))
+            if goal_topics:
+                alignment_bits.append("topics " + ", ".join(goal_topics[:3]))
             if matched_careers:
                 alignment_bits.append("careers " + ", ".join(matched_careers[:2]))
             highlights.append(
@@ -890,10 +893,10 @@ def build_deterministic_plan_explanation(
                 300,
             )
         )
-    if matched_topics or matched_careers:
+    if goal_topics or matched_careers:
         alignment_bits: list[str] = []
-        if matched_topics:
-            alignment_bits.append("chủ đề " + ", ".join(matched_topics[:3]))
+        if goal_topics:
+            alignment_bits.append("chủ đề " + ", ".join(goal_topics[:3]))
         if matched_careers:
             alignment_bits.append("nghề nghiệp " + ", ".join(matched_careers[:2]))
         highlights.append(
