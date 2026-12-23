@@ -340,3 +340,269 @@ def test_floor_is_reported(message, credits, floor):
     assert result.preference.target_credits == credits
     assert result.diagnostics.status == "ready", result.diagnostics.questions
     assert any(f"tối thiểu {floor}" in w for w in result.diagnostics.warnings)
+
+
+@pytest.mark.parametrize("message", [
+    "Môn nào cũng được trừ MAT2505, kỳ này em không đăng ký môn đó.", "mon nao cung duoc tru MAT2505",
+    "ngoại trừ môn MAT2505", "ngoai tru MAT2505 ra", "anything except MAT2505", "except for course MAT2505, anything is fine",
+    "còn MAT2505 thì tuyệt đối không xếp vào kỳ này nhé, để sau mình học", "MAT2505 thi tuyet doi khong xep",
+    "MAT2505 nhất quyết không", "MAT2505 em nhất định không học đâu", "MAT2505 chắc chắn không đăng ký kỳ này",
+    "MAT2505 thì nhất định đừng thêm", "MAT2505: absolutely not", "MAT2505 definitely not this term",
+    "Về MAT2505 thì kỳ này em không đăng ký môn đó", "riêng MAT2505 thì thôi",
+    "Ngoài MAT2505 ra thì môn nào cũng được", "MAT2505 thì không đời nào em học",
+])
+def test_more_exclusion_wording(message):
+    result = resolve_study_intent(message, _catalog())
+    assert result.excluded_course_codes == ["MAT2505"]
+    assert result.requested_course_codes == []
+    assert not any("mâu thuẫn" in w for w in result.diagnostics.warnings)
+
+
+@pytest.mark.parametrize("message", ["xếp gì cũng được, trừ MAT2303 và MAT2314", "tru MAT2303, MAT2314",
+                                     "MAT2303 và MAT2314 thì tuyệt đối không xếp"])
+def test_excepted_list(message):
+    result = resolve_study_intent(message, _catalog())
+    assert sorted(result.excluded_course_codes) == ["MAT2303", "MAT2314"]
+    assert result.requested_course_codes == []
+
+
+@pytest.mark.parametrize("message", [
+    "đừng trừ MAT2505", "MAT2505 thì tuyệt đối không được bỏ", "MAT2505 nhất định không thể thiếu",
+    "em cần lưu trữ, xếp MAT2505", "MAT2505 chắc chắn không sao", "MAT2505, kỳ này em chưa đăng ký, xếp giúp em",
+])
+def test_not_an_exclusion(message):
+    result = resolve_study_intent(message, _catalog())
+    assert result.requested_course_codes == ["MAT2505"]
+    assert result.excluded_course_codes == []
+
+
+@pytest.mark.parametrize("message", [
+    "MAT2505 phải có trong kỳ này, còn nếu hỏi môn nào không xếp thì chính là MAT2505, đừng xếp môn đó.",
+    "MAT2505 bắt buộc phải học kỳ này. Đừng xếp MAT2505.", "MAT2505 la mon em muon nhat, dung xep no",
+    "Đừng xếp MAT2505, môn đó phải có trong kỳ này", "MAT2505 must be in my plan, do not add it",
+    "Em cần MAT2505 nhưng môn em không muốn học là MAT2505",
+])
+def test_demanded_and_refused_conflicts(message):
+    result = resolve_study_intent(message, _catalog())
+    assert any("MAT2505" in w and "mâu thuẫn" in w for w in result.diagnostics.warnings)
+
+
+@pytest.mark.parametrize(("message", "low", "high"), [
+    ("ít nhất 18 tín nhưng không được vượt 15 tín", "18", "15"),
+    ("ít nhất sáu môn, tối đa bốn môn", "6", "4"),
+    ("at least 20 credits and at most 12 credits", "20", "12"),
+])
+def test_minimum_above_maximum_is_a_contradiction(message, low, high):
+    result = resolve_study_intent(message, _catalog())
+    assert result.diagnostics.status == "needs_clarification"
+    assert any("mâu thuẫn" in q and low in q and high in q for q in result.diagnostics.questions)
+    assert any("mâu thuẫn" in q for q in _values(message)[1])
+
+
+@pytest.mark.parametrize(("message", "topic"), [
+    ("Em chỉ học được buổi tối", "giờ học"), ("em chi hoc duoc buoi toi", "giờ học"),
+    ("Đừng xếp lớp sáng thứ 3", "giờ học"), ("em bận vào thứ ba", "giờ học"), ("tránh tiết 1-3 giúp em", "giờ học"),
+    ("no morning classes please", "giờ học"), ("xếp sao cho không trùng lịch", "thời khóa biểu"),
+    ("dung de bi trung gio", "thời khóa biểu"), ("no timetable clashes please", "thời khóa biểu"),
+    ("em muốn học thầy Nam", "giảng viên"), ("tránh giảng viên khó tính", "giảng viên"),
+    ("chon giang vien day de hieu", "giảng viên"), ("I want a friendly lecturer", "giảng viên"),
+    ("phòng học phải có điều hòa", "phòng học"), ("phong hoc gan cong", "phòng học"),
+    ("lịch thi cuối kỳ sau ngày 20", "lịch thi"), ("thi cuoi ky sau ngay 20", "lịch thi"),
+    ("no exams before June please", "lịch thi"), ("sĩ số dưới 40", "sĩ số"), ("em ghét lớp đông", "sĩ số"),
+    ("si so duoi 40", "sĩ số"), ("I prefer small classes", "sĩ số"),
+])
+def test_request_without_data_is_reported(message, topic):
+    result = resolve_study_intent(message, _catalog())
+    assert result.diagnostics.status == "ready", result.diagnostics.questions
+    assert any("chưa có dữ liệu" in w and topic in w for w in result.diagnostics.warnings)
+    assert result.preference.target_credits is None
+    assert result.preference.target_course_count is None
+    assert result.preference.difficulty is None
+
+
+@pytest.mark.parametrize(("message", "credits", "count"), [
+    ("tối đa 15 tín và không học buổi sáng", 15, None),
+    ("không quá 2 môn buổi tối, tối đa 16 tín", 16, None),
+    ("đăng ký 4 môn không trùng lịch", None, 4),
+    ("tối thiểu 14 tín, tối đa 18 tín, sĩ số tối đa 25", 18, None),
+    ("max 15 credits, class size under 30", 15, None),
+    ("tối đa 3 môn một buổi", None, None),
+])
+def test_rest_of_the_note_is_still_read(message, credits, count):
+    result = resolve_study_intent(message, _catalog())
+    assert result.preference.target_credits == credits
+    assert result.preference.target_course_count == count
+    assert any("chưa có dữ liệu" in w for w in result.diagnostics.warnings)
+
+
+def test_course_and_every_topic_survive_together():
+    result = resolve_study_intent(
+        "Xếp MAT2505, không học thứ 6 hàng tuần, không trùng giờ, thầy vui tính, phòng máy lạnh, "
+        "lịch thi thưa và lớp ít người", _catalog())
+    assert result.requested_course_codes == ["MAT2505"]
+    warning = next(w for w in result.diagnostics.warnings if "chưa có dữ liệu" in w)
+    assert "giờ học, thời khóa biểu, giảng viên, phòng học, lịch thi, sĩ số" in warning
+
+
+@pytest.mark.parametrize("message", [
+    "lịch thi sao cũng được", "em không quan tâm giảng viên", "buổi nào cũng được, sáng thứ mấy cũng được",
+    "thay MAT2303 bằng MAT2314", "em có học MAT2505", "co MAT2505 thi xep", "toi muon hoc MAT2505",
+    "học tối đa 15 tín", "hoc toi da 15 tin", "ky hoc toi em muon hoc MAT2505", "để phòng hờ, xếp MAT2505",
+    "xếp MAT2505 là môn thứ hai", "năm thứ ba rồi", "em muốn học cả học máy", "học Mạng máy tính",
+    "Em vừa thi cuối kỳ xong, xếp MAT2505", "Thầy cô tư vấn giúp em MAT2505", "em muốn lưu trữ dữ liệu",
+])
+def test_no_false_data_warning(message):
+    result = resolve_study_intent(message, _catalog())
+    assert not any("chưa có dữ liệu" in w for w in result.diagnostics.warnings)
+
+
+def test_indifference_does_not_ask():
+    assert resolve_study_intent("lịch thi sao cũng được", _catalog()).diagnostics.status == "ready"
+
+
+@pytest.mark.parametrize("message", [
+    "Mình còn 47 tín chỉ chưa học, trong đó có 12 tín chỉ tự chọn.",
+    "Em nhập học năm 2022, đến giờ đã học 96 tín chỉ, kỳ trước em học 21 tín và GPA tích lũy đang là 2.8.",
+    "em con 30 tin chua hoc", "Em còn lại 5 môn chưa học, trong đó có 2 môn tự chọn",
+])
+def test_record_is_ready_and_sets_nothing(message):
+    result = resolve_study_intent(message, _catalog())
+    assert result.diagnostics.status == "ready", result.diagnostics.questions
+    assert result.preference.target_credits is None
+    assert result.preference.target_course_count is None
+    assert result.preference.course_type is None
+
+
+@pytest.mark.parametrize(("message", "credits", "count"), [
+    ("Kỳ này em phải giữ tổng số tín chỉ thấp hơn 19.", 18, None),
+    ("số tín chỉ không quá 17", 17, None), ("so tin chi kỳ này duoi 19", 18, None),
+    ("số môn tối đa 4", None, 4), ("tổng số tín thấp hơn 19 tín", 18, None),
+    ("Em đã học 19 tín kỳ trước, kỳ tới em chỉ nhận tối đa 16.", 16, None),
+    ("ky toi minh chi dang ky toi da 14", 14, None), ("số tín em muốn là dưới 20", 19, None), ("kỳ trước số tín chỉ dưới 19", None, None),
+])
+def test_limit_worded_around_the_unit(message, credits, count):
+    values, questions = _values(message)
+    assert not questions
+    assert values.get("target_credits") == credits
+    assert values.get("target_course_count") == count
+
+
+@pytest.mark.parametrize(("message", "credits", "count"), [
+    ("Đừng để tổng tín vượt 20 nhé, 20 là kịch trần của mình rồi.", 20, None),
+    ("dung de tong so tin vuot 18", 18, None), ("tổng tín không được vượt 17", 17, None),
+    ("trần tín là 19", 19, None), ("kich tran so tin 16", 16, None), ("18 là max của em", 18, None),
+    ("20 tín là trần rồi", 20, None), ("don't let total credits exceed 15", 15, None),
+    ("16 credits is my ceiling", 16, None), ("số môn đừng để vượt quá, không để số môn vượt 4", None, 4),
+])
+def test_cap_around_the_bound(message, credits, count):
+    values, questions = _values(message)
+    assert not questions
+    assert values.get("target_credits") == credits
+    assert values.get("target_course_count") == count
+
+
+@pytest.mark.parametrize("message", [
+    "MAT2505 để sang năm đi, kỳ tới gạt nó ra khỏi list giúp mình.", "anything but MAT2505 this term pls",
+    "MAT2505 dời qua kỳ khác nhé", "MAT2505 hoan lai", "MAT2505 để năm sau", "rút MAT2505 ra giúp em",
+    "bất cứ môn nào trừ MAT2505", "bat ky mon nao ngoai MAT2505", "any course except MAT2505",
+    "Em đăng ký MAT2505 hồi trước, thôi gạt nó ra khỏi danh sách", "MAT2505 must not be included",
+    "MAT2505 ko dc xếp", "cấm xếp MAT2505", "cam xep MAT2505 nha", "MAT2505 phải bị loại",
+])
+def test_refusal_family(message):
+    result = resolve_study_intent(message, _catalog())
+    assert result.excluded_course_codes == ["MAT2505"]
+    assert result.requested_course_codes == []
+
+
+@pytest.mark.parametrize("message", [
+    "Em đăng ký kiểu gì cũng được miễn sao có MAT2505 trong kỳ tới.", "mien la co MAT2505",
+    "chỉ cần có MAT2505 là được", "as long as MAT2505 is in", "cảm ơn, xếp MAT2505", "xep MAT2505 vao nhe",
+])
+def test_demand_family(message):
+    result = resolve_study_intent(message, _catalog())
+    assert result.requested_course_codes == ["MAT2505"]
+    assert result.excluded_course_codes == []
+    assert not any("chưa chắc" in w for w in result.diagnostics.warnings)
+
+
+@pytest.mark.parametrize("message", [
+    "Kỳ tới bắt buộc có MAT2505, đồng thời cấm xếp MAT2505 nhé.",
+    "phai xep MAT2505 ky nay nhung cung ko dc xep MAT2505 dau",
+    "MAT2505 must be included, and MAT2505 must be excluded, both this semester.",
+    "xếp MAT2505 và k dc xếp MAT2505", "add MAT2505 but MAT2505 must be removed",
+])
+def test_forbidden_and_demanded_conflicts(message):
+    result = resolve_study_intent(message, _catalog())
+    assert any("MAT2505" in w and "mâu thuẫn" in w for w in result.diagnostics.warnings)
+
+
+@pytest.mark.parametrize("message", [
+    "Hồi kỳ 3 em học 22 tín, qua được 19 tín thôi ạ.", "hoi ky 3 em hoc 22 tin, qua duoc 19 tin",
+    "I have finished 101 credits already, so 29 credits are left in my program.",
+    "kỳ 2 em đã học 20 tín", "Hồi năm nhất em đăng ký 7 môn",
+])
+def test_past_record_family(message):
+    result = resolve_study_intent(message, _catalog())
+    assert result.diagnostics.status == "ready", result.diagnostics.questions
+    assert result.preference.target_credits is None
+    assert result.preference.target_course_count is None
+    assert not any("Chưa áp dụng số" in w for w in result.diagnostics.warnings)
+
+
+@pytest.mark.parametrize("message", [
+    "MAT2505 thì sao nhỉ", "về MAT2505 ấy mà", "MAT2505 xin kiếu", "MAT2505: hard pass", "MAT2505",
+])
+def test_bare_mention_is_flagged(message):
+    result = resolve_study_intent(message, _catalog())
+    assert result.requested_course_codes == ["MAT2505"]
+    assert any("MAT2505" in w and "chưa chắc" in w for w in result.diagnostics.warnings)
+
+
+@pytest.mark.parametrize("message", [
+    "xếp MAT2505", "em muốn học MAT2505", "I'd like MAT2505", "cả MAT2303 và MAT2505 đều bắt buộc có", "ưu tiên MAT2505 nếu được", "Em rớt MAT2505", "em không học MAT2505",
+    "em đã qua MAT2505", "MAT2505 phải có", "xếp MAT2303 và MAT2505", "please add MAT2505",
+])
+def test_clear_mention_is_not_flagged(message):
+    assert not any("chưa chắc" in w for w in resolve_study_intent(message, _catalog()).diagnostics.warnings)
+
+
+@pytest.mark.parametrize(("message", "figure"), [
+    ("em không muốn 20 tín đâu", "20 tín chỉ"), ("số tín em nhắm tới là 20", "20 tín chỉ"),
+    ("I do not want 5 courses", "5 môn"),
+])
+def test_unapplied_figure_is_flagged(message, figure):
+    warnings = resolve_study_intent(message, _catalog()).diagnostics.warnings
+    assert any(f"Chưa áp dụng số {figure}" in w for w in warnings)
+
+
+@pytest.mark.parametrize("message", [
+    "tối đa 18 tín", "khoảng 15 tín", "em đã học 90 tín", "học môn 3 tín", "dưới 16 tín",
+    "Tối đa 17 tín, à không, 20 tín", "tối đa 18 tín, không quá 16 tín", "từ 14 đến 18 tín",
+])
+def test_applied_or_irrelevant_figure_is_quiet(message):
+    assert not any("Chưa áp dụng số" in w for w in resolve_study_intent(message, _catalog()).diagnostics.warnings)
+
+
+@pytest.mark.parametrize("message, excluded", [
+    ("Em để MAT2505 sang kỳ sau nhé.", True),
+    ("mon khac thi ok, minh de MAT2505 ky sau hoc", True),
+    ("Em chuyển MAT2505 qua năm sau", True),
+    ("Mình chưa đăng ký MAT2505 kỳ này đâu.", True),
+    ("ky nay e chua hoc MAT2505", True),
+    ("Em chưa học MAT2505, kỳ này xếp giúp em", False),
+    ("Em chưa học MAT2505 nên kỳ này muốn học", False),
+    ("Để MAT2505 cho kỳ này nhé", False),
+    ("Em muốn học MAT2505 kỳ sau", False),
+])
+def test_putting_a_course_off_to_a_later_term(message, excluded):
+    result = resolve_study_intent(message, _catalog())
+    assert ("MAT2505" in result.excluded_course_codes) is excluded
+    assert ("MAT2505" in result.requested_course_codes) is not excluded
+
+
+@pytest.mark.parametrize("message", [
+    "Chương trình của em có 130 tín chỉ, em còn 41 tín chưa học.",
+    "Em ưu tiên các môn liên quan đến dữ liệu.",
+])
+def test_programme_size_and_plain_data_wish_ask_nothing(message):
+    assert resolve_study_intent(message, _catalog()).diagnostics.status == "ready"

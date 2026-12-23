@@ -13,6 +13,7 @@ from app.recommendation.constraint_parser import (
     mark,
     minimum_question,
     parse_with_minimums,
+    requested_figures,
 )
 from app.recommendation.preference import preference_updates
 from app.recommendation.vocabulary import CAREER_ALIASES, TOPIC_ALIASES, preference_vocabulary
@@ -51,11 +52,15 @@ _CLAUSE_SPLIT_RE = re.compile(r"[,.;!?]|\bnhung\b|\bbut\b")
 # "chưa học X" is a fact; only "chưa muốn/cần X" turns the course down.
 # "khoan học X" holds X off; "khoan" is also drilling and tolerance, so what follows matters.
 _HOLD = r"khoan(?=(?: (?:voi|hay))?(?: (?:hoc|xep|them|dang ky|lay|dua|chon|cho|bo|loai|mon)\b|\s*$))"
-_NEGATOR = rf"(?:khong|chua(?= (?:muon|can|nen|dinh|thich))|dont|don't|do not|never|not|{_HOLD})"
-_DROP = r"(?:bo|loai tru|loai|xoa|exclude|skip|drop|remove|leave out|omit|mien(?! la\b)|khoi|hoan(?! (?:thanh|tat)\b))"
+_SHORT_NO = r"(?:ko|hok|k(?= (?:dc|duoc|muon|can|xep|hoc|them|dang ky)\b))"
+_FORBID = r"(?:c_m|cam(?= (?:xep|them|dua|hoc|dang ky|chon)\b))"
+_NEGATOR = (rf"(?:khong|{_SHORT_NO}|{_FORBID}|chua(?= (?:muon|can|nen|dinh|thich))|dont|don't|do not|never|not|"
+            rf"{_HOLD})")
+_DROP = (r"(?:bo|loai tru|loai|xoa|gat|rut|exclude|skip|drop|remove|leave out|omit|mien(?! (?:la|sao)\b)|khoi|"
+         r"hoan(?! (?:thanh|tat)\b))")
 # "đừng bỏ X", "don't miss X": the student wants the course.
 _DOUBLE_NEGATION_RE = re.compile(
-    rf"\b{_NEGATOR}(?:\s+\w+){{0,2}}?\s+(?:{_DROP}|khoan|quen|thieu|miss|forget)\b")
+    rf"\b{_NEGATOR}(?:\s+\w+){{0,2}}?\s+(?:{_DROP}|khoan|quen|thieu|miss|forget|ngoai tru|tru)\b")
 _NOT_ONLY_RE = re.compile(r"\b(?:khong chi|not only|not just)\b")
 # Negative words that say nothing against the course that follows.
 _HARMLESS_PHRASES = (
@@ -69,6 +74,26 @@ _NEGATED_LIMIT_RE = re.compile(
     rf"\b{_NEGATOR}(?:\s+\w+){{0,3}}?\s+(?:qua|vuot qua|hon|exceed|more than|over)\b")
 _COURSE_NEGATION_RE = re.compile(
     rf"\b(?:{_NEGATOR}|tranh|avoid|without|ne|{_DROP})(?:\s+\w+){{0,5}}\s*$")
+# "trừ X", "except X": only right before the course, "trừ" is too common elsewhere.
+_EXCEPT_RE = re.compile(
+    r"(?<!khong )(?<!dont )\b(?:ngoai tru|tru|except(?: for)?|(?:anything|everything|any (?:course|one|subject)) but|"
+    r"(?:(?:bat (?:cu|ky)|mon (?:nao|gi) cung (?:duoc|ok))(?: (?:mon|hoc phan|nao|gi|cung|duoc))*,? )ngoai)"
+    r"(?: (?:ra|di|ca|mon|hoc phan|course))*\s*:?\s*$")
+# "X thì tuyệt đối không xếp", "X definitely not": an emphatic refusal after the course.
+_EMPHATIC = (r":?\s*(?:(?:thi|em|minh|toi|se|la|(?:ky|ki) nay|i) )*(?:tuyet doi|nhat quyet|nhat dinh|chac chan|"
+             r"absolutely|definitely)(?: la)? (?:khong|dont|don't|do not|chua|not|never)"
+             r"(?: (?:duoc|nen|muon|can|phai|co|want to))*"
+             r"(?:\s+(?:xep|them|dua|hoc|dang ky|chon|lay|cho|add|take|include|schedule|put)\b|"
+             r"(?=\s*(?:$|[,.;!?]|(?:ky|ki) nay\b|this (?:term|semester)\b|nhe\b|nha\b|dau\b)))")
+# A demand written after the course: "X phải có trong kỳ này".
+_REQUIRED = (r"(?:(?:(?:nhat dinh|bat buoc|chac chan|nhat quyet)(?: la)? )?(?:phai (?:co|hoc|xep|dang ky|nam|duoc)|"
+             r"bat buoc (?:co|hoc|xep)|(?:must be|must stay|has to be|have to be)(?! (?:excluded|removed|dropped|skipped|left out)))|"
+             r"la mon (?:ma )?(?:em|minh|toi) (?:rat )?(?:muon|can|phai))\b")
+_REQUIRED_AFTER_RE = re.compile(rf"^\s*(?:(?:thi|em|minh|toi) )*{_REQUIRED}")
+_BACK_REQUIRED_RE = re.compile(
+    rf"^(?:(?:nhung|ma|thi|em|minh|toi) )*(?:mon (?:do|nay|ay)|no|it|that course)(?: (?:thi|lai|van|cung))* {_REQUIRED}")
+# "kỳ này em không đăng ký môn đó": the term comes before the refusal.
+_TERM_LEAD_RE = re.compile(r"^(?:(?:con|thi|nen|em|minh|toi) )*(?:(?:hoc )?(?:ky|ki) (?:nay|toi)|this (?:term|semester)),? ")
 # "instead of X", "thay cho X": X is the course given up.
 _REPLACED_RE = re.compile(
     r"\b(?:instead of|rather than|in place of|thay vi|thay cho|thay the cho)(?: (?:mon|hoc phan|course))?\s*$")
@@ -94,13 +119,34 @@ _COURSE_REMOVAL_SUFFIX_RE = re.compile(
     # "X em học rồi đừng xếp lại", with no comma before the rejection.
     r"^\s*(?:thi )?(?:(?:em|minh|toi) )?(?:da )?(?:hoc|qua|dat|thi)(?: (?:xong|qua))? (?:roi|xong) (?:nen )?"
     r"(?:dont|khoi|khong (?:can )?)(?: ?(?:xep|them|dua|hoc|dang ky))?(?: lai| nua)?(?: (?:nhe|nha|a))?"
-    r"\s*(?:$|[,.;!?])")
+    r"\s*(?:$|[,.;!?])|"
+    rf"^\s*{_EMPHATIC}|"
+    # "X thì kỳ này em không đăng ký môn đó", with no comma.
+    r"^\s*(?:thi )?(?:(?:ky|ki) nay )?(?:(?:em|minh|toi) )?(?:khong|chua|dont) (?:(?:muon|can) )?"
+    r"(?:dang ky|hoc|xep|them|chon) mon (?:do|nay|ay)\b|"
+    # "riêng X thì thôi", "X thì không đời nào", "ngoài X ra môn nào cũng được".
+    r"^\s*thi (?:thoi|khong doi nao)\b(?=[^,.;!?]*(?:$|[,.;!?]))(?! (?:cung|duoc))|"
+    r"^\s*ra(?: thi)?,? (?:(?:cac )?mon )?(?:nao|gi) cung (?:duoc|ok|on)\b|"
+    # "X để sang năm đi", "X dời qua kỳ khác", "X hoãn lại".
+    r"^\s*(?:thi )?(?:(?:em|minh|toi) )?(?:(?:xin|cu|nen) )?"
+    r"(?:(?:de|doi|lui|hoan|don)(?: lai)? (?:(?:sang|qua|den|toi) )?"
+    r"(?:nam(?: (?:sau|toi|khac))?|(?:ky|ki|hoc ky|dot|lan) (?:khac|sau|he))\b|hoan lai\b)|"
+    rf"^\s*(?:thi )?(?:(?:em|minh|toi) )?(?:{_SHORT_NO}|khong) (?:dc|duoc) (?:xep|them|dang ky|hoc|dua)\b|"
+    r"^\s*(?:thi )?(?:gat|rut|go|xoa|bo|loai)(?: (?:di|ra))? ?(?:khoi (?:list|danh sach|ke hoach|lich)|ra)\b|"
+    # "X must be excluded", "X phải bị loại".
+    r"^\s*(?:(?:must|should|has to|needs to) (?:be (?:excluded|removed|dropped|left out|skipped)|"
+    r"not be (?:included|added|scheduled|taken))|(?:phai|can) (?:bi )?(?:loai|bo)(?: (?:ra|di))?(?: nhe)?\s*(?:$|[,.;!?]))")
 # A whole later clause that turns down the course named last ("..., đừng xếp lại").
 _PLURAL = r"(?:ca (?:hai|2|ba|3)(?: mon)?|(?:2|3|hai|ba|may|nhung|cac) mon (?:do|nay|ay)|chung|them|both|those)"
 _IT = rf"(?: (?:no|mon (?:do|nay|ay)|it|that(?: course| one)?|this one|{_PLURAL}))?"
-_END = r"(?: (?:lai|nua|vao|di|nhe|nha|a|dau|again|please|yet|this (?:term|semester)|(?:ky|ki) nay))*\s*$"
+_END = (r"(?: (?:lai|nua|vao|di|nhe|nha|a|dau|again|please|pls|yet|this (?:term|semester)|(?:ky|ki) (?:nay|toi)|"
+        r"(?:giup|cho) (?:em|minh|toi)|giup))*\s*$")
 _BACK_REJECTIONS = (
-    rf"(?:dont|khong|chua)(?: (?:muon|can|nen))? (?:xep|them|dua|hoc|dang ky|chon){_IT}",
+    rf"(?:dont|khong|{_SHORT_NO}|{_FORBID}|chua)(?: (?:muon|can|nen|duoc|dc))? (?:xep|them|dua|hoc|dang ky|chon){_IT}",
+    rf"{_FORBID}{_IT}",
+    rf"(?:gat|rut|go|xoa|bo|loai|dua|keo){_IT} ra(?: khoi(?: (?:list|danh sach|ke hoach|lich))?)?",
+    rf"(?:gat|rut|go|xoa){_IT}(?: di)?",
+    rf"(?:de|doi|lui|hoan|don){_IT}(?: lai)?(?: (?:sang|qua|den|toi))? nam(?: (?:sau|toi|khac))?",
     rf"(?:don't|dont|do not)(?: (?:want to|need to))? (?:add|include|schedule|take|put){_IT}",
     rf"(?:de|hoan){_IT}(?: lai)?(?: sang| qua)? (?:(?:ky|ki|hoc ky|lan) (?:sau|khac)|sau)",
     rf"(?:bo|loai|skip|drop|remove|leave|postpone){_IT}(?: (?:out|ra|for (?:later|now|next time)))?",
@@ -145,7 +191,23 @@ _SINGLE_RE = re.compile(r"\b(?:no|it|(?<!hai )(?<!ba )(?<!may )(?<!nhung )(?<!ca
 _BACK_REQUEST_RE = re.compile(
     r"\b(?:need|want|include|keep|add|muon|can|phai|them|xep|giu)\b.*\b(?:it|that course|no|mon (?:do|nay|ay))\b|"
     r"\b(?:cu )?(?:xep|them|giu|dang ky)(?: lai)?(?: di| nhe| vao)?\s*$")
-_EXPLICIT_REQUEST_RE = re.compile(r"\b(?:muon|them|xep|dang ky|want|add|need|include)\b")
+_EXPLICIT_REQUEST_RE = re.compile(r"\b(?:muon|them|xep|dang ky|want|add|need|include|mien (?:la|sao)|chi can|as long as)\b")
+# A mention is understood as a request only with such wording beside it; otherwise the student is
+# told that the stance was guessed. Deliberately narrow: a missed refusal must not look understood.
+_ASKING_BEFORE_RE = re.compile(
+    r"(?:\b(?:muon|them|xep|dang ky|hoc|chon|lay|giu|dua|uu tien|bo sung|b_ sung|can|co|gom|cho (?:em|minh|toi)|"
+    r"mien (?:la|sao)|as long as|want|add|include|need|take|study|put|pick|keep|register(?: for)?|schedule|"
+    r"enroll in|have|with|like)\b|\b(?:phai|bat buoc) (?:co|hoc|xep))"
+    r"(?: (?:ca|mon|hoc phan|course|class|the|them|duoc|vao|lai|hoc|cho (?:em|minh|toi)|me|to))*\s*:?\s*$")
+_ASKING_AFTER_RE = re.compile(
+    r"^\s*(?:(?:thi|deu|cho (?:em|minh|toi)|giup (?:em|minh|toi)|(?:ky|ki) (?:nay|toi)|em|minh|toi) )*"
+    r"(?:phai|bat buoc|nhat dinh|muon (?:hoc|lay)|cung muon|vao (?:ke hoach|lich|nhe|di|giup|cho)|xep|them|dang ky|"
+    r"(?:(?:must|should|has to|needs to) be )?(?:included|added|scheduled|taken)|must|is a must|in the plan|"
+    r"(?:is|la) (?:in|mandatory|required|bat buoc))\b")
+# A wish that is only a preference, or a report of a result, needs no such notice.
+_SOFT_OR_RECORD_RE = re.compile(
+    r"\b(?:uu tien|neu (?:duoc|co the)|thich|quan tam|prefer|interested|if possible|rot|truot|n_|no mon|failed|"
+    r"retake|hoc lai|thi lai|cai thien|diem (?:thap|kem))\b")
 _LIST_GAP_RE = re.compile(r"(?:\s|[,/&+]|\b(?:va|and|voi|cung|hoac|or|ca|lan|mon|hoc phan|course)\b)*")
 
 
@@ -172,9 +234,27 @@ def _amount_wish(message: str) -> list[FieldUpdate]:
     return [FieldUpdate(field="workload", value=max(found)[1], evidence=message[:1000])]
 
 
+# "để X sang kỳ sau", "chưa học X kỳ này": the verb and the term surround the course.
+_LATER_BEFORE_RE = re.compile(
+    r"^(?:\s|(?:thi|em|minh|toi|e|cu|xin|nen|ky nay|ki nay)\b)*(?:de|doi|chuyen|don)(?: (?:mon|hoc phan))?\s*$")
+_LATER_AFTER_RE = re.compile(
+    r"^\s*(?:(?:lai|sang|qua|cho|den|toi|vao) )*(?:hoc )?(?:(?:hoc )?(?:ky|ki)|nam) (?:sau|khac|toi nua)\b")
+_NOT_NOW_BEFORE_RE = re.compile(r"\bchua (?:hoc|dang ky|lay|xep|chon)(?: (?:mon|hoc phan))?\s*$")
+_NOT_NOW_AFTER_RE = re.compile(
+    r"^\s*(?:(?:trong|o|vao) )?(?:hoc )?(?:ky|ki) (?:nay|toi)(?: (?:dau|nhe|nha|a|vay|thoi))*\s*(?:$|[,.;!?])")
+
+
+def _is_put_off(gap: str, after: str) -> bool:
+    clause = _CLAUSE_SPLIT_RE.split(gap)[-1]
+    if _LATER_BEFORE_RE.search(clause) and _LATER_AFTER_RE.match(after):
+        return True
+    return bool(_NOT_NOW_BEFORE_RE.search(clause) and (
+        _NOT_NOW_AFTER_RE.match(after) or re.search(r"\b(?:ky|ki) (?:nay|toi)\b", clause)))
+
+
 def _is_negated(prefix: str) -> bool:
     segment = re.split(r"\b(?:va|and|ma)\b|\d+", _CLAUSE_SPLIT_RE.split(prefix)[-1])[-1]
-    if _REPLACED_RE.search(segment):
+    if _REPLACED_RE.search(segment) or _EXCEPT_RE.search(prefix):  # "anything but" holds a clause splitter.
         return True
     segment = _HARMLESS_RE.sub(" ", segment)
     if _NOT_ONLY_RE.search(segment) or _DOUBLE_NEGATION_RE.search(segment):
@@ -183,20 +263,24 @@ def _is_negated(prefix: str) -> bool:
 
 
 def _read_mentions(text: str, mentions: list[tuple[int, int, str]]):
-    """Polarity of each course in reading order; returns (requested, excluded, spans to blank)."""
+    """Polarity of each course; returns (requested, excluded, spans to blank, stance not understood)."""
     stances: dict[str, list[tuple[bool, bool]]] = {}  # code -> [(rejected, explicitly asked)]
     used_clauses: list[tuple[int, int]] = []
     group: list[str] = []  # Courses joined by "và" or commas, ending at the current one.
     previous_end, rejected, replaced, studied = 0, False, False, False
+    understood: set[str] = set()
     for index, (start, end, code) in enumerate(mentions):
         gap = text[previous_end:start]
+        # "X must be included, and X must be excluded" repeats a course, it is not a list.
+        in_list = bool(index) and bool(_LIST_GAP_RE.fullmatch(gap)) and mentions[index - 1][2] != code
         # One negation covers the list that follows it, but "instead of X, Y" is not a list.
-        if not (index and _LIST_GAP_RE.fullmatch(gap)):
+        if not in_list:
             group = []
             studied = bool(_STUDIED_BEFORE_RE.search(_CLAUSE_SPLIT_RE.split(gap)[-1]))
-        if not (index and _LIST_GAP_RE.fullmatch(gap) and not (replaced and "," in gap)):
+        if not (in_list and not (replaced and "," in gap)):
             listed: list[str] = []
-            rejected, replaced = _is_negated(gap), bool(_REPLACED_RE.search(gap))
+            rejected = _is_negated(gap) or _is_put_off(gap, text[end:])
+            replaced = bool(_REPLACED_RE.search(gap))
             if _SWAP_BEFORE_RE.search(gap) and _SWAP_AFTER_RE.match(text[end:]):
                 rejected = replaced = True
         following = mentions[index + 1][0] if index + 1 < len(mentions) else len(text)
@@ -214,7 +298,15 @@ def _read_mentions(text: str, mentions: list[tuple[int, int, str]]):
         listed.append(code)
         group.append(code)
         clause_start = _CLAUSE_SPLIT_RE.split(gap)[-1]
-        asked = not rejected and bool(_EXPLICIT_REQUEST_RE.search(clause_start))
+        clause_end = _CLAUSE_SPLIT_RE.split(text[end:following])[0]
+        if (_ASKING_BEFORE_RE.search(clause_start) or _ASKING_AFTER_RE.match(text[end:])
+                or _DOUBLE_NEGATION_RE.search(clause_start) or _SOFT_OR_RECORD_RE.search(f"{clause_start} {clause_end}")
+                or (in_list and len(group) > 1 and group[-2] in understood)):
+            understood.add(code)
+        if in_list and code in understood:  # "cả X và Y đều bắt buộc có"
+            understood.update(group)
+        asked = not rejected and bool(_EXPLICIT_REQUEST_RE.search(clause_start)
+                                      or _REQUIRED_AFTER_RE.match(text[end:]))
         if code in stances and CORRECTION_RE.search(text[mentions_end(mentions, code, index):start]):
             stances[code] = []
         stances.setdefault(code, []).append((rejected, asked))
@@ -229,6 +321,10 @@ def _read_mentions(text: str, mentions: list[tuple[int, int, str]]):
             piece = text[piece_start:piece_end].strip(" ,.;!?")
             changed_mind = changed_mind or bool(CORRECTION_RE.search(piece))
             piece = CORRECTION_RE.sub(" ", piece).strip()
+            if _BACK_REQUEST_RE.search(piece) or _SOFT_OR_RECORD_RE.search(piece):
+                understood.add(code)
+            if _SINGLE_RE.search(piece):
+                piece = _TERM_LEAD_RE.sub("", piece)
             if _BACK_REJECTION_RE.match(piece):
                 # "X và Y em học rồi, đừng xếp lại" turns down both, unless the list
                 # opened as a request or the clause points at a single course.
@@ -242,12 +338,16 @@ def _read_mentions(text: str, mentions: list[tuple[int, int, str]]):
                         stances[target] = [s for s in stances[target] if s[1]]
                     stances[target].append((True, False))
                 used_clauses.append((end, piece_end))
+            elif _BACK_REQUIRED_RE.match(piece):
+                stances[code] = [(False, True)] if changed_mind else [*stances[code], (False, True)]
+                used_clauses.append((end, piece_end))
             elif changed_mind and _BACK_REQUEST_RE.search(piece) and not _is_negated(piece):
                 stances[code] = [(False, True)]
                 used_clauses.append((end, piece_end))
     requested = [code for code, items in stances.items() if any(not r for r, _ in items)]
     excluded = [code for code, items in stances.items() if any(r for r, _ in items)]
-    return requested, excluded, used_clauses
+    unclear = [code for code in requested if code not in understood and code not in excluded]
+    return requested, excluded, used_clauses, unclear
 
 
 def mentions_end(mentions, code: str, before: int) -> int:
@@ -264,14 +364,14 @@ _SUBSTANTIVE_FILLER_WORDS = frozenset({
 })
 
 
-def _extract_course_mentions(message: str, catalog: Catalog) -> tuple[list[str], list[str], str]:
+def _extract_course_mentions(message: str, catalog: Catalog) -> tuple[list[str], list[str], str, list[str]]:
     if not message or not catalog.courses:
-        return [], [], message
+        return [], [], message, []
     nfc_message = unicodedata.normalize("NFC", message)
     folded_message, index_map = fold(nfc_message), fold_map(nfc_message)
     marked_message = fold(mark(nfc_message))
     if not folded_message:
-        return [], [], message
+        return [], [], message, []
 
     candidates: list[tuple[int, str, str, bool]] = []
     seen_candidates: set[tuple[str, str, bool]] = set()
@@ -335,12 +435,12 @@ def _extract_course_mentions(message: str, catalog: Catalog) -> tuple[list[str],
             mentions.append((remove_start, span_end, course_code))
 
     mentions.sort()
-    requested_course_codes, excluded_course_codes, used_clauses = _read_mentions(marked_message, mentions)
+    requested_course_codes, excluded_course_codes, used_clauses, unclear = _read_mentions(marked_message, mentions)
     # "X khó quá, để kỳ sau" is about X, not a wish for hard courses.
     remove_spans.extend(used_clauses)
 
     if not remove_spans:
-        return [], [], message
+        return [], [], message, []
 
     nfc_chars = list(nfc_message)
     for f_start, f_end in remove_spans:
@@ -349,7 +449,7 @@ def _extract_course_mentions(message: str, catalog: Catalog) -> tuple[list[str],
             nfc_end = index_map[f_end - 1] + 1
             for idx in range(nfc_start, nfc_end):
                 nfc_chars[idx] = " "
-    return requested_course_codes, excluded_course_codes, "".join(nfc_chars)
+    return requested_course_codes, excluded_course_codes, "".join(nfc_chars), unclear
 
 
 # A clause made only of these words asks for a plan without stating a preference.
@@ -361,7 +461,9 @@ _PLAN_REQUEST_WORDS = frozenset(
 _STUDENT_FACT_RE = re.compile(
     r"\b(?:(?:vua|moi) (?:hoc|hoan thanh|qua|dat|xong|thi|rot|truot)|da (?:thi|xong)|gpa|"
     r"nam (?:thu )?(?:nhat|hai|ba|tu|bon|cuoi|[1-6])|(?:first|second|third|fourth|final)[ -]year|"
-    r"i(?: have|'ve)? (?:already )?(?:taken))\b")
+    r"i(?: have|'ve)? (?:already )?(?:taken)|nhap hoc (?:nam|khoa|tu)|trong (?:so )?do (?:co )?\d+|"
+    r"con(?: lai)? \d+ (?:tin chi|tin|mon|hoc phan) (?:(?:la|ma) )?(?:chua|nua)|"
+    r"(?:chuong trinh|ctdt)(?: (?:cua )?(?:em|minh|toi))? (?:co|gom|tong(?: cong)?|la) \d+)\b")
 _WISH_RE = re.compile(r"\b(?:muon|can|thich|want|would like|prefer)\b")
 
 
@@ -381,6 +483,113 @@ def _has_substantive_intent_text(text: str) -> bool:
     cleaned = re.sub(r"[^\w\s]", " ", fold(text))
     tokens = [tok for tok in cleaned.split() if tok]
     return any(tok not in _SUBSTANTIVE_FILLER_WORDS for tok in tokens)
+
+
+# Requests about data the catalog does not hold. Written accented; an unaccented note is matched
+# against the folded form, so patterns that become ambiguous without accents are listed per form.
+_WEEKDAY = r"thứ (?:[2-7]|hai|ba|tư|năm|sáu|bảy)(?!\w)"
+_NO_DATA = {
+    "giờ học": (
+        (r"buổi (?:sáng|chiều|tối|trưa)", r"giờ học", r"khung giờ",
+         rf"(?:vào|nghỉ|trống|rảnh|bận|sáng|chiều|tối|trừ|tránh|ngày|lịch|(?<!môn )học)(?: các)? {_WEEKDAY}",
+         rf"{_WEEKDAY} (?:hàng tuần|em (?:bận|rảnh))", r"chủ nhật", r"cuối tuần",
+         r"(?<!chi )tiết (?:\d+|đầu|cuối)(?:\s*(?:-|đến|tới)\s*\d+)?",
+         r"(?:mon|tues|wednes|thurs|fri|satur|sun)days?", r"(?:morning|afternoon|evening|night)s?(?! shift)",
+         r"weekends?", r"class (?:time|hour)s?", r"time slots?", r"(?:một|mỗi) (?:buổi|ngày)"),
+        (r"(?:học|lớp|ca) (?:sáng|chiều|tối(?! (?:đa|thiểu|ưu)))", r"ca (?:học|[1-6])", r"ban (?:ngày|đêm)"),
+        (r"ca (?:sang|chieu|toi(?! (?:da|thieu)))", r"ca hoc (?:buoi|sang|chieu|toi|som|muon)", r"ban ngay"),
+    ),
+    "thời khóa biểu": (
+        (r"thời khóa biểu", r"trùng (?:lịch(?! thi)|giờ|tiết|ca)(?: học)?", r"lịch(?: học)? (?:bị )?trùng",
+         r"(?:schedule|timetable|time) (?:conflict|clash|overlap)s?", r"timetables?", r"(?:overlapping|clashing) classes"),
+        (r"thời khoá biểu",), (),
+    ),
+    "giảng viên": (
+        (r"giảng viên", r"giáo viên", r"lecturers?", r"professors?", r"instructors?", r"teachers?", r"taught by"),
+        (r"(?<!thưa )(?<!chào )(?<!dạ )(?<!mong )(?<!nhờ )(?:thầy cô|thầy(?! cô)|cô giáo|cô(?! (?:đọng|lập|đặc|đơn)))"
+         r"(?! (?:ơi|ạ|tư vấn|giúp|cho (?:em|mình)))",),
+        (r"(?<!thua )(?<!chao )thay co(?! (?:oi|a|tu van|giup)\b)", r"thay (?:day|giao)", r"co giao", r"(?:gap|cua) thay(?! (?:doi|the))"),
+    ),
+    "phòng học": (
+        (r"(?<!quốc )(?<!đề )(?<!dự )phòng (?:học(?! (?:kỳ|kì))|máy lạnh|[a-z]?\d{3})", r"giảng đường", r"gần cổng",
+         r"điều hòa", r"máy lạnh", r"máy chiếu", r"tòa(?: nhà)? [a-z]\d*", r"classrooms?", r"(?:class )?rooms?",
+         r"air[- ]?condition\w*", r"buildings?"),
+        (r"điều hoà", r"toà(?: nhà)? [a-z]\d*"), (),
+    ),
+    "lịch thi": (
+        (r"lịch thi", r"ngày thi", r"(?<!vừa )(?<!mới )(?<!đã )thi (?:cuối|giữa) (?:kỳ|kì)(?! (?:xong|rồi|trượt|rớt))",
+         r"thi (?:sau|trước) ngày(?: \d+(?:/\d+)?)?", r"(?:final|midterm)(?: exam)?s? (?:after|before|on|date|schedule)\w*",
+         r"exam (?:schedule|date|timetable|week)s?", r"exams? (?:after|before)"),
+        (), (),
+    ),
+    "sĩ số": (
+        (r"sĩ số", r"lớp(?: học)? (?:quá |thật |rất )?(?:đông|vắng|nhỏ|ít người|ít sinh viên)",
+         r"(?:ít|đông) (?:sinh viên|người)(?: học)?",
+         r"lớp (?:dưới|trên|không quá|ít hơn) \d+(?: (?:người|sinh viên|sv|bạn))?",
+         r"class sizes?", r"(?:small|large|big) class(?:es)?", r"crowded(?: class(?:es)?)?", r"students? (?:per|in (?:a|the)) class"),
+        (), (),
+    ),
+}
+_INDIFFERENT_RE = re.compile(
+    r"\b(?:(?:sao|the nao|luc nao|khi nao|gio nao|ai|dau) cung (?:duoc|ok|on)|khong (?:quan trong|quan tam|thanh van de)|"
+    r"(?:don't|dont|do not) (?:care|mind)|(?:does not|doesn't) matter|any(?:time| time| day) is (?:fine|ok))\b")
+_SEGMENT_SPLIT_RE = re.compile(r"(?<!\d)[,.;!?]|[,.;!?](?!\d)|\b(?:nhưng|và|còn|nhung|va|con|but|and)\b")
+_FIGURE_RE = re.compile(
+    r"(?<![\w])\d+(?:[.,/]\d+)?(?!\w)(?!\s*(?:tín|tin|tc\b|credits?))")
+_COUNT_AFTER_RE = re.compile(r"\s*(?:môn|mon|học phần|hoc phan|courses?)\b")
+
+
+def _set_aside_unavailable(message: str) -> tuple[str, str, list[str]]:
+    """Returns (text to read, text stating a study goal, topics without data).
+
+    The first keeps every position but loses the unavailable phrases and their figures, so
+    "sĩ số dưới 40" cannot become a limit; the second drops those segments altogether.
+    """
+    text = unicodedata.normalize("NFC", message)
+    lowered = text.lower()
+    if len(lowered) != len(text):
+        return message, message, []
+    accented = any(ord(c) > 127 and c.isalpha() for c in lowered)
+    chars, topics, goal = list(text), set(), []
+    start = 0
+    for bound in [*_SEGMENT_SPLIT_RE.finditer(lowered), None]:
+        end = bound.start() if bound else len(lowered)
+        segment = lowered[start:end]
+        found = []
+        for topic, (common, with_accents, without) in _NO_DATA.items():
+            if accented:
+                patterns = [*common, *with_accents]
+            else:  # Folded "thầy", "cô", "tối", "cả" read as other words.
+                patterns = [*map(fold, common), *without]
+                if topic in ("thời khóa biểu", "phòng học"):
+                    patterns += map(fold, with_accents)
+            for pattern in patterns:
+                found += [(topic, m.start(), m.end()) for m in re.finditer(rf"(?<!\w)(?:{pattern})(?!\w)", segment)]
+        careless = bool(_INDIFFERENT_RE.search(fold(segment)))
+        separator = lowered[end:bound.end()] if bound else ""
+        if found and not careless:
+            names = {topic for topic, _, _ in found}
+            topics |= names
+            for _, first, last in found:
+                chars[start + first:start + last] = ";" + " " * (last - first - 1)
+            for figure in _FIGURE_RE.finditer(segment):
+                # "4 môn không trùng lịch" still counts the courses of the term.
+                if names == {"thời khóa biểu"} and _COUNT_AFTER_RE.match(segment[figure.end():]):
+                    continue
+                chars[start + figure.start():start + figure.end()] = " " * len(figure.group())
+            if "giảng viên" in names:  # "thầy dạy dễ hiểu" says nothing about course difficulty.
+                first = min(first for topic, first, _ in found if topic == "giảng viên")
+                for word in re.finditer(r"(?<!\w)(?:dễ|khó|de|kho)(?!\w)", segment[first:]):
+                    a = start + first + word.start()
+                    chars[a:a + len(word.group())] = " " * len(word.group())
+        kept = segment + separator
+        indifferent = careless or bool(re.search(r"\bnao cung (?:duoc|ok)\b", fold(segment)))
+        goal.append((". " if found else kept, indifferent))
+        start = bound.end() if bound else end
+    if not topics:
+        return message, message, []
+    stated = "".join(". " if indifferent else part for part, indifferent in goal)
+    return "".join(chars), stated, [topic for topic in _NO_DATA if topic in topics]
 
 
 @dataclass
@@ -412,7 +621,16 @@ def resolve_study_intent(message: str, catalog: Catalog, *, form_input: FormInpu
                                           max_credits=max_credits, max_courses=max_courses)
             state = replay.state
     previous = StructuredPreference.model_validate(state.values)
-    requested_courses, excluded_courses, remaining_message = _extract_course_mentions(message, catalog)
+    readable, goal_text, no_data = _set_aside_unavailable(message)
+    if no_data:
+        diagnostics.warnings.append(
+            f"Hệ thống chưa có dữ liệu về {', '.join(no_data)} nên chưa xét được yêu cầu này; "
+            "hãy kiểm tra trên cổng đăng ký.")
+    requested_courses, excluded_courses, remaining_message, unclear = _extract_course_mentions(readable, catalog)
+    if unclear:
+        diagnostics.warnings.append(
+            f"Hệ thống hiểu bạn quan tâm {', '.join(unclear)} nhưng chưa chắc bạn muốn học hay bỏ môn này; "
+            "hãy kiểm tra lại lựa chọn.")
     both = sorted(set(requested_courses) & set(excluded_courses))
     if both:
         requested_courses = [code for code in requested_courses if code not in both]
@@ -420,7 +638,7 @@ def resolve_study_intent(message: str, catalog: Catalog, *, form_input: FormInpu
             f"Yêu cầu mâu thuẫn: học phần {', '.join(both)} vừa được yêu cầu học vừa được yêu cầu bỏ; "
             "hệ thống ưu tiên loại trừ.")
     has_course_mentions = bool(requested_courses or excluded_courses)
-    parse_text = remaining_message if has_course_mentions else message
+    parse_text = remaining_message if has_course_mentions else readable
     rules = preference_updates(parse_text)
     constraints, minimums = parse_with_minimums(parse_text)
     if not any(u.field == "workload" for u in rules):
@@ -553,7 +771,20 @@ def resolve_study_intent(message: str, catalog: Catalog, *, form_input: FormInpu
                 f"hệ thống chỉ giới hạn được mức tối đa ({kept} {kept_unit}).")
             applied_any = True
         else:
-            state.questions.append(minimum_question(field))
+            state.questions.append(minimum_question(field, minimum, cap))
+    # A stated figure that set nothing must not disappear silently.
+    for field, value in dict.fromkeys(requested_figures(parse_text)):
+        cap = state.values.get(field)
+        if (cap and cap <= value) or (field, value) in minimums or any(
+                q.startswith(f"{field}:") for q in [*state.questions, *diagnostics.questions]):
+            continue
+        # "thấp hơn 19" is applied as 18; a corrected figure is replaced on purpose.
+        if cap and (cap == value - 1 or CORRECTION_RE.search(fold(mark(parse_text)))
+                    or re.search(r"\ba khong\b", fold(parse_text))):
+            continue
+        unit, limit = ("tín chỉ", "mức tối đa") if field == "target_credits" else ("môn", "số môn tối đa")
+        diagnostics.warnings.append(
+            f"Chưa áp dụng số {value} {unit} trong ghi chú; hãy nhập giới hạn ở biểu mẫu nếu bạn muốn đặt {limit}.")
     policy_workload = state.values.get("workload") or (form_input.values.workload if form_input else None)
     if state.workload_policy and policy_workload and state.values.get("target_credits"):
         low, high = WORKLOAD_RANGES[policy_workload]
@@ -578,7 +809,7 @@ def resolve_study_intent(message: str, catalog: Catalog, *, form_input: FormInpu
             and not state.values.get("career_paths") and folded_message
             and not _NOOP_PREFIX.match(folded_message)
             and not _GENERIC_REQUEST.search(folded_message)
-            and _states_a_wish(fold(mark(message)))):
+            and _states_a_wish(fold(mark(goal_text)))):
         diagnostics.questions.append(
             "goal: chưa nhận diện được chủ đề, môn học, tải học hoặc giới hạn cụ thể từ câu nhập; "
             "hãy nêu rõ mong muốn hoặc chọn từ biểu mẫu.")

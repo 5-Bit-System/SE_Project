@@ -9,7 +9,9 @@ TOPIC_ALIASES = {
     "computer_vision": ["thị giác máy tính", "computer vision", "cv"],
     "image_processing": ["xử lý ảnh", "image processing"],
     "natural_language_processing": ["xử lý ngôn ngữ tự nhiên", "natural language processing", "nlp"],
-    "data_science": ["khoa học dữ liệu", "data science"],
+    "data_science": [
+        "khoa học dữ liệu", "data science", "về dữ liệu", "đến dữ liệu", "tới dữ liệu", "môn dữ liệu", "mảng dữ liệu",
+    ],
     "big_data": ["dữ liệu lớn", "big data"],
     "databases": ["cơ sở dữ liệu", "database", "databases", "data modeling", "data modelling"],
     "mathematics": ["toán học", "mathematics"],
