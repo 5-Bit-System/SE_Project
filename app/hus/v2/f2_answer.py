@@ -1,0 +1,394 @@
+"""F2 step of the v2 pipeline: code reads the curriculum tables and writes the reply, with no AI call."""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from app.hus.citations import CitationResolver, citation_line
+from app.hus.f2_lookup import build_f2_extractive_answer, title_norm
+from app.hus.program_catalog import program_review_note, render_notes
+from app.hus.rag_loader import F2Course, HUSRAGData, Row
+from app.hus.v2.contracts import PipelineAnswer, QuestionFlag
+from app.schemas.hus import HUSCitation, HUSQuestion
+
+_COURSE_INTENTS = frozenset({"course_info", "credits", "prerequisites", "dependents", "hours"})
+_ROMAN = {"I": 1, "V": 5, "X": 10}
+_TYPE_LABELS = {"required": "bắt buộc", "elective": "tự chọn", "thesis": "khóa luận"}
+_HOUR_LABELS = {"lecture": "lý thuyết", "practice": "thực hành", "self_study": "tự học"}
+
+
+def answer_f2(
+    data: HUSRAGData, resolver: CitationResolver, question: HUSQuestion, flag: QuestionFlag
+) -> PipelineAnswer:
+    version = question.version or next(
+        (v for m, v in data.program_scopes().values() if m == question.major), None
+    )
+    if not version:
+        return _missing("Chưa có dữ liệu chương trình cho ngành đã chọn.")
+    if flag.intent in _COURSE_INTENTS:
+        return _courses_answer(data, resolver, question.model_copy(update={"version": version}), flag)
+
+    program = data.get_f2_program(major=question.major, version=version)
+    if program is None:
+        return _missing("Chưa có dữ liệu chương trình cho ngành và phiên bản đã chọn.")
+    if flag.intent == "program_credits":
+        return _program_credits(resolver, program, version)
+    if flag.intent in {"course_list", "course_count", "program_structure"}:
+        return _Catalog(data, resolver, program, question.major, version, flag).answer()
+    return _missing("Chưa hỗ trợ loại câu hỏi này.", diagnostic="unsupported_operation")
+
+
+def _missing(message: str, *, clarify: bool = False, diagnostic: str = "evidence_unavailable") -> PipelineAnswer:
+    return PipelineAnswer(
+        reply=message,
+        status="needs_clarification" if clarify else "no_information",
+        diagnostic="clarification_required" if clarify else diagnostic,
+    )
+
+
+def _finish(
+    program: Row, version: str, body: list[str], citation: HUSCitation,
+    facts: dict[str, Any], notes: tuple[str, ...] = (),
+) -> PipelineAnswer:
+    warnings = [*notes, program_review_note(program)]
+    reply = "\n\n".join([
+        f"### {program['major_name']} ({version})", *body, *render_notes(warnings), citation_line(citation)
+    ])
+    return PipelineAnswer(reply=reply, citations=[citation], facts=facts, warnings=warnings)
+
+
+def _program_credits(resolver: CitationResolver, program: Row, version: str) -> PipelineAnswer:
+    total = program.get("credits_required")
+    if total is None:
+        return _missing("Nguồn chưa ghi tổng tín chỉ yêu cầu của chương trình.")
+    citation = resolver.program_record(program, {"credits_required": total}, 1)
+    facts = {"field": "program_credits", "program_id": program["program_id"], "credits_required": total}
+    return _finish(program, version, [f"Chương trình yêu cầu **{total} tín chỉ** [1]."], citation, facts)
+
+
+# --- one or two courses -----------------------------------------------------
+
+def _courses_answer(
+    data: HUSRAGData, resolver: CitationResolver, request: HUSQuestion, flag: QuestionFlag
+) -> PipelineAnswer:
+    if not flag.course_codes:
+        return _missing("Bạn cho mình mã học phần cần hỏi nhé (ví dụ MAT3507).", clarify=True)
+    replies, citations, facts, warnings, missing = [], [], [], [], []
+    for code in flag.course_codes:
+        if flag.intent == "dependents":
+            answer = _dependents(data, resolver, request, code)
+        else:
+            answer = _delegated(data, resolver, request, code, flag.intent)
+        if answer.status != "answered":
+            missing.append((f"{code}: {answer.reply}", answer.diagnostic or "evidence_unavailable"))
+            continue
+        offset = len(citations)
+        replies.append(re.sub(r"\[(\d+)\]", lambda m: f"[{int(m[1]) + offset}]", answer.reply))
+        citations += [c.model_copy(update={"citation_id": str(offset + i)}) for i, c in enumerate(answer.citations, 1)]
+        facts.append(answer.facts)
+        warnings += [w for w in answer.warnings if w not in warnings]
+    if not replies:
+        return _missing("\n".join(text for text, _ in missing), diagnostic=missing[0][1])
+    codes = [f["course_code"] for f in facts]
+    merged = {**facts[0], "course_codes": codes} if len(facts) == 1 else {
+        "field": flag.intent, "course_codes": codes, "courses": facts}
+    if flag.intent == "dependents":
+        replies += render_notes(warnings)
+    elif len(replies) > 1:
+        # Keep one copy of a note that every section repeats.
+        blocks = [reply.split("\n\n") for reply in replies]
+        replies = list(dict.fromkeys(b for parts in blocks for b in parts))
+    reply = "\n\n".join([*replies, *(text for text, _ in missing), *map(citation_line, citations)])
+    return PipelineAnswer(reply=reply, citations=citations, facts=merged, warnings=warnings)
+
+
+def _delegated(
+    data: HUSRAGData, resolver: CitationResolver, request: HUSQuestion, code: str, field: str
+) -> PipelineAnswer:
+    """The existing extractive answer for one course, without its source lines (re-added after numbering)."""
+    answer = build_f2_extractive_answer(data, resolver, request, course_code=code, field=field)
+    if answer.status != "answered":
+        return _missing(answer.reply, diagnostic=answer.diagnostic.code if answer.diagnostic else "evidence_unavailable")
+    body = "\n\n".join(b for b in answer.reply.split("\n\n") if not b.startswith("Nguồn ["))
+    body = re.sub(r"\{[^{}]*\}", _hours_text, body)
+    return PipelineAnswer(reply=body, citations=answer.citations, facts=answer.facts, warnings=answer.warnings)
+
+
+def _dependents(data: HUSRAGData, resolver: CitationResolver, request: HUSQuestion, code: str) -> PipelineAnswer:
+    """One source for the whole list: each dependency is stated in the dependent course's own row."""
+    course = data.get_f2_course(code, major=request.major, version=request.version)
+    program = data.get_f2_program(major=request.major, version=request.version)
+    if course is None or program is None:
+        return _missing("Không có môn này trong ngành và phiên bản đã chọn.")
+    dependents = sorted(
+        (c for c in data.f2_courses(major=request.major, version=request.version)
+         if any(p.get("prerequisite_course_code") == code for p in c.prerequisites)),
+        key=lambda c: c.course_code,
+    )
+    codes = [c.course_code for c in dependents]
+    citation = resolver.program_record(program, {"course_code": code, "dependents": codes}, 1)
+    pointers = sorted({p for c in dependents or [course] for p in c.provenance["source_row_pointers"]})
+    citation = citation.model_copy(update={"locator": {
+        "evidence_path": citation.locator["evidence_path"], "json_pointers": pointers}})
+    head = (f"**{len(codes)} học phần ghi môn này trong điều kiện tiên quyết** [1]:" if codes
+            else "Không có học phần nào trong chương trình ghi môn này là tiên quyết [1].")
+    lines = [f"- **{c.course_code}** — {c.course['course_name']}" for c in dependents]
+    warnings = [program_review_note(program)]
+    body = "\n".join([f"### {code} — {course.course['course_name']} ({request.version})", head, *lines])
+    facts = {"field": "dependents", "course_code": code, "course_name": course.course["course_name"],
+             "value": codes}
+    return PipelineAnswer(reply=body, citations=[citation], facts=facts, warnings=warnings)
+
+
+def _hours_text(match: re.Match[str]) -> str:
+    try:
+        hours = json.loads(match[0])
+    except ValueError:
+        return match[0]
+    return ", ".join(f"{_HOUR_LABELS.get(k, k)} {v}" for k, v in hours.items() if v is not None)
+
+
+# --- course lists, counts and program structure -----------------------------
+
+def _group_order(key: str) -> tuple[int, ...]:
+    head, *rest = key.split(".")
+    values = [_ROMAN.get(ch, 0) for ch in head]
+    roman = sum(-v if v < following else v for v, following in zip(values, [*values[1:], 0], strict=True))
+    return (roman, *(int(part) for part in rest if part.isdigit()))
+
+
+def _note_parts(rule: Row) -> list[str]:
+    return [part.strip().rstrip(".") for part in (rule.get("group_note") or "").split(";") if part.strip()]
+
+
+def _credit_sum(courses: list[F2Course]) -> int | None:
+    values = [c.course.get("credits") for c in courses]
+    return None if None in values else sum(values)
+
+
+def _shown(credits: int | None) -> str:
+    return "chưa rõ" if credits is None else str(credits)
+
+
+class _Catalog:
+    def __init__(
+        self, data: HUSRAGData, resolver: CitationResolver, program: Row,
+        major: str, version: str, flag: QuestionFlag,
+    ):
+        self.resolver, self.program, self.version, self.flag = resolver, program, version, flag
+        rules = sorted(data.f2_group_rules(major=major, version=version), key=lambda r: _group_order(r["group_key"]))
+        self.rules = {r["group_key"]: r for r in rules}
+        # A course may be printed in several group tables, so membership comes from every source row.
+        members: dict[str, dict[str, tuple[int, F2Course]]] = {key: {} for key in self.rules}
+        for course in data.f2_courses(major=major, version=version):
+            for row in course.source_rows:
+                members.setdefault(row["group_key"], {})[course.course_code] = (row["source_row_number"] or 0, course)
+        self.members = {
+            key: [c for _, c in sorted(found.values(), key=lambda v: (v[0], v[1].course_code))]
+            for key, found in members.items()
+        }
+        # Groups whose notes share the same "chọn một ..." sentence are alternatives of each other.
+        shared: dict[str, list[str]] = {}
+        for key, rule in self.rules.items():
+            parts = _note_parts(rule)
+            start = next((i for i, part in enumerate(parts) if "chon mot" in title_norm(part)), None)
+            if start is not None:
+                # The rest of the sentence ("tổng khối V.2 chỉ 15 tín chỉ") belongs to the choice.
+                shared.setdefault("; ".join(parts[start:]), []).append(key)
+        self.alternatives = {clause: keys for clause, keys in shared.items() if len(keys) > 1}
+        self.thesis = [
+            keys for keys in self.alternatives.values()
+            if any(c.membership.get("course_type") == "thesis" for k in keys for c in self.members[k])
+        ]
+        self.thesis_keys = {k for keys in self.thesis for k in keys}
+
+    def answer(self) -> PipelineAnswer:
+        wanted = self.flag.group_key
+        self.keys = [k for k in self.rules if not wanted or k == wanted or k.startswith(wanted + ".")]
+        if not self.keys:
+            return _missing(f"Không có khối kiến thức {wanted} trong chương trình này.")
+        if self.flag.intent == "program_structure":
+            return self._structure()
+        return self._count() if self.flag.intent == "course_count" else self._list()
+
+    # shared pieces
+
+    def _filtered(self, key: str) -> list[F2Course]:
+        kind = self.flag.course_type
+        return [c for c in self.members[key] if kind == "all" or c.membership.get("course_type") == kind]
+
+    def _sections(self) -> list[tuple[str, list[F2Course]]]:
+        """Selected groups with matching courses; thesis choices are kept apart from required courses."""
+        required = self.flag.course_type == "required"
+        return [(k, self._filtered(k)) for k in self.keys
+                if self._filtered(k) and not (required and k in self.thesis_keys)]
+
+    def _thesis_shown(self) -> list[list[str]]:
+        return [keys for keys in self.thesis if set(keys) & set(self.keys)]
+
+    def _choice_lines(self, keys: list[str], seen: set[str]) -> list[str]:
+        lines = []
+        for clause, members in self.alternatives.items():
+            if clause not in seen and set(members) & set(keys):
+                seen.add(clause)
+                lines.append(f"**{' / '.join(members)}:** {clause}.")
+        return lines
+
+    def _extra_notes(self, key: str) -> list[str]:
+        """Rules inside one group that change how its list must be read (not already said by its title)."""
+        rule = self.rules[key]
+        title = title_norm(rule.get("group_title") or "")
+        return [
+            f"*{part[0].upper()}{part[1:]}.*" for part in _note_parts(rule)
+            if not any(part in clause for clause in self.alternatives) and title_norm(part) not in title
+            and any(t in title_norm(part) for t in ("chon mot", "khong tinh vao tong"))
+        ]
+
+    def _lines(self, courses: list[F2Course], *, labelled: bool) -> str:
+        lines = []
+        for c in courses:
+            kind = c.membership.get("course_type")
+            label = f", {_TYPE_LABELS.get(kind, kind)}" if labelled else ""
+            lines.append(f"- **{c.course_code}** — {c.course['course_name']} "
+                         f"({_shown(c.course.get('credits'))} tín chỉ{label})")
+        return "\n".join(lines)
+
+    def _heading(self, key: str) -> str:
+        return f"{key} — {self.rules[key]['group_title']}"
+
+    def _label(self) -> str:
+        kind = self.flag.course_type
+        return "học phần" if kind == "all" else f"học phần {_TYPE_LABELS[kind]}"
+
+    def _scope(self) -> str:
+        if not self.flag.group_key:
+            return "toàn chương trình"
+        key = self.flag.group_key
+        return f"khối {self._heading(key)}" if key in self.rules else f"khối {key}"
+
+    def _thesis_section(self) -> list[str]:
+        blocks = []
+        for keys in self._thesis_shown():
+            blocks.append(f"**Khóa luận hoặc học phần thay thế ({' / '.join(keys)}): chỉ chọn một phương án**, "
+                          "không tính vào số học phần bắt buộc ở trên [1].")
+            blocks += [f"{self._heading(k)}:\n{self._lines(self.members[k], labelled=False)}" for k in keys]
+        return blocks
+
+    def _facts(self, sections: list[tuple[str, list[F2Course]]]) -> dict[str, Any]:
+        codes = list(dict.fromkeys(c.course_code for _, courses in sections for c in courses))
+        facts = {
+            "field": self.flag.intent, "program_id": self.program["program_id"],
+            "course_type": self.flag.course_type, "group_key": self.flag.group_key,
+            "course_codes": codes, "course_count": len(codes),
+            "groups": [{"group_key": k, "course_count": len(cs), "credits": _credit_sum(cs),
+                        "course_codes": [c.course_code for c in cs]} for k, cs in sections],
+            "alternative_groups": [keys for keys in self.alternatives.values() if set(keys) & set(self.keys)],
+        }
+        if self.flag.course_type == "required":
+            facts["thesis_options"] = {
+                k: [c.course_code for c in self.members[k]] for keys in self._thesis_shown() for k in keys}
+        return facts
+
+    def _citation(self, sections: list[tuple[str, list[F2Course]]], value: Row) -> HUSCitation:
+        """One decision citation per reply, pointing at every source row and group rule it was built from."""
+        citation = self.resolver.program_record(self.program, value, 1)
+        courses = [c for _, cs in sections for c in cs]
+        courses += [c for keys in self._thesis_shown() for k in keys for c in self.members[k]]
+        pointers = {p for c in courses for p in c.provenance["source_row_pointers"]}
+        pointers |= {self.rules[k]["citation"]["json_pointer"] for k in self.keys}
+        return citation.model_copy(update={"locator": {
+            "evidence_path": citation.locator["evidence_path"], "json_pointers": sorted(pointers)}})
+
+    def _done(
+        self, body: list[str], sections: list[tuple[str, list[F2Course]]],
+        notes: tuple[str, ...] = (), extra: dict[str, Any] | None = None,
+    ) -> PipelineAnswer:
+        facts = {**self._facts(sections), **(extra or {})}
+        citation = self._citation(sections, {"course_codes": facts["course_codes"],
+                                             "group_keys": self.keys})
+        return _finish(self.program, self.version, body, citation, facts, notes)
+
+    # intents
+
+    def _list(self) -> PipelineAnswer:
+        sections = self._sections()
+        required = self.flag.course_type == "required"
+        codes = {c.course_code for _, cs in sections for c in cs}
+        single = len(sections) == 1 and sections[0][0] == self.flag.group_key
+        headline = f"{self._scope()[0].upper()}{self._scope()[1:]}: {len(codes)} {self._label()}"
+        if single and (credits := _credit_sum(sections[0][1])) is not None:
+            headline += f", {credits} tín chỉ"
+        if not codes:
+            headline = f"Danh mục {self._scope()} không có {self._label()}"
+        body = [f"**{headline}** [1]."]
+        seen: set[str] = set()
+        for key, courses in sections:
+            body += self._choice_lines([key], seen)
+            block = self._extra_notes(key)
+            if not single:
+                count = f"{len(courses)} học phần"
+                if required:
+                    count += f", {_shown(_credit_sum(courses))} tín chỉ"
+                block.insert(0, f"**{self._heading(key)}** ({count}) [1]")
+            body.append("\n".join([*block, self._lines(courses, labelled=self.flag.course_type == "all")]))
+        if required:
+            body += self._thesis_section()
+        else:
+            # A choice whose other group has no matching course (thesis among electives) still has to be said.
+            body += self._choice_lines(self.keys, seen) if self._thesis_shown() else []
+        return self._done(body, sections)
+
+    def _count(self) -> PipelineAnswer:
+        sections = self._sections()
+        codes = {c.course_code for _, cs in sections for c in cs}
+        body = [f"**{len(codes)} {self._label()}** trong danh mục {self._scope()} [1]."]
+        if len(sections) > 1:
+            body.append("\n".join(f"- {self._heading(k)}: {len(cs)} học phần" for k, cs in sections))
+            if sum(len(cs) for _, cs in sections) > len(codes):
+                body.append("Một số học phần được ghi ở nhiều nhóm nên tổng theo nhóm lớn hơn số mã học phần.")
+        if self.flag.course_type == "required":
+            for keys in self._thesis_shown():
+                body.append(f"Chưa tính khóa luận/học phần thay thế: chọn một trong các nhóm {', '.join(keys)}.")
+        else:
+            seen: set[str] = set()
+            body += self._choice_lines([k for k, _ in sections], seen)
+        note = ("Đây là số học phần có trong danh mục, không phải số môn mỗi sinh viên phải học.",)
+        return self._done(body, sections, note)
+
+    def _structure(self) -> PipelineAnswer:
+        total = self.program.get("credits_required")
+        full = self.flag.detail == "full"
+        if self.flag.group_key:
+            head = f"Cấu trúc {self._scope()} [1]:"
+        else:
+            head = f"Chương trình yêu cầu **{_shown(total)} tín chỉ**, gồm các khối kiến thức sau [1]:"
+        body, lines, seen, listed = [head], [], set(), []
+        for key in self.keys:
+            rule = self.rules[key]
+            minimum = rule.get("min_credits_if_selected")
+            text = "chưa ghi tín chỉ tối thiểu" if minimum is None else f"tối thiểu {minimum} tín chỉ"
+            children = [k for k in self.rules if k.startswith(key + ".")]
+            if children:
+                text += f" (gồm các nhóm {', '.join(children)})"
+            choices = self._choice_lines([key], seen)
+            if not full:
+                if choices and lines:
+                    body.append("\n".join(lines))
+                    lines = []
+                body += choices
+                lines.append(f"- **{key}** — {rule['group_title']}: {text}")
+                continue
+            courses = self._filtered(key)
+            body += choices
+            block = [f"**{self._heading(key)}**: {text} [1]", *self._extra_notes(key)]
+            if courses and not children:
+                block.append(self._lines(courses, labelled=self.flag.course_type == "all"))
+                listed.append((key, courses))
+            body.append("\n".join(block))
+        if lines:
+            body.append("\n".join(lines))
+        groups = [{"group_key": k, "min_credits": self.rules[k].get("min_credits_if_selected")} for k in self.keys]
+        extra = {"credits_required": total, "program_groups": groups, "detail": self.flag.detail}
+        return self._done(body, listed, extra=extra)
