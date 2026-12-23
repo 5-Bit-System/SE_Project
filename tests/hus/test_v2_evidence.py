@@ -12,6 +12,7 @@ from app.hus.v2.contracts import (
     F3_NOTICE,
     EvidenceAnswer,
     KnowledgeAnswer,
+    Point,
     QuestionFlag,
 )
 from app.hus.v2.evidence import MAX_CANDIDATES, answer_from_evidence
@@ -53,14 +54,14 @@ def ask(loaded, model, intent, *, codes=(), text="Câu hỏi", allow=True):
                                 history=[("user", "xin chào")], structured_model=model)
 
 
-def enough(answer="Trả lời [3] và [1].", used=(3, 1)):
-    return EvidenceAnswer(verdict="enough", used=list(used), answer=answer)
+def enough(summary="Trả lời.", used=(3,), points=()):
+    return EvidenceAnswer(verdict="enough", summary=summary, summary_sources=list(used), points=list(points))
 
 
 def test_f1_answered_renumbers_to_used_candidates(loaded):
-    model = FakeModel(enough())
+    model = FakeModel(enough(points=[Point(title="Nghề", text="Lập trình.", sources=[1, 3])]))
     result = ask(loaded, model, "careers", text="Ra trường làm gì?")
-    assert result.reply == "Trả lời [1] và [2]."
+    assert result.reply == "Trả lời. [1]\n\n- **Nghề:** Lập trình. [1][2]"
     assert result.generation_mode == "grounded_llm"
     assert [c.citation_id for c in result.citations] == ["1", "2"]
     assert {c.dataset for c in result.citations} == {"f1"}
@@ -76,7 +77,7 @@ def test_f1_none_never_uses_call_3(loaded):
 
 
 def test_mat4080_how_to_study_has_candidates_and_notice(loaded):
-    model = FakeModel(enough("Học theo nội dung [1][2].", (1, 2)))
+    model = FakeModel(enough("Học theo nội dung.", (1, 2)))
     result = ask(loaded, model, "how_to_study", codes=["MAT4080"], text="MAT4080 học thế nào?")
     assert result.reply.startswith(F3_NOTICE)
     assert "**MAT4080 — " in result.reply and "tín chỉ" in result.reply
@@ -88,7 +89,7 @@ def test_mat4080_how_to_study_has_candidates_and_notice(loaded):
 
 
 def test_f3_none_uses_ai_knowledge(loaded):
-    model = FakeModel(NONE, KnowledgeAnswer(can_answer=True, answer="Nên luyện bài tập."))
+    model = FakeModel(NONE, KnowledgeAnswer(can_answer=True, summary="Nên luyện bài tập."))
     result = ask(loaded, model, "how_to_study", codes=["MAT4080"])
     assert result.reply.startswith(AI_KNOWLEDGE_NOTICE)
     assert result.reply.endswith("Nên luyện bài tập.")
@@ -98,7 +99,7 @@ def test_f3_none_uses_ai_knowledge(loaded):
 @pytest.mark.parametrize(("knowledge", "diagnostic"), [
     (RuntimeError("secret-key"), "provider_error"),
     (KnowledgeAnswer(can_answer=False), "evidence_unavailable"),
-    (KnowledgeAnswer(can_answer=True, answer="Môn này có 3 tín chỉ."), "output_rejected"),
+    (KnowledgeAnswer(can_answer=True, summary="Môn này có 3 tín chỉ."), "output_rejected"),
 ])
 def test_call_3_without_a_usable_answer(loaded, knowledge, diagnostic):
     result = ask(loaded, FakeModel(NONE, knowledge), "course_content", codes=["MAT4080"])
@@ -107,11 +108,10 @@ def test_call_3_without_a_usable_answer(loaded, knowledge, diagnostic):
 
 
 @pytest.mark.parametrize("evidence", [
-    enough(used=(99,), answer="x"),
-    enough(used=(1,), answer="x [99]"),
-    enough(used=(1,), answer="x [1, 2]"),
-    enough(used=(1,), answer="x [0]"),
-    enough(used=(1,), answer="Môn này 4 tín chỉ [1]"),
+    enough("x", (99,)),
+    enough("x", (1,), [Point(text="y", sources=[99])]),
+    enough("x", (0,)),
+    enough("Môn này 4 tín chỉ", (1,)),
     RuntimeError("secret-key"),
     None,
 ])
@@ -144,3 +144,16 @@ def test_stops_without_any_ai_call(loaded, intent, codes, allow, status, diagnos
     assert model.calls == []
     if intent == "official_assessment":
         assert "tỷ lệ điểm" in result.reply
+
+
+def test_the_model_decides_before_it_writes():
+    assert next(iter(EvidenceAnswer.model_json_schema()["properties"])) == "verdict"
+    assert next(iter(KnowledgeAnswer.model_json_schema()["properties"])) == "can_answer"
+
+
+def test_answer_without_accents_is_asked_again_once(loaded):
+    bad = "Hoc may nghien cuu cach xay dung mo hinh tu du lieu de du doan."
+    model = FakeModel(enough(bad, (1,)))
+    result = ask(loaded, model, "course_content", codes=["MAT4080"])
+    assert model.calls == ["EvidenceAnswer"] * 2 and result.facts["ai_calls"] == 2
+    assert result.generation_mode == "extractive" and bad not in result.reply

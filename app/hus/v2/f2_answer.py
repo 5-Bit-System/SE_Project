@@ -11,6 +11,7 @@ from app.hus.f2_lookup import build_f2_extractive_answer, title_norm
 from app.hus.program_catalog import program_review_note, render_notes
 from app.hus.rag_loader import F2Course, HUSRAGData, Row
 from app.hus.v2.contracts import PipelineAnswer, QuestionFlag
+from app.hus.v2.layout import tidy_markers
 from app.schemas.hus import HUSCitation, HUSQuestion
 
 _COURSE_INTENTS = frozenset({"course_info", "credits", "prerequisites", "dependents", "hours"})
@@ -20,6 +21,14 @@ _HOUR_LABELS = {"lecture": "lý thuyết", "practice": "thực hành", "self_stu
 
 
 def answer_f2(
+    data: HUSRAGData, resolver: CitationResolver, question: HUSQuestion, flag: QuestionFlag
+) -> PipelineAnswer:
+    answer = _answer(data, resolver, question, flag)
+    answer.reply = tidy_markers(answer.reply)
+    return answer
+
+
+def _answer(
     data: HUSRAGData, resolver: CitationResolver, question: HUSQuestion, flag: QuestionFlag
 ) -> PipelineAnswer:
     version = question.version or next(
@@ -236,15 +245,21 @@ class _Catalog:
                 lines.append(f"**{' / '.join(members)}:** {clause}.")
         return lines
 
+    def _title(self, key: str) -> tuple[str, list[str]]:
+        """'Kiến thức chung; ngoại ngữ B1 chọn 1/7, ...' -> the name and the rules printed after it."""
+        name, *rules = [p.strip() for p in self.rules[key]["group_title"].split(";") if p.strip()]
+        return name, [f"{p[0].upper()}{p[1:].rstrip('.')}." for p in rules]
+
     def _extra_notes(self, key: str) -> list[str]:
-        """Rules inside one group that change how its list must be read (not already said by its title)."""
+        """Rules inside one group that change how its list must be read."""
         rule = self.rules[key]
         title = title_norm(rule.get("group_title") or "")
+        # The note repeats the rules of the title with exact course codes, so it wins when both exist.
         return [
-            f"*{part[0].upper()}{part[1:]}.*" for part in _note_parts(rule)
+            f"{part[0].upper()}{part[1:]}." for part in _note_parts(rule)
             if not any(part in clause for clause in self.alternatives) and title_norm(part) not in title
             and any(t in title_norm(part) for t in ("chon mot", "khong tinh vao tong"))
-        ]
+        ] or self._title(key)[1]
 
     def _lines(self, courses: list[F2Course], *, labelled: bool) -> str:
         lines = []
@@ -256,7 +271,7 @@ class _Catalog:
         return "\n".join(lines)
 
     def _heading(self, key: str) -> str:
-        return f"{key} — {self.rules[key]['group_title']}"
+        return f"{key} — {self._title(key)[0]}"
 
     def _label(self) -> str:
         kind = self.flag.course_type
@@ -273,7 +288,7 @@ class _Catalog:
         for keys in self._thesis_shown():
             blocks.append(f"**Khóa luận hoặc học phần thay thế ({' / '.join(keys)}): chỉ chọn một phương án**, "
                           "không tính vào số học phần bắt buộc ở trên [1].")
-            blocks += [f"{self._heading(k)}:\n{self._lines(self.members[k], labelled=False)}" for k in keys]
+            blocks += [f"**{self._heading(k)}**\n{self._lines(self.members[k], labelled=False)}" for k in keys]
         return blocks
 
     def _facts(self, sections: list[tuple[str, list[F2Course]]]) -> dict[str, Any]:
@@ -357,38 +372,43 @@ class _Catalog:
         note = ("Đây là số học phần có trong danh mục, không phải số môn mỗi sinh viên phải học.",)
         return self._done(body, sections, note)
 
-    def _structure(self) -> PipelineAnswer:
-        total = self.program.get("credits_required")
-        full = self.flag.detail == "full"
-        if self.flag.group_key:
-            head = f"Cấu trúc {self._scope()} [1]:"
-        else:
-            head = f"Chương trình yêu cầu **{_shown(total)} tín chỉ**, gồm các khối kiến thức sau [1]:"
-        body, lines, seen, listed = [head], [], set(), []
+    def _minimum(self, key: str) -> str:
+        minimum = self.rules[key].get("min_credits_if_selected")
+        return "chưa ghi tín chỉ tối thiểu" if minimum is None else f"{minimum} tín chỉ"
+
+    def _outline(self) -> str:
+        """Groups as nested bullets: a group sits under its parent, alternatives under their choice."""
+        lines, seen = [], set()
         for key in self.keys:
-            rule = self.rules[key]
-            minimum = rule.get("min_credits_if_selected")
-            text = "chưa ghi tín chỉ tối thiểu" if minimum is None else f"tối thiểu {minimum} tín chỉ"
+            lines += [f"- {line}" for line in self._choice_lines([key], seen)]
+            nested = any(key in keys for keys in self.alternatives.values()) or any(
+                key.startswith(k + ".") for k in self.keys)
+            indent = "  " if nested else ""
+            lines.append(f"{indent}- **{self._heading(key)}:** {self._minimum(key)}")
+            lines += [f"{indent}  - {rule}" for rule in self._title(key)[1]]
+        return "\n".join(lines)
+
+    def _details(self) -> tuple[list[str], list[tuple[str, list[F2Course]]]]:
+        """One block per group with its courses."""
+        blocks, listed, seen = [], [], set()
+        for key in self.keys:
+            blocks += self._choice_lines([key], seen)
             children = [k for k in self.rules if k.startswith(key + ".")]
-            if children:
-                text += f" (gồm các nhóm {', '.join(children)})"
-            choices = self._choice_lines([key], seen)
-            if not full:
-                if choices and lines:
-                    body.append("\n".join(lines))
-                    lines = []
-                body += choices
-                lines.append(f"- **{key}** — {rule['group_title']}: {text}")
-                continue
+            inside = f", gồm các nhóm {', '.join(children)}" if children else ""
+            block = [f"**{self._heading(key)}** ({self._minimum(key)}{inside}) [1]", *self._extra_notes(key)]
             courses = self._filtered(key)
-            body += choices
-            block = [f"**{self._heading(key)}**: {text} [1]", *self._extra_notes(key)]
             if courses and not children:
                 block.append(self._lines(courses, labelled=self.flag.course_type == "all"))
                 listed.append((key, courses))
-            body.append("\n".join(block))
-        if lines:
-            body.append("\n".join(lines))
+            blocks.append("\n".join(block))
+        return blocks, listed
+
+    def _structure(self) -> PipelineAnswer:
+        total = self.program.get("credits_required")
+        head = (f"Cấu trúc {self._scope()} [1]." if self.flag.group_key
+                else f"Chương trình yêu cầu **{_shown(total)} tín chỉ** [1].")
+        head += " Số tín chỉ ghi ở mỗi khối là mức tối thiểu."
+        blocks, listed = self._details() if self.flag.detail == "full" else ([self._outline()], [])
         groups = [{"group_key": k, "min_credits": self.rules[k].get("min_credits_if_selected")} for k in self.keys]
         extra = {"credits_required": total, "program_groups": groups, "detail": self.flag.detail}
-        return self._done(body, listed, extra=extra)
+        return self._done([head, *blocks], listed, extra=extra)

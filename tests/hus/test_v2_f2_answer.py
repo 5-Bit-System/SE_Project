@@ -155,7 +155,7 @@ def test_program_credits(ask, data, major):
     answer = ask("program_credits", major)
 
     assert answer.facts["credits_required"] == total
-    assert f"**{total} tín chỉ** [1]" in answer.reply
+    assert f"**{total} tín chỉ**. [1]" in answer.reply
 
 
 @pytest.mark.parametrize("major", MAJORS)
@@ -212,3 +212,12 @@ def test_unknown_course_missing_code_and_unknown_version(ask):
     assert partial.status == "answered"
     assert "XXX9999" in partial.reply
     assert partial.facts["course_codes"] == ["MAT3507"]
+
+
+def test_outline_nests_children_rules_and_alternatives(ask):
+    reply = ask("program_structure", "computer_science").reply
+    assert "- **I — Kiến thức chung:** 21 tín chỉ\n  - Ngoại ngữ B1 chọn 1/7" in reply
+    assert ("- **V.3.1 / V.3.2:** Chỉ chọn một phương án hoàn thành khóa luận/thay thế phù hợp.\n"
+            "  - **V.3.1 — Khóa luận tốt nghiệp:** 7 tín chỉ\n  - **V.3.2 — ") in reply
+    data_science = ask("program_structure", "data_science").reply
+    assert "- **V.2 — Các học phần tự chọn:** 28 tín chỉ\n  - **V.2.1 — " in data_science

@@ -1,0 +1,76 @@
+"""The one place that turns answer fields into Markdown: same spacing and numbering for every answer.
+
+    Summary sentence. [1]
+
+    - **Title:** text [2]        or, for steps,        1. **Title:** text [2]
+
+    Dữ liệu chưa có: ...
+
+The chat screen draws bold, bullets with two indent levels and numbered steps, but no italics or tables.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+
+from app.hus.v2.contracts import AnswerParts, Point
+
+_MARKER = re.compile(r"\s*\[[1-9]\d*(?:\s*,\s*[1-9]\d*)*\]")
+_MARKER_BEFORE_SIGN = re.compile(r"\s*((?:\[\d+\])+)([.:,])(?=\s|$)")
+_LEAD = re.compile(r"^(?:#{1,6}\s+|[-*•+]\s+|\d{1,2}[.)]\s+)+")
+_INLINE_ITEM = re.compile(r"\s+(?=\d{1,2}[.)]\s+\S)")
+
+
+def _plain(text: str) -> str:
+    """One line without list signs, bold signs or typed source markers."""
+    text = _MARKER.sub("", " ".join(text.split()).replace("**", "").replace("__", ""))
+    text = _LEAD.sub("", text).strip()
+    return text[:1].upper() + text[1:]
+
+
+def tidy_markers(reply: str) -> str:
+    """'... tín chỉ [1].' -> '... tín chỉ. [1]'; source lines ('Nguồn [1]: ...') stay as they are."""
+    return "\n".join(line if line.startswith("Nguồn [") else _MARKER_BEFORE_SIGN.sub(r"\2 \1", line)
+                     for line in reply.split("\n"))
+
+
+def lacks_accents(parts: AnswerParts) -> bool:
+    """The model sometimes writes Vietnamese without accents ('Hoc may nghien cuu...')."""
+    letters = [c for c in " ".join([parts.summary, *(p.text for p in parts.points)]) if c.isalpha()]
+    # Accented letters are about a quarter of normal Vietnamese text.
+    return len(letters) >= 40 and sum(not c.isascii() for c in letters) < 0.08 * len(letters)
+
+
+def _split_inline_list(text: str) -> tuple[str, list[Point]]:
+    """'Intro: 1. A: x 2. B: y' was typed as one paragraph; give the items back their own lines."""
+    head, *items = _INLINE_ITEM.split(" ".join(text.split()))
+    if len(items) < 2:
+        return text, []
+    points = []
+    for item in items:
+        title, colon, body = _plain(item).partition(":")
+        points.append(Point(title=title, text=body.strip()) if colon and body.strip() and len(title) <= 80
+                      else Point(text=_plain(item)[:700]))
+    return head, points
+
+
+def render(parts: AnswerParts, numbers: Mapping[int, int] | None = None, *, missing: str = "") -> str:
+    """`numbers` maps a candidate number to its final citation number; without it no marker is shown."""
+    def marks(sources: list[int]) -> str:
+        found = sorted({numbers[n] for n in sources}) if numbers else []
+        return " " + "".join(f"[{n}]" for n in found) if found else ""
+
+    summary, extra = _split_inline_list(parts.summary)
+    blocks = [_plain(summary) + marks(parts.summary_sources)]
+    lines = []
+    for point in [*extra, *parts.points]:
+        title, text = _plain(point.title).rstrip(":."), _plain(point.text)
+        if text:
+            lines.append((f"**{title}:** " if title else "") + text + marks(point.sources))
+    ordered = parts.ordered or bool(extra)
+    if lines:
+        blocks.append("\n".join(f"{f'{i}.' if ordered else '-'} {line}" for i, line in enumerate(lines, 1)))
+    if _plain(missing):
+        blocks.append(f"**Dữ liệu chưa có:** {_plain(missing)}")
+    return "\n\n".join(block for block in blocks if block.strip())

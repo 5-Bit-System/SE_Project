@@ -86,11 +86,11 @@ def test_greeting_and_other_major_need_no_call(data):
 
 def test_f3_uses_ai_knowledge_only_without_data(data):
     chosen = flag("f3", "how_to_study", course_codes=["MAT4080"])
-    model = FakeModel(QuestionFlag=chosen, EvidenceAnswer=EvidenceAnswer(verdict="enough", used=[1], answer="Đọc [1]"))
+    model = FakeModel(QuestionFlag=chosen, EvidenceAnswer=EvidenceAnswer(verdict="enough", summary="Đọc", summary_sources=[1]))
     assert ask(data, model, "khóa luận học như thế nào").generation_mode == "grounded_llm"
     assert model.calls == ["QuestionFlag", "EvidenceAnswer"]
     model = FakeModel(QuestionFlag=chosen, EvidenceAnswer=EvidenceAnswer(verdict="none"),
-                      KnowledgeAnswer=KnowledgeAnswer(can_answer=True, answer="Chọn đề tài sớm."))
+                      KnowledgeAnswer=KnowledgeAnswer(can_answer=True, summary="Chọn đề tài sớm."))
     reply = ask(data, model, "khóa luận học như thế nào")
     assert reply.generation_mode == "ai_knowledge" and "kiến thức chung của AI" in reply.reply
     assert reply.hus_answer.citations == []

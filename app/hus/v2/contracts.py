@@ -80,25 +80,51 @@ class QuestionFlag(BaseModel):
         return self
 
 
-class EvidenceAnswer(BaseModel):
-    """Output of AI call 2. Numbers refer to the numbered candidates the code supplied."""
+class Point(BaseModel):
+    """One bullet or step. Plain text only: `app.hus.v2.layout` adds all Markdown."""
 
+    title: str = Field(default="", max_length=120, description="Tiêu đề 2-7 từ, không đánh số, không Markdown.")
+    text: str = Field(min_length=1, max_length=700, description="1-2 câu, MỘT ý, không đánh số, không Markdown.")
+    sources: list[int] = Field(default_factory=list, max_length=5, description="Số của các đoạn đã dùng.")
+
+
+class AnswerParts(BaseModel):
+    """The answer as fields to fill in; code decides line breaks, numbering and indentation."""
+
+    summary: str = Field(default="", max_length=700, description="Trả lời thẳng trong 1-2 câu, không liệt kê ở đây.")
+    summary_sources: list[int] = Field(default_factory=list, max_length=5)
+    points: list[Point] = Field(default_factory=list, max_length=8, description="Mỗi ý hoặc mỗi bước một phần tử.")
+    ordered: bool = Field(default=False, description="true chỉ khi các ý là các bước phải làm theo thứ tự.")
+
+
+# The model fills fields in schema order, so it must decide before it writes. Pydantic takes the fields
+# of the last base class first: keep these two bases last.
+class _Verdict(BaseModel):
     verdict: Literal["enough", "partial", "none"]
-    used: list[int] = Field(default_factory=list, max_length=20)
-    answer: str = Field(default="", max_length=8000)
+
+
+class _CanAnswer(BaseModel):
+    can_answer: bool
+
+
+class EvidenceAnswer(AnswerParts, _Verdict):
+    """Output of AI call 2. Source numbers refer to the numbered candidates the code supplied."""
+
+    missing: str = Field(default="", max_length=300, description="Phần còn thiếu khi verdict=partial.")
+
+    @property
+    def used(self) -> list[int]:
+        return list(dict.fromkeys([*self.summary_sources, *(n for p in self.points for n in p.sources)]))
 
     @model_validator(mode="after")
     def _consistent(self) -> "EvidenceAnswer":
-        if self.verdict != "none" and not (self.used and self.answer.strip()):
-            raise ValueError("an answer needs text and at least one candidate")
+        if self.verdict != "none" and not (self.summary.strip() and self.used):
+            raise ValueError("an answer needs a summary and at least one source")
         return self
 
 
-class KnowledgeAnswer(BaseModel):
+class KnowledgeAnswer(AnswerParts, _CanAnswer):
     """Output of AI call 3, only for F3 course content that the data does not cover."""
-
-    can_answer: bool
-    answer: str = Field(default="", max_length=8000)
 
 
 @dataclass
