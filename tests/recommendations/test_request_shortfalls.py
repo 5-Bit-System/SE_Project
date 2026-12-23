@@ -11,7 +11,8 @@ from app.services.recommendation_service import (
 )
 from tools.evaluate_recommendations import VARIANT_WEIGHT_PRESETS, load_hus_catalogs
 from tools.rec_eval.adapter import to_request
-from tools.rec_eval.contract import PROGRAMS, StudentCase
+from tools.rec_eval.contract import PROGRAMS, StudentCase, load_answer_key
+from tools.rec_eval.quality import simulate
 
 
 def _pace(remaining, terms, *, target=20, upper=22, normal_max=23, chains=None, is_en=False):
@@ -136,3 +137,16 @@ def test_thesis_is_not_deferred_in_the_declared_last_term():
         request = to_request(case, target_remaining_terms=terms)
         for response in recommend_variants(catalog, request, VARIANT_WEIGHT_PRESETS).values():
             assert ("MAT4080" in {r.code for r in response.recommendations}) is expected
+
+
+@pytest.mark.parametrize("program, track, path, terms", [
+    ("khmtt", None, "V.3.1", 6),  # đúng số kỳ ít nhất đã chứng minh ở mức 22 tín chỉ
+    ("toan_tin", "V.2.2", "V.3.1", 7),  # 132 = 6 x 22, không còn chỗ lệch một tín chỉ nào
+])
+def test_graduation_first_route_is_short_without_surplus(program, track, path, terms):
+    route = simulate(
+        load_hus_catalogs()[PROGRAMS[program]], load_answer_key(program), track, path,
+        variant="graduation",
+    )
+    assert not route["stuck"]
+    assert (route["terms_used"], route["surplus_credits"]) == (terms, 0)

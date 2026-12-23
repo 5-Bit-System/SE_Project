@@ -471,6 +471,7 @@ def _select_optimal_bundle(
     group_required: dict[str, int],
     pinned_codes: set[str] | None = None,
     group_pools: dict[str, dict[str, int]] | None = None,
+    surplus_penalty: float = _SURPLUS_PENALTY_PER_CREDIT,
     needed_codes: set[str] | None = None,
 ) -> list[_CandidateEval]:
     """Chọn tổ hợp môn tối ưu tổng điểm phù hợp sao cho tổng TC nằm trong [L, U].
@@ -581,6 +582,7 @@ def _select_optimal_bundle(
                 group_required=group_required,
                 pinned_codes=None,
                 group_pools=group_pools,
+                surplus_penalty=surplus_penalty,
                 needed_codes=needed_codes,
             )
 
@@ -726,7 +728,7 @@ def _select_optimal_bundle(
         return _bundle_key(
             credits_sum,
             sum(utilities[item.course.code] + 0.05 for item in chosen),
-            _SURPLUS_PENALTY_PER_CREDIT * surplus_credits(mask, mask & exempt_mask),
+            surplus_penalty * surplus_credits(mask, mask & exempt_mask),
             target_credits,
             lower_credits,
             upper_credits,
@@ -887,7 +889,7 @@ def _select_optimal_bundle(
                 lower_credits <= credits_sum <= upper_credits
                 and round(
                     util_sum
-                    - _SURPLUS_PENALTY_PER_CREDIT * surplus_floor
+                    - surplus_penalty * surplus_floor
                     - 0.08 * abs(credits_sum - target_credits),
                     6,
                 )
@@ -901,7 +903,7 @@ def _select_optimal_bundle(
                 cand_key = _bundle_key(
                     credits_sum,
                     util_sum,
-                    _SURPLUS_PENALTY_PER_CREDIT * surplus,
+                    surplus_penalty * surplus,
                     target_credits,
                     lower_credits,
                     upper_credits,
@@ -921,7 +923,7 @@ def _select_optimal_bundle(
             rem_slots = max_courses - count
             k_cap = rem_slots if rem_slots <= max_k else max_k
             # Phần trừ chắc chắn: dư đã phát sinh và độ lệch mục tiêu không thể thu hẹp.
-            loss = _SURPLUS_PENALTY_PER_CREDIT * surplus_floor + 0.08 * max(
+            loss = surplus_penalty * surplus_floor + 0.08 * max(
                 0,
                 credits_sum - target_credits,
                 target_credits - credits_sum - suffix_max_credits[idx],
@@ -1035,6 +1037,7 @@ def _select_optimal_bundle(
             group_required=group_required,
             pinned_codes=None,
             group_pools=group_pools,
+            surplus_penalty=surplus_penalty,
             needed_codes=needed_codes,
         )
     assert _is_bundle_prereq_valid(best_chosen)
@@ -1999,6 +2002,8 @@ def _score_and_select_bundle(
             group_required=limits.transcript_ctx.group_required,
             pinned_codes=limits.valid_pinned or None,
             group_pools=group_pools,
+            # Tín chỉ dư chỉ làm phương án tốt nghiệp nặng thêm, không về đích sớm hơn.
+            surplus_penalty=_SURPLUS_PENALTY_PER_CREDIT * (2 if fast_track else 1),
             needed_codes=needed_codes,
         )
 
