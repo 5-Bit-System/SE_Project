@@ -64,3 +64,16 @@ def test_admin_notice_icon_keeps_a_text_size(tab, dialog, size):
         text = box(page, f"#{dialog} .admin-disclaimer > div")
         assert 14 <= icon["width"] <= 24
         assert icon["right"] <= text["left"]
+
+
+@pytest.mark.parametrize("size", [PHONE, DESKTOP])
+def test_document_review_stacks_only_on_phones(size):
+    with open_app("admin", size) as page:
+        open_admin_dialog(page, "crawler", "admin-doc-review-modal")
+        preview, form = box(page, "#admin-doc-preview-pane"), box(page, "#admin-doc-meta-form")
+        if size == PHONE:
+            assert preview["bottom"] <= form["top"]
+            assert form["width"] >= 260
+        else:
+            assert preview["right"] <= form["left"]
+            assert preview["width"] > form["width"]

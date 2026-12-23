@@ -983,6 +983,15 @@ body[data-auth-state="loading"] #system-session-loading {
   width: 20px;
   height: 20px;
 }
+.admin-doc-review-grid {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 16px;
+  margin-top: 12px;
+}
+@media (max-width: 768px) {
+  .admin-doc-review-grid { grid-template-columns: minmax(0, 1fr); }
+}
 .admin-modal-form {
   display: flex;
   flex-direction: column;
