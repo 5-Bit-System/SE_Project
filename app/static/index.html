@@ -19,6 +19,7 @@
   <script src="/static/admin.js" defer></script>
   <script src="/static/admin-dashboard.js" defer></script>
   <script src="/static/workspace.js" defer></script>
+  <script src="/static/student-announcements.js" defer></script>
   <link rel="stylesheet" href="/static/portal.css">
   <script src="/static/portal.js" defer></script>
   <link rel="stylesheet" href="/static/course-status.css">
@@ -1648,6 +1649,13 @@
           <button type="button" class="portal-button primary-action" data-navigate="portal-dialog">Xem bảng điểm VNU</button>
         </div>
       </div>
+      <section id="student-announcements" class="workspace-surface student-announcements"
+               aria-labelledby="student-announcements-title" hidden>
+        <div class="section-title"><h3 id="student-announcements-title">Thông báo học vụ</h3></div>
+        <p id="student-announcements-status" class="muted-copy" role="status" hidden></p>
+        <button id="student-announcements-retry" class="portal-button" type="button" hidden>Thử lại</button>
+        <ul id="student-announcements-list"></ul>
+      </section>
       <section id="dashboard-analytics" aria-label="Thống kê bảng điểm VNU">
         <div class="analytics-topbar">
           <div class="analytics-topbar-meta">
