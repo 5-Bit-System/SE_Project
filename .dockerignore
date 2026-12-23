@@ -22,3 +22,13 @@ reports/
 /package-lock.json
 !frontend/package-lock.json
 frontend/dist/
+
+# Nested env files and local-only data must not enter an image built on a developer machine.
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.auth.example
+.claude/
+data/hus_chat_history/
+data/hus/raw/documents/
+data/hus/state/
