@@ -677,6 +677,8 @@ def main():
                 expect(results_modal).to_be_visible()
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, theme, 'open')
                 assert results_modal.evaluate('element => element.scrollWidth <= element.clientWidth + 1'), (width, theme, 'modal')
+                heading, close = (page.locator(target).bounding_box() for target in ('#rec-results-modal-title', '#rec-results-close'))
+                assert close['y'] < heading['y'] + heading['height'] and close['x'] >= heading['x'] + heading['width'], (width, 'close')
                 page.screenshot(path=str(evidence / f'results-{theme}-{width}.png'), full_page=True)
                 close_results_modal()
         page.locator('.rec-mobile-roadmap').click()
