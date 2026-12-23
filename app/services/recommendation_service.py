@@ -1,6 +1,7 @@
 import heapq
 import logging
 from dataclasses import dataclass, field, replace
+from math import ceil
 
 from app.academic_policies import gpa_gates
 from app.models import (
@@ -34,6 +35,7 @@ from app.recommendation.scoring import (
     gpa_thesis_advisory,
     is_thesis_course,
     pref_fit_score,
+    preference_blend_alpha,
     softmax_probabilities,
     transcript_need_score,
 )
@@ -309,6 +311,8 @@ def _critical_chain_boosts(
     forced = {
         code: reachable - {code} - reach(out_of_scope | {code}) for code in reachable
     }
+    # Môn tự chọn là lối duy nhất tới môn bắt buộc (FLF1107 trước MAT1205E) cũng phải học.
+    required |= {code for code in reachable if forced[code] & required}
     chain: dict[str, int] = {}
 
     def length(code: str, path: frozenset[str]) -> int:
@@ -1080,6 +1084,9 @@ class _PreparedRecommendation:
     thesis_min_gpa4: float
     normal_max_credits: int = 30
     urgency_boosts: dict[str, float] = field(default_factory=dict)
+    course_type_only: str | None = None
+    # Số tín chỉ mỗi kỳ cần có để kịp hạn sinh viên đặt, khi vẫn nằm trong biên đã chọn.
+    deadline_credits: int = 0
 
 
 def _prepare_recommendation_context(
@@ -1418,6 +1425,25 @@ def _prepare_recommendation_context(
         if gpa_advisory and gpa_advisory not in warnings:
             warnings.append(gpa_advisory)
 
+    urgency_boosts = _critical_chain_boosts(
+        catalog,
+        eligibility,
+        effective_passed,
+        request.selected_graduation_path_id,
+        request.target_remaining_terms,
+    )
+    deadline_warning, deadline_credits = _deadline_pace(
+        transcript_ctx.remaining_total_credits,
+        request.target_remaining_terms,
+        target_credits=target_credits,
+        upper_credits=upper_credits,
+        normal_max=normal_max,
+        chains=urgency_boosts,
+        is_en=is_en,
+    )
+    if deadline_warning:
+        warnings.append(deadline_warning)
+
     return _PreparedRecommendation(
         intent=intent,
         preference=preference,
@@ -1445,13 +1471,129 @@ def _prepare_recommendation_context(
         blocked_summary=blocked_summary,
         thesis_min_gpa4=thesis_min_gpa4,
         normal_max_credits=normal_max,
-        urgency_boosts=_critical_chain_boosts(
-            catalog,
-            eligibility,
-            effective_passed,
-            request.selected_graduation_path_id,
-            request.target_remaining_terms,
-        ),
+        urgency_boosts=urgency_boosts,
+        course_type_only=course_type_only,
+        deadline_credits=deadline_credits,
+    )
+
+
+def _deadline_pace(
+    remaining: int | None,
+    terms: int | None,
+    *,
+    target_credits: int,
+    upper_credits: int,
+    normal_max: int,
+    chains: dict[str, float],
+    is_en: bool,
+) -> tuple[str | None, int]:
+    """Cảnh báo khi hạn tốt nghiệp không kịp, và mức tín chỉ cần có nếu còn trong biên."""
+    if not remaining or not terms:
+        return None, 0
+    # Kỳ cuối học hết được phần còn thiếu thì không bị trần học kỳ chính.
+    needed = ceil(remaining / terms)
+    limit = 30 if terms == 1 else normal_max
+    if needed > limit:
+        more = ceil(remaining / normal_max)
+        if is_en:
+            return (
+                f"At least {remaining} credits remain with {terms} term(s) before your graduation goal, "
+                f"about {needed} credits per term, above the maximum of {normal_max} credits for a main term. "
+                f"This goal cannot be met; at least {more} terms are needed. Choose a later graduation term."
+            ), 0
+        return (
+            f"Còn ít nhất {remaining} tín chỉ trong {terms} học kỳ tới hạn tốt nghiệp bạn đặt, tức khoảng "
+            f"{needed} tín chỉ mỗi kỳ, vượt mức tối đa {normal_max} tín chỉ của một học kỳ chính. "
+            f"Hạn này không kịp; cần ít nhất {more} học kỳ. Hãy chọn hạn tốt nghiệp muộn hơn."
+        ), 0
+    # Điểm ưu tiên là 1 + 0,1 cho mỗi kỳ mà chuỗi dài hơn số kỳ còn lại.
+    code = min(chains, key=lambda c: (-chains[c], c), default=None)
+    length = terms + round((chains[code] - 1.0) * 10) if code else 0
+    if length > terms:
+        if is_en:
+            return (
+                f"The prerequisite chain starting at {code} needs {length} consecutive terms, but your graduation "
+                f"goal leaves {terms}. This goal cannot be met. Choose a later graduation term."
+            ), 0
+        return (
+            f"Chuỗi môn tiên quyết bắt đầu từ {code} cần {length} học kỳ liên tiếp, trong khi hạn tốt nghiệp "
+            f"bạn đặt còn {terms} học kỳ. Hạn này không kịp. Hãy chọn hạn tốt nghiệp muộn hơn."
+        ), 0
+    if needed <= upper_credits:
+        return None, needed
+    more = ceil(remaining / upper_credits)
+    if is_en:
+        return (
+            f"At least {remaining} credits remain with {terms} term(s) before your graduation goal, about "
+            f"{needed} credits per term, above your chosen {target_credits} credits. Raise the term load to "
+            f"{needed} credits, or allow at least {more} terms."
+        ), 0
+    return (
+        f"Còn ít nhất {remaining} tín chỉ trong {terms} học kỳ tới hạn tốt nghiệp bạn đặt, tức khoảng "
+        f"{needed} tín chỉ mỗi kỳ, cao hơn mức {target_credits} tín chỉ bạn chọn. Hãy tăng lên {needed} "
+        f"tín chỉ mỗi kỳ, hoặc chọn hạn tốt nghiệp còn ít nhất {more} học kỳ."
+    ), 0
+
+
+def _fast_track_credits(remaining: int | None, target: int, upper: int) -> int:
+    """Mức tín chỉ nhỏ nhất trong biên giúp bớt ít nhất một học kỳ; bằng ``target`` nếu không bớt được."""
+    if not remaining or ceil(remaining / upper) >= ceil(remaining / target):
+        return target
+    return max(target, ceil(remaining / ceil(remaining / upper)))
+
+
+def _shortfall_warning(
+    catalog: Catalog,
+    request: RecommendationRequest,
+    prepared: _PreparedRecommendation,
+    chosen_evals: list[_CandidateEval],
+) -> str | None:
+    """Nói rõ khi phương án ít tín chỉ hơn mức sinh viên chọn, kèm nguyên nhân."""
+    total = sum(ev.course.credits for ev in chosen_evals)
+    if not chosen_evals or total >= prepared.lower_credits:
+        return None
+    is_en = request.language == "en"
+    causes: list[str] = []
+    if prepared.early_thesis_reasons:
+        codes = ", ".join(sorted(prepared.early_thesis_reasons))
+        causes.append(
+            f"the graduation thesis {codes} is not scheduled this term"
+            if is_en else f"khóa luận {codes} chưa được xếp trong kỳ này"
+        )
+    excluded = [
+        c for c in prepared.eligibility.eligible_courses
+        if c.code in prepared.excluded and counts_toward_total(catalog, c)
+    ]
+    hidden = [c.code for c in excluded]
+    if hidden:
+        causes.append(
+            f"you excluded {', '.join(sorted(hidden))}" if is_en
+            else f"bạn đã loại {', '.join(sorted(hidden))}"
+        )
+    if prepared.course_type_only:
+        causes.append("only one course type is allowed" if is_en else "bạn chỉ chọn một loại học phần")
+    if len(chosen_evals) >= prepared.max_courses:
+        causes.append(
+            f"the plan is limited to {prepared.max_courses} courses" if is_en
+            else f"giới hạn {prepared.max_courses} môn"
+        )
+    takeable = sum(c.credits for c in [*prepared.active_candidates, *excluded])
+    if not causes or not prepared.course_type_only and takeable < prepared.lower_credits:
+        causes.append(
+            f"only {len(prepared.active_candidates)} courses can be taken and still count toward the curriculum"
+            if is_en
+            else f"chỉ có {len(prepared.active_candidates)} môn đủ điều kiện, và học thêm môn khác sẽ dư nhóm tự chọn"
+            if len(prepared.active_candidates) > len(chosen_evals)
+            else f"chỉ có {len(prepared.active_candidates)} môn đủ điều kiện học trong kỳ"
+        )
+    if is_en:
+        return (
+            f"This plan has {total} credits, below the {prepared.lower_credits}–{prepared.upper_credits} "
+            f"credits you chose, because {'; '.join(causes)}."
+        )
+    return (
+        f"Phương án có {total} tín chỉ, ít hơn mức {prepared.lower_credits}–{prepared.upper_credits} "
+        f"tín chỉ bạn chọn. Lý do: {'; '.join(causes)}."
     )
 
 
@@ -1580,6 +1722,9 @@ def _finalize_selected_items(
         )
         total += course.credits
 
+    shortfall = _shortfall_warning(catalog, request, prepared, chosen_evals)
+    if shortfall:
+        warnings.append(shortfall)
     below_minimum = _below_minimum_warning(catalog, request, prepared, chosen_evals)
     if below_minimum:
         warnings.append(below_minimum)
@@ -1814,7 +1959,16 @@ def _score_and_select_bundle(
         catalog, completed, request.selected_graduation_path_id
     )
 
+    remaining_total = prepared.transcript_ctx.remaining_total_credits
+    fast_track = preference_blend_alpha(ranking_weights) <= 0.35  # cùng ngưỡng với nhãn phương án
     boosts = prepared.urgency_boosts
+    if fast_track and remaining_total:
+        # Học hết biên thì còn ít kỳ hơn, nên chuỗi tiên quyết phải bắt đầu sớm hơn.
+        terms = ceil(remaining_total / prepared.upper_credits)
+        if terms < (request.target_remaining_terms or terms + 1):
+            boosts = _critical_chain_boosts(
+                catalog, prepared.eligibility, completed, request.selected_graduation_path_id, terms
+            )
     selection_utilities = {
         code: value + boosts.get(code, 0.0) for code, value in utilities.items()
     }
@@ -1826,12 +1980,18 @@ def _score_and_select_bundle(
             and not ev.is_improvement
         ):
             selection_utilities[ev.course.code] -= _TIE_BREAK
+
+    def paced_target(limits: _PreparedRecommendation) -> int:
+        """Mức nhắm tới trong biên sinh viên cho phép; không đổi mục tiêu hiển thị."""
+        target = max(limits.target_credits, min(limits.deadline_credits, limits.upper_credits))
+        return _fast_track_credits(remaining_total, target, limits.upper_credits) if fast_track else target
+
     # Môn gấp đứng trước để không bị cắt khỏi tập tìm kiếm.
     def select_bundle(limits: _PreparedRecommendation) -> list[_CandidateEval]:
         return _select_optimal_bundle(
             sorted(ranked_evals, key=lambda ev: ev.course.code not in boosts),
             selection_utilities,
-            target_credits=limits.target_credits,
+            target_credits=paced_target(limits),
             lower_credits=limits.lower_credits,
             upper_credits=limits.upper_credits,
             max_courses=limits.max_courses,
