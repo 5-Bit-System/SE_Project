@@ -1,6 +1,6 @@
 import heapq
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 from app.academic_policies import gpa_gates
 from app.models import (
@@ -22,7 +22,7 @@ from app.recommendation.explanation import (
     configured_plan_explainer,
 )
 from app.recommendation.llm import LLMRanker
-from app.recommendation.obligations import compute_remaining_obligations
+from app.recommendation.obligations import compute_remaining_obligations, min_reachable
 from app.recommendation.preference import PreferenceExtractor
 from app.recommendation.prerequisite_chains import analyze_prerequisite_chains
 from app.recommendation.ranking import KeywordRanker, Ranker
@@ -44,6 +44,12 @@ from app.transcript import resolve_program_id
 
 logger = logging.getLogger(__name__)
 
+# Trừ cho mỗi tín chỉ dư tránh được trong nhóm tự chọn. Nhỉnh hơn 0.08 (một tín chỉ lệch mục tiêu)
+# để khi điểm ngang nhau thì ít dư thắng, nhưng vẫn nhỏ hơn chênh lệch sở thích rõ rệt.
+_SURPLUS_PENALTY_PER_CREDIT = 0.1
+# Nhỏ hơn bước làm tròn 4 chữ số của điểm môn nên chỉ tác động khi hai tổ hợp ngang điểm.
+_TIE_BREAK = 1e-6
+
 
 @dataclass
 class _CandidateEval:
@@ -57,6 +63,15 @@ class _CandidateEval:
     is_improvement: bool = False
     co_prerequisite_clauses: tuple[tuple[str, ...], ...] = ()
     dag_layer: int = 0
+
+
+def main_term_credit_frame(total_credits: int) -> tuple[int, int]:
+    """Khung tín chỉ một học kỳ chính theo Điều 21.1 Quy chế 3626/QĐ-ĐHQGHN.
+
+    Tải trung bình được tạm tính bằng tổng tín chỉ CTĐT / 8 (Khoa chưa xác nhận),
+    nên khung là [ceil(2/3 * total/8), floor(3/2 * total/8)] = [ceil(total/12), floor(3*total/16)].
+    """
+    return (total_credits + 11) // 12, 3 * total_credits // 16
 
 
 def _group_allows(course, used_by_group: dict[str, int], group_required: dict[str, int]) -> bool:
@@ -166,6 +181,150 @@ def _topological_order_pool(
     return ordered
 
 
+def _bundle_key(
+    credits_sum: int,
+    util_sum: float,
+    penalty: float,
+    target_credits: int,
+    lower_credits: int,
+    upper_credits: int,
+) -> tuple:
+    """Khóa so sánh tổ hợp; trong khoảng tín chỉ luôn hơn ngoài khoảng."""
+    diff = abs(credits_sum - target_credits)
+    net_util = util_sum - penalty
+    if lower_credits <= credits_sum <= upper_credits:
+        objective = round(net_util - 0.08 * diff, 6)
+        return (1, objective, -diff, int(credits_sum <= target_credits), round(net_util, 6))
+    return (0, -diff, round(net_util, 6), credits_sum, 0)
+
+
+def _group_waste(
+    earned: int,
+    required: int,
+    pool: dict[str, int],
+    chosen: dict[str, int],
+) -> int:
+    """Tín chỉ dư tối thiểu không còn tránh được của nhóm sau khi học các môn đã chọn.
+
+    Không giảm khi chọn thêm môn. Nhóm không thể đạt yêu cầu được tính là không dư.
+    """
+    total = earned + sum(chosen.values())
+    more = min_reachable(
+        (credits for code, credits in pool.items() if code not in chosen), required - total
+    )
+    return 0 if more is None else max(0, total + more - required)
+
+
+def _group_slot_caps(credits: list[int], required: int) -> list[int]:
+    """caps[r]: số môn tối đa còn thêm được khi nhóm thiếu r tín chỉ mà không môn nào thừa."""
+    ordered = sorted(credits)
+    caps = [0]
+    for shortfall in range(1, required + 1):
+        total = count = 0
+        for value in ordered:
+            total += value
+            if total >= shortfall:
+                break
+            count += 1
+        caps.append(count + 1)
+    return caps
+
+
+def _needed_prerequisite_codes(
+    catalog: Catalog,
+    completed: set[str],
+    selected_graduation_path_id: str | None,
+) -> set[str]:
+    """Mã môn còn cần làm tiên quyết cho môn bắt buộc hoặc môn của hướng tốt nghiệp đã chọn.
+
+    Điều kiện OR chỉ lấy một môn (ít tín chỉ nhất) để không miễn trừ cả các môn thay thế.
+    """
+    by_code = {course.code: course for course in catalog.courses}
+    targets = {
+        course.code
+        for course in catalog.courses
+        if course.requirement_type == "required" and counts_toward_total(catalog, course)
+    }
+    for path in catalog.program.graduation_selection.paths:
+        if path.id == selected_graduation_path_id:
+            targets.update(path.course_codes)
+    pending = sorted((targets & set(by_code)) - completed)
+    seen = set(pending)
+    needed: set[str] = set()
+    while pending:
+        for clause in by_code[pending.pop()].prerequisites:
+            if completed.intersection(clause):
+                continue
+            options = [code for code in clause if code in by_code]
+            if not options or needed.intersection(options) or targets.intersection(options):
+                continue
+            code = min(options, key=lambda value: (by_code[value].credits, value))
+            needed.add(code)
+            if code not in seen:
+                seen.add(code)
+                pending.append(code)
+    return needed
+
+
+def _critical_chain_boosts(
+    catalog: Catalog,
+    eligibility: EligibilityResult,
+    done: set[str],
+    graduation_path_id: str | None,
+    remaining_terms: int | None,
+) -> dict[str, float]:
+    """Điểm ưu tiên cho môn đứng đầu chuỗi tiên quyết không còn kịp hoãn.
+
+    Chuỗi của một môn là số môn bắt buộc phải học lần lượt, mỗi kỳ một môn, bắt đầu từ môn đó.
+    Chuỗi dài bằng hoặc hơn số kỳ còn lại thì hoãn môn đầu chuỗi là chậm tốt nghiệp.
+    """
+    if not remaining_terms or remaining_terms < 1:
+        return {}
+    *_, selected_path_courses, _ = _prepare_selection_context(catalog, None, graduation_path_id)
+    out_of_scope = {
+        blocked.code
+        for blocked in eligibility.blocked_courses
+        if any(r.kind != "missing_prerequisites" for r in blocked.reasons)
+    }
+    courses = {c.code: c for c in catalog.courses}
+    done = done & courses.keys()
+
+    def reach(excluded: set[str]) -> set[str]:
+        seen = set(done)
+        pending = courses.keys() - seen - excluded
+        while unlocked := {
+            code for code in pending
+            if all(seen.intersection(clause) for clause in courses[code].prerequisites)
+        }:
+            seen |= unlocked
+            pending -= unlocked
+        return seen - done
+
+    reachable = reach(out_of_scope)
+    required = {
+        code for code in reachable
+        if courses[code].requirement_type == "required" or code in selected_path_courses
+    }
+    # Môn không thể mở được nếu chưa học ``code`` (môn thay thế trong điều kiện OR đã tính).
+    forced = {
+        code: reachable - {code} - reach(out_of_scope | {code}) for code in reachable
+    }
+    chain: dict[str, int] = {}
+
+    def length(code: str, path: frozenset[str]) -> int:
+        if code not in chain:
+            chain[code] = int(code in required) + max(
+                (length(d, path | {code}) for d in forced[code] - path - {code}), default=0
+            )
+        return chain[code]
+
+    return {
+        code: 1.0 + 0.1 * (length(code, frozenset()) - remaining_terms)
+        for code in sorted(required)
+        if length(code, frozenset()) >= remaining_terms
+    }
+
+
 def _expand_co_prerequisite_candidates(
     catalog: Catalog,
     eligibility: EligibilityResult,
@@ -175,13 +334,13 @@ def _expand_co_prerequisite_candidates(
     upper_credits: int,
     max_courses: int,
     course_type_only: str | None,
-    allow_co_enrollment: bool = True,
+    allow_co_enrollment: bool = False,
     max_co_depth: int = 1,
     excluded_codes: set[str] | None = None,
     in_progress_codes: set[str] | None = None,
     language: str = "vi",
 ) -> tuple[list[Course], dict[str, tuple[tuple[str, ...], ...]], dict[str, int], dict[str, str]]:
-    """Mở rộng tập ứng viên theo đồ thị DAG cho phép học cùng kỳ với môn tiên quyết."""
+    """Tập ứng viên của kỳ; chỉ khi bật allow_co_enrollment mới cho học cùng kỳ với tiên quyết."""
     course_by_code = {c.code: c for c in catalog.courses}
     excluded_set = excluded_codes or set()
     in_progress_set = in_progress_codes or set()
@@ -307,8 +466,15 @@ def _select_optimal_bundle(
     group_earned: dict[str, int],
     group_required: dict[str, int],
     pinned_codes: set[str] | None = None,
+    group_pools: dict[str, dict[str, int]] | None = None,
+    needed_codes: set[str] | None = None,
 ) -> list[_CandidateEval]:
-    """Chọn tổ hợp môn tối ưu tổng điểm phù hợp sao cho tổng TC nằm trong [L, U]."""
+    """Chọn tổ hợp môn tối ưu tổng điểm phù hợp sao cho tổng TC nằm trong [L, U].
+
+    Không chọn môn tự chọn thừa (bỏ đi mà mọi nhóm của môn vẫn đủ) và trừ điểm phần tín chỉ
+    dư tránh được. ``group_pools`` là các môn chưa học của từng nhóm; thiếu thì lấy theo
+    ứng viên. Môn ghim, cải thiện và ``needed_codes`` được miễn cả hai quy tắc.
+    """
     if not candidates or max_courses <= 0 or upper_credits <= 0:
         return []
 
@@ -410,16 +576,157 @@ def _select_optimal_bundle(
                 group_earned=group_earned,
                 group_required=group_required,
                 pinned_codes=None,
+                group_pools=group_pools,
+                needed_codes=needed_codes,
             )
 
+    # Môn ghim kèm tiên quyết của chúng (điều kiện OR lấy môn điểm cao nhất).
+    seed_must = set(mandatory)
+    changed = bool(seed_must)
+    while changed:
+        changed = False
+        for code in list(seed_must):
+            item = by_code.get(code)
+            if not item:
+                continue
+            for clause in item.co_prerequisite_clauses:
+                if any(req in seed_must for req in clause):
+                    continue
+                options = [req for req in clause if req in pool_codes]
+                if options:
+                    best_req = max(
+                        options,
+                        key=lambda req: (utilities[req], -by_code[req].course.credits, req),
+                    )
+                    seed_must.add(best_req)
+                    changed = True
+
+    n = len(ordered_pool)
+    code_to_idx = {ordered_pool[i].course.code: i for i in range(n)}
+    item_credits = [ordered_pool[i].course.credits for i in range(n)]
+
+    group_ids = list(group_required.keys())
+    gid_to_idx = {gid: gi for gi, gid in enumerate(group_ids)}
+    group_rem = [group_required[gid] - group_earned.get(gid, 0) for gid in group_ids]
+    item_groups: list[tuple[int, ...]] = [
+        ()
+        if ordered_pool[i].is_improvement
+        else tuple(
+            gid_to_idx[gid]
+            for gid in ordered_pool[i].course.choice_group_ids
+            if gid in gid_to_idx
+        )
+        for i in range(n)
+    ]
+
+    if group_pools is None:
+        group_pools = {}
+        for item in candidates:
+            if not item.is_improvement:
+                for gid in item.course.choice_group_ids:
+                    group_pools.setdefault(gid, {})[item.course.code] = item.course.credits
+
+    # Chỉ môn tự chọn không được miễn trừ mới có thể bị xem là thừa hoặc bị trừ điểm.
+    exempt_codes = seed_must | set(needed_codes or ())
+    checked_mask = 0
+    exempt_mask = 0
+    group_masks = [0] * len(group_ids)
+    for i in range(n):
+        for gi in item_groups[i]:
+            group_masks[gi] |= 1 << i
+        course = ordered_pool[i].course
+        if not item_groups[i]:
+            continue
+        if course.requirement_type == "elective" and course.code not in exempt_codes:
+            checked_mask |= 1 << i
+        else:
+            exempt_mask |= 1 << i
+    item_shared_mask = [0] * n
+    for i in range(n):
+        for gi in item_groups[i]:
+            item_shared_mask[i] |= group_masks[gi]
+
+    waste_cache: dict[tuple[int, int], int] = {}
+
+    def waste(gi: int, mask: int) -> int:
+        key = (gi, mask & group_masks[gi])
+        value = waste_cache.get(key)
+        if value is None:
+            gid = group_ids[gi]
+            chosen_in_group = {}
+            bits = key[1]
+            while bits:
+                low = bits & -bits
+                i = low.bit_length() - 1
+                chosen_in_group[ordered_pool[i].course.code] = item_credits[i]
+                bits ^= low
+            value = waste_cache[key] = _group_waste(
+                group_earned.get(gid, 0),
+                group_required[gid],
+                group_pools.get(gid, {}),
+                chosen_in_group,
+            )
+        return value
+
+    # Chỉ nhóm có môn chịu phạt mới cần tính.
+    penalised_groups = [
+        (gi, group_masks[gi] & checked_mask)
+        for gi in range(len(group_ids))
+        if group_masks[gi] & checked_mask
+    ]
+    # Không có môn miễn trừ thì mốc so sánh cố định, cộng dồn được theo từng môn.
+    fixed_baseline = not any(group_masks[gi] & exempt_mask for gi, _ in penalised_groups)
+
+    def surplus_credits(mask: int, baseline_mask: int) -> int:
+        credits = 0
+        for gi, checked in penalised_groups:
+            if mask & checked:
+                extra = waste(gi, mask) - waste(gi, baseline_mask)
+                if extra > 0:
+                    credits += extra
+        return credits
+
+    def redundant_after(idx: int, mask: int) -> bool:
+        """Sau khi thêm ``idx`` (group_rem đã trừ), có môn tự chọn nào trở thành thừa không."""
+        bits = mask & item_shared_mask[idx] & checked_mask
+        while bits:
+            low = bits & -bits
+            j = low.bit_length() - 1
+            for gi in item_groups[j]:
+                if -group_rem[gi] < item_credits[j]:
+                    break
+            else:
+                return True
+            bits ^= low
+        return False
+
+    def takes_redundant(item: _CandidateEval, used: dict[str, int], codes: set[str]) -> bool:
+        totals = dict(used)
+        if not item.is_improvement:
+            for gid in item.course.choice_group_ids:
+                if gid in group_required:
+                    totals[gid] = totals.get(gid, 0) + item.course.credits
+        for code in (*codes, item.course.code):
+            i = code_to_idx[code]
+            if checked_mask >> i & 1 and all(
+                totals.get(group_ids[gi], 0) - item_credits[i] >= group_required[group_ids[gi]]
+                for gi in item_groups[i]
+            ):
+                return True
+        return False
+
     def score_subset(chosen: list[_CandidateEval], credits_sum: int) -> tuple:
-        total_util = sum(utilities[item.course.code] + 0.05 for item in chosen)
-        diff = abs(credits_sum - target_credits)
-        in_band = lower_credits <= credits_sum <= upper_credits
-        if in_band:
-            objective = round(total_util - 0.08 * diff, 6)
-            return (1, objective, -diff, int(credits_sum <= target_credits), round(total_util, 6))
-        return (0, -diff, round(total_util, 6), credits_sum, 0)
+        mask = 0
+        for item in chosen:
+            mask |= 1 << code_to_idx[item.course.code]
+        return _bundle_key(
+            credits_sum,
+            sum(utilities[item.course.code] + 0.05 for item in chosen),
+            _SURPLUS_PENALTY_PER_CREDIT * surplus_credits(mask, mask & exempt_mask),
+            target_credits,
+            lower_credits,
+            upper_credits,
+        )
 
     # Seed bằng greedy hợp lệ theo thứ tự topo-ưu tiên để đảm bảo luôn có lời giải cận tốt.
     best_chosen: list[_CandidateEval] = []
@@ -427,25 +734,6 @@ def _select_optimal_bundle(
     seed_codes: set[str] = set()
     seed_credits = 0
     if mandatory:
-        seed_must = set(mandatory)
-        changed = True
-        while changed:
-            changed = False
-            for code in list(seed_must):
-                item = by_code.get(code)
-                if not item:
-                    continue
-                for clause in item.co_prerequisite_clauses:
-                    if any(req in seed_must for req in clause):
-                        continue
-                    options = [req for req in clause if req in pool_codes]
-                    if options:
-                        best_req = max(
-                            options,
-                            key=lambda req: (utilities[req], -by_code[req].course.credits, req),
-                        )
-                        seed_must.add(best_req)
-                        changed = True
         for item in ordered_pool:
             if item.course.code not in seed_must:
                 continue
@@ -454,6 +742,8 @@ def _select_optimal_bundle(
             if seed_credits + item.course.credits > upper_credits:
                 continue
             if not _group_allows_item(item, seed_used, group_required):
+                continue
+            if takes_redundant(item, seed_used, seed_codes):
                 continue
             clauses = item.co_prerequisite_clauses
             if clauses and not all(any(req in seed_codes for req in clause) for clause in clauses):
@@ -481,6 +771,8 @@ def _select_optimal_bundle(
                 continue
             if not _group_allows_item(item, seed_used, group_required):
                 continue
+            if takes_redundant(item, seed_used, seed_codes):
+                continue
             clauses = item.co_prerequisite_clauses
             if clauses and not all(any(req in seed_codes for req in clause) for clause in clauses):
                 continue
@@ -497,29 +789,12 @@ def _select_optimal_bundle(
         else (-1, 0, 0, 0, 0)
     )
 
-    n = len(ordered_pool)
-    code_to_idx = {ordered_pool[i].course.code: i for i in range(n)}
-    item_credits = [ordered_pool[i].course.credits for i in range(n)]
     item_utils = [utilities[ordered_pool[i].course.code] + 0.05 for i in range(n)]
     item_mandatory = [ordered_pool[i].course.code in mandatory for i in range(n)]
     mandatory_mask = 0
     for i in range(n):
         if item_mandatory[i]:
             mandatory_mask |= 1 << i
-
-    group_ids = list(group_required.keys())
-    gid_to_idx = {gid: gi for gi, gid in enumerate(group_ids)}
-    group_rem = [group_required[gid] - group_earned.get(gid, 0) for gid in group_ids]
-    item_groups: list[tuple[int, ...]] = [
-        ()
-        if ordered_pool[i].is_improvement
-        else tuple(
-            gid_to_idx[gid]
-            for gid in ordered_pool[i].course.choice_group_ids
-            if gid in gid_to_idx
-        )
-        for i in range(n)
-    ]
 
     item_clause_masks: list[tuple[int, ...]] = []
     item_possible = [True] * n
@@ -568,6 +843,19 @@ def _select_optimal_bundle(
             taken += 1
             row[taken] = acc
 
+    # Số môn tối đa mỗi nhóm còn nhận thêm, dùng siết cận trên cho môn chỉ thuộc một nhóm.
+    group_caps = [
+        _group_slot_caps(
+            [item_credits[i] for i in range(n) if checked_mask >> i & 1 and gi in item_groups[i]],
+            max(0, group_rem[gi]),
+        )
+        for gi in range(len(group_ids))
+    ]
+    capped_group = [
+        item_groups[i][0] if checked_mask >> i & 1 and len(item_groups[i]) == 1 else -1
+        for i in range(n)
+    ]
+
     best_mask = 0
     for item in best_chosen:
         idx_item = code_to_idx.get(item.course.code)
@@ -577,27 +865,47 @@ def _select_optimal_bundle(
     nodes = 0
     max_nodes = 35000
 
-    def dfs(idx: int, credits_sum: int, util_sum: float, chosen_mask: int, count: int) -> None:
+    def dfs(
+        idx: int,
+        credits_sum: int,
+        util_sum: float,
+        chosen_mask: int,
+        count: int,
+        surplus_floor: int = 0,
+    ) -> None:
         nonlocal best_mask, has_best_mask, best_key, nodes
         nodes += 1
         if nodes > max_nodes:
             return
         if count > 0 and (chosen_mask & mandatory_mask) == mandatory_mask:
-            diff = abs(credits_sum - target_credits)
-            if lower_credits <= credits_sum <= upper_credits:
-                cand_key = (
-                    1,
-                    round(util_sum - 0.08 * diff, 6),
-                    -diff,
-                    int(credits_sum <= target_credits),
-                    round(util_sum, 6),
+            # Loại nhanh tổ hợp không thể hơn lời giải trong khoảng hiện có.
+            if best_key[0] != 1 or (
+                lower_credits <= credits_sum <= upper_credits
+                and round(
+                    util_sum
+                    - _SURPLUS_PENALTY_PER_CREDIT * surplus_floor
+                    - 0.08 * abs(credits_sum - target_credits),
+                    6,
                 )
-            else:
-                cand_key = (0, -diff, round(util_sum, 6), credits_sum, 0)
-            if cand_key > best_key:
-                best_key = cand_key
-                best_mask = chosen_mask
-                has_best_mask = True
+                >= best_key[1]
+            ):
+                surplus = (
+                    surplus_floor
+                    if fixed_baseline
+                    else surplus_credits(chosen_mask, chosen_mask & exempt_mask)
+                )
+                cand_key = _bundle_key(
+                    credits_sum,
+                    util_sum,
+                    _SURPLUS_PENALTY_PER_CREDIT * surplus,
+                    target_credits,
+                    lower_credits,
+                    upper_credits,
+                )
+                if cand_key > best_key:
+                    best_key = cand_key
+                    best_mask = chosen_mask
+                    has_best_mask = True
         if idx >= n or count >= max_courses:
             return
         if ((chosen_mask | suffix_mask[idx]) & mandatory_mask) != mandatory_mask:
@@ -608,14 +916,21 @@ def _select_optimal_bundle(
         if best_in_band:
             rem_slots = max_courses - count
             k_cap = rem_slots if rem_slots <= max_k else max_k
+            # Phần trừ chắc chắn: dư đã phát sinh và độ lệch mục tiêu không thể thu hẹp.
+            loss = _SURPLUS_PENALTY_PER_CREDIT * surplus_floor + 0.08 * max(
+                0,
+                credits_sum - target_credits,
+                target_credits - credits_sum - suffix_max_credits[idx],
+            )
             best_obj = best_key[1]
             # Cận trên nhanh O(1) không cần duyệt vòng lặp.
-            if round(util_sum + suffix_top_util[idx][k_cap], 6) < best_obj:
+            if round(util_sum - loss + suffix_top_util[idx][k_cap], 6) < best_obj:
                 return
+            slots: dict[int, int] = {}
             # Cận trên chặt hơn dùng mảng sorted_by_util tiền sắp xếp (không sort, không cấp phát set/list).
             rem_budget = upper_credits - credits_sum
             future_avail = chosen_mask | suffix_mask[idx]
-            optimistic = util_sum
+            optimistic = util_sum - loss
             taken = 0
             for j in sorted_by_util:
                 if j < idx or item_credits[j] > rem_budget or not item_possible[j]:
@@ -638,6 +953,14 @@ def _select_optimal_bundle(
                             break
                     if not p_ok:
                         continue
+                gi = capped_group[j]
+                if gi >= 0:
+                    left = slots.get(gi)
+                    if left is None:
+                        left = group_caps[gi][group_rem[gi]]
+                    if not left:
+                        continue
+                    slots[gi] = left - 1
                 optimistic += item_utils[j]
                 taken += 1
                 if taken == rem_slots:
@@ -665,18 +988,31 @@ def _select_optimal_bundle(
                 if group_ok:
                     for gi in g_tuple:
                         group_rem[gi] -= c_cred
-                    dfs(
-                        idx + 1,
-                        credits_sum + c_cred,
-                        util_sum + item_utils[idx],
-                        chosen_mask | (1 << idx),
-                        count + 1,
-                    )
+                    new_mask = chosen_mask | (1 << idx)
+                    if not (g_tuple and redundant_after(idx, new_mask)):
+                        floor = surplus_floor
+                        if g_tuple and fixed_baseline:
+                            for gi in g_tuple:
+                                if group_masks[gi] & checked_mask:
+                                    floor += waste(gi, new_mask) - waste(gi, chosen_mask)
+                        elif g_tuple:
+                            # Mốc so sánh lớn nhất có thể: thêm mọi môn miễn trừ còn lại.
+                            floor = surplus_credits(
+                                new_mask, (new_mask | suffix_mask[idx + 1]) & exempt_mask
+                            )
+                        dfs(
+                            idx + 1,
+                            credits_sum + c_cred,
+                            util_sum + item_utils[idx],
+                            new_mask,
+                            count + 1,
+                            floor,
+                        )
                     for gi in g_tuple:
                         group_rem[gi] += c_cred
 
         if not item_mandatory[idx]:
-            dfs(idx + 1, credits_sum, util_sum, chosen_mask, count)
+            dfs(idx + 1, credits_sum, util_sum, chosen_mask, count, surplus_floor)
 
     dfs(0, 0, 0.0, 0, 0)
     if has_best_mask:
@@ -694,9 +1030,25 @@ def _select_optimal_bundle(
             group_earned=group_earned,
             group_required=group_required,
             pinned_codes=None,
+            group_pools=group_pools,
+            needed_codes=needed_codes,
         )
     assert _is_bundle_prereq_valid(best_chosen)
     return best_chosen
+
+
+def _above_maximum_warning(requested: int, limit: int, is_en: bool) -> str:
+    if is_en:
+        return (
+            f"Your target of {requested} credits exceeds the maximum of {limit} credits "
+            "for a main term (Article 21.1, Regulation 3626/QĐ-ĐHQGHN); it has been lowered to "
+            f"{limit} credits."
+        )
+    return (
+        f"Mục tiêu {requested} tín chỉ vượt mức tối đa {limit} tín chỉ của một "
+        "học kỳ chính (Điều 21.1 Quy chế 3626/QĐ-ĐHQGHN); hệ thống đã giảm mục tiêu còn "
+        f"{limit} tín chỉ."
+    )
 
 
 @dataclass
@@ -726,6 +1078,8 @@ class _PreparedRecommendation:
     shared_warnings: list[str]
     blocked_summary: dict[str, int]
     thesis_min_gpa4: float
+    normal_max_credits: int = 30
+    urgency_boosts: dict[str, float] = field(default_factory=dict)
 
 
 def _prepare_recommendation_context(
@@ -771,8 +1125,18 @@ def _prepare_recommendation_context(
     # Ràng buộc cứng từ câu chat ("tối đa N tín chỉ") giữ tolerance = 0; mục tiêu bình thường dùng ±2.
     is_hard_text_cap = intent.diagnostics.field_sources.get("target_credits") == "text_rule"
     effective_tolerance = 0 if is_hard_text_cap else request.credit_tolerance
-    target_credits = intent.max_credits
-    upper_credits = min(30, target_credits + effective_tolerance)
+    # Kỳ cuối được vượt trần chỉ khi phần còn thiếu học hết được trong kỳ; 30 vẫn là trần của API.
+    # Tổ hợp chọn ra không học hết thì _score_and_select_bundle chọn lại theo trần thường.
+    normal_max = min(30, main_term_credit_frame(catalog.program.total_credits)[1])
+    credit_ceiling = 30
+    remaining_credits = compute_remaining_obligations(
+        catalog, effective_passed, request.selected_track_id, request.selected_graduation_path_id
+    ).total_credits
+    if request.target_remaining_terms != 1 or remaining_credits is None or remaining_credits > 30:
+        credit_ceiling = normal_max
+    requested_credits = intent.max_credits
+    target_credits = min(requested_credits, credit_ceiling)
+    upper_credits = min(credit_ceiling, target_credits + effective_tolerance)
     lower_credits = max(1, target_credits - effective_tolerance)
     max_courses_eff = max_courses_override if max_courses_override is not None else intent.max_courses
 
@@ -808,6 +1172,8 @@ def _prepare_recommendation_context(
         candidates = [c for c in candidates if c.requirement_type == course_type_only]
 
     warnings = intent.diagnostics.warnings.copy()
+    if requested_credits > target_credits:
+        warnings.append(_above_maximum_warning(requested_credits, target_credits, is_en))
     if in_progress:
         if is_en:
             suffix = "" if len(in_progress) == 1 else "s"
@@ -933,7 +1299,7 @@ def _prepare_recommendation_context(
     ):
         target_credits = min(target_credits, transcript_ctx.remaining_total_credits)
         lower_credits = max(1, target_credits - effective_tolerance)
-        upper_credits = min(30, target_credits + effective_tolerance)
+        upper_credits = min(credit_ceiling, target_credits + effective_tolerance)
         if is_en:
             warnings.append(
                 f"At least {transcript_ctx.remaining_total_credits} more credits are needed to meet all requirements; "
@@ -1078,7 +1444,62 @@ def _prepare_recommendation_context(
         shared_warnings=warnings,
         blocked_summary=blocked_summary,
         thesis_min_gpa4=thesis_min_gpa4,
+        normal_max_credits=normal_max,
+        urgency_boosts=_critical_chain_boosts(
+            catalog,
+            eligibility,
+            effective_passed,
+            request.selected_graduation_path_id,
+            request.target_remaining_terms,
+        ),
     )
+
+
+def _below_minimum_warning(
+    catalog: Catalog,
+    request: RecommendationRequest,
+    prepared: _PreparedRecommendation,
+    chosen_evals: list[_CandidateEval],
+) -> str | None:
+    """Cảnh báo khi phương án thấp hơn khung tối thiểu; không ép thêm tín chỉ."""
+    low, _ = main_term_credit_frame(catalog.program.total_credits)
+    # Học cải thiện điểm không tính vào khung.
+    counted = sum(ev.course.credits for ev in chosen_evals if not ev.is_improvement)
+    # Phần còn thiếu ít hơn mức tối thiểu chính là trường hợp kỳ cuối thật.
+    remaining = prepared.transcript_ctx.remaining_total_credits
+    if counted >= low or (remaining is not None and remaining < low):
+        return None
+
+    # Mọi môn học được trong kỳ, không xét loại trừ hay bộ lọc của người học.
+    takeable = {
+        course.code: course.credits
+        for course in prepared.eligibility.eligible_courses
+        if counts_toward_total(catalog, course)
+        and course.code not in prepared.in_progress
+        and course.code not in prepared.early_thesis_reasons
+    }
+    takeable.update(
+        (course.code, course.credits)
+        for course in prepared.active_candidates
+        if course.code not in prepared.improvement
+    )
+    few_takeable = prepared.target_credits >= low and sum(takeable.values()) < low
+
+    if request.language == "en":
+        message = (
+            f"This plan has {counted} credits toward the term load, below the regulatory minimum of "
+            f"{low} credits for a main term (Article 21.1, Regulation 3626/QĐ-ĐHQGHN); "
+            "registering below it requires approval from the training unit."
+        )
+        cause = " The cause is that only a few courses can currently be taken this term."
+    else:
+        message = (
+            f"Phương án có {counted} tín chỉ tính vào khung học kỳ, thấp hơn mức tối thiểu {low} tín chỉ "
+            "của một học kỳ chính (Điều 21.1 Quy chế 3626/QĐ-ĐHQGHN); đăng ký dưới mức này cần được "
+            "đơn vị đào tạo đồng ý."
+        )
+        cause = " Nguyên nhân là hiện chỉ có ít học phần đủ điều kiện học trong kỳ."
+    return message + cause if few_takeable else message
 
 
 def _finalize_selected_items(
@@ -1158,6 +1579,10 @@ def _finalize_selected_items(
             )
         )
         total += course.credits
+
+    below_minimum = _below_minimum_warning(catalog, request, prepared, chosen_evals)
+    if below_minimum:
+        warnings.append(below_minimum)
 
     if co_enrolled_prereqs:
         if is_en:
@@ -1279,6 +1704,7 @@ def _score_and_select_bundle(
     what_if: bool = False,
     plan_explainer: LLMPlanExplainer | None = None,
     allow_llm_explanation: bool = True,
+    shown_codes: frozenset[str] = frozenset(),
 ) -> RecommendationResponse:
     is_en = request.language == "en"
     warnings = list(prepared.shared_warnings)
@@ -1372,17 +1798,69 @@ def _score_and_select_bundle(
         )
         utilities = {ev.course.code: ev.total_score for ev in ranked_evals}
 
-    chosen_evals = _select_optimal_bundle(
-        ranked_evals,
-        utilities,
-        target_credits=prepared.target_credits,
-        lower_credits=prepared.lower_credits,
-        upper_credits=prepared.upper_credits,
-        max_courses=prepared.max_courses,
-        group_earned=prepared.transcript_ctx.group_earned,
-        group_required=prepared.transcript_ctx.group_required,
-        pinned_codes=prepared.valid_pinned or None,
+    completed = set(prepared.eligibility.completed_course_codes)
+    group_pools: dict[str, dict[str, int]] = {}
+    for course in catalog.courses:
+        if (
+            course.code not in completed
+            and course.code not in prepared.excluded
+            and course.prerequisite_status not in {"unknown", "conflict", "source_conflict"}
+            and counts_toward_total(catalog, course)
+        ):
+            for gid in course.choice_group_ids:
+                group_pools.setdefault(gid, {})[course.code] = course.credits
+
+    needed_codes = _needed_prerequisite_codes(
+        catalog, completed, request.selected_graduation_path_id
     )
+
+    boosts = prepared.urgency_boosts
+    selection_utilities = {
+        code: value + boosts.get(code, 0.0) for code, value in utilities.items()
+    }
+    # Chỉ phá thế hòa: môn đã nằm ở phương án trước xếp sau môn ngang điểm chưa xuất hiện.
+    for ev in ranked_evals:
+        if (
+            ev.course.code in shown_codes
+            and not ev.is_retake
+            and not ev.is_improvement
+        ):
+            selection_utilities[ev.course.code] -= _TIE_BREAK
+    # Môn gấp đứng trước để không bị cắt khỏi tập tìm kiếm.
+    def select_bundle(limits: _PreparedRecommendation) -> list[_CandidateEval]:
+        return _select_optimal_bundle(
+            sorted(ranked_evals, key=lambda ev: ev.course.code not in boosts),
+            selection_utilities,
+            target_credits=limits.target_credits,
+            lower_credits=limits.lower_credits,
+            upper_credits=limits.upper_credits,
+            max_courses=limits.max_courses,
+            group_earned=limits.transcript_ctx.group_earned,
+            group_required=limits.transcript_ctx.group_required,
+            pinned_codes=limits.valid_pinned or None,
+            group_pools=group_pools,
+            needed_codes=needed_codes,
+        )
+
+    chosen_evals = select_bundle(prepared)
+    # Vượt trần kỳ chính chỉ khi chính tổ hợp này học hết chương trình.
+    normal_max = prepared.normal_max_credits
+    if sum(ev.course.credits for ev in chosen_evals) > normal_max and compute_remaining_obligations(
+        catalog,
+        completed | {ev.course.code for ev in chosen_evals},
+        request.selected_track_id,
+        request.selected_graduation_path_id,
+    ).total_credits != 0:
+        target = min(prepared.target_credits, normal_max)
+        prepared = replace(
+            prepared,
+            target_credits=target,
+            lower_credits=max(1, target - prepared.effective_tolerance),
+            upper_credits=normal_max,
+        )
+        chosen_evals = select_bundle(prepared)
+        if prepared.intent.max_credits > normal_max:
+            warnings.append(_above_maximum_warning(prepared.intent.max_credits, normal_max, is_en))
     chosen_evals.sort(key=lambda ev: (-utilities[ev.course.code], ev.course.code))
 
     selected_codes = {ev.course.code for ev in chosen_evals}
@@ -1554,19 +2032,22 @@ def recommend_variants(
         c.code: transcript_need_score(c, prepared.transcript_ctx, language=base_request.language)
         for c in prepared.active_candidates
     }
-    return {
-        name: _score_and_select_bundle(
+    responses: dict[str, RecommendationResponse] = {}
+    shown: set[str] = set()
+    for name in sorted(variant_weights, key=lambda name: name != primary_variant):
+        responses[name] = _score_and_select_bundle(
             catalog,
             base_request,
             prepared,
-            weights,
+            variant_weights[name],
             need_by_code,
             prerequisite_alerts=prerequisite_alerts,
             plan_explainer=plan_explainer,
             allow_llm_explanation=(name == primary_variant),
+            shown_codes=frozenset(shown),
         )
-        for name, weights in variant_weights.items()
-    }
+        shown.update(course.code for course in responses[name].recommendations)
+    return {name: responses[name] for name in variant_weights}
 
 
 def explain_selected_bundle(

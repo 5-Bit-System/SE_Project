@@ -26,7 +26,7 @@ def main():
             course('E400', '<img src=x onerror=alert(1)>', 4),
             course('F500', 'Môn nối tiếp không được lưu', 3, planning_eligible=False,
                    eligibility_basis='available_prerequisites'),
-            course('G600', 'Môn nối tiếp học cùng kỳ', 3, requirement_type='required',
+            course('G600', 'Môn nối tiếp của B200', 3, requirement_type='required',
                    planning_eligible=True, eligibility_basis='available_prerequisites',
                    prerequisite_clauses=[['B200']])]
     metadata = {row['code']: {**row, 'prerequisites': [['A100']],
@@ -107,7 +107,7 @@ def main():
         }
 
     def build_variant_response(variant_id, expected_revision, *, use_llm=False):
-        # In graduation variant, G600 (dependent on B200) deliberately precedes B200 to test order-independence.
+        # G600 requires B200: the client must drop it even if a response lists both.
         selected_codes = (
             ['G600', 'B200', 'E400'] if variant_id == 'graduation'
             else ['C300', 'D301', 'F500'] if variant_id == 'direction'
@@ -237,6 +237,18 @@ def main():
                     },
                 })
                 return
+            if 'B200' in payload.get('in_progress_course_codes', []):
+                # B200 is being studied: its follow-up G600 is recommended without it.
+                follow_up = build_variant_response('graduation', payload['expected_revision'])
+                follow_up['recommendations'] = [row for row in follow_up['recommendations']
+                                                if row['code'] != 'B200']
+                route.fulfill(json={
+                    'context_revision': payload['expected_revision'],
+                    'in_progress_course_codes': ['B200'],
+                    'variants': {variant_id: follow_up
+                                 for variant_id in ('balanced', 'graduation', 'direction')},
+                })
+                return
             primary = payload.get('primary_variant', 'balanced')
             route.fulfill(json={
                 'context_revision': payload['expected_revision'],
@@ -283,9 +295,11 @@ def main():
             payload = request.post_data_json
             assert payload['expected_basis'] == 'a' * 64
             assert 'F500' not in payload['course_codes']
-            if 'G600' in payload['course_codes'] and 'B200' not in payload['course_codes']:
-                route.fulfill(status=409, json={'detail': 'semester_plan_course_unavailable'})
-                return
+            if 'G600' in payload['course_codes']:
+                assert payload['in_progress_course_codes'] == ['B200']
+                assert 'B200' not in payload['course_codes']
+            else:
+                assert 'in_progress_course_codes' not in payload
             saved_rows = [row for row in rows if row['code'] in payload['course_codes']]
             result = {**payload, 'id': str(len(plans) + 1), 'version': 1, 'courses': saved_rows,
                 'program_id': 'synthetic-program', 'total_credits': sum(row['credits'] for row in saved_rows),
@@ -363,10 +377,10 @@ def main():
         page.locator('[data-rec-load="heavy"]').click()
         expect(page.locator('#rec-credit-budget')).to_have_value('21')
         expect(page.locator('#rec-credit-budget')).to_have_attribute('min', '21')
-        expect(page.locator('#rec-credit-budget')).to_have_attribute('max', '30')
+        expect(page.locator('#rec-credit-budget')).to_have_attribute('max', '22')  # 120-credit programme: floor(3/2 * 120/8)
         slider.focus()
         page.keyboard.press('End')
-        expect(page.locator('#rec-credit-budget')).to_have_value('30')
+        expect(page.locator('#rec-credit-budget')).to_have_value('22')
         page.locator('[data-rec-load="moderate"]').click()
         expect(page.locator('#rec-credit-budget')).to_have_value('20')
         slider.focus()
@@ -565,28 +579,23 @@ def main():
         expect(results_modal.locator('[data-rec-variant]')).to_have_count(3)
         results_modal.locator('[data-rec-variant="balanced"]').click()
         expect(page.locator('.rec-plan-explanation')).to_have_attribute('data-explanation-source', 'llm_grounded')
-        # Co-enrolled bundle (G600 + B200 + E400) where dependent G600 precedes B200:
+        # G600 requires B200, so it is dropped from a bundle that lists both.
         results_modal.locator('[data-rec-variant="graduation"]').click()
-        expect(page.locator('.rec-course')).to_have_count(3)
-        expect(results_modal.locator('[data-rec-prereq-notice]')).to_have_count(0)
-        assert page.locator('[data-rec-course]').nth(0).get_attribute('data-rec-course') == 'G600'
-        results_modal.locator('[data-rec-course="G600"]').get_by_role('button', name='Vì sao môn này?', exact=True).click()
+        expect(page.locator('.rec-course')).to_have_count(2)
+        expect(results_modal.locator('[data-rec-course="G600"]')).to_have_count(0)
+        results_modal.locator('[data-rec-course="B200"]').get_by_role('button', name='Vì sao môn này?', exact=True).click()
         expect(course_subview).to_be_visible()
         assert page.locator('.rec-dialog').count() == 1
-        expect(course_subview).to_contain_text('Đủ điều kiện học cùng kỳ với học phần tiên quyết B200.')
-        expect(course_subview).to_contain_text('B200: Môn bắt buộc minh họa (học cùng kỳ)')
+        assert 'học cùng kỳ' not in course_subview.inner_text()
         page.keyboard.press('Escape')
         expect(course_subview).not_to_be_visible()
         expect(results_modal).to_be_visible()
         expect(results_modal.locator('[data-rec-variant]')).to_have_count(3)
         results_modal.get_by_role('button', name='Chỉnh sửa phương án', exact=True).click()
         expect(page.locator('#academic-plan-tools')).to_have_attribute('open', '')
-        expect(page.locator('#semester-plans [data-plan-course="G600"]')).to_be_visible()
-        assert 'Cần kiểm tra' not in page.locator('#semester-plans [data-plan-course="G600"]').inner_text()
-        page.locator('#semester-plans [data-plan-course="B200"] button').click()
-        expect(page.locator('#semester-plans [data-plan-course="G600"]')).to_contain_text('Cần kiểm tra')
-        page.locator('#semester-plan-form button[type=submit]').click()
-        expect(page.locator('#semester-plans')).to_contain_text('Có môn không còn đủ điều kiện')
+        expect(page.locator('#semester-plans [data-plan-course="B200"]')).to_be_visible()
+        expect(page.locator('#semester-plans [data-plan-course="G600"]')).to_have_count(0)
+        expect(results_modal).not_to_be_visible()
         variants_req_count = requests.count(('/me/recommendations/variants', 'POST'))
         if not results_modal.is_visible():
             reopen_btn.click()
@@ -599,7 +608,7 @@ def main():
         assert page.locator('.rec-dialog').count() == 1
         save_subview.get_by_role('button', name='Xác nhận lưu', exact=True).click()
         expect(page.locator('.rec-save-success')).to_contain_text('Đã lưu phương án')
-        assert set(plans[-1]['course_codes']) == {'G600', 'B200', 'E400'}
+        assert set(plans[-1]['course_codes']) == {'B200', 'E400'}
         page.keyboard.press('Escape')
         expect(save_subview).not_to_be_visible()
         expect(results_modal).to_be_visible()
@@ -698,13 +707,7 @@ def main():
         page.keyboard.press('Escape')
         expect(course_subview).not_to_be_visible()
         results_modal.locator('[data-rec-variant="graduation"]').click()
-        results_modal.locator('[data-rec-course="G600"]').get_by_role('button', name='Why this course?', exact=True).click()
-        expect(course_subview).to_be_visible()
-        expect(course_subview).to_contain_text('Eligible to co-enroll in the same term with prerequisite(s) B200.')
-        expect(course_subview).to_contain_text('Co-enrolled in the same term alongside prerequisite(s) B200.')
-        expect(course_subview).to_contain_text('(co-enrolled)')
-        page.keyboard.press('Escape')
-        expect(course_subview).not_to_be_visible()
+        expect(results_modal.locator('[data-rec-course="G600"]')).to_have_count(0)
         page.emulate_media(reduced_motion='reduce')
         results_modal.locator('[data-rec-variant="direction"]').click()
         expect(page.locator('.rec-plan-source-badge')).to_contain_text('Curriculum & transcript summary')
@@ -780,6 +783,46 @@ def main():
         assert len(variants_payloads) == 1
         assert 'Thêm' in variants_payloads[0]['goal']
         close_results_modal()
+        # A follow-up of an in-progress course is kept, explained, saved and reloaded.
+        def toggle_studying_b200():
+            panel = page.locator('.rec-advanced-panel')
+            if panel.get_attribute('open') is None:
+                panel.locator('summary').click()
+            panel.locator('input[value="B200"]').click()
+
+        toggle_studying_b200()
+        page.locator('#rec-generate').click()
+        expect(results_modal).to_be_visible(timeout=15000)
+        results_modal.locator('[data-rec-variant="graduation"]').click()
+        expect(results_modal.locator('.rec-course')).to_have_count(2)
+        expect(results_modal.locator('[data-rec-course="B200"]')).to_have_count(0)
+        results_modal.locator('[data-rec-course="G600"]').get_by_role('button', name='Vì sao môn này?', exact=True).click()
+        expect(course_subview).to_contain_text('B200: Môn bắt buộc minh họa (Đang học)')
+        page.keyboard.press('Escape')
+        expect(course_subview).not_to_be_visible()
+        save_mode = 'saved'
+        results_modal.locator('#rec-save').click()
+        save_subview.get_by_role('button', name='Xác nhận lưu', exact=True).click()
+        expect(page.locator('.rec-save-success')).to_contain_text('Đã lưu phương án')
+        assert plans[-1]['in_progress_course_codes'] == ['B200']
+        page.keyboard.press('Escape')
+        expect(save_subview).not_to_be_visible()
+        results_modal.get_by_role('button', name='Chỉnh sửa phương án', exact=True).click()
+        expect(results_modal).not_to_be_visible()
+        follow_up_row = page.locator('#semester-plans [data-plan-course="G600"]')
+        expect(follow_up_row).to_contain_text('giả định đạt môn đang học B200')
+        assert 'Cần kiểm tra' not in follow_up_row.inner_text()
+        saved_count = len(plans)
+        page.locator('#semester-plan-form button[type=submit]').click()
+        expect(page.locator('#semester-plans')).to_contain_text('Đã lưu kế hoạch.')
+        assert len(plans) == saved_count + 1
+        page.locator('#semester-plan-picker').select_option('')
+        expect(follow_up_row).to_have_count(0)
+        page.locator('#semester-plan-picker').select_option(plans[-1]['id'])
+        expect(follow_up_row).to_contain_text('giả định đạt môn đang học B200')
+        assert 'Cần kiểm tra' not in follow_up_row.inner_text()
+        page.locator('#semester-plan-picker').select_option('')
+        toggle_studying_b200()
         mode = 'prereq_alerts'
         page.locator('#rec-generate').click()
         expect(results_modal).to_be_visible(timeout=15000)
@@ -798,7 +841,7 @@ def main():
         assert results_notice.locator('img').count() == 0
         results_modal.locator('[data-rec-variant="graduation"]').click()
         expect(results_notice).to_be_visible()
-        expect(results_modal.locator('.rec-course')).to_have_count(3)
+        expect(results_modal.locator('.rec-course')).to_have_count(2)
         extra_vi = results_notice.inner_text()
         assert 'FLF1107' in extra_vi and 'Tiếng Anh B1' in extra_vi and 'MAT1205E' in extra_vi
         assert 'học thêm' in extra_vi and 'nhóm tự chọn đã tích lũy đủ' in extra_vi and 'Khoa' in extra_vi

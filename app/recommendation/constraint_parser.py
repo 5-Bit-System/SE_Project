@@ -5,8 +5,9 @@ import unicodedata
 
 from app.schemas.study_intent import ConstraintParseResult, FieldUpdate
 
-_UNIT_CREDITS = r"(?:tin chi|tc|credits?)"
-_UNIT_COUNT = r"(?:mon|courses?)"
+# A bare "tin" is only a candidate: _is_credit_word checks it against the accented text.
+_UNIT_CREDITS = r"(?:tin chi|tc|credits?|tin)"
+_UNIT_COUNT = r"(?:mon|hoc phan|courses?)"
 _UNIT = rf"(?:{_UNIT_CREDITS}|{_UNIT_COUNT})"
 
 # Folded (accent-free) number words accepted next to a credit/course unit.
@@ -31,7 +32,69 @@ _NUMBER_WORDS = {
 _WORD_ALT = "|".join(re.escape(word) for word in sorted(_NUMBER_WORDS, key=len, reverse=True))
 _NUMBER_TOKEN = rf"(?:[+\-−]?\d+(?:[.,]\d+)?|(?:{_WORD_ALT})\b)"
 _RANGE_PATTERN = rf"(?<![\w.,+\-−])([+\-−]?\d+)\s*[-–—]\s*([+\-−]?\d+)\s*({_UNIT})\b"
-_PATTERN = rf"(?<![\w.,+\-−])({_NUMBER_TOKEN})\s*({_UNIT})\b"
+_PATTERN = rf"(?<![\w.,+\-−])({_NUMBER_TOKEN})(?:\s*|-(?=[a-z])|\s+(?:more|new)\s+)({_UNIT})\b"
+# "từ 14 đến 18 tín", "14 tín đến 18 tín", "from 14 to 18 credits".
+_SPAN_PATTERN = (rf"(?<![\w.,+\-−])({_NUMBER_TOKEN})(?:\s*{_UNIT}\b)?\s+(?:den|toi|to|(?<=between \d\d )and|(?<=between \d )and)\s+"
+                 rf"({_NUMBER_TOKEN})\s*({_UNIT})\b")
+
+
+_NEG = r"(?:khong|chua|tranh|not|avoid|don't|dont|never|can't|cant|cannot)"
+# Only these words may stand between a negation and the figure it negates, so that a reason
+# ("em không khỏe nên 15 tín thôi") does not cancel the limit.
+_LINK = (r"(?:\s+(?:muon|can|hoc|dang|ky|xep|lay|chon|phai|la|them|duoc|thich|nen|toi|den|cho|em|minh|"
+         r"dua|vao|the|theo|noi|kham|handle|want|to|take|taking|need|do|be|study|have|register|for|schedule|give|me|put))*?")
+_OVER = rf"{_NEG}{_LINK}\s+(?:vuot qua|vuot|qua|nhieu hon|hon|exceed|more than|over)"
+_UPPER = (rf"(?:{_OVER}|no more than|nhieu nhat|toi da|at most|maximum(?: of)?|max|up to|within|tr_n)")
+_STRICT = r"(?:duoi|it hon|less than|fewer than|under|below)"
+_NEGATED_STRICT = rf"(?:{_NEG}|no){_LINK}\s+{_STRICT}"
+_LOWER = r"(?:s_n|it nhat|toi thieu|hon|at least|more than|minimum(?: of)?)"
+_TAIL = r"(?:\s+(?:la|muc))?\s*$"
+CORRECTION_RE = re.compile(
+    r"\b(?:doi thanh|doi sang|doi lai|sua thanh|sua lai|thay bang|chuyen thanh|a thoi|a ma|ma thoi|hay thoi|a nham|nham|dung hon|doi y|nghi lai|on second thought|changed my mind|giam xuong|ha xuong|rut xuong|tang len|a khong(?=\s*(?:$|\d))|"
+    r"gio la|lai la|y (?:em|minh|toi) la|instead|actually|i mean|sorry|correction|no wait|"
+    r"scratch that|change (?:it |that )?to|make (?:it|that))\b")
+# Numbers that report the student's record instead of asking for a next-term budget.
+_PAST_TERM = (r"\b(?:(?:ky|ki) (?:truoc|vua (?:roi|qua))|nam (?:ngoai|truoc)|truoc day|"
+              r"last (?:term|semester|year)|previous (?:term|semester))\b")
+_STATUS = (r"\b(?:tich luy|da (?:hoc|hoan thanh|qua|dat|dang ky|lay)|dang (?:hoc|theo hoc)|n_|rot|truot|"
+           r"thi lai|hoc lai|i (?:have to |must |need to )?retake|(?<!toi )thieu|tong|accumulated|earned|total|completed|passed|failed|owed?|retaking|"
+           r"(?:am|i'm|im|currently) (?:taking|enrolled in)|still need|missing|short of|i took|i had)\b")
+_STATUS_AFTER = (r"^\s*(?:(?:(?:con|dang|bi|da|phai) )?(?:n_|thi lai|hoc lai|rot|truot|tich luy|thieu|dang hoc)\b|"
+                 r"(?:(?:that )?i )?(?:already )?(?:failed|to retake|to repeat|left\b|remaining|short\b|"
+                 r"missing|completed|earned|passed|owe)|nua (?:la|moi) (?:ra truong|tot nghiep|du)\b)")
+# Wording that turns the sentence back to what the student wants now.
+_NOW = r"\b(?:(?:ky|ki) (?:nay|toi|sau)|gio|this (?:term|semester)|next (?:term|semester)|now)\b"
+_ASK = (rf"(?:{_UPPER}|\b(?:muon|want|xep|them|cho (?:em|minh|toi)|(?<!tin )chi|tam|"
+        rf"(?:ky|ki) (?:nay|toi)|this term|next term)\b)")
+FACT_RE = re.compile(rf"{_PAST_TERM}|{_STATUS}")
+# Words allowed between a correction and a figure given without its unit.
+_CORRECTION_FILLER = re.compile(
+    rf"{CORRECTION_RE.pattern}|{_UPPER}|\b(?:la|thanh|con|chi|thoi|gio|em|toi|minh|a|ma|xuong|len|con|just|only|to)\b|\W+")
+# What may follow a bare "tin" for it to mean credits ("tin hoc", "tin nhan" do not).
+_AFTER_TIN = re.compile(
+    r"\s*(?:$|\d|(?:thoi|thui|nhe|nha|a|va|and|thi|trong|cho|la|duoc|nua|de|hoac|hay|neu|vi|nen|roi|"
+    r"instead|ky|ki|mot (?:ky|ki|hoc)|moi (?:ky|ki|hoc|mot))\b)")
+_NOT_AFTER_ACCENTED_TIN = re.compile(r"\s*(?:hieu|dung|nhiem|do|nguong|dao|huu)\b")
+_UNACCENTED_DUNG = re.compile(
+    r"(?<!noi )(?<!su )(?<!ap )\bdung\b(?=\s+(?:xep|them|dua|cho|qua|co|hoc|chon|dang ky|lay|bo|loai|"
+    r"quen|de|bat)\b)", re.IGNORECASE)
+
+
+def mark(text: str) -> str:
+    """Rewrite words that folding would confuse, without changing any character position."""
+    text = re.sub(r"\bđừng\b", "dont", text, flags=re.IGNORECASE)
+    text = re.sub(r"\bnợ\b|(?:(?<=\bdang )|(?<=\bcon )|(?<=\bbi ))no\b(?! (?:more|problem))", "n_", text,
+                  flags=re.IGNORECASE)
+    # "tôi thiếu" (I lack) folds like "tối thiểu" (minimum).
+    text = re.sub(r"\btôi(?= thiếu\b)", "t_i", text, flags=re.IGNORECASE)
+    # "sàn 14 trần 18" is a floor and a ceiling; "sẵn" folds like "sàn", so keep them apart.
+    text = re.sub(r"\bsàn(?= (?:là )?\d)|\bsan(?= \d+\b.*\btran \d)", "s_n", text, flags=re.IGNORECASE)
+    text = re.sub(r"\btrần(?= (?:là )?\d)|(?:(?<=s_n \d )|(?<=s_n \d\d ))tran(?= \d)", "tr_n", text,
+                  flags=re.IGNORECASE)
+    text = re.sub(r"\bthầy\b", "th_y", text, flags=re.IGNORECASE)
+    text = _UNACCENTED_DUNG.sub("dont", text)
+    text = re.sub(r"\b(?:b[ổộố]\b|bo(?=\s+(?:sung|mon)\b))", "b_", text, flags=re.IGNORECASE)
+    return re.sub(r"\bkhối\b", "kho_", text, flags=re.IGNORECASE)
 
 
 def fold(text: str) -> str:
@@ -55,6 +118,11 @@ def _number_value(token: str) -> int | None:
     return int(folded) if folded.isdigit() else None
 
 
+def fold_map(text: str) -> list[int]:
+    """Position in text of every character of fold(text)."""
+    return [idx for idx, ch in enumerate(text) for _ in fold(ch)]
+
+
 def _add_update(result: ConstraintParseResult, field: str, value: int, corrected: bool, evidence: str):
     previous = next((u for u in reversed(result.updates) if u.field == field), None)
     if previous and not corrected:
@@ -63,65 +131,170 @@ def _add_update(result: ConstraintParseResult, field: str, value: int, corrected
     result.updates.append(FieldUpdate(field=field, value=value, evidence=evidence))
 
 
+def _is_credit_word(original: str, after: str) -> bool:
+    if "tín" in original:
+        return not _NOT_AFTER_ACCENTED_TIN.match(after)
+    return bool(_AFTER_TIN.match(after))
+
+
+def _last(pattern, text: str) -> int:
+    return max((m.start() for m in re.finditer(pattern, text)), default=-1)
+
+
+def _is_fact(prefix: str, after: str, bounded: bool) -> bool:
+    if _last(_PAST_TERM, prefix) > _last(rf"{_NOW}|\b(?:muon|want)\b", prefix):
+        return True
+    if bounded:
+        return False
+    if re.match(rf"\s*(?:(?:o|trong|in) )?{_PAST_TERM}", after) or re.match(_STATUS_AFTER, after):
+        return True
+    return _last(_STATUS, prefix) > _last(_ASK, prefix)
+
+
+# A maximum or minimum written without its unit: "tối đa 18, tối thiểu 14".
+_BARE_BOUND_RE = re.compile(
+    rf"(?:^|(?<=[,.;!?])|(?<=\d )|\b(?=(?:va|and|nhung|but)\b))"
+    rf"(?:\s|\b(?:va|and|nhung|but|thi|la|em|toi(?! (?:da|thieu))|minh|chi|hoc|xep|dang ky|lay|cho|"
+    rf"(?:moi |mot )?(?:ky|ki)(?: nay| toi)?|i|need|want)\b)*"
+    rf"\b(?P<cue>(?P<low>{_NEGATED_STRICT}|s_n|it nhat|toi thieu|at least|minimum(?: of)?)|{_UPPER})"
+    rf"(?:\s+(?:la|muc))?\s+(?P<num>\d+|(?:{_WORD_ALT})\b)"
+    rf"(?=\s*(?:$|[,.;!?]|(?:thoi|nhe|nha|a|va|and|nhung|but|toi da|toi thieu|it nhat|nhieu nhat|at most|at least|s_n|tr_n)\b))")
+
+
+def minimum_question(field: str) -> str:
+    return f"{field}: giới hạn dưới chưa được hỗ trợ; hãy nêu mức tối đa."
+
+
+def _read_bare_bounds(text: str, result: ConstraintParseResult, minimums: list[tuple[str, int]]):
+    bare = list(_BARE_BOUND_RE.finditer(text))
+    lows = [_number_value(m.group("num")) for m in bare if m.group("low")]
+    highs = [_number_value(m.group("num")) for m in bare if not m.group("low")]
+    fields = {u.field for u in result.updates} | {field for field, _ in minimums}
+    if len(fields) == 1:
+        field = fields.pop()
+    elif not fields and lows and highs and 8 <= highs[-1] <= 30:
+        field = "target_credits"  # Too large to be a number of courses.
+    else:
+        return
+    # A lone "tối đa 18" stays ignored; it only counts next to a minimum for the same thing.
+    if highs and (lows or any(f == field for f, _ in minimums)) and not any(u.field == field for u in result.updates):
+        if 1 <= highs[-1] <= (30 if field == "target_credits" else 20):
+            _add_update(result, field, highs[-1], False, text.strip())
+    minimums.extend((field, low) for low in lows)
+
+
 def parse_constraints(message: str) -> ConstraintParseResult:
+    """Hard limits; a minimum is asked about unless a maximum at or above it was given."""
+    result, minimums = parse_with_minimums(message)
+    caps = {u.field: u.value for u in result.updates if u.operation == "set"}
+    # With a maximum for the other unit, the minimum is only unenforced, not a reason to ask.
+    result.questions.extend(dict.fromkeys(
+        minimum_question(field) for field, value in minimums
+        if (value > caps[field] if field in caps else not caps)))
+    return result
+
+
+def parse_with_minimums(message: str) -> tuple[ConstraintParseResult, list[tuple[str, int]]]:
+    """Like parse_constraints, but hands back the minimums, which no field can enforce."""
     result = ConstraintParseResult()
-    for clause in clauses(message):
+    minimums: list[tuple[str, int]] = []
+    nfc = unicodedata.normalize("NFC", message.casefold())
+    text = fold(mark(nfc))
+    accented = fold_map(nfc)
+    correcting = False
+    carried = ""  # "Kỳ trước, em học 18 tín": a time marker set off by a comma.
+    # Keep decimal separators inside number tokens.
+    separator = r"(?<!\d)[,.;!?]|[,.;!?](?!\d)|\bnhung\b|\bbut\b"
+    start = 0
+    bounds = [(m.start(), m.end()) for m in re.finditer(separator, text)] + [(len(text), len(text))]
+    for end, next_start in bounds:
+        clause, offset = text[start:end], start
+        start = next_start
+        done = 0
         # A range such as "1-2 môn" only has an enforceable upper bound here.
-        for match in re.finditer(_RANGE_PATTERN, clause):
-            low_text, high_text, unit = match.groups()
+        matches = [(m, True) for m in re.finditer(_RANGE_PATTERN, clause)]
+        matches += [(m, True) for m in re.finditer(_SPAN_PATTERN, clause)
+                    if not any(m.start() < r.end() and r.start() < m.end() for r, _ in matches)]
+        matches += [(m, False) for m in re.finditer(_PATTERN, clause)
+                    if not any(r.start() <= m.start() < r.end() for r, _ in matches)]
+        for match, is_range in sorted(matches, key=lambda item: item[0].start()):
+            unit = match.group(match.lastindex)
+            if unit == "tin":
+                first = accented[offset + match.start(match.lastindex)]
+                last = accented[offset + match.end(match.lastindex) - 1]
+                if not _is_credit_word(nfc[first:last + 1], clause[match.end():]):
+                    continue
             field = _field_for(unit)
             maximum = 30 if field == "target_credits" else 20
-            low, high = _number_value(low_text), _number_value(high_text)
-            if low is None or high is None or not (1 <= low <= high <= maximum):
-                result.questions.append(
-                    f"{field}: cần số nguyên từ 1 đến {maximum}; hãy sửa yêu cầu không hợp lệ.")
-                continue
-            corrected = bool(re.search(
-                r"(?:doi thanh|doi sang|sua thanh|thay bang|instead|actually)\s*$", clause[:match.start()]))
-            _add_update(result, field, high, corrected, clause.strip())
-        for match in re.finditer(_PATTERN, clause):
-            token, unit = match.groups()
-            field = _field_for(unit)
+            invalid = f"{field}: cần số nguyên từ 1 đến {maximum}; hãy sửa yêu cầu không hợp lệ."
             prefix = clause[:match.start()]
+            segment = clause[done:match.start()]
+            done = match.end()
+            corrected = bool(correcting or CORRECTION_RE.search(segment)
+                             or re.match(r"\s*instead\b", clause[match.end():]))
+            if is_range:
+                if _is_fact(carried + prefix, clause[match.end():], False):
+                    continue
+                low, high = _number_value(match.group(1)), _number_value(match.group(2))
+                if low is None or high is None or not (1 <= low <= high <= maximum):
+                    result.questions.append(invalid)
+                    continue
+                correcting = False
+                _add_update(result, field, high, corrected, clause.strip())
+                if low < high:
+                    minimums.append((field, low))
+                continue
+            lower = bool(re.search(_NEGATED_STRICT + _TAIL, prefix))
+            upper = not lower and bool(re.search(_UPPER + _TAIL, prefix))
+            strict = not lower and not upper and bool(re.search(_STRICT + _TAIL, prefix))
+            lower = lower or (not upper and not strict and bool(re.search(_LOWER + _TAIL, prefix)))
             # Facts about earned/total credits cannot set or erase next-term budgets.
-            facts = list(re.finditer(
-                r"(?:tich luy|da hoc|da hoan thanh|tong|accumulated|earned|total|completed)", prefix))
-            requests = list(re.finditer(
-                r"(?:toi da|khong qua|ky toi|ki toi|muon|at most|next term|maximum|up to)", prefix))
-            if facts and (not requests or facts[-1].start() > requests[-1].start()):
+            if _is_fact(carried + prefix, clause[match.end():], upper or strict):
                 continue
-            corrected = bool(re.search(
-                r"(?:doi thanh|doi sang|sua thanh|thay bang|instead|actually)\s*$", prefix))
-            tail = r"(?:\s+la)?\s*$"
-            upper = bool(re.search(
-                r"(?:khong\s+(?:\w+\s+){0,3}(?:vuot qua|qua|nhieu hon)|khong qua|"
-                r"khong vuot qua|toi da|no more than|not more than|at most|maximum|up to)" + tail, prefix))
-            strict = bool(re.search(r"(?:duoi|it hon|less than|under|below)" + tail, prefix))
-            lower = bool(re.search(
-                r"(?:it nhat|toi thieu|hon|at least|more than)" + tail, prefix))
-            negated = bool(re.search(
-                r"(?:khong|chua|tranh|not|avoid|don't)(?:\s+\w+){0,3}\s*$", prefix))
-            if negated and not upper:
+            if lower:
+                low = _number_value(match.group(1))
+                if low is None or not 1 <= low <= maximum:
+                    result.questions.append(invalid)
+                else:
+                    minimums.append((field, low))
                 continue
-            if lower and not upper and not strict:
-                result.questions.append(
-                    f"{field}: giới hạn dưới chưa được hỗ trợ; hãy nêu mức tối đa.")
+            if not upper and re.search(_NEG + _LINK + r"\s*$", segment):
                 continue
-            maximum = 30 if field == "target_credits" else 20
-            value = _number_value(token)
+            value = _number_value(match.group(1))
             if value is None:
-                result.questions.append(
-                    f"{field}: cần số nguyên từ 1 đến {maximum}; hãy sửa yêu cầu không hợp lệ.")
+                result.questions.append(invalid)
                 continue
             if strict:
                 value -= 1
             if not 1 <= value <= maximum:
-                result.questions.append(
-                    f"{field}: cần số nguyên từ 1 đến {maximum}; hãy sửa yêu cầu không hợp lệ.")
+                result.questions.append(invalid)
                 continue
+            correcting = False
             _add_update(result, field, value, corrected, clause.strip())
+        carried = f"{clause} " if not matches and re.search(_PAST_TERM, clause) else ""
+        rest = clause[done:]
+        correcting = correcting or bool(CORRECTION_RE.search(rest) and not re.match(r"\s*instead\b", rest))
+        bare = re.search(rf"(?<![\w.,+\-−])({_NUMBER_TOKEN})(?=(?:\s+(?:thoi|thui|nhe|nha|a|di|please))*(?:\s*$|\s+(?:cho|vi|de|because|so)\b))", clause)
+        if (correcting and result.updates and bare and bare.start() >= done
+                and not _CORRECTION_FILLER.sub("", clause[done:bare.start()])):
+            correcting = False
+            fields = {u.field for u in result.updates}
+            if len(fields) > 1:
+                result.questions.append(
+                    "target_credits: con số sửa lại chưa có đơn vị; hãy ghi rõ số tín chỉ hoặc số môn.")
+                continue
+            field = fields.pop()
+            maximum = 30 if field == "target_credits" else 20
+            value = _number_value(bare.group(1))
+            if value is not None and re.search(_STRICT + _TAIL, clause[:bare.start()]):
+                value -= 1
+            if value is None or not 1 <= value <= maximum:
+                result.questions.append(f"{field}: cần số nguyên từ 1 đến {maximum}; hãy sửa yêu cầu không hợp lệ.")
+                continue
+            _add_update(result, field, value, True, clause.strip())
+    _read_bare_bounds(text, result, minimums)
     for field, phrase in (("target_credits", r"(?:gioi han tin chi|credit limit)"),
                           ("target_course_count", r"(?:gioi han so mon|course limit)")):
         if re.search(r"(?:xoa|bo|clear|remove)\s+" + phrase, fold(message)):
             result.updates.append(FieldUpdate(field=field, operation="clear", evidence=message))
-    return result
+    return result, minimums

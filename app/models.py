@@ -165,7 +165,7 @@ class RecommendationRequest(BaseModel):
     form_input: FormInput | None = None
     include_narrative: bool = Field(default=False, strict=True)
     thesis_min_gpa4: float | None = Field(default=None, ge=0.01, le=4.0)
-    allow_co_enrollment: bool = Field(default=True, strict=True)
+    allow_co_enrollment: bool = Field(default=False, strict=True)
     in_progress_course_codes: list[str] = Field(default_factory=list, max_length=30)
     improvement_course_codes: list[str] = Field(default_factory=list, max_length=30)
     include_improvements: bool = Field(default=False, strict=True)

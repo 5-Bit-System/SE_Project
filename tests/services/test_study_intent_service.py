@@ -15,6 +15,7 @@ from app.services.study_intent_service import resolve_study_intent
 from tests.recommendations.test_recommendations import sample_catalog
 
 
+@pytest.mark.usefixtures("toy_catalog_without_credit_frame")
 @pytest.mark.parametrize("output", ["{}", '{"target_credits":30,"target_course_count":20}',
                                    '{"target_credits":1,"target_course_count":1}'])
 def test_valid_model_json_cannot_change_explicit_limits(output):
@@ -43,6 +44,7 @@ def test_recommendation_never_exceeds_parsed_text_cap(goal):
     assert sum(c.credits for c in response.recommendations) <= 3
 
 
+@pytest.mark.usefixtures("toy_catalog_without_credit_frame")
 def test_legacy_preference_cannot_bypass_text_extraction():
     calls = []
     class Extractor:
@@ -180,6 +182,7 @@ def test_workload_policy_and_conflict_survive_followup():
     assert fixed.diagnostics.status == "ready"
 
 
+@pytest.mark.usefixtures("toy_catalog_without_credit_frame")
 def test_only_and_prefer_are_distinct_without_changing_eligibility():
     cat = sample_catalog()
     for c in cat.courses:
@@ -321,6 +324,7 @@ def _catalog_with_mat3374():
     return cat
 
 
+@pytest.mark.usefixtures("toy_catalog_without_credit_frame")
 def test_course_title_containing_topic_substring_pins_without_conflict():
     cat = _catalog_with_mat3374()
     form = FormInput(

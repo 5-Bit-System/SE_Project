@@ -175,3 +175,15 @@ def full_catalog_root(request):
     if not root.is_dir():
         pytest.fail(f"Explicit full catalog root does not exist: {root}")
     return root
+
+
+@pytest.fixture
+def toy_catalog_without_credit_frame(monkeypatch):
+    """Lift the term credit frame for synthetic programmes of only a few dozen credits.
+
+    Their total/8 frame (at most 5 credits) would hide the behaviour under test; the frame
+    itself is covered in tests/recommendations/test_regulation_3626.py.
+    """
+    from app.services import recommendation_service
+
+    monkeypatch.setattr(recommendation_service, "main_term_credit_frame", lambda _total: (0, 30))

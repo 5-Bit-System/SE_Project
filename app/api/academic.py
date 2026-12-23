@@ -134,7 +134,7 @@ class AcademicOperation(AcademicQuery):
     reset_intent: bool = Field(default=False, strict=True)
     include_narrative: bool = Field(default=False, strict=True)
     thesis_min_gpa4: float | None = Field(default=None, ge=0.01, le=4.0)
-    allow_co_enrollment: bool = Field(default=True, strict=True)
+    allow_co_enrollment: bool = Field(default=False, strict=True)
     in_progress_course_codes: list[str] = Field(default_factory=list, max_length=30)
     improvement_course_codes: list[str] = Field(default_factory=list, max_length=30)
     include_improvements: bool = Field(default=False, strict=True)
@@ -1014,7 +1014,8 @@ async def recommendations(request: Request):
     payload = result.model_dump(mode="json")
     if enhancements["extra_warnings"]:
         payload["warnings"] = list(dict.fromkeys([*enhancements["extra_warnings"], *payload["warnings"]]))
-    return {**payload, "context_revision": context["revision"]}
+    return {**payload, "context_revision": context["revision"],
+            "in_progress_course_codes": internal.in_progress_course_codes}
 
 
 @router.post("/me/recommendations/variants")
@@ -1072,7 +1073,8 @@ async def recommendations_variants(request: Request):
         if enhancements["extra_warnings"]:
             item_payload["warnings"] = list(dict.fromkeys([*enhancements["extra_warnings"], *item_payload["warnings"]]))
         variants_payload[name] = item_payload
-    return {"context_revision": context["revision"], "variants": variants_payload}
+    return {"context_revision": context["revision"], "variants": variants_payload,
+            "in_progress_course_codes": internal.in_progress_course_codes}
 
 
 @router.post("/me/recommendations/explain")
@@ -1193,6 +1195,7 @@ class SemesterPlanInput(BaseModel):
     selected_track_id: str | None = Field(default=None, max_length=100)
     selected_graduation_path_id: str | None = Field(default=None, max_length=100)
     course_codes: list[str] = Field(max_length=100)
+    in_progress_course_codes: list[str] = Field(default_factory=list, max_length=30)
     expected_basis: str = Field(pattern=r'^[a-f0-9]{64}$')
     expected_version: int | None = Field(default=None, ge=1, strict=True)
 
