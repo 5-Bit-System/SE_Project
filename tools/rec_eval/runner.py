@@ -174,16 +174,23 @@ def _missed_deadline_courses(
     curriculum: Curriculum, case: StudentCase, plan: Plan,
 ) -> list[Violation]:
     """A course whose chain fills every remaining term must be taken now, or be mentioned."""
+    from tools.rec_eval.checker import _names_code, has_deadline_notice, requested_max
     from tools.rec_eval.quality import urgency
 
     metrics = urgency(curriculum, case, plan, case.remaining_terms)
     chains = metrics["takeable_mandatory"].values()
     if any(c["chain_length"] > case.remaining_terms for c in chains):
         return []  # Already late: deadline_unrealistic covers the notice.
+    # Urgent courses that cannot all fit the requested load mean the deadline is lost whichever
+    # ones are picked. That excuses the plan only when it says so.
+    urgent = sum(curriculum.by_code[code].credits for code in metrics["must_take_now"])
+    fits = urgent <= requested_max(case) and len(metrics["must_take_now"]) <= case.max_courses
+    if not fits and has_deadline_notice(plan, case.remaining_terms):
+        return []
     return [
         Violation("3.4", "must_take_now_missed", "Skipping it loses the graduation date", code)
         for code in metrics["missed_must_take_now"]
-        if not any(code in warning for warning in plan.warnings)
+        if not _names_code(plan.warnings, code)
     ]
 
 

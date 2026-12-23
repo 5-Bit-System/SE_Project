@@ -130,7 +130,7 @@ class _Rules:
     def pin_fits(self, code: str, total: int, regulated: int, count: int) -> bool:
         """Check whether the pin can be added within the plan's hard caps."""
         row, case = self.curriculum.by_code[code], self.case
-        return (count < case.max_courses and total + row.credits <= _requested_max(case)
+        return (count < case.max_courses and total + row.credits <= requested_max(case)
                 and (case.is_final_term or
                      regulated + self.regulated(row) <= credit_frame(self.curriculum)[1]))
 
@@ -148,7 +148,7 @@ def takeable(curriculum: Curriculum, case: StudentCase) -> set[str]:
                     for clause in row.prerequisites)}
 
 
-def _requested_max(case: StudentCase) -> int:
+def requested_max(case: StudentCase) -> int:
     return case.target_credits + case.credit_tolerance
 
 
@@ -271,8 +271,8 @@ def check_plan(curriculum: Curriculum, case: StudentCase, plan: Plan) -> list[Vi
         if (regulated < low and not _minimum_warning(plan, regulated, low)
                 and not _remaining_fits(rules, low)):
             add("3.2", "credit_below_min", f"{regulated} regulated credits below {low}")
-    if total > _requested_max(case):
-        add("3.3", "over_requested_credits", f"{total} credits exceed {_requested_max(case)}")
+    if total > requested_max(case):
+        add("3.3", "over_requested_credits", f"{total} credits exceed {requested_max(case)}")
     if len(plan.courses) > case.max_courses:
         add("3.3", "too_many_courses", f"Course count exceeds {case.max_courses}")
     if case.pinned - codes:
@@ -302,6 +302,15 @@ def least_credits_left(curriculum: Curriculum, case: StudentCase) -> int:
 _CAUSE = re.compile(r"lý do|because")
 _DEADLINE = re.compile(r"hạn tốt nghiệp|graduation goal")
 _IMPOSSIBLE = re.compile(r"không kịp|cannot be met")
+_TOO_LATE = re.compile(r"không kịp|cannot be met|cao hơn mức|above your chosen")
+
+
+def has_deadline_notice(plan: Plan, terms: int) -> bool:
+    """The plan says that the graduation goal, ``terms`` away, is not met as requested."""
+    warnings = (" ".join(normalize("NFC", w).casefold().split()) for w in plan.warnings)
+    return any(
+        _DEADLINE.search(w) and _TOO_LATE.search(w) and terms in _numbers(w) for w in warnings
+    )
 
 
 def check_disclosures(curriculum: Curriculum, case: StudentCase, plan: Plan) -> list[Violation]:
@@ -330,7 +339,7 @@ def check_disclosures(curriculum: Curriculum, case: StudentCase, plan: Plan) -> 
     terms = case.remaining_terms
     if terms:
         needed = -(-least_credits_left(curriculum, case) // terms)
-        limit = _requested_max(case)
+        limit = requested_max(case)
         if terms > 1:
             limit = min(limit, credit_frame(curriculum)[1])
         if needed > limit and not any(
@@ -346,8 +355,8 @@ def check_disclosures(curriculum: Curriculum, case: StudentCase, plan: Plan) -> 
 
 def _strict_bounds(curriculum: Curriculum, case: StudentCase) -> tuple[int, int, int, int]:
     low, high = credit_frame(curriculum)
-    return (case.target_credits - case.credit_tolerance, _requested_max(case),
-            0 if case.is_final_term else low, _requested_max(case) if case.is_final_term else high)
+    return (case.target_credits - case.credit_tolerance, requested_max(case),
+            0 if case.is_final_term else low, requested_max(case) if case.is_final_term else high)
 
 
 def find_any_plan(curriculum: Curriculum, case: StudentCase) -> tuple[str, ...] | None:
