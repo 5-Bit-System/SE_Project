@@ -286,3 +286,13 @@ def test_announcement_audience_field_is_readable_on_phones():
         open_admin_dialog(page, "announcements", "admin-ann-modal")
         assert box(page, "#admin-ann-input-audience")["width"] >= 200
         assert box(page, "#admin-ann-input-effective")["right"] <= box(page, "#admin-ann-form")["right"] + 1
+
+
+def test_admin_tables_say_they_scroll_sideways():
+    with open_app("admin") as page:
+        page.locator('[data-admin-tab="curriculum"]').evaluate("button => button.click()")
+        frame = page.locator(".admin-table-container:has(#admin-programs-table)")
+        hint = "node => getComputedStyle(node, '::before').content"
+        assert "Vuốt ngang" in frame.evaluate(hint)
+        page.set_viewport_size({"width": DESKTOP[0], "height": DESKTOP[1]})
+        assert frame.evaluate(hint) == "none"
