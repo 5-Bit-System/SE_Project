@@ -58,6 +58,9 @@ _OKAY_RE = re.compile(
     r"(?: (?:ban|ad|nha|nhe|roi|a|e|em|minh|hieu|ok|cam on))*")
 _ASKS_RE = re.compile(r"\b(?:gi|nao|may|bao nhieu|khong|ko|sao|mon|nganh|hoc|tin)\b")
 _SEMESTER_RE = re.compile(r"\b(?:hoc )?k[yi] (?:\d|mot|hai|dau|nay|toi|sau|nao|may)\b|\bhk ?\d\b")
+# The shared review line is worded for data reviewers.
+_REVIEW_LINE = re.compile(r"Trạng thái review: verified; chưa xác minh hiệu lực hiện tại\s+hoặc áp dụng cho từng sinh viên\.")
+_FOR_STUDENTS = "Số liệu theo quyết định ghi ở phần nguồn; bạn hỏi Khoa nếu cần xác nhận cho khóa của mình."
 CLARIFY = "Bạn hãy nói rõ hơn ngành, khối kiến thức hoặc môn học cần tra cứu."
 
 
@@ -192,7 +195,7 @@ class V2Nodes:
             diagnostic["suggested_major"] = flag.other_major
         return {
             "status": result.status,
-            "reply": result.reply,
+            "reply": _REVIEW_LINE.sub(_FOR_STUDENTS, result.reply),
             "generation_mode": result.generation_mode,
             "citations": [c.model_dump(mode="json") for c in result.citations],
             "response_facts": result.facts,
