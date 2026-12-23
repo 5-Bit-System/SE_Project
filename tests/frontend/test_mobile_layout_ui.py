@@ -104,3 +104,12 @@ def test_student_account_controls_use_the_compact_menu():
         page.set_viewport_size({"width": DESKTOP[0], "height": DESKTOP[1]})
         expect(toggle).to_be_hidden()
         expect(logout).to_be_visible()
+
+
+def test_student_tabs_share_one_row_above_the_content():
+    with open_app("student") as page:
+        for tab in page.locator(".nav-tabs .tab-btn").evaluate_all("nodes => nodes.map(node => node.id)"):
+            page.locator(f"#{tab}").click()
+            assert box(page, ".nav-tabs")["height"] <= 60, tab
+            assert box(page, ".tab-panel.active")["top"] <= PHONE[1] * 0.4, tab
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), tab
