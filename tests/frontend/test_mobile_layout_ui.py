@@ -1,0 +1,66 @@
+"""Phone layout of the static frontend, measured in a real browser with synthetic data."""
+
+from contextlib import contextmanager
+from urllib.parse import urlsplit
+
+import pytest
+from playwright.sync_api import Error, expect, sync_playwright
+
+from tests.frontend.auth_fixture import EMPTY_PROFILE, session_payload
+from tests.frontend.presentation_fixture import common_route
+
+pytestmark = pytest.mark.ui
+
+PHONE = (390, 664)
+DESKTOP = (1440, 900)
+
+
+@contextmanager
+def open_app(role=None, size=PHONE):
+    state = session_payload(role is not None)
+    if role == "admin":
+        state["account"].update(role="admin", auth_method="local", email="sample@example.test")
+
+    def intercept(route):
+        path = urlsplit(route.request.url).path
+        if path == "/auth/session":
+            route.fulfill(json=state)
+        elif path == "/me/profile":
+            route.fulfill(json=EMPTY_PROFILE)
+        elif path == "/me/beta-feedback/config":
+            route.fulfill(json={"enabled": True})
+        elif not common_route(route):
+            route.fulfill(status=404, json={"detail": "fixture"})
+
+    with sync_playwright() as p:
+        try:
+            browser = p.chromium.launch(headless=True)
+        except Error:
+            browser = p.chromium.launch(channel="chrome", headless=True)
+        page = browser.new_page(viewport={"width": size[0], "height": size[1]}, reduced_motion="reduce")
+        page.route("**/*", intercept)
+        page.goto("http://127.0.0.1:8000/", wait_until="commit")
+        ready = {None: "auth", "student": "workspace", "admin": "admin"}[role]
+        page.wait_for_function("state => document.body?.dataset.authState === state", arg=ready)
+        yield page
+        browser.close()
+
+
+def box(page, selector):
+    return page.locator(selector).evaluate("node => node.getBoundingClientRect().toJSON()")
+
+
+def open_admin_dialog(page, tab, dialog):
+    page.locator(f'[data-admin-tab="{tab}"]').evaluate("button => button.click()")
+    page.evaluate("id => document.getElementById(id).showModal()", dialog)
+
+
+@pytest.mark.parametrize("size", [PHONE, DESKTOP])
+@pytest.mark.parametrize("tab,dialog", [("announcements", "admin-ann-modal"), ("curriculum", "admin-import-modal")])
+def test_admin_notice_icon_keeps_a_text_size(tab, dialog, size):
+    with open_app("admin", size) as page:
+        open_admin_dialog(page, tab, dialog)
+        icon = box(page, f"#{dialog} .admin-disclaimer-icon")
+        text = box(page, f"#{dialog} .admin-disclaimer > div")
+        assert 14 <= icon["width"] <= 24
+        assert icon["right"] <= text["left"]

@@ -974,6 +974,15 @@ body[data-auth-state="loading"] #system-session-loading {
   margin-bottom: 0;
   font-size: 0.85rem;
 }
+.admin-disclaimer:has(> .admin-disclaimer-icon) {
+  display: flex;
+  gap: 8px;
+}
+.admin-disclaimer-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
 .admin-modal-form {
   display: flex;
   flex-direction: column;
