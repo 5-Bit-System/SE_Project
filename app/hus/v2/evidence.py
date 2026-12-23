@@ -45,7 +45,12 @@ _NO_DATA = "Chưa tìm thấy đoạn dữ liệu phù hợp trong phạm vi ng�
 # [1] or [1, 2]; an interval such as [0, 1] is not a marker.
 _MARKER_RE = re.compile(r"\[([1-9]\d*(?:\s*,\s*[1-9]\d*)*|0)\]")
 _CREDIT_CLAIM_RE = re.compile(r"\d\s*(?:tín chỉ|TC\b)", re.IGNORECASE)
-_ADMIN_CLAIM_RE = re.compile(r"tín chỉ|tiên quyết|giảng viên|trọng số điểm", re.IGNORECASE)
+_ADMIN_CLAIM_RE = re.compile(r"\d\s*tín chỉ|tiên quyết|trọng số điểm|\d\s*%", re.IGNORECASE)
+# The packaged F3 text describes content only, so "how to study" must not be answered by repeating it.
+_NEEDS = {
+    "how_to_study": "Câu hỏi cần CÁCH HỌC: chuẩn bị gì, học và luyện tập ra sao. Các đoạn chỉ kể nội dung môn thì verdict=none.",
+    "suggested_assessment": "Câu hỏi cần gợi ý cách tự đánh giá hoặc dạng bài tập. Các đoạn không có thì verdict=none.",
+}
 
 _EVIDENCE_PROMPT = ChatPromptTemplate.from_messages([
     ("system",
@@ -59,7 +64,7 @@ _EVIDENCE_PROMPT = ChatPromptTemplate.from_messages([
      "như chương trình chuẩn hiện hành.\n"
      "- Không nêu số tín chỉ, học phần tiên quyết, trọng số điểm hay quy định thi."),
     ("human",
-     "Ngành: {major}\nLịch sử:\n{history}\nCâu hỏi: {question}\n\n<doan>\n{context}\n</doan>"),
+     "Ngành: {major}\nLịch sử:\n{history}\nCâu hỏi: {question}\n{need}\n\n<doan>\n{context}\n</doan>"),
 ])
 _KNOWLEDGE_PROMPT = ChatPromptTemplate.from_messages([
     ("system",
@@ -216,7 +221,7 @@ def answer_from_evidence(
             if structured_model is None:
                 raise RuntimeError("no model")
             result = _ask(_EVIDENCE_PROMPT, EvidenceAnswer,
-                          {"major": MAJOR_LABELS[question.major], "context": "\n\n".join(blocks)})
+                          {"major": MAJOR_LABELS[question.major], "need": _NEEDS.get(flag.intent, ""), "context": "\n\n".join(blocks)})
             if result.verdict != "none":
                 text, used = _renumber(result, len(blocks))
                 if dataset == "f3" and _CREDIT_CLAIM_RE.search(text):

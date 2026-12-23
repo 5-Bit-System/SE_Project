@@ -51,7 +51,7 @@ Các ô còn lại:
 - course_codes: chỉ lấy mã trong danh sách môn bên dưới, nhận cả tên thiếu dấu, viết tắt, viết sai nhẹ. Chỉ điền môn được hỏi. Nếu sinh viên tự gõ một mã không có trong danh sách thì giữ nguyên mã đó. Tên viết tắt thì theo dòng "Code nhận ra". Tên chung cho nhiều môn (như "giải tích") mà lịch sử không nói rõ thì clarify
 - group_key: chỉ khi hỏi về một nhóm cụ thể; lấy trong danh sách nhóm
 - course_type: required khi hỏi môn/kiến thức bắt buộc, elective khi hỏi môn tự chọn, còn lại all
-- detail: full khi muốn chi tiết hơn, đầy đủ, cụ thể
+- detail: mặc định brief, kể cả khi hỏi khung chương trình, gồm những gì, liệt kê. Chỉ full khi câu hiện tại xin chi tiết hơn, nói kỹ, đầy đủ, cụ thể
 - other_major: chỉ khi câu hỏi nói về ngành khác ngành đang chọn
 - standalone_question: viết lại câu hỏi cho đủ ý
 
