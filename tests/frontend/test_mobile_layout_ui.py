@@ -255,3 +255,11 @@ def test_course_groups_stay_open_on_desktop():
         page.locator("#tab-btn-rules").click()
         expect(page.locator("[data-course-code=DONE0]")).to_be_visible()
         expect(page.locator(".course-status-column summary")).to_have_count(0)
+
+
+def test_course_badges_are_readable_on_phones():
+    with open_app("student", replies=course_board()) as page:
+        page.locator("#tab-btn-rules").click()
+        sizes = page.locator(".course-status-column :is(h3 span, .course-status-badge)").evaluate_all(
+            "nodes => nodes.map(node => parseFloat(getComputedStyle(node).fontSize))")
+        assert len(sizes) > 80 and min(sizes) >= 12

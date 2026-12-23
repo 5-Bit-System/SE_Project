@@ -63,7 +63,7 @@
 .course-program-consent input { margin-top: 6px; flex: 0 0 auto; }
 .course-program-confirmation a { display: block; color: var(--accent-primary, #5268b7); margin-bottom: 15px; }
 .course-review-items ul { padding-left: 18px; }
-@media (max-width: 650px) { .course-program-controls { grid-template-columns: 1fr; } }
+@media (max-width: 650px) { .course-program-controls { grid-template-columns: 1fr; } .course-status-column h3 span, .course-status-badge { font-size: 12px; } }
 @media (max-width: 1200px) { .course-status-columns { grid-template-columns: 1fr; } .course-status-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 650px) { .course-status-summary, .course-status-list, .course-status-progress-sections { grid-template-columns: 1fr; } .course-status-toolbar > label, .course-status-toolbar .course-status-search { flex: 1 1 100%; } .course-status input[type="number"] { max-width: none; } }
 
