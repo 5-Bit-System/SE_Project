@@ -1022,6 +1022,8 @@
           setStatus('Dữ liệu chưa có phần này; câu trả lời dùng kiến thức chung của AI.');
         } else if (result.hus_answer.dataset === 'f3') {
           setStatus('Đã trả lời theo nội dung tham khảo do AI soạn, chưa đối chiếu đề cương.');
+        } else if (result.hus_answer.dataset === 'f2') {
+          setStatus('Đã trả lời theo bảng chương trình đào tạo của ngành đã chọn.');
         } else if (result.generation_mode === 'grounded_llm') {
           setStatus('Trợ lý AI HUS đã trả lời dựa trên nguồn đã kiểm chứng.');
         } else {
