@@ -266,6 +266,11 @@ def plain_course_question(
                         second=content if "course_content" in kinds else None)
 
 
+def plain_program_question(question: str, last_flag: dict[str, Any] | None) -> QuestionFlag | None:
+    """The flag of a question about the whole curriculum whose every word is understood: "khung chương trình là gì"."""
+    return None
+
+
 def _group(text: str, named: list[str], refs: list[str], pair: list[str]) -> list[str]:
     if len(named) > 1:
         return named

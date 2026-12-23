@@ -19,7 +19,7 @@ from app.hus.graph.state import HUSRAGState
 from app.hus.text_utils import tokens
 from app.hus.v2.compose import compose
 from app.hus.v2.contracts import FlagPart, PipelineAnswer, QuestionFlag
-from app.hus.v2.direct import answer_directly, plain_course_question
+from app.hus.v2.direct import answer_directly, plain_course_question, plain_program_question
 from app.hus.v2.evidence import answer_from_evidence
 from app.hus.v2.f2_answer import answer_f2
 from app.hus.v2.flagging import (
@@ -136,6 +136,8 @@ class V2Nodes:
                 req.question, list(courses), next(iter(refers_to), None) or req.course_code or _just_discussed(turns),
                 pointed=bool(refers_to))):
             source = "code"
+        if flag is None and (flag := plain_program_question(req.question, turns[-1]["flag"] if turns else None)):
+            source = "code"
         if flag is None and self.base.structured_model is not None:
             try:
                 flag = flag_question(
@@ -228,7 +230,7 @@ class V2Nodes:
             return answer_f2(self.base.data, self.base.citation_resolver, req, flag)
         return answer_from_evidence(
             self.base.data, self.base.citation_resolver, question=req, flag=flag, history=history,
-            structured_model=self.base.structured_model, vector_store=self.base.vector_store)
+            structured_model=self.base.structured_model)
 
     def finish(self, state: HUSV2State) -> dict[str, Any]:
         messages = self.base._record_turn(

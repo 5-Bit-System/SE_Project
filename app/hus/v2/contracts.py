@@ -2,7 +2,8 @@
 
 question -> [AI 1] QuestionFlag with one or two requests, then for each request:
     F2: code answers from the tables; for "table_question" [AI] TableAnswer picks rows and code prints them
-    F1/F3: [AI 2] EvidenceAnswer over candidates picked by code
+    F3 asked in general ("học gì", "học như nào"): code shows the course brief written in advance, no AI call
+    F1 and other F3: [AI 2] EvidenceAnswer over every passage of the programme or course; nothing is searched or ranked
            -> F3 without data only: [AI 3] KnowledgeAnswer
 Every request ends in a PipelineAnswer; `compose` joins two of them. Models never state credits, course lists or prerequisites.
 """
@@ -21,7 +22,7 @@ Intent = Literal[
     # F1: the program as described by the faculty
     "introduction", "careers", "further_study", "program_objectives",
     # F2: facts in the curriculum tables
-    "course_info", "credits", "prerequisites", "dependents", "hours",
+    "course_info", "course_code", "credits", "prerequisites", "dependents", "hours",
     "program_credits", "program_structure", "course_list", "course_count", "table_question",
     # F3: what one course teaches
     "course_content", "course_objectives", "how_to_study", "suggested_assessment",
@@ -31,16 +32,16 @@ Intent = Literal[
 
 INTENT_DATASET: dict[str, str] = {
     **dict.fromkeys(("introduction", "careers", "further_study", "program_objectives"), "f1"),
-    **dict.fromkeys(("course_info", "credits", "prerequisites", "dependents", "hours", "program_credits",
+    **dict.fromkeys(("course_info", "course_code", "credits", "prerequisites", "dependents", "hours", "program_credits",
                      "program_structure", "course_list", "course_count", "table_question"), "f2"),
     **dict.fromkeys(("course_content", "course_objectives", "how_to_study", "suggested_assessment",
                      "official_assessment"), "f3"),
 }
 
-F3_NOTICE = "Nội dung tham khảo do AI soạn, chưa đối chiếu đề cương chính thức."
+F3_NOTICE = "Phần tham khảo do AI soạn. Hệ thống chưa có đề cương chính thức của môn này."
 AI_KNOWLEDGE_NOTICE = (
-    "Dữ liệu của trường chưa có phần này. Câu trả lời dưới đây dùng kiến thức chung của AI, "
-    "chưa đối chiếu đề cương chính thức."
+    "Phần này AI trả lời bằng kiến thức chung, không lấy từ dữ liệu tra cứu "
+    "và chưa đối chiếu đề cương chính thức."
 )
 
 
@@ -56,6 +57,8 @@ class FlagPart(BaseModel):
     course_type: Literal["all", "required", "elective"] = Field(
         default="all", description="Lọc môn bắt buộc hoặc tự chọn.")
     detail: Literal["brief", "full"] = Field(default="brief", description="full khi muốn chi tiết hoặc đầy đủ.")
+    overview: bool = Field(
+        default=False, description="F3: true khi hỏi chung cả môn (học gì, học như nào); false khi hỏi một điểm cụ thể.")
     standalone_question: str = Field(min_length=1, max_length=1000, description="Riêng ý này, viết lại cho đủ ý.")
     reason: str | None = Field(default=None, max_length=300, description="Câu hỏi lại khi clarify.")
 

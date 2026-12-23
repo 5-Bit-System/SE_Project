@@ -10,7 +10,7 @@ from app.hus.v2.contracts import PipelineAnswer, QuestionFlag
 TITLES = {
     "introduction": "Giới thiệu ngành", "careers": "Việc làm sau khi ra trường",
     "further_study": "Học lên cao", "program_objectives": "Mục tiêu đào tạo",
-    "course_info": "Thông tin học phần", "credits": "Số tín chỉ", "prerequisites": "Môn cần học trước",
+    "course_info": "Thông tin học phần", "course_code": "Mã học phần", "credits": "Số tín chỉ", "prerequisites": "Môn cần học trước",
     "dependents": "Môn học tiếp theo", "hours": "Số giờ học", "program_credits": "Tổng số tín chỉ của ngành",
     "program_structure": "Khung chương trình", "course_list": "Danh sách học phần",
     "course_count": "Số lượng học phần", "table_question": "Theo bảng chương trình", "course_content": "Nội dung môn học",

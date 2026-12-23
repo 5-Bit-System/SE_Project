@@ -192,7 +192,6 @@ def answer_from_evidence(
     flag: QuestionFlag,
     history: list[tuple[str, str]],
     structured_model: Any,
-    vector_store: Any = None,
 ) -> PipelineAnswer:
     dataset = flag.dataset
     if dataset not in {"f1", "f3"}:
@@ -247,7 +246,7 @@ def answer_from_evidence(
                      "clarification_required", "needs_clarification")
 
     chunks = _candidates(data, question, dataset=dataset, query=flag.standalone_question, field=field,
-                         version=version, codes=codes, vector_store=vector_store)
+                         version=version, codes=codes, vector_store=None)
     if flag.intent == "program_objectives" and "chuan dau ra" in asked and not any(
             "chuan dau ra" in title_norm(_text(c)) for c in chunks):
         header.append(_NO_OUTCOMES)
