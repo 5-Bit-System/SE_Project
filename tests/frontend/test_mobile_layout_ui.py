@@ -271,3 +271,11 @@ def test_touch_fields_are_large_enough_to_avoid_ios_zoom(role):
         small = page.locator("input:not([type=checkbox], [type=radio], [type=range], [type=file]), select, textarea").evaluate_all(
             "nodes => nodes.filter(node => parseFloat(getComputedStyle(node).fontSize) < 16).map(node => node.id || node.name)")
         assert small == []
+
+
+def test_account_search_text_clears_its_icon():
+    with open_app("admin") as page:
+        page.locator('[data-admin-tab="users"]').evaluate("button => button.click()")
+        text_start = page.locator("#admin-query").evaluate(
+            "node => node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft)")
+        assert text_start >= box(page, "#admin-search-form .admin-search-icon")["right"] + 4
