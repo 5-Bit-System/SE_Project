@@ -8,9 +8,11 @@ import pytest
 from tools.rec_eval import checker
 from tools.rec_eval.checker import (
     brute_force_plans,
+    check_disclosures,
     check_plan,
     credit_frame,
     find_any_plan,
+    least_credits_left,
     takeable,
     unmet_obligations,
 )
@@ -180,19 +182,55 @@ def test_credit_exceptions(curriculum: Curriculum, case: StudentCase) -> None:
     assert [v.rule for v in check_plan(curriculum, case, plan(curriculum, "HEAVY", "A", "X"))] == [
         "excluded_kind_course", "credit_below_min",
     ]
-    assert not check_plan(curriculum, case, plan(curriculum, "A", warnings=("Approval required",)))
-    below_min = plan(curriculum, "A", warnings=("Dưới tín chỉ tối thiểu",))
-    assert not check_plan(curriculum, case, below_min)
-    small_request = replace(case, target_credits=3)
-    low_target = plan(curriculum, "A", warnings=("Low target",))
-    assert not check_plan(curriculum, small_request, low_target)
-    assert [v.rule for v in check_plan(curriculum, small_request, plan(curriculum, "A"))] == [
-        "credit_below_min",
-    ]
-    assert [v.rule for v in check_plan(curriculum, case, low_target)] == ["credit_below_min"]
-    one_course = replace(case, max_courses=1)
-    requested = plan(curriculum, "A", warnings=("Requested one course",))
-    assert not check_plan(curriculum, one_course, requested)
+    good = "Phương án có 3 tín chỉ, thấp hơn mức tối thiểu 6 tín chỉ; cần đơn vị đào tạo đồng ý."
+    assert not check_plan(curriculum, case, plan(curriculum, "A", warnings=(good,)))
+    for bad in (
+        "Approval required",  # no numbers
+        "Phương án có 3 tín chỉ, thấp hơn mức tối thiểu 6 tín chỉ.",  # approval not mentioned
+        good.replace("6", "5"),
+        good.replace("cần đơn vị", "không cần đơn vị"),
+        "Yêu cầu của bạn chỉ có 3 tín chỉ.",
+    ):
+        assert [v.rule for v in check_plan(curriculum, case, plan(curriculum, "A", warnings=(bad,)))
+                ] == ["credit_below_min"], bad
+
+
+def test_shortfall_needs_a_cause_and_no_fuller_plan(
+    curriculum: Curriculum, case: StudentCase,
+) -> None:
+    # Regulated maximum is 12, so the floor is 12 although the student asked for 15.
+    why = "Phương án có 3 tín chỉ, ít hơn mức 12–12 tín chỉ bạn chọn. Lý do: khóa luận P1."
+
+    def rules(request: StudentCase, *warnings: str) -> list[str]:
+        return [v.rule for v in check_disclosures(
+            curriculum, request, plan(curriculum, "A", warnings=warnings))]
+
+    # A, B, D and an elective make 12 credits, so 3 credits were avoidable even when explained.
+    twelve = replace(case, target_credits=12)
+    assert rules(twelve, why) == ["avoidable_shortfall"]
+    only_a = replace(twelve, excluded=frozenset({"B", "D", "HEAVY", "E1", "E3"}))
+    assert rules(only_a) == ["shortfall_unexplained"]
+    assert rules(only_a, why.replace("Lý do", "Ghi chú")) == ["shortfall_unexplained"]
+    assert rules(only_a, why.replace("12", "11")) == ["shortfall_unexplained"]
+    assert not rules(only_a, why)
+    assert not rules(replace(only_a, target_credits=3))
+
+
+def test_unrealistic_deadline_needs_a_notice(curriculum: Curriculum, case: StudentCase) -> None:
+    case = replace(case, target_credits=12, remaining_terms=2)
+    assert least_credits_left(curriculum, case) == 64
+
+    def rules(*warnings: str) -> list[str]:
+        full = plan(curriculum, "A", "B", "D", "E1", warnings=warnings)
+        return [v.rule for v in check_disclosures(curriculum, case, full)]
+
+    good = "Còn 64 tín chỉ trong 2 học kỳ tới hạn tốt nghiệp, khoảng 32 tín chỉ mỗi kỳ. Hạn này không kịp."
+    assert not rules(good)
+    assert rules() == ["deadline_unrealistic_unwarned"]
+    assert rules(good.replace("2 học kỳ", "4 học kỳ")) == ["deadline_unrealistic_unwarned"]
+    assert rules("Hạn tốt nghiệp còn 2 học kỳ.") == ["deadline_unrealistic_unwarned"]
+    assert not check_disclosures(
+        curriculum, replace(case, remaining_terms=8), plan(curriculum, "A", "B", "D", "E1"))
 
 
 def test_remaining_elective_credits_must_fit_as_whole_courses() -> None:

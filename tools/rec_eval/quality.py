@@ -470,11 +470,13 @@ def urgency(
     remaining = scope.rows.keys() - done
     reachable = _reachable(scope, remaining, done) - done
     required = scope.mandatory & reachable
-    takeable = sorted(c for c in required - case.excluded if _ready(scope.rows[c], done))
     earliest = _earliest(scope, reachable, done)
     forced = {
         c: reachable - {c} - _reachable(scope, reachable - {c}, done) for c in reachable
     }
+    # An elective that is the only way to a required course cannot be put off either.
+    required = required | {c for c in reachable if forced[c] & required}
+    takeable = sorted(c for c in required - case.excluded if _ready(scope.rows[c], done))
     chain = {}
     for c in sorted(reachable, key=lambda c: (-earliest[c], c)):
         chain[c] = int(c in required) + max((chain[d] for d in forced[c]), default=0)

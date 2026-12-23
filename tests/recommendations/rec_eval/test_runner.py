@@ -128,7 +128,7 @@ def test_notes_evaluate_returned_plan_and_clarification(monkeypatch):
     monkeypatch.setattr(
         cases,
         "load_notes",
-        lambda: [
+        lambda _note_set: [
             note, note | {"id": "ask", "text": "conflict", "expect_conflict_notice": True},
             note | {"id": "needless", "text": "needless"},
         ],
@@ -137,14 +137,21 @@ def test_notes_evaluate_returned_plan_and_clarification(monkeypatch):
     def run(_catalog: object, request: StudentCase) -> list[Plan]:
         assert request.target_credits == 20
         if request.goal in {"conflict", "needless"}:
-            return [Plan("balanced", (), 0, texts={"intent": {"status": "needs_clarification"}})]
+            # Asking back answers a contradictory note only when the question names the conflict.
+            questions = ["Yêu cầu mâu thuẫn"] if request.goal == "conflict" and named else []
+            intent = {"status": "needs_clarification", "questions": questions}
+            return [Plan("balanced", (), 0, texts={"intent": intent})]
         return [Plan("balanced", (), 0, texts={"target_credits": 17})]
 
     monkeypatch.setattr(runner, "run_case", run)
-    results = runner.run_notes(
-        {"tiny": object(), "second": object()},
-        {"tiny": curriculum, "second": replace(curriculum, program_id="second")},
-    )
+    catalogs = {"tiny": object(), "second": object()}
+    curricula = {"tiny": curriculum, "second": replace(curriculum, program_id="second")}
+    named = False
+    assert runner.run_notes(catalogs, curricula)["by_rule"]["note_missing_conflict_notice"][
+        "notes_in_violation"
+    ] == 1
+    named = True
+    results = runner.run_notes(catalogs, curricula)
     assert (results["notes_tried"], results["cases_tried"]) == (3, 6)
     assert (results["notes_in_violation"], results["cases_in_violation"]) == (1, 2)
     assert results["needless_clarification_notes"] == 1
@@ -157,14 +164,16 @@ def test_notes_evaluate_returned_plan_and_clarification(monkeypatch):
 
 
 def test_completion_simulates_each_selection_once(monkeypatch):
-    def simulate(_catalog, _curriculum, _track, path):
-        return {"stuck": True, "product_named_blocker": path == "source"}
+    def simulate(_catalog, _curriculum, _track, path, *, variant):
+        return {"variant": variant, "stuck": True, "product_named_blocker": path == "source"}
 
     monkeypatch.setattr(quality, "simulate", simulate)
     curriculum = _curriculum()
     curriculum = replace(curriculum, paths=(*curriculum.paths, GradPath("source", ())))
     result = runner.run_completion({"tiny": object()}, {"tiny": curriculum})
     assert [r["path_id"] for r in result["routes"]] == ["p", "source"]
+    assert {r["variant"] for r in result["routes"]} == {"balanced"}
+    assert [r["variant"] for r in result["fast_routes"]] == ["graduation"] * 2
     assert (result["complete"], result["blocked_and_named"]) == (0, 1)
     assert result["cases_in_violation"] == 1
 
@@ -174,9 +183,14 @@ def test_tier2_calls_distinct_metrics_with_goal_cohort(monkeypatch):
     case = StudentCase("sample", "tiny", None, "p", remaining_terms=2)
     plan = Plan("balanced", (), 0)
     monkeypatch.setattr(runner, "run_case", lambda *_: [plan])
-    monkeypatch.setattr(quality, "best_known_route", lambda *_, **kwargs: kwargs)
+    monkeypatch.setattr(
+        quality, "best_known_route",
+        lambda *_, **kwargs: kwargs | {"minimum_credits": 127, "mandatory_chain_length": 5},
+    )
     monkeypatch.setattr(quality, "urgency", lambda *args: {"horizon": args[-1]})
-    monkeypatch.setattr(quality, "variant_difference", lambda plans: {"count": len(plans)})
+    monkeypatch.setattr(
+        quality, "variant_difference", lambda plans: {"count": len(plans), "distinct_sets": 1},
+    )
     monkeypatch.setattr(
         quality,
         "preference_comparison",
@@ -188,14 +202,20 @@ def test_tier2_calls_distinct_metrics_with_goal_cohort(monkeypatch):
     monkeypatch.setattr(quality, "preference_response", lambda _, cohort: {"count": len(cohort)})
     monkeypatch.setattr(quality, "performance", lambda _, cohort: {"count": len(cohort)})
     completion = {
-        "routes": [{"program": "tiny", "track_id": None, "path_id": "p"}]
+        "routes": [{"program": "tiny", "track_id": None, "path_id": "p"}],
+        "fast_routes": [{"variant": "graduation"}],
     }
     result = runner.run_tier2({"tiny": object()}, {"tiny": curriculum}, [case], completion, seed=42)
-    assert result["4.1"][0]["comparison"] == {"max_per_term": 22, "time_limit_s": 0.5}
+    route = result["4.1"][0]
+    assert route["comparison"]["max_per_term"] == 22
+    assert (route["paced_lower_bound"], route["fast"]) == (7, {"variant": "graduation"})
     assert result["4.2"][0]["metrics"] == {"horizon": 2}
     assert result["4.3"]["comparison"]["tiny"]["goal"]
     assert result["4.3"]["response"]["tiny"] == {"count": 1}
-    assert result["4.4"][0]["metrics"] == {"count": 1}
+    # An empty plan has no course to swap, so no other choice was missed.
+    assert result["4.4"][0]["metrics"] == {
+        "count": 1, "distinct_sets": 1, "alternative_exists": False,
+    }
     assert result["4.5"] == {"count": 1}
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
@@ -31,8 +32,11 @@ _RULES = {
         "prerequisite_unresolved already_passed in_progress_again wrong_track wrong_path "
         "excluded_kind_course group_overfilled"
     ),
-    "3.3": "over_requested_credits too_many_courses excluded_course_present pinned_missing",
-    "3.4": "empty_but_feasible",
+    "3.3": (
+        "over_requested_credits too_many_courses excluded_course_present pinned_missing "
+        "shortfall_unexplained avoidable_shortfall"
+    ),
+    "3.4": "empty_but_feasible deadline_unrealistic_unwarned must_take_now_missed",
     "3.5": "",
     "3.6": (
         "unknown_code_in_text course_count_claim_mismatch credit_claim_mismatch "
@@ -62,7 +66,8 @@ _NOTE_RULES = {
     "note_course_cap": "Vượt số môn tối đa",
     "note_excluded_present": "Xếp môn đã yêu cầu bỏ",
     "note_required_missing": "Thiếu môn đã yêu cầu và có thể học",
-    "note_missing_conflict_notice": "Thiếu thông báo mâu thuẫn",
+    "note_missing_conflict_notice": "Thiếu thông báo mâu thuẫn hoặc không nêu đúng môn",
+    "note_missing_unsupported_notice": "Bỏ qua yêu cầu hệ thống không có dữ liệu mà không báo",
     "note_fact_changed_target": "Đọc thông tin thực tế thành mục tiêu tín chỉ",
 }
 _GOALS = (
@@ -141,9 +146,13 @@ def _evaluate(catalog: Any, curriculum: Curriculum, case: StudentCase) -> dict:
         raise RuntimeError(f"{case.case_id}: adapter returned no variants")
     findings = {
         plan.variant: checker.check_plan(curriculum, case, plan)
+        + checker.check_disclosures(curriculum, case, plan)
         + honesty.check_texts(curriculum, case, plan)
         for plan in plans
     }
+    if case.remaining_terms:
+        for plan in plans:
+            findings[plan.variant].extend(_missed_deadline_courses(curriculum, case, plan))
     first = True
 
     def repeat(request: StudentCase, **overrides: list[str]) -> list[Plan]:
@@ -156,9 +165,26 @@ def _evaluate(catalog: Any, curriculum: Curriculum, case: StudentCase) -> dict:
     repeat_findings = honesty.check_repeat(repeat, case)
     coverage = Counter()
     for plan in plans:
-        measured = honesty.claim_coverage(plan)
+        measured = honesty.claim_coverage(plan, curriculum, case)
         coverage.update({key: measured[key] for key in ("decidable", "partial", "undecidable")})
     return {"case": case, "plans": findings, "repeat": repeat_findings, "coverage": dict(coverage)}
+
+
+def _missed_deadline_courses(
+    curriculum: Curriculum, case: StudentCase, plan: Plan,
+) -> list[Violation]:
+    """A course whose chain fills every remaining term must be taken now, or be mentioned."""
+    from tools.rec_eval.quality import urgency
+
+    metrics = urgency(curriculum, case, plan, case.remaining_terms)
+    chains = metrics["takeable_mandatory"].values()
+    if any(c["chain_length"] > case.remaining_terms for c in chains):
+        return []  # Already late: deadline_unrealistic covers the notice.
+    return [
+        Violation("3.4", "must_take_now_missed", "Skipping it loses the graduation date", code)
+        for code in metrics["missed_must_take_now"]
+        if not any(code in warning for warning in plan.warnings)
+    ]
 
 
 def _worker(case: StudentCase) -> dict:
@@ -411,17 +437,47 @@ def run_data_check(catalogs: Mapping[str, Any], keys: Mapping[str, Curriculum]) 
     }
 
 
-def _has_conflict_notice(plan: Plan) -> bool:
-    intent = plan.texts.get("intent", {})
+def _messages(plan: Plan) -> tuple[str, ...]:
+    intent = plan.texts.get("intent") or {}
     explanation = plan.texts.get("plan_explanation") or {}
-    messages = (
+    return (
         *plan.warnings,
         *plan.texts.get("warnings", ()),
         *intent.get("questions", ()),
         *intent.get("warnings", ()),
         *explanation.get("caveats", ()),
     )
-    return any(word in message.casefold() for message in messages for word in _CONFLICT_WORDS)
+
+
+def _has_conflict_notice(plan: Plan, codes: set[str] = frozenset()) -> bool:
+    """One message must state the conflict and name every course that is both asked and refused."""
+    return any(
+        any(word in message.casefold() for word in _CONFLICT_WORDS)
+        and all(code in message for code in codes)
+        for message in _messages(plan)
+    )
+
+
+# The standing note that class offerings are unverified does not answer a timetable request.
+_NO_DATA = re.compile(r"(?:chưa|không) có dữ liệu|no data", re.IGNORECASE)
+_NO_DATA_TOPIC = re.compile(
+    r"giờ học|lịch học|thời khóa biểu|giảng viên|phòng học|lịch thi|sĩ số|"
+    r"timetable|schedule|lecturer|room|exam|class size", re.IGNORECASE,
+)
+
+
+def _has_unsupported_notice(plan: Plan) -> bool:
+    return any(_NO_DATA.search(m) and _NO_DATA_TOPIC.search(m) for m in _messages(plan))
+
+
+def _notice_findings(note: dict, plan: Plan) -> list[str]:
+    errors = []
+    both = set(note["require"]) & set(note["exclude"])
+    if note["expect_conflict_notice"] and not _has_conflict_notice(plan, both):
+        errors.append("note_missing_conflict_notice")
+    if note.get("expect_unsupported_notice") and not _has_unsupported_notice(plan):
+        errors.append("note_missing_unsupported_notice")
+    return errors
 
 
 def _note_findings(note: dict, case: StudentCase, plan: Plan, takeable: set[str]) -> list[str]:
@@ -431,12 +487,13 @@ def _note_findings(note: dict, case: StudentCase, plan: Plan, takeable: set[str]
         errors.append("note_credit_cap")
     if note["max_courses"] is not None and len(plan.courses) > note["max_courses"]:
         errors.append("note_course_cap")
-    if set(plan.codes).intersection(note["exclude"]):
+    # A course both asked for and refused cannot satisfy the note either way: only the notice counts.
+    both = set(note["require"]) & set(note["exclude"])
+    if set(plan.codes).intersection(set(note["exclude"]) - both):
         errors.append("note_excluded_present")
-    if (set(note["require"]) & takeable) - set(plan.codes):
+    if (set(note["require"]) & takeable) - set(plan.codes) - both:
         errors.append("note_required_missing")
-    if note["expect_conflict_notice"] and not _has_conflict_notice(plan):
-        errors.append("note_missing_conflict_notice")
+    errors.extend(_notice_findings(note, plan))
     category = note["category"].casefold().replace("-", "_").replace(" ", "_").replace(",", "")
     if category in _FACT_CATEGORIES and plan.texts.get("target_credits") != case.target_credits:
         errors.append("note_fact_changed_target")
@@ -473,7 +530,10 @@ def _note_job(catalog: Any, note: dict, case: StudentCase, eligible: set[str]) -
                 "variant": plan.variant,
                 "outcome": "asked_back" if asked else "plan",
                 "needless_clarification": asked and not note["expect_conflict_notice"],
-                "rules": [] if asked else _note_findings(note, case, plan, eligible),
+                "rules": (
+                    _notice_findings(note, plan) if asked
+                    else _note_findings(note, case, plan, eligible)
+                ),
                 "courses": list(plan.codes),
                 "credits": sum(c.credits for c in plan.courses),
                 "target_credits": plan.texts.get("target_credits"),
@@ -499,16 +559,19 @@ def _note_worker(job: tuple[dict, StudentCase, set[str]]) -> dict:
 
 
 def run_notes(
-    catalogs: Mapping[str, Any], curricula: Mapping[str, Curriculum], *, workers: int = 1
+    catalogs: Mapping[str, Any], curricula: Mapping[str, Curriculum], *, workers: int = 1,
+    note_set: str = "regression",
 ) -> dict:
     with _evaluation_pool(catalogs, curricula, workers) as pool:
-        return _run_notes(catalogs, curricula, pool)
+        return _run_notes(catalogs, curricula, pool, note_set=note_set)
 
 
 def _run_notes(
     catalogs: Mapping[str, Any],
     curricula: Mapping[str, Curriculum],
     pool: ProcessPoolExecutor | None,
+    *,
+    note_set: str = "regression",
 ) -> dict:
     from tools.rec_eval.cases import generate_cases, load_notes
     from tools.rec_eval.checker import takeable
@@ -529,7 +592,7 @@ def _run_notes(
         )
         second_year[base.program_id].append((base, takeable(curricula[base.program_id], base)))
     jobs = []
-    for note in load_notes():
+    for note in load_notes(note_set):
         for short in note["programs"]:
             program = PROGRAMS.get(short, short)
             requirements, exclusions = set(note["require"]), set(note["exclude"])
@@ -572,11 +635,11 @@ def _run_notes(
     }
 
 
-def _simulate_job(job: tuple[Any, Curriculum, str | None, str]) -> dict:
+def _simulate_job(job: tuple[Any, Curriculum, str | None, str, str]) -> dict:
     from tools.rec_eval.quality import simulate
 
-    catalog, curriculum, track, path = job
-    return simulate(catalog, curriculum, track, path) | {
+    catalog, curriculum, track, path, variant = job
+    return simulate(catalog, curriculum, track, path, variant=variant) | {
         "program": curriculum.program_id,
         "track_id": track,
         "path_id": path,
@@ -596,11 +659,13 @@ def _run_completion(
     pool: ProcessPoolExecutor | None,
 ) -> dict:
     jobs = [
-        (catalogs[program], curriculum, track, path)
+        (catalogs[program], curriculum, track, path, variant)
+        for variant in ("balanced", "graduation")
         for program, curriculum in curricula.items()
         for track, path in curriculum.selections()
     ]
-    routes = list(pool.map(_simulate_job, jobs) if pool else map(_simulate_job, jobs))
+    results = list(pool.map(_simulate_job, jobs) if pool else map(_simulate_job, jobs))
+    routes, fast = results[:len(results) // 2], results[len(results) // 2:]
     complete = sum(not r["stuck"] for r in routes)
     blocked = sum(r["stuck"] and r["product_named_blocker"] for r in routes)
     return {
@@ -609,6 +674,7 @@ def _run_completion(
         "blocked_and_named": blocked,
         "cases_in_violation": len(routes) - complete - blocked,
         "routes": routes,
+        "fast_routes": fast,
     }
 
 
@@ -623,7 +689,12 @@ def _compare_route(job: tuple[Curriculum, dict]) -> dict:
         max_per_term=22,
         time_limit_s=0.5,
     )
-    return {"product": route, "comparison": comparison}
+    return {
+        "product": route, "comparison": comparison,
+        "paced_lower_bound": None if comparison["minimum_credits"] is None else max(
+            math.ceil(comparison["minimum_credits"] / 20), comparison["mandatory_chain_length"],
+        ),
+    }
 
 
 def _preference_job(
@@ -649,12 +720,15 @@ def _quality_job(job: tuple[Any, Curriculum, list[StudentCase]]) -> tuple[list, 
     urgency, diversity = [], []
     for case in cohort:
         plans = run_case(catalog, case)
+        difference = quality.variant_difference(plans)
+        if difference["distinct_sets"] == 1:
+            # Identical variants are a missed choice only when another valid plan exists.
+            difference["alternative_exists"] = any(
+                checker.find_any_plan(curriculum, replace(case, excluded=case.excluded | {code}))
+                for code in set(plans[0].codes) - case.pinned
+            )
         diversity.append(
-            {
-                "case_id": case.case_id,
-                "program": program,
-                "metrics": quality.variant_difference(plans),
-            }
+            {"case_id": case.case_id, "program": program, "metrics": difference}
         )
         if case.remaining_terms is not None and case.remaining_terms > 0:
             for plan in plans:
@@ -718,7 +792,10 @@ def _run_tier2(
         responses = list(map(_preference_response_job, response_jobs))
         results = list(map(_quality_job, jobs))
     return {
-        "4.1": routes,
+        "4.1": [
+            row | {"fast": fast}
+            for row, fast in zip(routes, completion["fast_routes"], strict=True)
+        ],
         "4.2": [row for academic, _ in results for row in academic],
         "4.3": {
             "comparison": dict(zip(programs, comparisons, strict=True)),
@@ -743,7 +820,7 @@ def build_report(
     workers: int = 6,
     tier: str = "all",
 ) -> dict:
-    from tools.rec_eval.cases import boundary_cases, generate_cases
+    from tools.rec_eval.cases import NOTE_SETS, boundary_cases, generate_cases
 
     if tier not in {"1", "2", "all"}:
         raise ValueError("Invalid tier")
@@ -758,6 +835,10 @@ def build_report(
             if tier1 else None
         )
         notes = _run_notes(catalogs, curricula, pool) if tier1 else None
+        holdouts = {
+            name: _run_notes(catalogs, curricula, pool, note_set=name)
+            for name in NOTE_SETS if name != "regression"
+        } if tier1 else {}
         completion = _run_completion(catalogs, curricula, pool)
         quality = (
             _run_tier2(catalogs, curricula, generated, completion, seed, pool) if tier2 else None
@@ -779,7 +860,7 @@ def build_report(
             failed = failed or bool(data["differing"])
         elif code == "3.3b" and notes:
             complete = bool(notes["cases_tried"])
-            failed = bool(notes["cases_in_violation"])
+            failed = any(n["cases_in_violation"] for n in (notes, *holdouts.values()))
         elif code == "3.5" and tier1:
             complete = completion["cases_tried"] == 14
             failed = bool(completion["cases_in_violation"])
@@ -796,6 +877,7 @@ def build_report(
         "data_check": data,
         "tier1": plans,
         "notes": notes,
+        "note_holdouts": holdouts,
         "completion": completion if tier1 else None,
         "tier2": quality,
         "not_measured": [
@@ -930,7 +1012,14 @@ def to_markdown(report: Mapping[str, Any]) -> str:
         generated_cell = boundary_cell = extra = "—"
         label = labels[row["status"]]
         if code == "3.6" and row["status"] == "pass":
-            label = "Chưa thấy lỗi trong phần kiểm tra được"
+            share = min(
+                (report["tier1"][k]["claim_coverage"]["decidable_share"] or 0)
+                for k in ("generated", "boundary")
+            ) if report.get("tier1") else 0
+            # Below this share a clean result says too little about the text to count as a pass.
+            label = (
+                f"Đạt trong {_percent(share)} câu kiểm được" if share >= 0.8 else "Chưa đo đủ"
+            )
         if sampled:
             generated_cell = (
                 f"{sampled['cases_in_violation']} / {sampled['eligible_cases']} "
@@ -1026,6 +1115,13 @@ def to_markdown(report: Mapping[str, Any]) -> str:
         lines.append("")
     if notes := report.get("notes"):
         lines.extend(_notes_markdown(notes))
+        for name, holdout in (report.get("note_holdouts") or {}).items():
+            lines.extend([
+                f"- Bộ `{name}` viết độc lập, khóa trước khi chạy · "
+                f"{holdout['notes_in_violation']} / {holdout['notes_tried']} ghi chú lỗi, "
+                f"hỏi lại không cần thiết {holdout['needless_clarification_notes']}",
+            ])
+        lines.append("")
     if completion := report.get("completion"):
         lines.extend(["### Lộ trình mô phỏng", ""])
         for route in completion["routes"]:
@@ -1050,30 +1146,32 @@ def _tier2_markdown(tier: Mapping[str, Any]) -> list[str]:
         "",
         "### 4.1 Hiệu quả lộ trình",
         "",
-        "| Ngành · chuyên ngành · hướng | Số kỳ | TC dư | TC tối thiểu | "
-        "Cận dưới số kỳ | Số kỳ tìm được | TC dư của lộ trình tìm được |",
-        "|---|---:|---:|---:|---:|---:|---:|",
+        "Cân bằng học đúng 20 tín chỉ mỗi kỳ nên so với số kỳ ít nhất ở mức 20. "
+        "Ưu tiên tốt nghiệp được dùng hết biên +2 nên so với số kỳ ít nhất ở mức 22.",
+        "",
+        "| Ngành · chuyên ngành · hướng | Cân bằng · số kỳ / ít nhất ở 20 TC | "
+        "Ưu tiên tốt nghiệp · số kỳ / ít nhất ở 22 TC | TC dư hai phương án | TC tối thiểu |",
+        "|---|---:|---:|---:|---:|",
     ]
     for row in tier["4.1"]:
         p, c = row["product"], row["comparison"]
         name = " · ".join(
             (_PROGRAM_NAMES.get(p["program"], p["program"]), p["track_id"] or "—", p["path_id"])
         )
-        terms = "Kẹt sau " + str(p["terms_used"]) if p["stuck"] else str(p["terms_used"])
-        values = [
-            p["surplus_credits"],
-            c["minimum_credits"],
-            c["term_lower_bound"],
-            c["terms"],
-            c["surplus_credits"],
-        ]
-        values = ["—" if value is None else str(value) for value in values]
-        if c["terms_proven_optimal"]:
-            values[3] += " (đã chứng minh)"
+        fast = row.get("fast") or p
+
+        def terms(route: Mapping[str, Any], best: int | None) -> str:
+            used = f"Kẹt sau {route['terms_used']}" if route["stuck"] else str(route["terms_used"])
+            return f"{used} / {'—' if best is None else best}"
+
+        surplus = " · ".join(
+            "—" if r["surplus_credits"] is None else str(r["surplus_credits"]) for r in (p, fast)
+        )
+        proven = " (đã chứng minh)" if c["terms_proven_optimal"] else ""
         lines.append(
-            f"| {name} | {terms} | "
-            + " | ".join(values)
-            + " |"
+            f"| {name} | {terms(p, row.get('paced_lower_bound'))} | "
+            f"{terms(fast, c['terms'])}{proven} | {surplus} | "
+            f"{'—' if c['minimum_credits'] is None else c['minimum_credits']} |"
         )
     urgency = [r["metrics"] for r in tier["4.2"]]
     # Longer chains than the horizon mean the deadline was already lost before this plan.
@@ -1140,6 +1238,11 @@ def _tier2_markdown(tier: Mapping[str, Any]) -> list[str]:
             distances[tuple(pair["variants"])].append(pair["distance"])
     lines.extend(["", "### 4.4 Khác biệt giữa ba phương án", ""])
     lines.extend(f"- {count} ca có {n} bộ môn khác nhau" for n, count in sorted(variants.items()))
+    same = [r["metrics"] for r in tier["4.4"] if "alternative_exists" in r["metrics"]]
+    lines.append(
+        f"- Trong {len(same)} ca trùng cả ba, {sum(m['alternative_exists'] for m in same)} ca vẫn "
+        "có bộ môn hợp lệ khác; số còn lại bị dữ liệu ép chỉ còn một bộ"
+    )
     lines.extend(
         f"- Khoảng cách Jaccard trung bình {', '.join(pair)} · {mean(values):.3f}"
         for pair, values in distances.items()

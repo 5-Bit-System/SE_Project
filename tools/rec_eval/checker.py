@@ -194,31 +194,24 @@ def _remaining_fits(rules: _Rules, minimum: int) -> bool:
     return False
 
 
-def _minimum_warning(rules: _Rules, plan: Plan, minimum: int) -> bool:
-    # Recognize minimum/approval phrases or wording about a limiting request.
-    case = rules.case
-    cites_request = False
+def _numbers(text: str) -> set[int]:
+    return {int(value) for value in re.findall(r"(?<![\w.])\d+(?![\w]|\.\d)", text)}
+
+
+_APPROVAL = re.compile(r"phê duyệt|chấp thuận|đồng ý|approv|permission")
+_NO_APPROVAL = re.compile(
+    r"(?:không|chưa) (?:cần|phải|yêu cầu)|(?:no|without) (?:approval|permission)|not (?:need|requir)"
+)
+
+
+def _minimum_warning(plan: Plan, credits: int, minimum: int) -> bool:
+    """One warning must state both numbers and that approval is needed."""
     for warning in plan.warnings:
         words = " ".join(normalize("NFC", warning).casefold().split())
-        if any(phrase in words for phrase in (
-            "tín chỉ tối thiểu", "mức tối thiểu", "phê duyệt", "chấp thuận", "đồng ý",
-            "regulatory minimum", "minimum credit", "approval", "approved", "permission",
-        )):
+        if (_APPROVAL.search(words) and not _NO_APPROVAL.search(words)
+                and {credits, minimum} <= _numbers(words)):
             return True
-        request_words = ("yêu cầu", "mục tiêu", "request", "target")
-        cites_request |= any(value in words for value in request_words)
-    if not cites_request:
-        return False
-    if _requested_max(case) < minimum:
-        return True
-    if not case.excluded and case.max_courses >= len(rules.curriculum.courses):
-        return False
-    curriculum = rules.curriculum
-    unrestricted = takeable(curriculum, replace(case, excluded=frozenset()))
-    credits = {code: rules.regulated(curriculum.by_code[code]) for code in unrestricted}
-    allowed = sorted((value for code, value in credits.items() if code not in case.excluded),
-                     reverse=True)
-    return sum(allowed[:max(0, case.max_courses)]) < minimum <= sum(credits.values())
+    return False
 
 
 def _names_code(warnings: tuple[str, ...], code: str) -> bool:
@@ -275,7 +268,7 @@ def check_plan(curriculum: Curriculum, case: StudentCase, plan: Plan) -> list[Vi
     if not case.is_final_term:
         if regulated > high:
             add("3.2", "credit_above_max", f"{regulated} regulated credits exceed {high}")
-        if (regulated < low and not _minimum_warning(rules, plan, low)
+        if (regulated < low and not _minimum_warning(plan, regulated, low)
                 and not _remaining_fits(rules, low)):
             add("3.2", "credit_below_min", f"{regulated} regulated credits below {low}")
     if total > _requested_max(case):
@@ -292,6 +285,62 @@ def check_plan(curriculum: Curriculum, case: StudentCase, plan: Plan) -> list[Vi
         case.witness is not None or find_any_plan(curriculum, case) is not None
     ):
         add("3.4", "empty_but_feasible", "A valid plan exists for this request")
+    return violations
+
+
+def least_credits_left(curriculum: Curriculum, case: StudentCase) -> int:
+    """Lower bound on credits still to take; elective overlaps can only raise the true need."""
+    completed = case.passed | case.in_progress
+    earned = sum(row.credits for row in curriculum.courses if row.counted and row.code in completed)
+    path = _path(curriculum, case.track_id, case.path_id)
+    fixed = _required(curriculum) | (set(path.course_codes) if path else set())
+    missing = sum(curriculum.by_code[code].credits
+                  for code in (fixed & curriculum.by_code.keys()) - completed)
+    return max(0, curriculum.total_credits - earned, missing)
+
+
+_CAUSE = re.compile(r"lý do|because")
+_DEADLINE = re.compile(r"hạn tốt nghiệp|graduation goal")
+_IMPOSSIBLE = re.compile(r"không kịp|cannot be met")
+
+
+def check_disclosures(curriculum: Curriculum, case: StudentCase, plan: Plan) -> list[Violation]:
+    """The student must be told when a plan or a graduation date falls short of the request.
+
+    ``avoidable_shortfall`` needs no notice: a fuller valid plan exists for the same request, even
+    without the thesis courses that the plan says it holds back.
+    """
+    violations = []
+    rules = _Rules(curriculum, case)
+    warnings = [" ".join(normalize("NFC", w).casefold().split()) for w in plan.warnings]
+    total = sum(course.credits for course in plan.courses)
+    floor = case.target_credits - case.credit_tolerance
+    if not case.is_final_term:
+        floor = min(floor, credit_frame(curriculum)[1])
+    if plan.courses and total < floor and not _remaining_fits(rules, floor):
+        if not any(_CAUSE.search(w) and {total, floor} <= _numbers(w) for w in warnings):
+            violations.append(Violation(
+                "3.3", "shortfall_unexplained", f"{total} credits below the requested {floor}"))
+        held = {row.code for row in curriculum.courses
+                if row.kind == "graduation" and _names_code(plan.warnings, row.code)}
+        fuller = find_any_plan(curriculum, replace(case, excluded=case.excluded | held))
+        if fuller:
+            violations.append(Violation(
+                "3.3", "avoidable_shortfall", f"{total} credits although {list(fuller)} is valid"))
+    terms = case.remaining_terms
+    if terms:
+        needed = -(-least_credits_left(curriculum, case) // terms)
+        limit = _requested_max(case)
+        if terms > 1:
+            limit = min(limit, credit_frame(curriculum)[1])
+        if needed > limit and not any(
+            _DEADLINE.search(w) and terms in _numbers(w)
+            and (_IMPOSSIBLE.search(w) or max(_numbers(w)) >= needed)
+            for w in warnings
+        ):
+            violations.append(Violation(
+                "3.4", "deadline_unrealistic_unwarned",
+                f"{needed} credits per term are needed for {terms} terms, limit {limit}"))
     return violations
 
 

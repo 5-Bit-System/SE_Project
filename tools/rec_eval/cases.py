@@ -416,6 +416,16 @@ def boundary_cases(curricula: dict[str, Curriculum]) -> list[StudentCase]:
     return cases
 
 
-def load_notes() -> list[dict]:
-    """Read human-labelled Vietnamese and English registration notes."""
-    return json.loads((DATA_DIR / "labelled_notes.json").read_text(encoding="utf-8"))
+# "regression" and "holdout" were used to fix the note reader, so both only guard against
+# regressions now. Every set was frozen in git before its first run.
+NOTE_SETS = {
+    "regression": "labelled_notes.json",
+    "holdout": "labelled_notes_holdout.json",
+    "holdout2": "labelled_notes_holdout2.json",
+    "holdout3": "labelled_notes_holdout3.json",
+}
+
+
+def load_notes(name: str = "regression") -> list[dict]:
+    """Read one set of labelled registration notes."""
+    return json.loads((DATA_DIR / NOTE_SETS[name]).read_text(encoding="utf-8"))
