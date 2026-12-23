@@ -58,7 +58,17 @@ _readiness_state: dict[str, Any] = _initial_readiness_state()
 
 
 def get_readiness_state() -> dict[str, Any]:
-    return deepcopy(_readiness_state)
+    from app.services.hus_service import runtime_status
+
+    state = deepcopy(_readiness_state)
+    # Lookup can fail or recover after startup, so report what the loader last saw.
+    loaded, value = runtime_status()
+    hus_rag = state["subsystems"]["hus_rag"]
+    if loaded is False:
+        hus_rag.update(ready=False, warmed=False, skipped=False, release_id=None, detail=value)
+    elif loaded and not hus_rag["ready"]:
+        hus_rag.update(ready=True, warmed=True, release_id=value, detail=None)
+    return state
 
 
 def warmup_hus_rag() -> dict[str, Any]:
@@ -150,9 +160,10 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                 "skipped": False,
                 "warmup_ms": 0.0,
                 "release_id": None,
-                "detail": type(exc).__name__,
+                "detail": getattr(exc, "error_type", type(exc).__name__),
             }
-            raise
+            # Lookup only: the rest of the app must still start.
+            logger.error("HUS RAG warmup failed; Lookup is unavailable (%s)", type(exc).__name__)
     else:
         _readiness_state["subsystems"]["hus_rag"] = {
             "ready": True,
@@ -428,12 +439,15 @@ def ready() -> dict[str, str]:
 def ready_details() -> JSONResponse:
     state = get_readiness_state()
     is_ready = bool(state.get("ready"))
+    # "ready" means the core app can serve; a broken optional module shows up as "degraded".
+    degraded = is_ready and not all(item["ready"] for item in state["subsystems"].values())
     return JSONResponse(
         status_code=200 if is_ready else 503,
         headers={"Cache-Control": "no-store"},
         content={
-            "status": "ready" if is_ready else "not_ready",
+            "status": "degraded" if degraded else "ready" if is_ready else "not_ready",
             "ready": is_ready,
+            "degraded": degraded,
             "startup_ms": state.get("startup_ms", 0.0),
             "subsystems": state.get("subsystems", {}),
         },

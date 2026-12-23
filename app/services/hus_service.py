@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -48,6 +49,18 @@ LOGGER = logging.getLogger(__name__)
 _UNSET: Any = object()
 _RUNTIME_LOCK = threading.Lock()
 _CACHED_RUNTIME: HUSRAGRuntime | None = None
+RETRY_SECONDS = 30.0
+_clock = time.monotonic
+_FAILURE: tuple[str, float] | None = None  # (error type, earliest retry)
+_LOADED_RELEASE: Any = _UNSET
+
+
+class HUSRuntimeUnavailable(RuntimeError):
+    """The HUS runtime could not be loaded. Carries the error type only, never its message."""
+
+    def __init__(self, error_type: str):
+        super().__init__(f"HUS runtime unavailable ({error_type})")
+        self.error_type = error_type
 
 
 class HUSRAGRuntime:
@@ -236,14 +249,47 @@ def build_hus_runtime(
 
 
 def get_hus_runtime() -> HUSRAGRuntime:
-    global _CACHED_RUNTIME
-    with _RUNTIME_LOCK:
+    """Return the runtime, loading it on demand and retrying a failed load after RETRY_SECONDS."""
+    global _CACHED_RUNTIME, _FAILURE, _LOADED_RELEASE
+    if _CACHED_RUNTIME is not None:
+        return _CACHED_RUNTIME
+    failure = _FAILURE
+    if failure is not None and _clock() < failure[1]:
+        raise HUSRuntimeUnavailable(failure[0])
+    # After a failure, do not queue threads behind the request that is already retrying.
+    if not _RUNTIME_LOCK.acquire(blocking=failure is None):
+        raise HUSRuntimeUnavailable(failure[0])
+    try:
         if _CACHED_RUNTIME is not None:
             return _CACHED_RUNTIME
-        runtime = build_hus_runtime()
+        if _FAILURE is not None and _clock() < _FAILURE[1]:
+            raise HUSRuntimeUnavailable(_FAILURE[0])
+        try:
+            runtime = build_hus_runtime()
+        except Exception as exc:
+            _FAILURE = (type(exc).__name__, _clock() + RETRY_SECONDS)
+            LOGGER.warning(
+                "HUS runtime load failed (%s): %s",
+                type(exc).__name__,
+                redact_api_key(str(exc), configured_api_keys(get_settings())),
+            )
+            raise HUSRuntimeUnavailable(type(exc).__name__) from exc
+        _FAILURE = None
+        _LOADED_RELEASE = runtime.data.release_identity.get("release_id")
         if not runtime._degraded_checkpointer:
             _CACHED_RUNTIME = runtime
         return runtime
+    finally:
+        _RUNTIME_LOCK.release()
+
+
+def runtime_status() -> tuple[bool | None, str | None]:
+    """(True, release_id) if loaded, (False, error type) if failed, (None, None) if never tried."""
+    if _FAILURE is not None:
+        return False, _FAILURE[0]
+    if _LOADED_RELEASE is not _UNSET:
+        return True, _LOADED_RELEASE
+    return None, None
 
 
 def startup_hus_runtime() -> None:
@@ -264,9 +310,11 @@ def startup_hus_runtime() -> None:
 
 def shutdown_hus_runtime() -> None:
     """Close any open PostgresSaver pool/PGVector engine and clear cached runtime."""
-    global _CACHED_RUNTIME
+    global _CACHED_RUNTIME, _FAILURE, _LOADED_RELEASE
     with _RUNTIME_LOCK:
         runtime = _CACHED_RUNTIME
         _CACHED_RUNTIME = None
+        _FAILURE = None
+        _LOADED_RELEASE = _UNSET
     if runtime is not None:
         runtime.close()
