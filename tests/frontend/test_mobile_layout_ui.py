@@ -124,3 +124,22 @@ def test_deep_link_scrolls_the_active_tab_into_view():
           return tab.left >= row.left - 1 && tab.right <= row.right + 1;
         }""", timeout=3000)
         assert page.evaluate("scrollY") == 0
+
+
+def test_beta_button_never_covers_phone_content():
+    with open_app("student") as page:
+        launch = page.get_by_role("button", name="Báo lỗi beta")
+        expect(launch).to_be_visible()
+        for tab in ("tab-btn-rules", "tab-btn-lookup"):
+            page.locator(f"#{tab}").click()
+            page.evaluate("scrollTo(0, 0)")
+            button, header = box(page, ".beta-launch"), box(page, ".app-header")
+            assert button["bottom"] <= header["bottom"], tab
+            assert button["right"] <= box(page, "#system-menu-toggle")["left"], tab
+            assert button["left"] >= box(page, ".brand")["right"], tab
+        page.locator("#tab-btn-dashboard").click()
+        page.evaluate("scrollTo(0, 400)")
+        assert box(page, ".beta-launch")["bottom"] <= 0
+        page.evaluate("scrollTo(0, 0)")
+        launch.click()
+        expect(page.get_by_role("dialog", name="Báo lỗi beta")).to_be_visible()
