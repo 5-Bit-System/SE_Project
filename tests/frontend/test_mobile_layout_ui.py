@@ -176,3 +176,25 @@ def test_lookup_picker_shows_the_longest_program_name():
           wanted.remove();
           return node.offsetWidth >= width;
         }""")
+
+
+def transcript(terms=7):
+    grades = {"credits": "3", "grade10": "8.7", "letter": "A", "grade4": "3.7"}
+    attempts = [{"code": f"MAT12{term}{row}E", "name": "Phương trình đạo hàm riêng ứng dụng", "row_key": f"{term}-{row}",
+                 "term": f"HỌC KỲ {term % 2 + 1} - {2022 + term // 2}-{2023 + term // 2}", **grades}
+                for term in range(terms) for row in range(3)]
+    return {"/me/profile": {**EMPTY_PROFILE, "subject": "synthetic-only", "expires_in": 7200,
+                            "profile": {"program": "Synthetic program", "cohort": "2022"},
+                            "snapshot": {"completeness": "complete", "attempts": attempts}}}
+
+
+def test_semester_charts_fit_the_phone():
+    with open_app("student", replies=transcript()) as page:
+        for chart in ("#analytics-trend", "#analytics-trend4"):
+            expect(page.locator(f"{chart} .chart-point")).to_have_count(7)
+            assert page.locator(chart).evaluate("node => node.scrollWidth <= node.clientWidth"), chart
+            labels = page.locator(f"{chart} .chart-term").evaluate_all(
+                "nodes => nodes.map(node => node.getBoundingClientRect().toJSON())")
+            assert len(labels) == 7
+            assert all(left["right"] <= right["left"] for left, right in zip(labels, labels[1:])), chart
+        expect(page.locator("#analytics-trend .chart-term").first).to_have_text("HK122–23")
