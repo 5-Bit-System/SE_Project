@@ -86,3 +86,21 @@ def test_login_introduction_sits_above_the_card():
         assert box(page, ".auth-feature-list")["top"] >= card["bottom"]
         # The sign-in button must stay reachable without scrolling.
         assert box(page, "#auth-login-form button[type=submit]")["bottom"] <= PHONE[1]
+
+
+def test_student_account_controls_use_the_compact_menu():
+    with open_app("student") as page:
+        toggle, logout = page.locator("#system-menu-toggle"), page.locator("#system-logout")
+        expect(toggle).to_be_visible()
+        expect(logout).to_be_hidden()
+        assert box(page, ".app-header")["height"] <= 80
+        toggle.click()
+        expect(logout).to_be_visible()
+        page.locator('[data-theme-choice="dark"]').click()
+        expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+        page.keyboard.press("Escape")
+        expect(logout).to_be_hidden()
+
+        page.set_viewport_size({"width": DESKTOP[0], "height": DESKTOP[1]})
+        expect(toggle).to_be_hidden()
+        expect(logout).to_be_visible()

@@ -473,7 +473,8 @@ body[data-auth-state="admin"] .app-header .admin-title{ margin: 0; font-size: 22
 body[data-auth-state="admin"] .app-header .admin-header-desc{ margin: 4px 0 0; font-size: 12px; line-height: 1.45; color: var(--text-muted); }
 body[data-auth-state="admin"] .app-header .admin-status-pill{ display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 20px; border: 1px solid var(--border-subtle); background: var(--selected-surface); color: var(--accent-primary); font-size: 11px; font-weight: 500; line-height: 1.4; }
 body[data-auth-state="admin"] .app-header .ad-menu-toggle{ display: none; }
-body[data-auth-state="admin"] .header-right-actions{ width: auto; flex: 0 0 auto; margin-left: auto; align-items: end; }
+body[data-auth-state="admin"] .header-right-actions,
+.header-right-actions:has(> [popover]){ width: auto; flex: 0 0 auto; margin-left: auto; align-items: end; }
 body[data-auth-state="admin"] .system-header-controls:not([popover]){ display: flex; align-items: end; gap: 14px; }
 body[data-auth-state="admin"] .system-header-controls:not([popover]) #system-account{ display: block; text-align: right; max-width: 240px; }
 body[data-auth-state="admin"] .system-header-controls:not([popover]) .appearance-control{ display: grid; gap: 4px; }
@@ -489,7 +490,7 @@ body[data-auth-state="admin"] .system-header-controls:not([popover]) .theme-swit
   body[data-auth-state="admin"] .app-header .ad-menu-toggle svg{ width: 18px; height: 18px; }
   body[data-auth-state="admin"] .header-right-actions{ align-self: flex-start; }
 }
-body[data-auth-state="admin"] .system-menu-toggle{
+body:is([data-auth-state="admin"], [data-auth-state="workspace"]) .system-menu-toggle{
   display: grid;
   place-items: center;
   width: 44px;
@@ -500,11 +501,11 @@ body[data-auth-state="admin"] .system-menu-toggle{
   color: var(--text-main);
   cursor: pointer;
 }
-body[data-auth-state="admin"] .system-menu-toggle svg{ width: 22px; height: 22px; }
-body[data-auth-state="admin"] .system-menu-toggle:hover,
-body[data-auth-state="admin"] .system-menu-toggle[aria-expanded="true"]{ background: var(--selected-surface); border-color: var(--border-focus); }
-body[data-auth-state="admin"] .system-menu-toggle:focus-visible{ outline: 2px solid var(--border-focus); outline-offset: 3px; }
-body[data-auth-state="admin"] #system-header-controls[popover]{
+body:is([data-auth-state="admin"], [data-auth-state="workspace"]) .system-menu-toggle svg{ width: 22px; height: 22px; }
+body:is([data-auth-state="admin"], [data-auth-state="workspace"]) .system-menu-toggle:hover,
+body:is([data-auth-state="admin"], [data-auth-state="workspace"]) .system-menu-toggle[aria-expanded="true"]{ background: var(--selected-surface); border-color: var(--border-focus); }
+body:is([data-auth-state="admin"], [data-auth-state="workspace"]) .system-menu-toggle:focus-visible{ outline: 2px solid var(--border-focus); outline-offset: 3px; }
+body:is([data-auth-state="admin"], [data-auth-state="workspace"]) #system-header-controls[popover]{
   position: fixed;
   inset: 76px 20px auto auto;
   margin: 0;
@@ -525,9 +526,9 @@ body[data-auth-state="admin"] #system-header-controls[popover]{
   box-shadow: var(--shadow-overlay);
   text-align: left;
 }
-body[data-auth-state="admin"] #system-header-controls[popover]:not(:popover-open){ display: none; }
-body[data-auth-state="admin"] #system-header-controls #system-account{ display: contents; }
-body[data-auth-state="admin"] #system-header-controls #system-account-name{
+body:is([data-auth-state="admin"], [data-auth-state="workspace"]) #system-header-controls[popover]:not(:popover-open){ display: none; }
+#system-header-controls:is([popover], body[data-auth-state="admin"] *) #system-account{ display: contents; }
+#system-header-controls:is([popover], body[data-auth-state="admin"] *) #system-account-name{
   display: block;
   max-width: none;
   font-size: 12px;
@@ -537,13 +538,13 @@ body[data-auth-state="admin"] #system-header-controls #system-account-name{
   overflow-wrap: anywhere;
   text-align: left;
 }
-body[data-auth-state="admin"] #system-header-controls .appearance-control{ display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
-body[data-auth-state="admin"] #system-header-controls .selector-label{ display: block; font-size: 11px; color: var(--text-muted); }
-body[data-auth-state="admin"] #system-header-controls .theme-switcher{ display: flex; }
-body[data-auth-state="admin"] #system-header-controls .theme-switcher button{ flex: 1; min-height: 40px; font-size: 12px; }
-body[data-auth-state="admin"] #system-header-controls .system-account-actions{ order: 1; margin: 0; padding-top: 16px; border-top: 1px solid var(--border-subtle); }
-body[data-auth-state="admin"] #system-header-controls #system-logout{ width: 100%; min-height: 42px; text-align: left; font-size: 12px; padding: 10px 12px; }
-body[data-auth-state="admin"] #system-header-controls #system-logout:hover{ border-color: var(--border-focus); background: var(--selected-surface); }
+#system-header-controls:is([popover], body[data-auth-state="admin"] *) .appearance-control{ display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
+#system-header-controls:is([popover], body[data-auth-state="admin"] *) .selector-label{ display: block; font-size: 11px; color: var(--text-muted); }
+#system-header-controls:is([popover], body[data-auth-state="admin"] *) .theme-switcher{ display: flex; }
+#system-header-controls:is([popover], body[data-auth-state="admin"] *) .theme-switcher button{ flex: 1; min-height: 40px; font-size: 12px; }
+#system-header-controls:is([popover], body[data-auth-state="admin"] *) .system-account-actions{ order: 1; margin: 0; padding-top: 16px; border-top: 1px solid var(--border-subtle); }
+#system-header-controls:is([popover], body[data-auth-state="admin"] *) #system-logout{ width: 100%; min-height: 42px; text-align: left; font-size: 12px; padding: 10px 12px; }
+#system-header-controls:is([popover], body[data-auth-state="admin"] *) #system-logout:hover{ border-color: var(--border-focus); background: var(--selected-surface); }
 
 @media (prefers-reduced-motion: reduce){
   #system-admin *, #system-admin *:before, #system-admin *:after{ animation: none !important; transition: none !important; }
