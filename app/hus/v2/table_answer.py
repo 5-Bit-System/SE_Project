@@ -10,20 +10,24 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Sequence
 from typing import Any, Literal
 
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, Field
 
 from app.hus.citations import CitationResolver, citation_line
+from app.hus.course_aliases import DEFAULT_MAJOR_ALIASES, resolve_course_details
 from app.hus.f2_lookup import title_norm
 from app.hus.program_catalog import program_review_note, render_notes
 from app.hus.rag_loader import F2Course, HUSRAGData
+from app.hus.text_utils import COURSE_FIELD_TERMS
 from app.hus.v2.contracts import PipelineAnswer, QuestionFlag
 from app.hus.v2.f2_answer import TYPE_LABELS, parent_groups
 from app.hus.v2.layout import badly_written_text, plain_line
 from app.hus.v2.model_call import ask_model
 from app.hus.v2.program_table import CODE, ProgramTable
+from app.hus.v2.series import expand_short_names
 from app.schemas.hus import HUSQuestion
 
 LOGGER = logging.getLogger(__name__)
@@ -186,6 +190,9 @@ def _keep_what_was_asked(
     elif a.needs and a.prerequisites == "none":
         # "cần xstk mà không cần gì khác" is one condition, not two that rule each other out.
         update |= {"prerequisites": "any", "only_needs": True}
+    elif a.not_needs and a.prerequisites == "none" and "tien quyet" not in text:
+        # "không cần học máy" rules out one course, not every prerequisite.
+        update |= {"prerequisites": "any"}
     if previous:
         update["from_previous"] = True
     elif _THAT_BLOCK.search(text) and a.blocks:
@@ -323,6 +330,12 @@ def _verdict(
             return f"Không. {name} không cần học trước {others}, chỉ cần {table.condition_text(conditions)}.", set()
         return (f"Được, nếu bạn đã học {table.condition_text(conditions)}. "
                 f"{name} không cần học trước {others}."), set()
+    if asks_need and not learned:
+        others = _names(table, not_learned, " và ")
+        if not_learned & table.direct(target):
+            return f"Có. {needs}.", set()
+        return f"Không trực tiếp, nhưng vẫn phải qua {others}: {needs}, và môn đó lại cần {others}.", {
+            c for options in stuck for c in table._usual(options)}
     missing = open_groups if learned else stuck
     some = "Chưa đủ" if len(missing) < len(conditions) and learned else "Chưa được"
     return f"{some}. {needs}; bạn còn thiếu {table.condition_text(missing)}.", {
@@ -377,7 +390,7 @@ def _eligibility(a: TableAnswer, table: ProgramTable, question: str = "") -> tup
             return None
         text, missing = _order(table, targets), set()
     else:
-        asks_need = bool(re.search(r"\b(?:co )?(?:can|phai)\b", title_norm(question)))
+        asks_need = bool(re.search(r"\bco (?:can|phai)\b", title_norm(question)))
         verdicts = [_verdict(table, t, learned, not_learned, asks_need=asks_need) for t in targets]
         missing = {c for _, codes in verdicts for c in codes}
         text = verdicts[0][0] if len(targets) == 1 else "\n".join(
@@ -458,6 +471,19 @@ _COUNTS = re.compile(
 _CARRIED = {"kind", "blocks", "course_type", "needs", "not_needs", "targets", "learned", "not_learned", "topic"}
 
 
+def needs_other(question: str, courses: Sequence[Any]) -> tuple[str, str] | None:
+    """(X, Y) of "X có cần Y không", when each side names exactly one course."""
+    sides = re.split(r"\b(?:có|co)\s+(?:cần|can|phải|phai)\s+(?:học|hoc)?", question, flags=re.IGNORECASE)
+    if len(sides) != 2 or not re.search(r"\b(?:khong|ko|k|hong|hok)\b", title_norm(sides[1])):
+        return None
+    found = [{h["course_code"] for h in resolve_course_details(
+        expand_short_names(side, courses), courses, major_aliases=DEFAULT_MAJOR_ALIASES,
+        field_terms=COURSE_FIELD_TERMS)} for side in sides]
+    if any(len(codes) != 1 for codes in found) or found[0] == found[1]:
+        return None
+    return found[0].pop(), found[1].pop()
+
+
 def asks_if_counted(question: str) -> bool:
     return bool(_COUNTS.search(title_norm(question)))
 
@@ -520,6 +546,8 @@ def answer_table_question(
                    else _next_course(last.get("fields"), next_course))
     elif previous and not known and _NEEDS_WHAT.search(title_norm(question.question)):
         settled = TableAnswer(kind="filter", from_previous=True)
+    elif pair := needs_other(question.question, list(table.courses.values())):
+        settled = TableAnswer(kind="eligibility", targets=[pair[0]], not_learned=[pair[1]])
     elif known and asks_if_counted(question.question):
         settled = TableAnswer(kind="counted", targets=known[:6])
     if settled is None and structured_model is None:

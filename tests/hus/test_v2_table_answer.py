@@ -250,6 +250,22 @@ def test_the_rest_of_a_path(data):
     assert "MAT2501**" not in answer.reply and "1. **MAT2502**" in answer.reply and codes(answer)[-1] == "MAT3561E"
 
 
+@pytest.mark.parametrize("major,question,start", [
+    (DS, "học máy có cần giải tích số ko", "Không. Học máy không cần học trước Giải tích số"),
+    (DS, "học máy có cần học xstk trước không", "Có. Học máy cần học trước Xác suất - Thống kê"),
+    (DS, "hoc may co can giai tich 2 khong", "Không trực tiếp, nhưng vẫn phải qua Giải tích 2"),
+])
+def test_whether_one_course_needs_another_needs_no_model(data, major, question, start):
+    answer, calls = run(data, major, question, {"kind": "explain", "summary": "sai"})
+    assert answer.reply.startswith(start) and not calls
+
+
+def test_not_needing_one_course_is_not_having_no_prerequisite(data):
+    answer, _ = run(data, CS, "khối V.2.2 cái nào ko cần học máy", {
+        "kind": "filter", "blocks": ["V.2.2"], "not_needs": ["MAT3533"], "prerequisites": "none"})
+    assert len(codes(answer)) == 11
+
+
 def flag_with(*course_codes):
     return QuestionFlag(dataset="f2", intent="table_question", standalone_question="x", course_codes=list(course_codes))
 

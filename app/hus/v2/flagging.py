@@ -202,7 +202,7 @@ def _settle_intent(flag: QuestionFlag, question: str, named: list[str], keys: li
     elif flag.intent in {"course_list", "course_count"} and _CONDITION.search(text):
         update = {"intent": "table_question"}
     elif flag.dataset == "f2" and (_ADDS_UP.search(text) or (
-            flag.intent == "prerequisites" and len(named) == 2 and re.search(r"\bco can\b", text))):
+            flag.intent in {"prerequisites", "dependents"} and len(named) == 2 and re.search(r"\bco (?:can|phai)\b", text))):
         update = {"intent": "table_question"}
     elif (flag.intent in {"course_list", "course_count"} and _TOPIC.search(text) and not named
           and (not flag.group_key or any(k.startswith(f"{flag.group_key}.") for k in keys))):
