@@ -12,11 +12,16 @@ from app.hus.diagnostics import MAJOR_LABELS
 from app.hus.graph.nodes import fallback_route_decision
 from app.hus.text_utils import COURSE_FIELD_TERMS, extract_course_codes, extract_group_keys
 from app.hus.v2.contracts import FlagPart, QuestionFlag
-from app.hus.v2.series import Series, find_series, settled_course
+from app.hus.v2.series import (
+    ASK_COURSE,
+    Series,
+    find_series,
+    join_reply_to_question,
+    settled_course,
+)
 
 HISTORY_TURNS = 6
 HISTORY_CHARS = 350
-ASK_COURSE = "Bạn muốn hỏi học phần nào? Hãy cho tôi tên hoặc mã môn."
 
 FLAG_PROMPT = ChatPromptTemplate.from_messages([
     ("system", """Bạn gắn cờ cho câu hỏi của sinh viên về MỘT ngành đang chọn. Bạn KHÔNG trả lời câu hỏi.
@@ -45,7 +50,7 @@ F3 - bên trong MỘT môn dạy gì:
 - official_assessment: tỷ lệ điểm, cách tính điểm, quy định thi chính thức
 
 Không thuộc F1, F2, F3:
-- out_of_scope: học phí, điểm chuẩn, thời khóa biểu, lương, tỷ lệ có việc, tư vấn cá nhân nên chọn môn nào, chuyện ngoài học tập
+- out_of_scope: học phí, điểm chuẩn, thời khóa biểu, lương, tỷ lệ có việc, thời gian học mấy năm, tư vấn cá nhân ("nên học môn gì trước", "nên chọn môn nào"), chuyện ngoài học tập
 - clarify: chỉ khi đọc cả lịch sử vẫn không biết hỏi gì. Viết câu hỏi lại ngắn vào reason
 
 Các ô còn lại:
@@ -57,10 +62,12 @@ Các ô còn lại:
 - standalone_question: viết lại cho đủ ý, có tên môn; khi có hai ý thì mỗi ý chỉ viết riêng phần của nó
 
 Câu có hai ý:
+- Đọc hết câu: phần sau dấu phẩy, "và", "với", "rồi" có thể hỏi một chuyện khác. Lời xưng hô, đưa đẩy ("ad", "v ad", "ạ", "giúp mình") không phải một ý
 - Mặc định là MỘT ý, second để trống. Chỉ điền second khi câu có hai yêu cầu khác intent và mỗi yêu cầu tự trả lời được một mình
 - "giải tích 3 cần học trước môn gì, học ra sao": prerequisites, second là how_to_study
 - "học máy khó không, học sao cho tốt": course_content, second là how_to_study
 - "ngành này ra làm gì, tổng bao nhiêu tín chỉ": careers, second là program_credits
+- "ngành này là gì, có những môn bắt buộc nào": introduction, second là course_list
 - Vẫn là MỘT ý: so sánh hai môn; câu điều kiện ("chưa học xác suất thì theo kịp học máy không" là course_content); nói rõ thêm ("gồm những gì, cụ thể thuật toán nào"); nói lại cùng một điều
 - Một ý ngoài phạm vi hoặc chưa rõ thì chỉ ý đó mang out_of_scope hoặc clarify, ý kia vẫn gắn bình thường và đứng trước
 - Có từ ba ý thì lấy hai ý đầu và đặt has_more=true
@@ -177,6 +184,8 @@ def flag_question(
     last_course: str | None = None,
 ) -> QuestionFlag:
     """Raise when the model fails or breaks the contract; the caller then uses keyword_flag."""
+    if joined := join_reply_to_question(question, history, courses):
+        question, history = joined, history[:-2]
     hints = resolve_course_details(
         question, courses, major_aliases=DEFAULT_MAJOR_ALIASES, field_terms=COURSE_FIELD_TERMS)
     flag = (FLAG_PROMPT | structured_model.with_structured_output(QuestionFlag)).invoke({

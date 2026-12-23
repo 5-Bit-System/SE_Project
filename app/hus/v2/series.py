@@ -15,6 +15,17 @@ _NAME_TAIL = re.compile(r"\s+(?:\d+|[IVX]+)\s*$")
 _OPEN_COURSE = re.compile(r"\(môn đang nói tới: ([A-Z]{3}\d{4}[A-Z]?)\)")
 
 
+# Ends of the replies that ask which course is meant; see `join_reply_to_question`.
+ASK_COURSE = "Bạn muốn hỏi học phần nào? Hãy cho tôi tên hoặc mã môn."
+ASK_SERIES = {
+    "how_to_study": "Bạn muốn mình gợi ý cách học môn nào?",
+    "suggested_assessment": "Bạn muốn tự kiểm tra môn nào?",
+    None: "Bạn muốn xem kỹ môn nào?",
+}
+_ASKED = (ASK_COURSE, *ASK_SERIES.values())
+_ONLY_NUMBER = re.compile(r"(?:(?:mon|so|cai|hoc phan|thu)\s+)*(\d)(?:\s+(?:nhe|nha|a|di|ay|do))*")
+
+
 @dataclass(frozen=True)
 class Series:
     name: str
@@ -72,3 +83,20 @@ def settled_course(series: Series, history: Sequence[tuple[str, str]], last_cour
         if len(named) == 1:
             return named[0]
     return last_course if last_course in series.titles else None
+
+
+def join_reply_to_question(question: str, history: Sequence[tuple[str, str]], courses: Sequence[Any]) -> str | None:
+    """'số 1' right after we asked which course: the earlier question with that course named, else None."""
+    if len(history) < 2 or history[-2][0] != "user" or not any(ask in history[-1][1] for ask in _ASKED):
+        return None
+    earlier, asked = history[-2][1], title_norm(history[-1][1])
+    titles = {title_norm(c.course["course_name"]): c.course["course_name"] for c in courses}
+    plain = title_norm(question)
+    if plain in titles:
+        return f"{earlier} (ý là môn {titles[plain]})"
+    if number := _ONLY_NUMBER.fullmatch(plain):
+        chosen = [name for title, name in titles.items()
+                  if title.endswith(f" {number[1]}") and f" {title} " in f" {asked} "]
+        if len(chosen) == 1:
+            return f"{earlier} (ý là môn {chosen[0]})"
+    return None

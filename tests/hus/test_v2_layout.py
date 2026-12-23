@@ -1,7 +1,7 @@
 """Every AI-written answer has the same layout, whatever the model types into the fields."""
 
-from app.hus.v2.contracts import EvidenceAnswer, KnowledgeAnswer, Point
-from app.hus.v2.layout import render, tidy_markers
+from app.hus.v2.contracts import AnswerParts, EvidenceAnswer, KnowledgeAnswer, Point
+from app.hus.v2.layout import badly_written, render, tidy_markers
 
 
 def test_steps_and_bullets():
@@ -36,3 +36,9 @@ def test_a_number_inside_a_sentence_is_not_a_list():
 def test_marker_goes_after_the_sign_but_source_lines_stay():
     assert tidy_markers("Có **129 tín chỉ** [1]. Gồm [1][2]:\nNguồn [1]: QĐ") == (
         "Có **129 tín chỉ**. [1] Gồm: [1][2]\nNguồn [1]: QĐ")
+
+
+def test_foreign_letters_are_badly_written_but_formulas_are_not():
+    good = "Phân biệt bài toán hồi quy và phân loại, với tham số λ và Σ."
+    assert not badly_written(AnswerParts(summary=good))
+    assert badly_written(AnswerParts(summary=good, points=[Point(text="Bài toán phân类 cần chú ý.")]))

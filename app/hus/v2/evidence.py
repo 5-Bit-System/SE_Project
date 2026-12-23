@@ -24,7 +24,8 @@ from app.hus.v2.contracts import (
     PipelineAnswer,
     QuestionFlag,
 )
-from app.hus.v2.layout import lacks_accents, render
+from app.hus.v2.layout import badly_written, render
+from app.hus.v2.series import ASK_SERIES
 from app.schemas.hus import HUSQuestion
 
 LOGGER = logging.getLogger(__name__)
@@ -60,7 +61,7 @@ _FIELD_RULES = (
     "- points: mỗi ý một phần tử, 3-6 ý; title 2-7 từ, text 1-2 câu và chỉ nói một ý. "
     "Câu hỏi đơn giản thì để trống points.\n"
     "- ordered: true chỉ khi là các bước theo thứ tự.\n"
-    "- Viết tiếng Việt CÓ DẤU đầy đủ, viết hoa đầu câu và tên riêng đúng chính tả. Không Markdown, không tự đánh số, không gạch đầu dòng.\n"
+    "- Viết tiếng Việt CÓ DẤU đầy đủ, viết hoa đầu câu và tên riêng đúng chính tả; tên môn giữ nguyên cả số, ví dụ Giải tích 1. Không Markdown, không tự đánh số, không gạch đầu dòng.\n"
 )
 _EVIDENCE_PROMPT = ChatPromptTemplate.from_messages([
     ("system",
@@ -222,8 +223,7 @@ def answer_from_evidence(
     header = [F3_NOTICE, *course_lines] if dataset == "f3" else []
     if flag.series and len(codes) > 1 and dataset == "f3":
         passages = list(data.chunks("f3", major=question.major, version=version, allow_generated=True))
-        ask = {"how_to_study": "Bạn muốn mình gợi ý cách học môn nào?",
-               "suggested_assessment": "Bạn muốn tự kiểm tra môn nào?"}.get(flag.intent, "Bạn muốn xem kỹ môn nào?")
+        ask = ASK_SERIES.get(flag.intent, ASK_SERIES[None])
         overview = "\n".join(_series_overview(passages, codes, course_lines))
         return _stop("\n\n".join([F3_NOTICE, f"{flag.series} gồm {len(codes)} môn:", overview, ask]),
                      "clarification_required", "needs_clarification")
@@ -236,12 +236,12 @@ def answer_from_evidence(
 
     def _ask(prompt: ChatPromptTemplate, schema: type, values: dict[str, Any]) -> Any:
         prompt_value = prompt.invoke({**values, "history": past, "question": flag.standalone_question})
-        for _ in range(2):  # one retry, only for an answer typed without accents
+        for _ in range(2):  # one retry, only for a badly written answer
             facts["ai_calls"] += 1
             result = schema.model_validate(structured_model.with_structured_output(schema).invoke(prompt_value))
-            if not lacks_accents(result):
+            if not badly_written(result):
                 return result
-        raise ValueError("answer without Vietnamese accents")
+        raise ValueError("answer not in proper Vietnamese")
 
     def _answered(body: str, numbers: list[int], mode: str) -> PipelineAnswer:
         citations = [resolver.chunk(chunks[n - 1], _body(chunks[n - 1]), i) for i, n in enumerate(numbers, 1)]

@@ -78,7 +78,7 @@ def test_cases_are_well_formed(data: HUSRAGData):
         accept = expected.get("accept", {})
         assert set(accept) <= set(ev.FIELDS) and not set(accept) & set(expected), cid
         assert all(isinstance(v, list) and len(v) > 1 for v in accept.values()), cid
-        assert _values(case, "dataset") and _values(case, "intent"), cid
+        assert _values(case, "dataset") and (_values(case, "intent") or _values(case, "requests")), cid
         for field, values in allowed.items():
             assert set(_values(case, field)) <= values, (cid, field)
         # Every accepted intent has an accepted dataset, and the reverse.
@@ -90,7 +90,7 @@ def test_cases_are_well_formed(data: HUSRAGData):
         version = versions[case["major"]]
         groups = {g["group_key"] for g in data.f2_group_rules(major=case["major"], version=version)}
         for codes in _values(case, "course_codes"):
-            assert len(codes) <= 2, cid
+            assert len(codes) <= 3, cid  # a whole course series, else one or two
             for code in codes:
                 assert data.get_f2_course(code, major=case["major"], version=version), (cid, code)
         assert {g for g in _values(case, "group_key") if g} <= groups, cid

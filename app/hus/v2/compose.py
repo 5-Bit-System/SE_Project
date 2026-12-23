@@ -26,10 +26,12 @@ def compose(parts: list[tuple[QuestionFlag, PipelineAnswer]], *, has_more: bool 
     if len(parts) == 1:
         answer = parts[0][1]
         if has_more:
-            answer.reply += f"\n\n{MORE}"
+            body, mark, tail = answer.reply.partition("\n\nNguồn [")
+            answer.reply = f"{body}\n\n{MORE}{mark}{tail}"
         return answer
 
     sections: list[str] = []
+    sources: list[str] = []
     citations, warnings, facts = [], [], []
     seen: set[str] = set()
     for flag, answer in parts:
@@ -38,6 +40,11 @@ def compose(parts: list[tuple[QuestionFlag, PipelineAnswer]], *, has_more: bool 
         # Both sections may open with the same course line or notice; say it once.
         blocks = [b for b in text.split("\n\n") if b not in seen]
         seen.update(blocks)
+        # The page hides source lines only at the very end of a reply; the cards below it show them.
+        sources += [b for b in blocks if b.startswith("Nguồn [")]
+        blocks = [b for b in blocks if not b.startswith("Nguồn [")]
+        if flag.dataset == "out_of_scope":
+            blocks = [f"“{flag.standalone_question.strip()}” nằm ngoài phạm vi tra cứu ngành học và chương trình đào tạo."]
         sections.append("\n\n".join([f"## {TITLES.get(flag.intent, 'Phần còn lại')}", *blocks]))
         citations += [c.model_copy(update={"citation_id": str(offset + i)})
                       for i, c in enumerate(answer.citations, 1)]
@@ -53,7 +60,7 @@ def compose(parts: list[tuple[QuestionFlag, PipelineAnswer]], *, has_more: bool 
     if len(codes) == 1:
         merged["course_code"] = codes.pop()
     return PipelineAnswer(
-        reply="\n\n".join([*sections, *([MORE] if has_more else [])]),
+        reply="\n\n".join([*sections, *([MORE] if has_more else []), *sources]),
         status=status,
         generation_mode=next((m for m in _MODES if m in modes), None),
         citations=citations,

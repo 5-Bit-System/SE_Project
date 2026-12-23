@@ -91,6 +91,8 @@ def _courses_answer(
         else:
             field = "credits_and_prerequisites" if flag.intent == "course_info" else flag.intent
             answer = _delegated(data, resolver, request, code, field)
+            if flag.intent in {"credits", "hours"}:
+                _drop_prerequisite_note(answer)
             if flag.intent == "course_info" and answer.status == "answered":
                 _add_group(data, request, code, answer)
         if answer.status != "answered":
@@ -108,6 +110,8 @@ def _courses_answer(
         "field": flag.intent, "course_codes": codes, "courses": facts}
     if flag.intent == "dependents":
         replies += render_notes(warnings)
+    elif len(replies) > 1 and flag.intent == "credits":
+        replies = _credit_lines(replies, facts, warnings, flag.series)
     elif len(replies) > 1:
         # Keep one copy of a note that every section repeats.
         blocks = [reply.split("\n\n") for reply in replies]
@@ -126,6 +130,25 @@ def _delegated(
     body = "\n\n".join(b for b in answer.reply.split("\n\n") if not b.startswith("Nguồn ["))
     body = re.sub(r"\{[^{}]*\}", _hours_text, body)
     return PipelineAnswer(reply=body, citations=answer.citations, facts=answer.facts, warnings=answer.warnings)
+
+
+def _drop_prerequisite_note(answer: PipelineAnswer) -> None:
+    """A note about prerequisites means nothing under a number of credits or hours."""
+    kept = [w for w in answer.warnings if "xét tiên quyết" not in w]
+    if len(kept) < len(answer.warnings):
+        facts_block = answer.reply.split("\n\n")[0]
+        answer.reply = "\n\n".join([facts_block, *render_notes(kept)])
+        answer.warnings = kept
+
+
+def _credit_lines(replies: list[str], facts: list[dict[str, Any]], warnings: list[str], series: str | None) -> list[str]:
+    """Several courses asked for their credits only: one line each instead of one heading each."""
+    lines = []
+    for reply, fact in zip(replies, facts, strict=True):
+        value = next(line for line in reply.split("\n") if line.startswith("- **Số tín chỉ:**"))
+        lines.append(f"- **{fact['course_code']} — {fact['course_name']}:**{value.removeprefix('- **Số tín chỉ:**')}")
+    head = [f"{series} gồm {len(lines)} môn:"] if series else []
+    return [*head, "\n".join(lines), *render_notes(warnings)]
 
 
 def _add_group(data: HUSRAGData, request: HUSQuestion, code: str, answer: PipelineAnswer) -> None:

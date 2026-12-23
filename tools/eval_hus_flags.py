@@ -3,7 +3,8 @@
     python -m tools.eval_hus_flags --pipeline v1|v2 [--split dev|holdout|all] [--out FILE] [--limit N]
 
 Both pipelines call the configured model (paid). A field is scored only when the case states it,
-either as one value in `expected` or as a list in `expected.accept`. A failed model call is
+either as one value in `expected` or as a list in `expected.accept`. `requests` holds the intents of the
+question in any order; a case that does not state it must stay one request. A failed model call is
 reported as an error and left out of the accuracy figures.
 """
 
@@ -28,7 +29,8 @@ from app.schemas.hus import HUSQuestion
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES_PATH = ROOT / "tests" / "hus" / "data" / "flag_cases.jsonl"
-FIELDS = ("dataset", "intent", "course_codes", "group_key", "course_type", "detail", "other_major")
+FIELDS = ("dataset", "intent", "course_codes", "group_key", "course_type", "detail", "other_major",
+          "requests")
 DATASETS = ("f1", "f2", "f3", "clarify", "out_of_scope")
 SPLITS = ("dev", "holdout")
 MAX_PARALLEL_CALLS = 4
@@ -63,6 +65,10 @@ V1_INTENTS: dict[tuple[str, str | None], str] = {
 }
 
 
+# Any single intent; the `intent` field already says which one.
+ONE_REQUEST = [[name] for name in (*INTENT_DATASET, "clarify", "out_of_scope")]
+
+
 class ModelCallError(RuntimeError):
     """A model call failed. The message is the exception type only, never its text."""
 
@@ -72,7 +78,12 @@ class ModelCallError(RuntimeError):
 
 def load_cases(path: Path = CASES_PATH) -> list[dict]:
     lines = Path(path).read_text(encoding="utf-8").splitlines()
-    return [json.loads(line) for line in lines if line.strip()]
+    cases = [json.loads(line) for line in lines if line.strip()]
+    for case in cases:
+        expected = case["expected"]
+        if "requests" not in expected and "requests" not in expected.get("accept", {}):
+            expected.setdefault("accept", {})["requests"] = ONE_REQUEST
+    return cases
 
 
 def select_cases(cases: list[dict], split: str = "all", limit: int | None = None) -> list[dict]:
@@ -95,6 +106,8 @@ def expected_dataset(expected: dict) -> str:
 def _comparable(field: str, value: Any) -> Any:
     if field == "course_codes":
         return sorted({str(code).upper() for code in value or []})
+    if field == "requests":
+        return sorted(value or [])
     if field == "group_key":
         return str(value).upper() if value else None
     return value
@@ -223,6 +236,7 @@ def v1_flag(state: dict, decision: Any = None) -> dict:
         "dataset": dataset, "intent": intent, "course_codes": codes,
         "group_key": state.get("group_key"), "course_type": "all", "detail": "brief",
         "other_major": diagnostic.get("suggested_major"),
+        "requests": [dataset if intent == "none" else intent],
     }
 
 
@@ -342,7 +356,8 @@ def v2_predictor(data: Any, model: Any) -> Callable[[dict], dict]:
             raise ModelCallError(recorder.error or type(exc).__name__) from None
         if recorder.error:
             raise ModelCallError(recorder.error)
-        return {field: getattr(flag, field) for field in FIELDS}
+        found = {field: getattr(flag, field) for field in FIELDS if field != "requests"}
+        return found | {"requests": [p.dataset if p.intent == "none" else p.intent for p in flag.parts()]}
 
     return predict
 

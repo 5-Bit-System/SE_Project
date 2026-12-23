@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -12,8 +13,9 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from app.hus.diagnostics import MAJOR_LABELS
-from app.hus.graph.nodes import HUSGraphNodes, _extract_message_text
+from app.hus.graph.nodes import HUSGraphNodes, _extract_message_text, _turn_messages
 from app.hus.graph.state import HUSRAGState
+from app.hus.text_utils import tokens
 from app.hus.v2.compose import compose
 from app.hus.v2.contracts import PipelineAnswer, QuestionFlag
 from app.hus.v2.evidence import answer_from_evidence
@@ -22,7 +24,15 @@ from app.hus.v2.flagging import check_flag, flag_question, keyword_flag
 from app.schemas.hus import HUSQuestion
 
 LOGGER = logging.getLogger(__name__)
-OUT_OF_SCOPE = "Câu hỏi nằm ngoài phạm vi tra cứu ngành học và chương trình đào tạo HUS."
+ABILITIES = (
+    "Mình trả lời được các câu hỏi về ngành đang chọn:\n\n"
+    "- **Ngành học:** giới thiệu, việc làm, học lên cao, mục tiêu đào tạo.\n"
+    "- **Chương trình:** khung chương trình, tổng tín chỉ, môn bắt buộc, môn tự chọn.\n"
+    "- **Từng môn:** số tín chỉ, môn cần học trước, nội dung, cách học.")
+OUT_OF_SCOPE = f"Câu hỏi nằm ngoài phạm vi tra cứu ngành học và chương trình đào tạo HUS.\n\n{ABILITIES}"
+_ABOUT_BOT_RE = re.compile(
+    r"(?:(?:ban|bot|ad|em|minh) )?(?:co the |co )?(?:lam|giup|ho tro|tra loi|biet)(?: duoc| cho| minh| em| toi)*"
+    r" (?:nhung )?(?:gi|cau hoi nao|cau nao)(?: vay| the| a| nhi| cho minh| cho em| khong)*|ban la ai|bot la ai")
 CLARIFY = "Bạn hãy nói rõ hơn ngành, khối kiến thức hoặc môn học cần tra cứu."
 
 
@@ -37,6 +47,10 @@ class V2Nodes:
     def guard(self, state: HUSV2State) -> dict[str, Any]:
         """Only greetings and hard scope errors stop here; every other keyword guess is a hint."""
         found = self.base.input_guard(state)
+        req = HUSQuestion.model_validate(state["request"])
+        if _ABOUT_BOT_RE.fullmatch(" ".join(tokens(req.question))):
+            return {**found, "flag": {}, "mode": "basic_chat", "route": "basic", "reply": ABILITIES, "messages": _turn_messages(
+                req.question, ABILITIES, major=req.major, version=found["version"])}
         return {**found, "flag": {}}
 
     def flag(self, state: HUSV2State) -> dict[str, Any]:

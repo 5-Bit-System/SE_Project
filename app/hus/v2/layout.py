@@ -18,6 +18,8 @@ from app.hus.v2.contracts import AnswerParts, Point
 
 _MARKER = re.compile(r"\s*\[[1-9]\d*(?:\s*,\s*[1-9]\d*)*\]")
 _MARKER_BEFORE_SIGN = re.compile(r"\s*((?:\[\d+\])+)([.:,])(?=\s|$)")
+# Chinese, Japanese, Korean, Cyrillic, Thai and Arabic letters; Greek stays, formulas use it.
+_FOREIGN = re.compile("[\u0400-\u052f\u0600-\u06ff\u0e00-\u0e7f\u1100-\u11ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 _LEAD = re.compile(r"^(?:#{1,6}\s+|[-*•+]\s+|\d{1,2}[.)]\s+)+")
 _INLINE_ITEM = re.compile(r"\s+(?=\d{1,2}[.)]\s+\S)")
 
@@ -35,9 +37,12 @@ def tidy_markers(reply: str) -> str:
                      for line in reply.split("\n"))
 
 
-def lacks_accents(parts: AnswerParts) -> bool:
-    """The model sometimes writes Vietnamese without accents ('Hoc may nghien cuu...')."""
-    letters = [c for c in " ".join([parts.summary, *(p.text for p in parts.points)]) if c.isalpha()]
+def badly_written(parts: AnswerParts) -> bool:
+    """The model sometimes drops the accents ('Hoc may nghien cuu...') or slips into Chinese ('phân类')."""
+    text = " ".join([parts.summary, *(f"{p.title} {p.text}" for p in parts.points)])
+    if _FOREIGN.search(text):
+        return True
+    letters = [c for c in text if c.isalpha()]
     # Accented letters are about a quarter of normal Vietnamese text.
     return len(letters) >= 40 and sum(not c.isascii() for c in letters) < 0.08 * len(letters)
 

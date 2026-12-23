@@ -233,3 +233,46 @@ def test_a_full_house_asks_to_send_again(data, monkeypatch):
     runtime._turns.release()
     assert runtime.chat(HUSQuestion(question="x", major=MAJOR), account_id="a").hus_answer.status == "answered"
     assert runtime._turns.acquire(blocking=False)  # the turn was given back
+
+
+def flag_prompt(model):
+    return next(p for p in reversed(model.prompts) if "Câu hỏi cần gắn cờ" in p)
+
+
+def test_a_short_reply_completes_the_question_we_asked_back(data):
+    model = FakeModel(QuestionFlag=flag("f3", "course_content", course_codes=["MAT2501"]))
+    ask(data, model, "giải tích học những gì", "số 2")
+    assert "giải tích học những gì (ý là môn Giải tích 2)" in flag_prompt(model)
+    model = FakeModel(QuestionFlag=flag("f3", "how_to_study"))
+    ask(data, model, "học thế nào cho tốt", "học máy")
+    assert "học thế nào cho tốt (ý là môn Học máy)" in flag_prompt(model)
+    ask(data, model, "học thế nào cho tốt", "khung chương trình")
+    assert "ý là môn" not in flag_prompt(model)
+
+
+def test_source_lines_come_last_so_the_page_can_hide_them(data):
+    model = FakeModel(QuestionFlag=flag("f2", "credits", course_codes=["MAT3533"], has_more=True,
+                                        second=second("out_of_scope", "none", q="Học phí bao nhiêu?")))
+    reply = ask(data, model, "học máy mấy tín, học phí").reply
+    assert "“Học phí bao nhiêu?” nằm ngoài phạm vi" in reply
+    assert reply.split("\n\n")[-1].startswith("Nguồn [1]:") and "xét tiên quyết" not in reply
+
+
+def test_credits_of_a_series_are_one_line_each(data):
+    model = FakeModel(QuestionFlag=flag("f2", "credits"))
+    reply = ask(data, model, "giải tích mấy tín chỉ").reply
+    assert reply.startswith("Giải tích gồm 3 môn:\n\n- **MAT2501 — Giải tích 1:** 4 tín chỉ [1]\n")
+    assert "[3]" in reply and "###" not in reply
+
+
+@pytest.mark.parametrize("question", ["bạn làm được gì", "bạn có thể giúp gì cho mình", "bot trả lời được những câu hỏi nào"])
+def test_asking_what_the_bot_does_needs_no_call(data, question):
+    model = FakeModel()
+    reply = ask(data, model, question)
+    assert reply.mode == "basic_chat" and "môn cần học trước" in reply.reply and model.calls == []
+
+
+def test_course_questions_are_not_about_the_bot(data):
+    model = FakeModel(QuestionFlag=flag("f3", "course_content", course_codes=["MAT3533"]))
+    ask(data, model, "học máy làm được gì")
+    assert model.calls[0] == "QuestionFlag"
