@@ -274,11 +274,14 @@ def _critical_chain_boosts(
     done: set[str],
     graduation_path_id: str | None,
     remaining_terms: int | None,
+    *,
+    allow_full_groups: bool = False,
 ) -> dict[str, float]:
     """Điểm ưu tiên cho môn đứng đầu chuỗi tiên quyết không còn kịp hoãn.
 
     Chuỗi của một môn là số môn bắt buộc phải học lần lượt, mỗi kỳ một môn, bắt đầu từ môn đó.
     Chuỗi dài bằng hoặc hơn số kỳ còn lại thì hoãn môn đầu chuỗi là chậm tốt nghiệp.
+    ``allow_full_groups`` tính cả môn thuộc nhóm tự chọn đã đủ tín chỉ (học thêm ngoài nhóm).
     """
     if not remaining_terms or remaining_terms < 1:
         return {}
@@ -286,7 +289,11 @@ def _critical_chain_boosts(
     out_of_scope = {
         blocked.code
         for blocked in eligibility.blocked_courses
-        if any(r.kind != "missing_prerequisites" for r in blocked.reasons)
+        if any(
+            r.kind != "missing_prerequisites"
+            and not (allow_full_groups and r.kind == "choice_group_full")
+            for r in blocked.reasons
+        )
     }
     courses = {c.code: c for c in catalog.courses}
     done = done & courses.keys()
@@ -1435,13 +1442,40 @@ def _prepare_recommendation_context(
         request.selected_graduation_path_id,
         request.target_remaining_terms,
     )
+    # Môn mở khóa nằm ngoài nhóm tự chọn đã đủ: không tự xếp, nhưng phải báo nếu không hoãn được.
+    all_chains = _critical_chain_boosts(
+        catalog,
+        eligibility,
+        effective_passed,
+        request.selected_graduation_path_id,
+        request.target_remaining_terms,
+        allow_full_groups=True,
+    )
+    full_group_only = {
+        blocked.code
+        for blocked in eligibility.blocked_courses
+        if blocked.reasons and all(r.kind == "choice_group_full" for r in blocked.reasons)
+    }
+    for code in sorted(full_group_only & all_chains.keys()):
+        if all_chains[code] > 1.0:
+            continue  # Chuỗi dài hơn số kỳ còn lại: ``_deadline_pace`` báo hạn không kịp.
+        name = next(c.name for c in catalog.courses if c.code == code)
+        warnings.append(
+            f"{code} must be taken next term to keep your graduation goal: it is the only way to unlock a required "
+            "course. It is outside an elective group you have already completed, so it is not added "
+            "automatically; ask your Faculty how to register."
+            if is_en
+            else f"Cần học {code} ({name}) ngay kỳ tới mới kịp hạn tốt nghiệp bạn đặt, vì đây là lối duy nhất mở "
+            "khóa một môn bắt buộc. Môn này nằm ngoài nhóm tự chọn bạn đã đủ tín chỉ nên hệ thống không tự "
+            "xếp; hãy hỏi Khoa cách đăng ký."
+        )
     deadline_warning, deadline_credits = _deadline_pace(
         transcript_ctx.remaining_total_credits,
         request.target_remaining_terms,
         target_credits=target_credits,
         upper_credits=upper_credits,
         normal_max=normal_max,
-        chains=urgency_boosts,
+        chains=all_chains,
         is_en=is_en,
     )
     if deadline_warning:

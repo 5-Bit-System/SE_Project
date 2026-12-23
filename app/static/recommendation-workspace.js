@@ -1,6 +1,6 @@
 import {VARIANTS, comparePlans, constrainRecommendations, creditLimits, creditsForWorkload,
   defaultGraduationGoal, defaultTerm, estimateRemainingTerms, explainPayload, graduationWindow,
-  normalizePlanExplanation, recommendationPayload, validGraduationGoal, variantsPayload} from './recommendation-model.mjs';
+  normalizePlanExplanation, recommendationPayload, splitWarnings, validGraduationGoal, variantsPayload} from './recommendation-model.mjs';
 
 const root = document.getElementById('recommendation-workspace');
 const tools = document.getElementById('academic-plan-tools');
@@ -1452,9 +1452,12 @@ function renderPlanExplanation(plan) {
     notice.setAttribute('role', 'status');
     card.append(notice);
   }
-  if (explanation.caveats?.length) {
+  // The request notice above already lists these in full.
+  const {important} = splitWarnings(plan.warnings);
+  const otherCaveats = (explanation.caveats || []).filter(item => !important.includes(item));
+  if (otherCaveats.length) {
     const caveats = node('ul', undefined, 'rec-plan-caveats');
-    explanation.caveats.forEach(item => caveats.append(node('li', translateText(item))));
+    otherCaveats.forEach(item => caveats.append(node('li', translateText(item))));
     card.append(caveats);
   }
   return card;
@@ -1693,6 +1696,8 @@ function renderResults() {
     if (prereqNotice) panel.append(prereqNotice);
   } else if (!plan.rows.length) {
     if (pinnedCodes.length || excludedCodes.length) panel.append(renderConstraintBar());
+    const requestNotice = renderRequestNotice(plan.warnings);
+    if (requestNotice) panel.append(requestNotice);
     const prereqNotice = renderPrerequisiteAlertNotice(plan.prerequisite_alerts);
     if (prereqNotice) panel.append(prereqNotice);
     const explanationCard = renderPlanExplanation(plan);
@@ -1705,6 +1710,8 @@ function renderResults() {
       : Math.abs(delta) <= 2 ? ` (${delta > 0 ? '+' : ''}${delta} ${copy('TC · biên ±2 TC', 'cr · ±2 cr band')})`
       : ` (${delta > 0 ? '+' : ''}${delta} ${copy('TC so với mục tiêu', 'cr vs target')})`;
     caption.append(node('p', hintFor(selected)), node('strong', `${plan.credits} / ${answers.credits} ${copy('tín chỉ', 'credits')}${deltaText}`)); panel.append(caption);
+    const requestNotice = renderRequestNotice(plan.warnings);
+    if (requestNotice) panel.append(requestNotice);
     const prereqNotice = renderPrerequisiteAlertNotice(plan.prerequisite_alerts);
     if (prereqNotice) panel.append(prereqNotice);
     const explanationCard = renderPlanExplanation(plan);
@@ -1773,10 +1780,11 @@ function renderResults() {
     }, 'rec-button rec-secondary');
     actions.append(edit); panel.append(actions);
     if (plan.omitted.length) panel.append(node('p', copy('Các môn đủ điều kiện còn lại được lược bỏ khỏi tổ hợp này để giữ tổng tín chỉ quanh mục tiêu và tuân thủ hạn mức nhóm tự chọn.', 'Other eligible courses were left out of this bundle to stay near your credit target and respect elective group quotas.'), 'rec-question-hint'));
-    if (plan.warnings.length) {
+    const {standing} = splitWarnings(plan.warnings);
+    if (standing.length) {
       const warnings = node('details', undefined, 'rec-result-warnings');
       warnings.append(node('summary', copy('Thông tin cần đối chiếu', 'Information to confirm')));
-      const list = node('ul'); plan.warnings.forEach(warning => list.append(node('li', warning))); warnings.append(list); panel.append(warnings);
+      const list = node('ul'); standing.forEach(warning => list.append(node('li', warning))); warnings.append(list); panel.append(warnings);
     }
     const successful = Object.values(results).filter(value => value.status === 'done');
     if (successful.length > 1 && successful.every(value => {
@@ -1786,6 +1794,21 @@ function renderResults() {
   }
   body.append(panel);
   resultsArea.append(header, body);
+}
+function renderRequestNotice(warnings) {
+  const {important} = splitWarnings(warnings);
+  if (!important.length) return null;
+  const notice = node('div', undefined, 'rec-prereq-notice rec-request-notice');
+  notice.setAttribute('role', 'note');
+  notice.append(node('div', copy('Bạn cần biết về phương án này', 'What to know about this plan'), 'rec-prereq-notice-title'));
+  const list = node('ul', undefined, 'rec-prereq-alert-list');
+  important.forEach(text => {
+    const item = node('li', undefined, 'rec-prereq-alert-item');
+    item.append(node('p', translateText(text)));
+    list.append(item);
+  });
+  notice.append(list);
+  return notice;
 }
 function selectVariant(id) {
   const previous = new Map([...resultsArea.querySelectorAll('[data-rec-course]')].map(element => [element.dataset.recCourse, element.getBoundingClientRect()]));

@@ -136,7 +136,10 @@ def main():
                     if code == 'G600'
                     else 'Đủ điều kiện: Chưa hoàn thành môn này và đã thỏa các prerequisite trong catalog. Phù hợp: Phù hợp chủ đề bạn quan tâm: Học máy. Tiến độ bảng điểm: Học phần bắt buộc còn thiếu trong chương trình đào tạo.'
                 )} for code in selected_codes],
-            'warnings': ['Lịch mở lớp chưa xác nhận.'],
+            'warnings': [
+                'Phương án có 10 tín chỉ, ít hơn mức 18–22 tín chỉ bạn chọn. Lý do: giới hạn 3 môn.',
+                'Trạng thái mở lớp trong học kỳ chưa được xác minh từ dữ liệu hiện có.',
+            ],
             'plan_explanation': build_plan_explanation(variant_id, selected_codes, use_llm=use_llm),
         }
 
@@ -462,6 +465,12 @@ def main():
         expect(page.locator('.rec-course').first).to_contain_text('Phù hợp 88%')
         assert page.locator('.rec-course img').count() == 0
         assert '10 / 20 tín chỉ' in page.locator('.rec-plan-caption').inner_text()
+        # What concerns this request is shown at once; the standing note stays collapsed.
+        expect(page.locator('.rec-request-notice li')).to_have_count(1)
+        expect(page.locator('.rec-request-notice')).to_contain_text('ít hơn mức 18–22 tín chỉ')
+        expect(page.locator('.rec-result-warnings li')).to_have_count(1)
+        expect(page.locator('.rec-result-warnings li')).to_be_hidden()
+        page.screenshot(path=str(evidence / 'request-notice.png'))
         expect(page.locator('.rec-plan-explanation')).to_be_visible()
         expect(page.locator('.rec-plan-explanation')).to_have_attribute('data-explanation-source', 'deterministic_fallback')
         expect(page.locator('.rec-plan-source-badge')).to_contain_text('Tổng hợp từ dữ liệu chương trình')

@@ -150,3 +150,19 @@ def test_graduation_first_route_is_short_without_surplus(program, track, path, t
     )
     assert not route["stuck"]
     assert (route["terms_used"], route["surplus_credits"]) == (terms, 0)
+
+
+@pytest.mark.parametrize("terms, told", [(2, True), (3, False)])
+def test_gateway_outside_a_full_elective_group_is_reported_when_it_cannot_wait(terms, told):
+    # Đã đủ nhóm ngoại ngữ bằng tiếng khác nên FLF1107 không được tự xếp, nhưng vẫn mở MAT1205E.
+    catalog = load_hus_catalogs()[PROGRAMS["khmtt"]]
+    done = {
+        c.code for c in catalog.courses if c.requirement_type == "required"
+    } - {"MAT1205E", "MAT3514", "MAT3500"} | {"FLF1207"}
+    case = StudentCase(
+        "t", PROGRAMS["khmtt"], None, "V.3.1", passed=frozenset(done), target_credits=16,
+        remaining_terms=terms,
+    )
+    for response in recommend_variants(catalog, to_request(case), VARIANT_WEIGHT_PRESETS).values():
+        assert "FLF1107" not in {r.code for r in response.recommendations}
+        assert told == any("FLF1107" in w and "ngay kỳ tới" in w for w in response.warnings)

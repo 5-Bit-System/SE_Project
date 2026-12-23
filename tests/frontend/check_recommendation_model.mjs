@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {comparePlans, constrainRecommendations, creditLimits, creditsForWorkload,
   defaultGraduationGoal, defaultTerm, estimateRemainingTerms, explainPayload, graduationWindow,
-  normalizePlanExplanation, recommendationPayload, validGraduationGoal, variantsPayload} from '../../app/static/recommendation-model.mjs';
+  normalizePlanExplanation, recommendationPayload, splitWarnings, validGraduationGoal, variantsPayload} from '../../app/static/recommendation-model.mjs';
 
 const group = {id: 'elective', required_credits: 3, earned_credits: 0};
 const course = (code, credits = 3, extra = {}) => ({code, credits, name: `Catalog ${code}`, groups: [], counted_in_total: true, ...extra});
@@ -226,3 +226,11 @@ for (const [total, high] of [[127, 23], [129, 24], [132, 24], [135, 25]]) {
 }
 for (const unknown of [null, undefined, 0]) assert.deepEqual(creditLimits('heavy', unknown), {min: 21, max: 30});
 console.log('Recommendation model: term credit frame cap passed');
+
+{
+  const standing = 'Trạng thái mở lớp trong học kỳ chưa được xác minh từ dữ liệu hiện có.';
+  const important = 'Phương án có 14 tín chỉ, ít hơn mức 19–24 tín chỉ bạn chọn. Lý do: giới hạn 5 môn.';
+  assert.deepEqual(splitWarnings([standing, important]), {standing: [standing], important: [important]});
+  assert.deepEqual(splitWarnings(undefined), {standing: [], important: []});
+}
+console.log('Recommendation model: request warnings are kept apart from standing notes passed');
