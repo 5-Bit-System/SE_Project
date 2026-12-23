@@ -314,3 +314,15 @@ def test_content_questions_never_get_a_row_of_credits_without_the_model(data, mo
     monkeypatch.setattr("app.hus.v2.workflow.keyword_flag", keyword_flag)
     reply = talk(data, "computer_science", question)[0].reply
     assert note in reply and "Số tín chỉ" not in reply
+
+
+def test_a_course_of_another_programme_is_named_with_its_programme(data):
+    reply = talk(data, "data_science", "tiếng anh chuyên ngành học như nào")[0]
+    assert "không có môn này" in reply.reply and "MAT1205E" in reply.reply
+    assert "Khoa học máy tính và thông tin" in reply.reply
+
+
+@pytest.mark.parametrize("question", ["giải tích số 1 là gì", "thống kê là gì"])
+def test_a_near_name_in_this_programme_is_left_to_the_model(data, question):
+    with pytest.raises(AssertionError, match="fell through"):
+        talk(data, "data_science", question)

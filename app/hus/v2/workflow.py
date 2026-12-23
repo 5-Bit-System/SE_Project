@@ -91,6 +91,7 @@ class HUSV2State(HUSRAGState, total=False):
 class V2Nodes:
     def __init__(self, base: HUSGraphNodes):
         self.base = base
+        self._by_major: dict[str, list[Any]] | None = None
 
     def guard(self, state: HUSV2State) -> dict[str, Any]:
         """Only greetings and hard scope errors stop here; every other keyword guess is a hint."""
@@ -120,6 +121,13 @@ class V2Nodes:
             return {**found, "mode": "basic_chat", "route": "basic", "reply": reply, "messages": _turn_messages(
                 req.question, reply, major=req.major, version=found["version"])}
         return found
+
+    def _all_courses(self) -> dict[str, list[Any]]:
+        """Courses of every programme, read once: the loader copies them on each request."""
+        if self._by_major is None:
+            self._by_major = {major: list(self.base.data.f2_courses(major=major, version=version))
+                              for major, version in self.base.data.program_scopes().values()}
+        return self._by_major
 
     def flag(self, state: HUSV2State) -> dict[str, Any]:
         req = HUSQuestion.model_validate(state["request"])
@@ -155,6 +163,9 @@ class V2Nodes:
             source = "code"
         if flag is None and (flag := plain_program_question(req.question, turns[-1]["flag"] if turns else None)):
             source = "code"
+        if flag is None and (elsewhere := _in_other_programmes(self._all_courses(), req, courses)):
+            flag = QuestionFlag(dataset="clarify", intent="none", standalone_question=req.question, reason=elsewhere)
+            return self._flagged(flag, "code", refers_to=refers_to)
         if flag is None and self.base.structured_model is not None:
             try:
                 flag = flag_question(
@@ -267,6 +278,27 @@ class V2Nodes:
         question = HUSQuestion.model_validate(state["request"]).question
         turns = add_turn(state.get("turns") or [], state["flag"], state.get("response_facts") or {}, question)
         return {"messages": messages, "turns": turns}
+
+
+def _in_other_programmes(by_major: dict[str, list[Any]], req: HUSQuestion, courses: list[Any]) -> str | None:
+    """A plain question about a course this programme does not have, such as "tiếng anh chuyên ngành"."""
+    if named_courses(req.question, courses):
+        return None
+    found: dict[str, tuple[str, list[str]]] = {}
+    for major, others in by_major.items():
+        if major == req.major or not named_courses(req.question, others):
+            continue
+        flag = plain_course_question(req.question, others, None)
+        for code in flag.course_codes if flag else []:
+            name = next(c.course["course_name"] for c in others if c.course_code == code)
+            found.setdefault(code, (name, []))[1].append(MAJOR_LABELS[major])
+    # The same name in this programme under another code is not missing here.
+    here = {title_norm(c.course["course_name"]) for c in courses}
+    if not found or any(title_norm(name) in here for name, _ in found.values()):
+        return None
+    lines = [f"- {name} ({code}): có trong ngành {', '.join(labels)}." for code, (name, labels) in found.items()]
+    return "\n\n".join([f"Chương trình {MAJOR_LABELS[req.major]} không có môn này.", "\n".join(lines),
+                        "Muốn xem môn đó, bạn chọn lại ngành ở ô phía trên."])
 
 
 def _unflagged_reply(question: str, courses: list[Any]) -> str:
