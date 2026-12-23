@@ -4,7 +4,7 @@ html[data-theme="dark"] .beta-surface,html[data-theme="dark"] .beta-launch{--bet
 .beta-launch{position:fixed;z-index:55;inset:auto max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) auto;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;box-shadow:0 4px 14px #4822a953}
 html[data-view="tab-lookup"] .beta-launch{bottom:calc(6.25rem + env(safe-area-inset-bottom))}
 /* On phones the button sits in the header, left of the account menu, so it never covers content. */
-@media(max-width:800px){html[data-view] .beta-launch{position:absolute;inset:14px 72px auto auto}}
+@media(max-width:800px),(max-width:1000px) and (max-height:540px){html[data-view] .beta-launch{position:absolute;inset:14px 72px auto auto}}
 .beta-launch[hidden],.beta-surface [hidden]{display:none!important}
 .beta-surface :is(h2,h3,h4,p,figure){margin:0}
 .beta-surface :is(button,input,select,textarea){font:inherit;box-sizing:border-box}

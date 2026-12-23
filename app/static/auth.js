@@ -18,8 +18,8 @@
   const headerControls = $('system-header-controls');
   const menuToggle = $('system-menu-toggle');
   function usesAccountMenu() {
-    const width = {admin: 1080, workspace: 800}[mode];
-    return Boolean(account && width) && typeof matchMedia === 'function' && matchMedia(`(max-width: ${width}px)`).matches;
+    const query = {admin: '(max-width: 1080px)', workspace: '(max-width: 800px), (max-width: 1000px) and (max-height: 540px)'}[mode];
+    return Boolean(account && query) && typeof matchMedia === 'function' && matchMedia(query).matches;
   }
   function positionAccountMenu() {
     const button = menuToggle.getBoundingClientRect();

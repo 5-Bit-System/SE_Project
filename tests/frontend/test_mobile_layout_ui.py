@@ -296,3 +296,11 @@ def test_admin_tables_say_they_scroll_sideways():
         assert "Vuốt ngang" in frame.evaluate(hint)
         page.set_viewport_size({"width": DESKTOP[0], "height": DESKTOP[1]})
         assert frame.evaluate(hint) == "none"
+
+
+def test_landscape_phone_uses_the_compact_header():
+    with open_app("student", LANDSCAPE) as page:
+        page.locator("#tab-btn-lookup").click()
+        expect(page.locator("#system-menu-toggle")).to_be_visible()
+        assert box(page, ".app-header")["height"] <= 80
+        assert box(page, ".beta-launch")["bottom"] <= box(page, ".app-header")["bottom"]
