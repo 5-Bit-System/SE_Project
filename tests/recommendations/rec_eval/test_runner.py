@@ -269,3 +269,28 @@ def test_cli_report_and_strict_exit(monkeypatch, tmp_path):
     assert len(report["provenance"]["answer_key_sha256"]) == 4
     assert set(report["provenance"]["answer_key_sha256"].values()) == {None}
     assert json.loads((tmp_path / "report.json").read_text(encoding="utf-8")) == report
+
+
+_LATE = (
+    "Còn ít nhất 9 tín chỉ trong 1 học kỳ tới hạn tốt nghiệp bạn đặt, tức khoảng 9 tín chỉ mỗi kỳ, "
+    "cao hơn mức 3 tín chỉ bạn chọn."
+)
+
+
+@pytest.mark.parametrize("target, warning, missed", [
+    (9, None, {"MAT2", "MAT3"}),  # all three fit: nothing excuses leaving two out
+    (9, _LATE, {"MAT2", "MAT3"}),  # a notice does not excuse courses that would have fitted
+    (3, None, {"MAT2", "MAT3"}),  # they cannot all fit, but the student was not told
+    (3, _LATE, set()),
+    (3, "Cần học MAT2 ngay kỳ tới mới kịp hạn tốt nghiệp bạn đặt.", {"MAT3"}),
+])
+def test_urgent_courses_are_excused_only_when_they_cannot_fit_and_it_is_said(target, warning, missed):
+    rows = tuple(CourseRow(code, code, 3, "required") for code in ("MAT1", "MAT2", "MAT3"))
+    curriculum = replace(_curriculum(), courses=rows, groups=(), total_credits=9)
+    case = StudentCase(
+        "late", curriculum.program_id, None, None, target_credits=target, credit_tolerance=0,
+        remaining_terms=1,
+    )
+    plan = Plan("balanced", (PlanCourse("MAT1", "MAT1", 3),), 3, (warning,) if warning else ())
+    found = runner._missed_deadline_courses(curriculum, case, plan)
+    assert {v.course for v in found} == missed
