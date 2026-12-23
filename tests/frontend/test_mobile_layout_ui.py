@@ -12,11 +12,12 @@ from tests.frontend.presentation_fixture import common_route
 pytestmark = pytest.mark.ui
 
 PHONE = (390, 664)
+LANDSCAPE = (844, 390)
 DESKTOP = (1440, 900)
 
 
 @contextmanager
-def open_app(role=None, size=PHONE):
+def open_app(role=None, size=PHONE, *, replies=None, touch=False):
     state = session_payload(role is not None)
     if role == "admin":
         state["account"].update(role="admin", auth_method="local", email="sample@example.test")
@@ -25,6 +26,8 @@ def open_app(role=None, size=PHONE):
         path = urlsplit(route.request.url).path
         if path == "/auth/session":
             route.fulfill(json=state)
+        elif path in (replies or {}):
+            route.fulfill(json=replies[path])
         elif path == "/me/profile":
             route.fulfill(json=EMPTY_PROFILE)
         elif path == "/me/beta-feedback/config":
@@ -37,7 +40,8 @@ def open_app(role=None, size=PHONE):
             browser = p.chromium.launch(headless=True)
         except Error:
             browser = p.chromium.launch(channel="chrome", headless=True)
-        page = browser.new_page(viewport={"width": size[0], "height": size[1]}, reduced_motion="reduce")
+        page = browser.new_page(viewport={"width": size[0], "height": size[1]}, reduced_motion="reduce",
+                                has_touch=touch, is_mobile=touch)
         page.route("**/*", intercept)
         page.goto("http://127.0.0.1:8000/", wait_until="commit")
         ready = {None: "auth", "student": "workspace", "admin": "admin"}[role]
@@ -154,3 +158,21 @@ def test_lookup_conversation_fills_half_the_phone_screen():
         for control in ("#lookup-major", "#lookup-history-toggle", "#lookup-new-chat"):
             expect(page.locator(control)).to_be_visible()
         expect(page.get_by_role("button", name="+ Đoạn chat mới", exact=True)).to_be_visible()
+
+
+def test_lookup_picker_shows_the_longest_program_name():
+    with open_app("student", touch=True) as page:
+        page.locator("#tab-btn-lookup").click()
+        picker = page.locator("#lookup-major")
+        expect(picker).to_be_enabled()
+        picker.select_option("computer_science")
+        # A select reports no overflow, so compare it with its own content width.
+        assert picker.evaluate("""node => {
+          const wanted = node.cloneNode(true);
+          wanted.style.cssText = 'position:absolute;width:max-content;min-width:0;max-width:none';
+          wanted.replaceChildren(node.selectedOptions[0].cloneNode(true));
+          node.after(wanted);
+          const width = wanted.offsetWidth;
+          wanted.remove();
+          return node.offsetWidth >= width;
+        }""")

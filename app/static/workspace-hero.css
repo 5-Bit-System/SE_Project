@@ -147,6 +147,10 @@
   }
   #tab-lookup .workspace-hero .lookup-version-field { display: none; }
   #tab-lookup .workspace-hero .lookup-toolbar-actions { grid-column: auto; width: auto; flex-wrap: nowrap; }
+  /* A program name too long for this row pushes the buttons to the next one instead of being cut. */
+  #tab-lookup .workspace-hero .lookup-context { display: flex; }
+  #tab-lookup .workspace-hero .lookup-major-field { flex: 1 0 auto; }
+  #tab-lookup .workspace-hero #lookup-major { field-sizing: content; }
   /* Only the plus sign shows; the full label stays the accessible name. */
   #tab-lookup .workspace-hero #lookup-new-chat { min-width: 44px; font-size: 0; }
   #tab-lookup #lookup-new-chat::before { content: "+"; content: "+" / ""; font-size: 22px; }
