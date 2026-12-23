@@ -133,6 +133,8 @@ def _same_question_other_number(
 _AI_COURSE = re.compile(
     r"(?<!may )(?<!nhung )(?<!cac )(?<!nhieu )\bmon ai\b(?! nao)"
     r"|^(?:(?:the )?con |mon )?ai (?:may|bao nhieu|la mon|can|hoc (?:gi|truoc|nhung)|intro|co may)\b|\bai intro\b")
+_AI_IN_CAPITALS = re.compile(r"(?:^|[,.;!?]\s*|\b(?:thì|còn|môn|thi|con|mon)\s+)AI\s+(?:học|hoc|cần|can|mấy|may|bao|là|la|có|co|thì|thi)\b")
+_PT = re.compile(r"\bpt(?=\s+(?:đạo|dao|vi|hàm|ham)\b)", re.IGNORECASE)
 _GT = re.compile(r"(?<![&\w])(?<!và )(?<!va )gt(?=\s|[?.,!]|$)", re.IGNORECASE)
 
 
@@ -141,7 +143,8 @@ def expand_short_names(question: str, courses: Sequence[Any]) -> str:
     names = {title_norm(c.course["course_name"]): c.course["course_name"] for c in courses}
     if any(title.startswith("giai tich") for title in names):
         question = _GT.sub("giải tích", question)
+    question = _PT.sub("phương trình", question)
     ai = next((name for title, name in names.items() if title == "nhap mon tri tue nhan tao"), None)
-    if ai and _AI_COURSE.search(title_norm(question)):
+    if ai and (_AI_COURSE.search(title_norm(question)) or _AI_IN_CAPITALS.search(question)):
         question = f"{question} (AI là môn {ai})"
     return question

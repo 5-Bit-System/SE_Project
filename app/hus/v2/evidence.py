@@ -44,10 +44,15 @@ _OFFICIAL_REFUSAL = (
     "Chưa có thông tin đã xác minh về tỷ lệ điểm hay quy định đánh giá chính thức. "
     "Bạn hãy đối chiếu đề cương học phần chính thức của khoa."
 )
-_NO_DATA = "Chưa tìm thấy đoạn dữ liệu phù hợp trong phạm vi ngành/phiên bản đã chọn."
+_NO_DATA = "Dữ liệu của ngành này chưa có thông tin để trả lời câu này."
 # No source rates difficulty or describes exams, so the reply says so before it shows what the course covers.
 _HARD_RE = re.compile(r"\bkho (?:khong|ko|k|hong|hok|the nao|den muc)\b|\bco kho\b|\bkho hay de\b|\bde hay kho\b")
 _EXAM_RE = re.compile(r"\b(?:thi|kiem tra)\b")
+_EXAM_FORM_RE = re.compile(
+    r"\b(?:thi|kiem tra)\b.*\b(?:dang|de|ra|hinh thuc|trac nghiem|tu luan|van dap)\b|\bde (?:thi|cuoi ky|giua ky)\b")
+_NO_OUTCOMES = (
+    "Dữ liệu tra cứu chưa có danh sách chuẩn đầu ra của ngành; dưới đây là mục tiêu đào tạo. "
+    "Chuẩn đầu ra đầy đủ nằm trong chương trình đào tạo trên trang của Khoa.")
 _NO_RATING = "Dữ liệu không có đánh giá môn này khó hay dễ. Bạn có thể tự ước lượng qua nội dung và phần cần chú ý dưới đây."
 _CREDIT_CLAIM_RE = re.compile(r"\d\s*(?:tín chỉ|TC\b)", re.IGNORECASE)
 # AI knowledge knows nothing about how the school runs or grades a course.
@@ -227,6 +232,8 @@ def answer_from_evidence(
                          "permission_required", "needs_clarification")
     header = [F3_NOTICE, *course_lines] if dataset == "f3" else []
     asked = title_norm(question.question)
+    if dataset == "f3" and _EXAM_FORM_RE.search(asked):
+        return _stop(_OFFICIAL_REFUSAL.replace("tỷ lệ điểm", "đề thi, dạng bài thi, tỷ lệ điểm"), "evidence_unavailable")
     if flag.intent == "course_content" and _HARD_RE.search(asked):
         if _EXAM_RE.search(asked):
             return _stop(_OFFICIAL_REFUSAL.replace("tỷ lệ điểm", "đề thi, độ khó của bài thi, tỷ lệ điểm"),
@@ -241,6 +248,9 @@ def answer_from_evidence(
 
     chunks = _candidates(data, question, dataset=dataset, query=flag.standalone_question, field=field,
                          version=version, codes=codes, vector_store=vector_store)
+    if flag.intent == "program_objectives" and "chuan dau ra" in asked and not any(
+            "chuan dau ra" in title_norm(_text(c)) for c in chunks):
+        header.append(_NO_OUTCOMES)
     past = "\n".join(
         f"- {'Sinh viên' if role == 'user' else 'Trợ lý'}: {' '.join(text.split())[:350]}"
         for role, text in history[-6:]) or "(Chưa có)"

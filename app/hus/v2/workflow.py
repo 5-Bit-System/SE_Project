@@ -20,8 +20,15 @@ from app.hus.v2.compose import compose
 from app.hus.v2.contracts import PipelineAnswer, QuestionFlag
 from app.hus.v2.evidence import answer_from_evidence
 from app.hus.v2.f2_answer import answer_f2
-from app.hus.v2.flagging import check_flag, flag_question, keyword_flag, same_question_next_course
+from app.hus.v2.flagging import (
+    about_referred,
+    check_flag,
+    flag_question,
+    keyword_flag,
+    same_question_next_course,
+)
 from app.hus.v2.table_answer import answer_table_question
+from app.hus.v2.turns import add_turn, referred_courses
 from app.schemas.hus import HUSQuestion
 
 LOGGER = logging.getLogger(__name__)
@@ -30,16 +37,31 @@ ABILITIES = (
     "- **Ngành học:** giới thiệu, việc làm, học lên cao, mục tiêu đào tạo.\n"
     "- **Chương trình:** khung chương trình, tổng tín chỉ, môn bắt buộc, môn tự chọn.\n"
     "- **Từng môn:** số tín chỉ, môn cần học trước, nội dung, cách học.")
+THANKS = "Không có gì. Bạn cần tra cứu thêm về ngành hay môn nào thì cứ hỏi nhé."
+OKAY = "Vâng. Bạn muốn hỏi tiếp về môn học hay chương trình nào thì cứ nhắn nhé."
+NO_ANSWER_KEY = (
+    "Các câu tự kiểm tra chỉ là gợi ý, dữ liệu không có đáp án. Bạn hỏi thẳng về nội dung của câu đó, "
+    "mình sẽ trả lời theo phần nội dung môn học.")
+NO_SEMESTER = "Dữ liệu không có kế hoạch học theo từng học kỳ. Bạn xem kế hoạch học tập của Khoa hoặc hỏi cố vấn học tập."
 OUT_OF_SCOPE = f"Câu hỏi nằm ngoài phạm vi tra cứu ngành học và chương trình đào tạo HUS.\n\n{ABILITIES}"
 _ABOUT_BOT_RE = re.compile(
     r"(?:ban|bot|ad) (?:co the |co )?(?:lam|giup|ho tro|tra loi|biet)(?: duoc| cho| minh| em| toi)*"
-    r" (?:nhung )?(?:gi|cau hoi nao|cau nao)(?: vay| the| a| nhi| cho minh| cho em| khong)*|ban la ai|bot la ai")
+    r" (?:nhung )?(?:gi|cau hoi nao|cau nao)(?: vay| the| a| nhi| cho minh| cho em| khong)*"
+    r"|(?:ban|bot|ad) la (?:ai|gi|bot|nguoi)(?: \w+){0,2}")
+_THANKS_RE = re.compile(r"(?:\w+ ){0,3}(?:cam on|cam un|thanks?|thank you|tks|chuc ngu ngon|tam biet|bye)(?: \w+){0,7}")
+_OKAY_RE = re.compile(
+    r"(?:da |a |uh |um |uhm )*(?:ok|oke|okay|okie|okela|uh|um|uhm|vang|da|hieu roi|duoc roi|ro roi|hay qua|tot qua)"
+    r"(?: (?:ban|ad|nha|nhe|roi|a|e|em|minh|hieu|ok|cam on))*")
+_ASKS_RE = re.compile(r"\b(?:gi|nao|may|bao nhieu|khong|ko|sao|mon|nganh|hoc|tin)\b")
+_SEMESTER_RE = re.compile(r"\b(?:hoc )?k[yi] (?:\d|mot|hai|dau|nay|toi|sau|nao|may)\b|\bhk ?\d\b")
 CLARIFY = "Bạn hãy nói rõ hơn ngành, khối kiến thức hoặc môn học cần tra cứu."
 
 
 class HUSV2State(HUSRAGState, total=False):
     flag: dict[str, Any]
-    last_flag: dict[str, Any]  # of the previous answered turn, for "còn môn X"
+    turns: list[dict[str, Any]]  # the last answered turns as data; see app/hus/v2/turns.py
+    refers_to: list[str]  # the courses "mấy môn đó" points to in this question
+    next_course: str | None  # the course of a "còn môn X" follow-up to a table question
 
 
 class V2Nodes:
@@ -48,12 +70,25 @@ class V2Nodes:
 
     def guard(self, state: HUSV2State) -> dict[str, Any]:
         """Only greetings and hard scope errors stop here; every other keyword guess is a hint."""
-        found = self.base.input_guard(state) | {"last_flag": state.get("flag") or state.get("last_flag") or {}}
+        found = self.base.input_guard(state) | {"flag": {}, "refers_to": [], "next_course": None}
         req = HUSQuestion.model_validate(state["request"])
-        if _ABOUT_BOT_RE.fullmatch(" ".join(tokens(req.question))):
-            return {**found, "flag": {}, "mode": "basic_chat", "route": "basic", "reply": ABILITIES, "messages": _turn_messages(
-                req.question, ABILITIES, major=req.major, version=found["version"])}
-        return {**found, "flag": {}}
+        if found.get("route") == "basic":
+            return found
+        plain = " ".join(tokens(req.question))
+        last = (state.get("turns") or [{}])[-1].get("flag") or {}
+        reply = None
+        if _ABOUT_BOT_RE.fullmatch(plain):
+            reply = f"Mình là trợ lý tra cứu của Khoa Toán - Cơ - Tin học, HUS. {ABILITIES}"
+        elif _THANKS_RE.fullmatch(plain) and not _ASKS_RE.search(plain):
+            reply = THANKS
+        elif _OKAY_RE.fullmatch(plain):
+            reply = OKAY
+        elif re.search(r"\bdap an\b", plain) and last.get("intent") == "suggested_assessment":
+            reply = NO_ANSWER_KEY
+        if reply:
+            return {**found, "mode": "basic_chat", "route": "basic", "reply": reply, "messages": _turn_messages(
+                req.question, reply, major=req.major, version=found["version"])}
+        return found
 
     def flag(self, state: HUSV2State) -> dict[str, Any]:
         req = HUSQuestion.model_validate(state["request"])
@@ -61,7 +96,12 @@ class V2Nodes:
         history = _history(state)
         courses = self.base.data.f2_courses(major=req.major, version=version)
         groups = self.base.data.f2_group_rules(major=req.major, version=version)
-        flag = same_question_next_course(req.question, state.get("last_flag"), courses)
+        turns = state.get("turns") or []
+        refers_to = referred_courses(req.question, turns)
+        last_course = req.course_code or next((t["codes"][0] for t in reversed(turns) if len(t["codes"]) == 1), None)
+        flag = same_question_next_course(
+            req.question, turns[-1]["flag"] if turns else None, courses, last_course=last_course)
+        next_course = flag.course_codes[0] if flag and flag.intent == "table_question" else None
         source = "same question"
         if flag is None and self.base.structured_model is not None:
             try:
@@ -75,11 +115,14 @@ class V2Nodes:
             source = "keywords"
             flag = check_flag(keyword_flag(state, req.question), question=req.question, courses=courses,
                               groups=groups, history=history, last_course=req.course_code)
+        flag = about_referred(flag, refers_to, req.question, courses)
         hidden = {"standalone_question", "reason"}
         LOGGER.info("Lookup v2 flag source=%s %s", source, flag.model_dump(exclude={**dict.fromkeys(hidden, True),
                                                                                     "second": hidden}))
         return {
             "flag": flag.model_dump(),
+            "refers_to": refers_to,
+            "next_course": next_course,
             "route": flag.dataset,
             "field": flag.intent if flag.intent != "none" else None,
             "course_code": _only_course(flag),
@@ -103,10 +146,10 @@ class V2Nodes:
         else:
             history = _history(state)
             if len(parts) == 1:
-                answers = [self._answer_part(req, parts[0], history)]
+                answers = [self._answer_part(req, parts[0], history, state)]
             else:
                 with ThreadPoolExecutor(max_workers=len(parts)) as pool:
-                    answers = list(pool.map(lambda part: self._answer_part(req, part, history), parts))
+                    answers = list(pool.map(lambda part: self._answer_part(req, part, history, state), parts))
             result = compose(list(zip(parts, answers, strict=True)), has_more=flag.has_more)
         diagnostic: dict[str, Any] | None = {"code": result.diagnostic} if result.diagnostic else None
         if result.diagnostic == "scope_conflict" and flag.other_major:
@@ -121,9 +164,12 @@ class V2Nodes:
             "diagnostic": diagnostic,
         }
 
-    def _answer_part(self, req: HUSQuestion, flag: QuestionFlag, history: list[tuple[str, str]]) -> PipelineAnswer:
+    def _answer_part(
+        self, req: HUSQuestion, flag: QuestionFlag, history: list[tuple[str, str]], state: HUSV2State,
+    ) -> PipelineAnswer:
         if flag.dataset == "out_of_scope":
-            return PipelineAnswer(OUT_OF_SCOPE, status="no_information", generation_mode=None,
+            semester = _SEMESTER_RE.search(" ".join(tokens(req.question)))
+            return PipelineAnswer(NO_SEMESTER if semester else OUT_OF_SCOPE, status="no_information", generation_mode=None,
                                   diagnostic="unsupported_operation")
         if flag.dataset == "clarify":
             return PipelineAnswer(flag.reason or CLARIFY, status="needs_clarification", generation_mode=None,
@@ -131,7 +177,8 @@ class V2Nodes:
         if flag.intent == "table_question":
             return answer_table_question(
                 self.base.data, self.base.citation_resolver, question=req, flag=flag, history=history,
-                structured_model=self.base.structured_model)
+                structured_model=self.base.structured_model, previous=state.get("refers_to"),
+                turns=state.get("turns"), next_course=state.get("next_course"))
         if flag.dataset == "f2":
             return answer_f2(self.base.data, self.base.citation_resolver, req, flag)
         return answer_from_evidence(
@@ -139,9 +186,14 @@ class V2Nodes:
             structured_model=self.base.structured_model, vector_store=self.base.vector_store)
 
     def finish(self, state: HUSV2State) -> dict[str, Any]:
-        return {"messages": self.base._record_turn(
+        messages = self.base._record_turn(
             state, state["reply"], citations=state.get("citations") or [],
-            generation_mode=state.get("generation_mode"))}
+            generation_mode=state.get("generation_mode"))
+        if not state.get("flag"):
+            return {"messages": messages}
+        question = HUSQuestion.model_validate(state["request"]).question
+        turns = add_turn(state.get("turns") or [], state["flag"], state.get("response_facts") or {}, question)
+        return {"messages": messages, "turns": turns}
 
 
 def _only_course(flag: QuestionFlag) -> str | None:

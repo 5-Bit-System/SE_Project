@@ -83,7 +83,11 @@ class ProgramTable:
         total, parts = self._elective_minimum()
         lines = [
             f"Chương trình {self.program['major_name']} ({self.version}). {source}",
-            f"Tổng yêu cầu {self.program['credits_required']} tín chỉ.",
+            # The faculty site lists these decisions "dành cho K67 trở đi"; K67 is the 2022 intake.
+            "Áp dụng cho K67 (tuyển sinh 2022) và các khóa sau: K68, K69, K70, K71. Không áp dụng cho K66, K65, K64 và "
+            "các khóa trước.",
+            f"Tổng yêu cầu {self.program['credits_required']} tín chỉ. Không tính vào tổng: "
+            f"{', '.join(sorted(self.not_counted()))}. Mọi môn khác đều tính, kể cả ngoại ngữ FLF ở khối I.",
             f"Danh mục có {len(kinds)} môn: {kinds.count('required')} bắt buộc, {kinds.count('elective')} tự chọn, "
             f"{kinds.count('thesis')} khóa luận.",
             f"Tín chỉ tự chọn phải tích lũy ở các khối chỉ gồm môn tự chọn: {total}, từ các khối {parts}; "
@@ -109,6 +113,20 @@ class ProgramTable:
         if missing:
             lines.append(f"Mã ở cột học trước nhưng không có trong danh mục ngành: {', '.join(missing)}")
         return "\n".join(lines)
+
+    def not_counted(self) -> set[str]:
+        """Courses the block notes leave out of the credit total."""
+        return {code for rule in self.rules.values() for part in (rule.get("group_note") or "").split(";")
+                if "khong tinh vao tong" in title_norm(part) for code in CODE.findall(part)}
+
+    def outside_named(self, question: str) -> list[str]:
+        """Courses of other programmes that conditions here accept and the question names ("lập trình Python")."""
+        text = f" {title_norm(question)} "
+        titles = {title_norm(c.course["course_name"]) for c in self.courses.values()}
+        outside = sorted({p for c in self.courses for options in self.conditions(c) for p in options} - set(self.courses))
+        found = {code: title_norm(name) for code in outside
+                 if (name := _course_name(self.data, code, major=self.major, version=self.version))}
+        return [code for code, name in found.items() if name not in titles and f" {name} " in text]
 
     # --- rules -------------------------------------------------------------
 

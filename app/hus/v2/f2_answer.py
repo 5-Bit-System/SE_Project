@@ -414,6 +414,8 @@ class _Catalog:
         sections = self._sections()
         codes = {c.course_code for _, cs in sections for c in cs}
         body = [f"**{len(codes)} {self._label()}** trong danh mục {self._scope()} [1]."]
+        if len(sections) == 1:
+            body += self._courses_to_take(*sections[0])
         if len(sections) > 1:
             body.append("\n".join(f"- {self._heading(k)}: {len(cs)} học phần" for k, cs in sections))
             if sum(len(cs) for _, cs in sections) > len(codes):
@@ -426,6 +428,15 @@ class _Catalog:
             body += self._choice_lines([k for k, _ in sections], seen)
         note = ("Đây là số học phần có trong danh mục, không phải số môn mỗi sinh viên phải học.",)
         return self._done(body, sections, note)
+
+    def _courses_to_take(self, key: str, courses: list[F2Course]) -> list[str]:
+        """'phải học mấy môn': the minimum credits in courses, when every course of the block weighs the same."""
+        minimum = self.rules[key].get("min_credits_if_selected")
+        credits = {c.course.get("credits") for c in courses}
+        if minimum is None or len(credits) != 1 or None in credits or not (each := credits.pop()):
+            return []
+        return [f"Bạn cần tối thiểu {minimum} tín chỉ ở khối này; mỗi môn {each} tín chỉ, tức ít nhất "
+                f"{-(-minimum // each)} môn."]
 
     def _minimum(self, key: str) -> str:
         minimum = self.rules[key].get("min_credits_if_selected")

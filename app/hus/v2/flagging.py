@@ -25,6 +25,7 @@ from app.hus.v2.series import (
     join_reply_to_question,
     settled_course,
 )
+from app.hus.v2.table_answer import asks_if_counted
 
 HISTORY_TURNS = 6
 HISTORY_CHARS = 350
@@ -58,6 +59,7 @@ F2 - số liệu trong bảng chương trình đào tạo:
   + câu điều kiện về học trước: "chưa học X có đăng ký Y được không", "rớt X thì học Y được không", "học xong X rồi học Z luôn được không", "X với Y môn nào học trước"
   + trường, ngành có dạy môn hoặc chủ đề nào đó không: "có môn web không", "có dạy blockchain không"
   + môn học ở học kỳ mấy
+  + môn X cần biết trước lập trình gì, học C++ thay được không; học xong X rồi đăng ký được môn nào; môn nào có tính vào tổng tín chỉ
   Hai MÔN khác nhau chỗ nào ("gt1 với gt3 khác gì") thì KHÔNG phải table_question mà là course_content với cả hai mã
   + hỏi về môn có tên KHÔNG khớp môn nào trong danh sách ("xử lý ảnh mấy tín", "môn blockchain"): course_codes để trống, không thay bằng môn gần giống
 
@@ -161,7 +163,13 @@ _OTHER_BLOCKS = re.compile(r"\b(?:2|3|hai|ba|may|cac) (?:dinh huong|huong|khoi|n
 _WITHIN_LISTED = re.compile(
     r"\b(?:cai|mon) nao (?:trong|o) (?:do|(?:may|cac|nhung) mon do)\b|\btrong (?:do|so do|(?:may|cac|nhung) mon do)\b"
     r"|\b(?:mon|cai) con lai\b|\bcon lai (?:mon|cai|nhung)\b")
-_FAILED = re.compile(r"\b(?:rot|truot|chua hoc|chua qua|hoc xong|moi hoc)\b")
+_FAILED = re.compile(r"\b(?:rot|truot|chua hoc|chua qua|(?:hoc )?xong|moi hoc|da hoc|hoc roi)\b")
+# Conditions the fixed lists cannot apply; such a list is filtered by the table step instead.
+_CONDITION = re.compile(
+    r"\b(?:\d|mot|hai|ba|bon|nam) (?:tin|tc)\b|\b(?:tien quyet|hoc truoc|dieu kien|nhieu nhat|it nhat|nhieu tin|it tin)\b"
+    r"|\b(?:tru|bo|ngoai|(?:khong|ko|k) (?:tinh|can|phai|yeu cau))\b|\bcan (?!hoc (?:nhung |cac )?(?:mon|gi))"
+    r"|\b(?:rot|truot|chua hoc|chua qua|(?:hoc )?xong|moi hoc|da hoc|hoc roi)\b")
+_ADDS_UP = re.compile(r"^(?:(?:the|vay|thi) )*(?:tong )?cong (?:lai|het)\b")
 _TOPIC = re.compile(r"\b(?:thich|ve|lien quan|linh vuc|mang|theo huong|muon lam)\b")
 _WHOLE_PATH = re.compile(r"\b(?:ca chuoi|chuoi mon|tu dau|tu mon dau|mon dau tien|lo trinh)\b")
 _HOW_MANY_CREDITS = re.compile(r"\b(?:bao nhieu|may) (?:tin|tc)\b")
@@ -174,16 +182,27 @@ def _settle_intent(flag: QuestionFlag, question: str, named: list[str], keys: li
     """Questions whose wording leaves one reading, where the model still wavers between two intents."""
     text = title_norm(question)
     update: dict[str, Any] = {}
-    if major and flag.other_major is None:
+    if major and any(re.search(rf"(?:^|\bnganh |\bhoc ){re.escape(name)}\b", text) for name in DEFAULT_MAJOR_ALIASES[major]):
+        flag = flag.model_copy(update={"other_major": None})  # "toán tin học" is Toán tin, not Toán học
+    elif major and flag.other_major is None:
         others = [m for m, names in DEFAULT_MAJOR_ALIASES.items() if m != major and any(
             re.search(rf"(?:^|\bnganh ){re.escape(name)}\b", text) for name in names)]
         if len(others) == 1 and not re.search(r"\b(?:khac|so voi|hay)\b", text) and not named:
             return flag.model_copy(update={"other_major": others[0]})
+    asked = named or flag.course_codes
+    if flag.dataset == "f2" and asked and asks_if_counted(question) and (
+            flag.second is None or set(flag.second.course_codes) <= set(asked)):
+        return flag.model_copy(update={"intent": "table_question", "course_codes": asked, "second": None})
     if flag.second is not None:
         return flag
     about_programme = bool(_PROGRAMME_WORDS.search(text))
     if flag.dataset == "f2" and (_OTHER_BLOCKS.search(text) or _WITHIN_LISTED.search(text) or (
             flag.intent in {"prerequisites", "dependents"} and (_FAILED.search(text) or _WHOLE_PATH.search(text)))):
+        update = {"intent": "table_question"}
+    elif flag.intent in {"course_list", "course_count"} and _CONDITION.search(text):
+        update = {"intent": "table_question"}
+    elif flag.dataset == "f2" and (_ADDS_UP.search(text) or (
+            flag.intent == "prerequisites" and len(named) == 2 and re.search(r"\bco can\b", text))):
         update = {"intent": "table_question"}
     elif (flag.intent in {"course_list", "course_count"} and _TOPIC.search(text) and not named
           and (not flag.group_key or any(k.startswith(f"{flag.group_key}.") for k in keys))):
@@ -196,6 +215,8 @@ def _settle_intent(flag: QuestionFlag, question: str, named: list[str], keys: li
     elif flag.intent in {"program_structure", "program_credits"} and not flag.group_key and "tu chon" in text and (
             _HOW_MANY_CREDITS.search(text)):
         update = {"intent": "table_question"}
+    elif flag.intent == "table_question" and len(named) == 1 and re.search(r"\bbat buoc hay (?:la )?tu chon\b", text):
+        update = {"intent": "course_info", "course_codes": named}
     elif flag.intent == "table_question" and len(named) == 2 and _COMPARES.search(text) and not _TABLE_WORDS.search(text):
         update = {"dataset": "f3", "intent": "course_content", "course_codes": named}
     elif flag.dataset == "f1" and named and not about_programme:
@@ -203,7 +224,9 @@ def _settle_intent(flag: QuestionFlag, question: str, named: list[str], keys: li
     return flag.model_copy(update=update) if update else flag
 
 
-_NEXT_COURSE = re.compile(r"(?:the |vay |r |roi |a )?con (?:mon |cai )?(.+?)(?: (?:thi sao|thi|sao|nua|nhi|a|vay))*")
+_NEXT_COURSE = re.compile(
+    r"(?:(?:the|vay|r|roi|a|ua|nham|nham roi) )*(?:con (?:mon |cai )?|y (?:minh|em|e|toi|m|t) (?:la |hoi )?"
+    r"|(?:minh|em|e|toi) (?:hoi|noi) (?:la )?|(?<=nham )|(?=.+ thi sao$))(?:la )?(.+?)(?: (?:thi sao|thi|sao|nua|nhi|a|vay|co|nhe|nha|ma))*")
 _NEW_QUESTION = re.compile(r"\b(?:gi|j|nao|may|bao nhieu|khong|ko|k|hoc|tin|khac|kho)\b")
 _ASK_AGAIN = {
     "course_content": "Môn {name} học những gì?", "course_objectives": "Học xong môn {name} thì làm được gì?",
@@ -211,26 +234,50 @@ _ASK_AGAIN = {
 }
 
 
-def same_question_next_course(question: str, last: dict[str, Any] | None, courses: Sequence[Any]) -> QuestionFlag | None:
-    """'còn thị giác máy tính' repeats the last question for another course, so no AI call has to guess it."""
+def same_question_next_course(
+    question: str, last: dict[str, Any] | None, courses: Sequence[Any], *, last_course: str | None = None,
+) -> QuestionFlag | None:
+    """'còn thị giác máy tính', 'ý mình là học máy' repeat the last question for another course: no AI call has to guess."""
     match = _NEXT_COURSE.fullmatch(title_norm(question))
     if not last or not match or last.get("second") or last.get("other_major"):
         return None
     intent = last.get("intent")
     if intent not in _COURSE_F2 and intent not in _ASK_AGAIN and intent != "table_question":
         return None
+    named = match[1]
+    if (series := find_series(named, courses)) and last_course and named == title_norm(series.name):
+        # "ý mình là đại số tuyến tính" right after "Giải tích 3" keeps the number.
+        number = next((title_norm(c.course["course_name"]).rsplit(" ", 1)[-1] for c in courses
+                       if c.course_code == last_course), "")
+        named = f"{named} {number}" if any(t.endswith(f" {number}") for t in series.titles.values()) else named
     hints = resolve_course_details(
-        match[1], courses, major_aliases=DEFAULT_MAJOR_ALIASES, field_terms=COURSE_FIELD_TERMS)
+        expand_short_names(named, courses), courses, major_aliases=DEFAULT_MAJOR_ALIASES, field_terms=COURSE_FIELD_TERMS)
     codes = {h["course_code"]: h["course_name"] for h in hints}
-    if len(codes) != 1 or (title_norm(next(iter(codes.values()))) != match[1] and _NEW_QUESTION.search(match[1])):
+    if len(codes) != 1 or (title_norm(next(iter(codes.values()))) != named and _NEW_QUESTION.search(named)):
         return None
     (code, name), = codes.items()
-    if intent == "table_question":
-        ask, codes = f"{question} (hỏi lại đúng điều vừa hỏi ở câu trước, đổi sang môn {name})", {}
-    else:
-        ask = _ASK_AGAIN.get(intent, "{name}").format(name=name)
-    return QuestionFlag(dataset=last["dataset"], intent=intent, course_codes=[code] if codes else [],
-                        standalone_question=ask, detail=last.get("detail") or "brief")
+    return QuestionFlag(dataset=last["dataset"], intent=intent, course_codes=[code],
+                        standalone_question=_ASK_AGAIN.get(intent, "{name}").format(name=name),
+                        detail=last.get("detail") or "brief")
+
+
+def about_referred(flag: QuestionFlag, codes: list[str], question: str, courses: Sequence[Any]) -> QuestionFlag:
+    """'mấy môn đó', 'môn còn lại': the courses come from the earlier turns, not from the model."""
+    if not codes or flag.dataset in {"f1", "out_of_scope"} or flag.other_major:
+        return flag
+    if len(codes) == 1:
+        intent = {"table_question": "prerequisites" if _CONDITION.search(title_norm(question)) else "course_info",
+                  "none": "course_info"}.get(flag.intent, flag.intent)
+        if intent not in _COURSE_F2 | set(_ASK_AGAIN):
+            return flag
+        return QuestionFlag(dataset="f2", intent=intent, course_codes=codes, detail=flag.detail,
+                            standalone_question=flag.standalone_question)
+    if flag.dataset == "f3":
+        return flag.model_copy(update={"course_codes": codes[:8]})
+    named = resolve_course_details(expand_short_names(question, courses), courses, major_aliases=DEFAULT_MAJOR_ALIASES,
+                                   field_terms=COURSE_FIELD_TERMS)
+    return flag.model_copy(update={"dataset": "f2", "intent": "table_question", "second": None, "group_key": None,
+                                   "course_codes": list(dict.fromkeys(h["course_code"] for h in named))[:8]})
 
 
 def check_flag(
@@ -278,6 +325,9 @@ def _one_or_two(flag: QuestionFlag, question: str) -> QuestionFlag:
                                        f"{flag.standalone_question} {second.standalone_question}"[:1000]})
     repeated = (flag.intent, flag.group_key, flag.course_type) == (
         second.intent, second.group_key, second.course_type) and same_courses
+    if second.dataset == "clarify" and flag.dataset == "f2":
+        # The table already answers; "bạn muốn hỏi học phần nào?" below it only confuses.
+        return flag.model_copy(update={"second": None})
     if repeated or (second.dataset == "clarify" and flag.dataset == "clarify"):
         return flag.model_copy(update={"second": None})
     if flag.dataset in {"clarify", "out_of_scope"} and second.dataset not in {"clarify", "out_of_scope"}:
