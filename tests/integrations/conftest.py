@@ -9,6 +9,12 @@ from app.integrations.daotao import runtime, store
 from app.main import app
 
 
+@pytest.fixture(autouse=True)
+def closed_vnu_breaker():
+    """Failures provoked by one test must not reject the next test's collections."""
+    runtime.breaker.reset()
+
+
 @pytest.fixture
 def client(monkeypatch, fake_accounts):
     runtime.sessions.clear()
