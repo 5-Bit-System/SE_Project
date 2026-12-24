@@ -53,6 +53,10 @@ def test_a_brief_with_an_unknown_key_is_refused(briefs_file):
         brief_for("AAA1000")
 
 
+def test_a_brief_is_unreviewed_until_someone_says_so():
+    assert not CourseBrief(**raw()).reviewed and CourseBrief(**raw(reviewed=True)).reviewed
+
+
 def test_a_good_brief_has_no_problems():
     assert brief_problems(CourseBrief(**raw()), SOURCE) == []
 

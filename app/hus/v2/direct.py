@@ -336,11 +336,66 @@ _FULL = re.compile(
 _TOTAL_CREDITS = re.compile(r"\b(?:tong(?: cong| so)? )?(?:(?:co|can|la) )?(?:bao nhieu|may) tin\b|\btong(?: so)? tin\b")
 _PROGRAMME_FILLER = _POLITE - {"mon"} | frozenset(
     "xem gom gi nao nhung cac nhu ra sao duoc ve can phai tat ca toan bo het luon hon nua them".split())
+_COMPARE_FILLER = _POLITE | frozenset(
+    "noi dung ve gi nao the nhu cho diem giua va voi o hoc khong biet duoc ra sao chi nhau so".split())
+_SECTION_FILLER = _POLITE - {"mon"} | frozenset("khong duoc co the se thuong di nhung cac ve them".split())
+
+
+# The parts of a general question about one section of the programme's description.
+_OUR_PROGRAMME = re.compile(r"\b(?:hoc )?nganh(?: hoc(?= nay))?(?: (?:nay|minh|em|toi))?\b")
+_AFTERWARDS = re.compile(r"\b(?:(?:sau khi |khi )?(?:hoc xong|tot nghiep(?: xong)?|ra truong|ra)|sau nay)\b")
+_HOW_IS_IT = re.compile(r"\b(?:nhu the nao|nhu nao|the nao|ra sao)\b")
+_DEGREES = r"(?:thac si|tien si|cao hoc|sau dai hoc|ths)"
+_SECTIONS = {
+    "careers": re.compile(
+        r"\b(?:lam (?:duoc )?(?:(?:nhung |cac )?(?:cong )?(?:viec|nghe) )?(?:gi|nao)|xin(?: duoc)? viec gi"
+        r"|(?:(?:co hoi|vi tri|dau ra) )?(?:viec lam|nghe nghiep)(?: (?:gi|nao))?)\b"),
+    "further_study": re.compile(
+        rf"\bhoc (?:tiep(?: (?:len )?{_DEGREES})?|len(?: cao)?(?: hon)?(?: {_DEGREES})?|{_DEGREES})\b"),
+    "program_objectives": re.compile(r"\bmuc tieu(?: dao tao)?(?: (?:la )?(?:gi|nao))?\b"),
+    "introduction": re.compile(
+        r"\b(?:(?:gioi thieu|noi|tim hieu)(?: (?:so|qua|chut|them))*(?: ve)?|(?:la|hoc ve|day ve)(?: cai)? gi"
+        r"|la (?:nhu )?the nao)\b"),
+}
+_SECTION_QUESTIONS = {
+    "introduction": "Giới thiệu chung về ngành đang chọn.",
+    "careers": "Sinh viên tốt nghiệp ngành này có thể làm những công việc gì?",
+    "further_study": "Tốt nghiệp ngành này có thể học tiếp lên bậc nào?",
+    "program_objectives": "Mục tiêu đào tạo của ngành là gì?",
+}
+
+
+def _section_question(text: str) -> QuestionFlag | None:
+    """"ra trường làm gì", "học lên thạc sĩ được không": the whole section, nothing narrower."""
+    rest, programme = _OUR_PROGRAMME.subn(" ", text)
+    rest, afterwards = _AFTERWARDS.subn(" ", rest)
+    found: list[tuple[str, str]] = []
+    for intent, pattern in _SECTIONS.items():
+        # "mục tiêu của ngành là gì" ends like an introduction question; that one is tried last.
+        if (intent != "introduction" or not found) and (match := pattern.search(rest)):
+            found.append((intent, match[0]))
+            rest = f"{rest[:match.start()]} {rest[match.end():]}"
+    if len(found) != 1:
+        return None
+    intent, words = found[0]
+    # Without these, "làm gì", "học tiếp" or "giới thiệu" may be about anything.
+    anchored = {
+        "introduction": programme,
+        "careers": programme or afterwards or words.startswith(("co hoi", "vi tri", "dau ra")),
+        "further_study": programme or afterwards or words != "hoc tiep",
+        "program_objectives": programme or "dao tao" in words,
+    }[intent]
+    rest = re.sub(r"\bla (?:nhung )?(?:gi|nao)\b", " ", _HOW_IS_IT.sub(" ", rest))
+    if not anchored or any(word not in _SECTION_FILLER for word in rest.split()):
+        return None
+    return QuestionFlag(dataset="f1", intent=intent, overview=True, standalone_question=_SECTION_QUESTIONS[intent])
 
 
 def plain_program_question(question: str, last_flag: dict[str, Any] | None) -> QuestionFlag | None:
-    """The flag of a question about the whole curriculum whose every word is understood: "khung chương trình là gì"."""
+    """The flag of a question about the programme whose every word is understood: "khung chương trình là gì"."""
     text = plain(question)
+    if len(text.split()) <= MAX_WORDS and (flag := _section_question(text)):
+        return flag
     # "khối V" reads as "khối vậy" once chat spellings are written out, so look before that.
     if len(text.split()) > MAX_WORDS or re.search(r"\b(?:khoi|nhom) (?:[ivx]+|\d)\b", title_norm(question)):
         return None
@@ -369,6 +424,12 @@ def plain_program_question(question: str, last_flag: dict[str, Any] | None) -> Q
         else "Khung chương trình đào tạo của ngành gồm những khối nào?")
 
 
+_COMPARES = re.compile(r"\bso sanh\b|\bkhac(?: nhau| biet)?\b|\bgiong(?: nhau)?\b")
+_BOTH_OF_THEM = re.compile(r"\b(?:ca )?(?:hai|2) (?:mon|cai|hoc phan|dua)\b|\b(?:khac|giong) nhau\b|\bkhac gi\b")
+# "còn 2 môn khác" asks for other courses, not for a difference.
+_OTHER_COURSES = re.compile(r"\b(?:mon|cai|hoc phan) khac\b(?! (?:nhau|gi|cho|o|the|ve|biet)\b)")
+
+
 def plain_compare_question(
     question: str, courses: list[Any], refs: list[str], pair: list[str],
 ) -> QuestionFlag | None:
@@ -376,7 +437,28 @@ def plain_compare_question(
 
     `refs`: the courses "2 môn đó" points to. `pair`: the two courses the conversation is about.
     """
-    return None
+    text = plain(question)
+    if len(text.split()) > MAX_WORDS or not _COMPARES.search(text):
+        return None
+    rest = re.sub(r"\bmon hoc\b(?! may\b)", "mon", text)
+    # Marking the names is slow, and there is nothing to mark when the sentence has no course in it.
+    if named_courses(question, courses):
+        rest = _mark_names(rest, courses)
+    named = list(dict.fromkeys(
+        code for mark in re.findall(r"<[^<>]+>", rest) for code in named_courses(mark.strip("<>"), courses)))
+    rest, pointed = _BOTH_OF_THEM.subn(" ", re.sub(r"<[^<>]+>", " ", rest))
+    rest = _COMPARES.sub(" ", rest)
+    if any(word not in _COMPARE_FILLER for word in rest.split()):
+        return None
+    # "so sánh" alone is unfinished: something must say which two.
+    codes = named or (refs or pair if pointed and not _OTHER_COURSES.search(text) else [])
+    names = {c.course_code: c.course["course_name"] for c in courses}
+    if len(codes) != 2 or not set(codes) <= set(names):
+        return None
+    first, second = (names[code] for code in codes)
+    return QuestionFlag(
+        dataset="f3", intent="course_content", course_codes=list(codes), overview=False,
+        standalone_question=f"So sánh nội dung môn {first} và môn {second}: hai môn khác và giống nhau ở đâu?")
 
 
 def _group(text: str, named: list[str], refs: list[str], pair: list[str]) -> list[str]:

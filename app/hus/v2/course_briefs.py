@@ -35,6 +35,7 @@ class CourseBrief(BaseModel):
     about: str = Field(min_length=20, max_length=400)
     topics: list[BriefTopic] = Field(min_length=3, max_length=4)
     tips: list[str] = Field(min_length=1, max_length=2)
+    reviewed: bool = False  # true once a person of the team has read it
 
     @property
     def text(self) -> str:

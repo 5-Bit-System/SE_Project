@@ -8,7 +8,7 @@ import pytest
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.hus.rag_loader import HUSRAGData
-from app.hus.v2.direct import plain_course_question, plain_program_question
+from app.hus.v2.direct import plain_compare_question, plain_course_question, plain_program_question
 from app.hus.v2.flagging import keyword_flag
 from app.hus.v2.mentions import named_courses, plain
 from app.schemas.hus import HUSQuestion
@@ -270,7 +270,7 @@ def test_more_detail_stays_on_the_same_block():
 @pytest.mark.parametrize("question,last", [
     ("chi tiết hơn", None), ("chi tiết hơn", {"intent": "careers"}), ("chi tiết hơn về csdl", BRIEF_TURN),
     ("chi tiết khối V.1", BRIEF_TURN), ("khối V gồm gì", BRIEF_TURN), ("khối ngành có những gì", BRIEF_TURN),
-    ("ngành này học gì", None), ("ngành này là gì", None), ("ngành này học như nào", None), ("ngành này mấy năm", None),
+    ("ngành này học gì", None), ("ngành này học như nào", None), ("ngành này mấy năm", None),
     ("khung chương trình ngành toán học", None), ("chương trình này có những môn nào", None),
     ("mục tiêu chương trình đào tạo", None), ("chương trình tài năng là gì", None),
     ("khung chương trình không có thể dục", None), ("chương trình đào tạo khác gì ngành toán", None),
@@ -326,3 +326,65 @@ def test_a_course_of_another_programme_is_named_with_its_programme(data):
 def test_a_near_name_in_this_programme_is_left_to_the_model(data, question):
     with pytest.raises(AssertionError, match="fell through"):
         talk(data, "data_science", question)
+
+
+@pytest.mark.parametrize("question,intent", [
+    ("ngành này ra làm gì", "careers"), ("ra trường làm gì", "careers"), ("nganh nay ra lam j", "careers"),
+    ("học ngành này sau này làm nghề gì", "careers"), ("cơ hội việc làm của ngành", "careers"),
+    ("học tiếp thạc sĩ được không", "further_study"), ("tốt nghiệp xong học lên được không", "further_study"),
+    ("học lên cao thế nào", "further_study"), ("mục tiêu đào tạo của ngành là gì", "program_objectives"),
+    ("giới thiệu ngành này", "introduction"), ("ngành này là gì", "introduction"),
+    ("ngành này học về cái gì", "introduction"),
+])
+def test_general_questions_about_a_section_of_the_programme(question, intent):
+    flag = plain_program_question(question, None)
+    assert flag and (flag.dataset, flag.intent, flag.overview) == ("f1", intent, True)
+
+
+@pytest.mark.parametrize("question", [
+    "ra trường làm gì ở đâu", "làm ở công ty nào", "ngành này ra trường lương bao nhiêu", "ngành này khác toán tin chỗ nào",
+    "ngành khoa học dữ liệu ra làm gì", "ngành này ra đời từ bao giờ", "chuẩn đầu ra của ngành là gì", "ngành này ra",
+    "làm gì", "học tiếp được không", "môn này ra làm gì", "giới thiệu", "mục tiêu là gì",
+])
+def test_a_narrower_or_unfinished_programme_question_is_left_to_the_model(question):
+    assert plain_program_question(question, None) is None
+
+
+PAIR = ["MAT3533", "MAT3534"]
+
+
+def ds_courses(data):
+    return list(data.f2_courses(major=DS, version=next(v for m, v in data.program_scopes().values() if m == DS)))
+
+
+@pytest.mark.parametrize("question", [
+    "so sánh nội dung 2 môn đó", "so sánh nội dung học máy và khai phá dữ liệu", "so sánh học máy với khai phá dữ liệu",
+    "học máy khác khai phá dữ liệu chỗ nào", "hai môn này khác nhau thế nào về nội dung", "2 môn đó khác gì nhau",
+])
+def test_comparing_the_content_of_two_courses(data, question):
+    flag = plain_compare_question(question, ds_courses(data), [], PAIR)
+    assert flag and (flag.intent, flag.course_codes, flag.overview) == ("course_content", PAIR, False)
+    assert "Học máy" in flag.standalone_question and "Khai phá dữ liệu" in flag.standalone_question
+
+
+def test_named_courses_win_over_pointed_ones_and_keep_their_order(data):
+    flag = plain_compare_question("so sánh khai phá dữ liệu với học máy", ds_courses(data), ["MAT3500", "MAT3533"], [])
+    assert flag.course_codes == ["MAT3534", "MAT3533"]
+    assert plain_compare_question("so sánh 2 môn đó", ds_courses(data), PAIR, ["MAT3500", "MAT3533"]).course_codes == PAIR
+
+
+@pytest.mark.parametrize("question", [
+    "so sánh", "còn 2 môn khác", "so sánh số tín chỉ 2 môn đó", "so sánh tiên quyết 2 môn đó", "2 môn đó môn nào khó hơn",
+    "nên học học máy hay khai phá dữ liệu trước", "so sánh 3 môn đó", "so sánh ngành này với toán học", "so sánh học máy",
+    "so sánh khối V.1 với khối V.2", "2 môn đó dạy bằng tiếng gì",
+])
+def test_other_comparisons_are_left_to_the_model(data, question):
+    assert plain_compare_question(question, ds_courses(data), [], PAIR) is None
+
+
+@pytest.mark.parametrize("major", [CS, DS, MA, MI])
+def test_careers_are_shown_from_the_documents_without_ai(data, major):
+    reply, = talk(data, major, "ngành này ra làm gì")
+    assert reply.generation_mode == "extractive" and reply.hus_answer.citations
+    assert reply.reply.startswith("**Việc làm sau tốt nghiệp ngành ")
+
