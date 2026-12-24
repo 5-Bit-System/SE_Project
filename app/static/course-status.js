@@ -8,6 +8,8 @@
   let source = null, board = null, loading = false, failed = false, budget = 20;
   let sequence = 0, controller, search = '', track = '', path = '', planError = '';
   let chosen = new Set();
+  // In-progress courses the chosen follow-ups rest on; the server checks them again on save.
+  let studying = [];
   let savedPlans = [], activePlan = null, planBusy = false, plansLoading = false;
   let planOwnerEpoch = 0, plansSequence = 0, planMessage = '', planTitle = '', planYear = new Date().getFullYear(), planSemester = 1;
   let planDirty = false;
@@ -25,7 +27,7 @@
     try {
       sessionStorage.setItem(draftKey, JSON.stringify({schema: 1, owner,
         title: planTitle, year: Number(planYear), semester: Number(planSemester), budget,
-        track, path, search, codes: [...chosen], dirty: planDirty,
+        track, path, search, codes: [...chosen], inProgress: studying, dirty: planDirty,
         planId: activePlan?.id || null, version: activePlan?.version || null,
         basis: board?.plan_basis || null}));
     } catch { /* In-memory editing remains available when storage is blocked. */ }
@@ -47,6 +49,8 @@
       }
       planTitle = value.title; planYear = value.year; planSemester = value.semester;
       budget = value.budget; track = value.track; path = value.path; search = value.search;
+      studying = Array.isArray(value.inProgress)
+        ? value.inProgress.filter(code => typeof code === 'string' && code.length <= 100).slice(0, 30) : [];
       chosen = new Set(value.codes); planDirty = Boolean(value.dirty); restoringDraft = true;
       if (typeof value.planId === 'string' && Number.isInteger(value.version) && value.version > 0) {
         activePlan = {id: value.planId, version: value.version, courses: [], program_id: '',
@@ -128,6 +132,7 @@
           title: planTitle.trim(), academic_year_start: Number(planYear), semester: Number(planSemester),
           max_credits: budget, selected_track_id: track || null,
           selected_graduation_path_id: path || null, course_codes: [...chosen],
+          ...(studying.length ? {in_progress_course_codes: studying} : {}),
           expected_basis: board.plan_basis, ...(activePlan ? {expected_version: activePlan.version} : {})
         });
         if (current !== planOwnerEpoch) return;
@@ -157,7 +162,9 @@
         planTitle = activePlan.title; planYear = activePlan.academic_year_start; planSemester = activePlan.semester;
         budget = activePlan.max_credits; track = activePlan.selected_track_id || ''; path = activePlan.selected_graduation_path_id || '';
         chosen = new Set(activePlan.course_codes);
-      } else { planTitle = ''; chosen = new Set(board?.plan?.course_codes || []); }
+        // Changed academic data voids the assumption; the follow-up stays listed for review.
+        studying = activePlan.needs_review ? [] : activePlan.in_progress_course_codes || [];
+      } else { planTitle = ''; studying = []; chosen = new Set(board?.plan?.course_codes || []); }
       load();
     };
     pickerLabel.append(picker); section.append(pickerLabel);
@@ -189,13 +196,15 @@
     term.value = String(planSemester); term.disabled = planBusy;
     term.onchange = () => { planSemester = Number(term.value); planDirty = true; saveDraft(); }; termLabel.append(term); fields.append(termLabel); form.append(fields);
     const selected = el('ul', undefined, 'semester-plan-courses');
-    const known = new Map([...(activePlan?.courses || []), ...(board?.courses?.eligible || [])].map(course => [course.code, course]));
+    const known = new Map([...(activePlan?.courses || []), ...(board?.courses?.blocked || []),
+      ...(board?.courses?.eligible || [])].map(course => [course.code, course]));
     const validCodes = reachablePlanCodes(board, chosen);
     chosen.forEach(code => {
       const course = known.get(code), row = el('li');
       row.dataset.planCourse = code;
       const valid = validCodes.has(code);
-      row.append(el('span', `${code} · ${course?.name || ''} · ${credits(course?.credits || 0)}${valid ? '' : copy(' — Cần kiểm tra', ' — Needs review')}`));
+      const assumed = valid && missingClauses(course || {}).flat().filter(item => studying.includes(item));
+      row.append(el('span', `${code} · ${course?.name || ''} · ${credits(course?.credits || 0)}${valid ? '' : copy(' — Cần kiểm tra', ' — Needs review')}${assumed?.length ? copy(` — giả định đạt môn đang học ${assumed.join(', ')}`, ` — assumes you pass in-progress ${assumed.join(', ')}`) : ''}`));
       const remove = el('button', copy('Bỏ môn', 'Remove'), 'text-action'); remove.type = 'button'; remove.disabled = planBusy;
       remove.setAttribute('aria-label', `${copy('Bỏ', 'Remove')} ${code}`);
       remove.onclick = () => {
@@ -210,10 +219,8 @@
     restore.type = 'button';
     restore.disabled = planBusy || loading || !ready || !board?.plan;
     restore.onclick = () => {
-      const allowed = new Set((board?.courses?.eligible || [])
-        .filter(course => course.counted_in_total !== false && course.planning_eligible !== false
-          && course.eligibility_basis !== 'available_prerequisites').map(course => course.code));
-      chosen = new Set((board?.plan?.course_codes || []).filter(code => allowed.has(code)));
+      studying = [];
+      chosen = reachablePlanCodes(board, board?.plan?.course_codes);
       planDirty = true; planError = ''; render();
     };
     actions.append(restore);
@@ -287,39 +294,32 @@
     return fragment;
   }
 
-  function reachablePlanCodes(targetBoard, codes) {
-    const eligible = targetBoard?.courses?.eligible || [];
-    const byCode = new Map();
-    const base = new Set();
-    for (const item of eligible) {
-      if (item.counted_in_total === false || item.planning_eligible === false) continue;
-      byCode.set(item.code, item);
-      if (item.eligibility_basis !== 'available_prerequisites') base.add(item.code);
-    }
-    const chosenSet = new Set(codes || []);
-    const reached = new Set([...chosenSet].filter(code => base.has(code) && !byCode.get(code)?.result_pending));
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const code of chosenSet) {
-        if (reached.has(code)) continue;
-        const item = byCode.get(code);
-        if (!item || item.eligibility_basis !== 'available_prerequisites' || item.result_pending) continue;
-        const clauses = item.prerequisite_clauses || [];
-        if (clauses.length && clauses.every(clause => clause.some(req => reached.has(req)))) {
-          reached.add(code);
-          changed = true;
-        }
-      }
-    }
-    for (const code of chosenSet) {
-      if (base.has(code)) reached.add(code);
-    }
-    return reached;
+  // Prerequisite clauses a board course still needs beyond completed courses.
+  function missingClauses(course) {
+    if (course.eligibility_basis === 'available_prerequisites') return course.prerequisite_clauses || [];
+    return (course.reasons || []).filter(reason => reason.kind === 'missing_prerequisites')
+      .flatMap(reason => reason.missing_prerequisites || []);
+  }
+
+  function reachablePlanCodes(targetBoard, codes, inProgress = studying) {
+    // A prerequisite must be completed or in progress; the same term does not count.
+    const taking = new Set(inProgress);
+    const rows = [...(targetBoard?.courses?.eligible || []), ...(targetBoard?.courses?.blocked || [])];
+    const allowed = new Set(rows.filter(course => {
+      if (course.counted_in_total === false || taking.has(course.code)) return false;
+      const clauses = missingClauses(course);
+      if (!clauses.length) return course.planning_eligible !== false && !course.reasons?.length
+        && course.eligibility_basis !== 'available_prerequisites';
+      return targetBoard.can_plan !== false && !course.result_pending
+        && !(course.reasons || []).some(reason => reason.kind !== 'missing_prerequisites')
+        && clauses.every(clause => clause.some(code => taking.has(code)));
+    }).map(course => course.code));
+    return new Set([...(codes || [])].filter(code => allowed.has(code)));
   }
 
   function planCredits() {
-    return (board?.courses?.eligible || []).filter(course => chosen.has(course.code)).reduce((sum, course) => sum + course.credits, 0);
+    return [...(board?.courses?.eligible || []), ...(board?.courses?.blocked || [])]
+      .filter(course => chosen.has(course.code)).reduce((sum, course) => sum + course.credits, 0);
   }
 
   function card(course, state, courseLookup) {
@@ -359,9 +359,7 @@
       if (basis === 'available_prerequisites') {
         availability.append(copy('Tiên quyết nằm trong nhóm Có thể học: ', 'Prerequisites are in Available to study: '),
           prerequisiteLabels(course.prerequisite_clauses || [], courseLookup),
-          course.planning_eligible !== false
-            ? copy('. Cần hoàn thành các môn tiên quyết trước khi học môn này. Có thể xếp học cùng kỳ với môn tiên quyết nếu đủ điều kiện.', '. Complete those prerequisites before taking this course. May be co-enrolled in the same term when eligible.')
-            : copy('. Cần hoàn thành các môn tiên quyết trước khi học môn này.', '. Complete those prerequisites before taking this course.'));
+          copy('. Cần hoàn thành các môn tiên quyết trước khi học môn này.', '. Complete those prerequisites before taking this course.'));
       } else availability.textContent = basis === 'no_prerequisites'
           ? copy('Có thể học theo mặc định: môn không có điều kiện tiên quyết.', 'Available by default: this course has no prerequisites.')
           : basis === 'requested_default'
@@ -662,7 +660,9 @@
       const result = await response.json();
       if (current !== sequence) return;
       board = result;
-      if (!activePlan && !planDirty && !restoringDraft) chosen = new Set(result.plan?.course_codes || []);
+      if (!activePlan && !planDirty && !restoringDraft) {
+        studying = []; chosen = new Set(result.plan?.course_codes || []);
+      }
       restoringDraft = false;
       if (planCredits() > budget) planError = copy('Các môn đang chọn vượt ngân sách mới. Bỏ bớt môn hoặc tăng tín chỉ trước khi lưu.', 'Your selected courses exceed the new budget. Remove courses or increase the budget before saving.');
     } catch { if (current === sequence) failed = true; }
@@ -692,7 +692,7 @@
     savedPlans = []; planBusy = false; plansLoading = false; planError = '';
     loading = false; failed = false;
     if (!sameSession) {
-      activePlan = null; chosen.clear(); track = ''; path = ''; search = ''; budget = 20;
+      activePlan = null; chosen.clear(); studying = []; track = ''; path = ''; search = ''; budget = 20;
       planTitle = ''; planMessage = ''; planDirty = false; restoringDraft = false;
       planYear = new Date().getFullYear(); planSemester = 1;
       if (source) restoreDraft();
@@ -722,11 +722,11 @@
       }
       return planningSnapshot();
     },
-    useDraft({codes, title, year, semester}) {
+    useDraft({codes, title, year, semester, inProgress = []}) {
       if (!source || !board || loading || !Array.isArray(codes)) return false;
-      const valid = reachablePlanCodes(board, codes);
+      const valid = reachablePlanCodes(board, codes, inProgress);
       if (codes.some(code => !valid.has(code))) return false;
-      activePlan = null; chosen = new Set(codes); planTitle = title.slice(0, 100);
+      activePlan = null; studying = [...inProgress]; chosen = new Set(codes); planTitle = title.slice(0, 100);
       planYear = year; planSemester = semester; planDirty = true; render();
       return true;
     },

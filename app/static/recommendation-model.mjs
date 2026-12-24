@@ -11,14 +11,17 @@ const CREDIT_LIMITS = {
   heavy: {min: 21, max: 30},
 };
 
-export function creditLimits(workload) {
+export function creditLimits(workload, totalCredits = null) {
   const limits = Object.hasOwn(CREDIT_LIMITS, workload) ? CREDIT_LIMITS[workload] : null;
   if (!limits) throw new Error('invalid_workload');
-  return {...limits};
+  // Display cap only: floor(3/2 * total / 8), provisional like the server, which stays the authority.
+  const total = Number(totalCredits);
+  const ceiling = Number.isInteger(total) && total > 0 ? Math.floor(3 * total / 16) : limits.max;
+  return {min: limits.min, max: Math.max(limits.min, Math.min(limits.max, ceiling))};
 }
 
-export function creditsForWorkload(workload, credits = 20) {
-  const {min, max} = creditLimits(workload);
+export function creditsForWorkload(workload, credits = 20, totalCredits = null) {
+  const {min, max} = creditLimits(workload, totalCredits);
   return Math.min(max, Math.max(min, Number.isInteger(Number(credits)) ? Number(credits) : min));
 }
 
@@ -227,18 +230,28 @@ export function normalizePlanExplanation(raw, omittedCodes = []) {
   };
 }
 
-export function constrainRecommendations(response, board, budget) {
+// Prerequisite clauses a board course still needs beyond completed courses.
+function missingClauses(course) {
+  if (course.eligibility_basis === 'available_prerequisites') return course.prerequisite_clauses || [];
+  return (course.reasons || []).filter(reason => reason.kind === 'missing_prerequisites')
+    .flatMap(reason => reason.missing_prerequisites || []);
+}
+
+export function constrainRecommendations(response, board, budget, inProgress = []) {
+  const studying = new Set(inProgress);
   const available = new Map();
-  const baseEligible = new Set();
-  for (const course of board?.courses?.eligible || []) {
-    if (course.counted_in_total === false || course.planning_eligible === false) continue;
-    if (course.eligibility_basis === 'available_prerequisites') {
-      if (course.result_pending === true || !Array.isArray(course.prerequisite_clauses) || !course.prerequisite_clauses.length) {
-        continue;
-      }
-    } else {
-      baseEligible.add(course.code);
-    }
+  const boardCourses = new Map();
+  for (const course of [...(board?.courses?.eligible || []), ...(board?.courses?.blocked || [])]) {
+    boardCourses.set(course.code, course);
+    if (course.counted_in_total === false || studying.has(course.code)) continue;
+    const clauses = missingClauses(course);
+    if (clauses.length) {
+      // A prerequisite must be completed or in progress; the same term does not count.
+      if (board.can_plan === false || course.result_pending === true
+          || !clauses.every(clause => clause.some(code => studying.has(code)))
+          || (course.reasons || []).some(reason => reason.kind !== 'missing_prerequisites')) continue;
+    } else if (course.planning_eligible === false || course.eligibility_basis === 'available_prerequisites'
+        || course.reasons?.length) continue;
     available.set(course.code, course);
   }
   const completed = new Map();
@@ -248,66 +261,30 @@ export function constrainRecommendations(response, board, budget) {
   const tolerance = Number.isInteger(response?.credit_tolerance) ? response.credit_tolerance : 2;
   const maxBudget = Math.min(30, budget + tolerance);
   const recommendations = response?.recommendations || [];
-  const rejectedCo = new Set();
-  let finalSelection = [];
+  const seen = new Set(), used = new Map(), finalSelection = [];
   let finalCredits = 0;
-
-  while (true) {
-    const seen = new Set(), used = new Map(), picked = [];
-    let credits = 0;
-    for (const recommendation of recommendations) {
-      const isImprovement = recommendation?.is_improvement === true;
-      const course = available.get(recommendation.code) || (isImprovement ? completed.get(recommendation.code) : undefined);
-      if (!course || seen.has(course.code) || rejectedCo.has(course.code)) continue;
-      seen.add(course.code);
-      const groups = isImprovement ? [] : (course.groups || []).filter(group => Number.isFinite(group.required_credits));
-      if (credits + course.credits > maxBudget || (groups.length && groups.every(group =>
-        group.earned_credits + (used.get(group.id) || 0) >= group.required_credits))) {
-        continue;
-      }
-      picked.push({
-        ...recommendation,
-        name: course.name,
-        name_en: course.name_en,
-        credits: course.credits,
-        requirement_type: course.requirement_type,
-        ...(Object.hasOwn(recommendation, 'match_score_pct') ? {match_score_pct: recommendation.match_score_pct} : {}),
-        ...(Object.hasOwn(recommendation, 'is_improvement') ? {is_improvement: Boolean(recommendation.is_improvement)} : {}),
-        ...(Object.hasOwn(recommendation, 'is_pinned') ? {is_pinned: Boolean(recommendation.is_pinned)} : {}),
-      });
-      credits += course.credits;
-      groups.forEach(group => used.set(group.id, (used.get(group.id) || 0) + course.credits));
+  for (const recommendation of recommendations) {
+    const isImprovement = recommendation?.is_improvement === true;
+    const course = available.get(recommendation.code) || (isImprovement ? completed.get(recommendation.code) : undefined);
+    if (!course || seen.has(course.code)) continue;
+    seen.add(course.code);
+    const groups = isImprovement ? [] : (course.groups || []).filter(group => Number.isFinite(group.required_credits));
+    if (finalCredits + course.credits > maxBudget || (groups.length && groups.every(group =>
+      group.earned_credits + (used.get(group.id) || 0) >= group.required_credits))) {
+      continue;
     }
-
-    const pickedCodes = new Set(picked.map(row => row.code));
-    const improvementPicked = new Set(picked.filter(row => row.is_improvement === true).map(row => row.code));
-    const reached = new Set([...pickedCodes].filter(code =>
-      improvementPicked.has(code) || (baseEligible.has(code) && !available.get(code)?.result_pending)));
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const row of picked) {
-        if (reached.has(row.code)) continue;
-        const course = available.get(row.code);
-        if (!course || course.eligibility_basis !== 'available_prerequisites') continue;
-        const clauses = course.prerequisite_clauses || [];
-        if (clauses.length && clauses.every(clause => clause.some(req => reached.has(req)))) {
-          reached.add(row.code);
-          changed = true;
-        }
-      }
-    }
-    for (const code of pickedCodes) {
-      if (baseEligible.has(code) || improvementPicked.has(code)) reached.add(code);
-    }
-
-    const invalid = picked.filter(row => !reached.has(row.code)).map(row => row.code);
-    if (!invalid.length) {
-      finalSelection = picked;
-      finalCredits = credits;
-      break;
-    }
-    invalid.forEach(code => rejectedCo.add(code));
+    finalSelection.push({
+      ...recommendation,
+      name: course.name,
+      name_en: course.name_en,
+      credits: course.credits,
+      requirement_type: course.requirement_type,
+      ...(Object.hasOwn(recommendation, 'match_score_pct') ? {match_score_pct: recommendation.match_score_pct} : {}),
+      ...(Object.hasOwn(recommendation, 'is_improvement') ? {is_improvement: Boolean(recommendation.is_improvement)} : {}),
+      ...(Object.hasOwn(recommendation, 'is_pinned') ? {is_pinned: Boolean(recommendation.is_pinned)} : {}),
+    });
+    finalCredits += course.credits;
+    groups.forEach(group => used.set(group.id, (used.get(group.id) || 0) + course.credits));
   }
 
   const keptByCode = new Map(finalSelection.map(row => [row.code, row]));
@@ -328,7 +305,26 @@ export function constrainRecommendations(response, board, budget) {
   const planExplanation = rows.length === 0 && recommendations.length > 0
     ? null
     : normalizePlanExplanation(response?.plan_explanation, droppedCodes);
-  return {rows, credits: finalCredits, omitted, warnings: response?.warnings || [], planExplanation};
+  // In-progress courses these rows rest on, including the chain behind them; saved with the plan.
+  const assumed = new Set();
+  const queue = rows.map(row => row.code);
+  while (queue.length) {
+    for (const code of missingClauses(boardCourses.get(queue.pop()) || {}).flat()) {
+      if (studying.has(code) && !assumed.has(code)) { assumed.add(code); queue.push(code); }
+    }
+  }
+  return {rows, credits: finalCredits, omitted, warnings: response?.warnings || [], planExplanation,
+    studying: [...studying], assumedInProgress: [...assumed]};
+}
+
+// Said on every plan, so they stay in the collapsed list; anything else is about this request.
+const STANDING_WARNINGS = [
+  'Trạng thái mở lớp trong học kỳ chưa được xác minh', 'Catalog chưa được xác minh đầy đủ',
+  'Course offering status', 'Catalog is not fully verified',
+];
+export function splitWarnings(warnings = []) {
+  const standing = warnings.filter(text => STANDING_WARNINGS.some(start => text.startsWith(start)));
+  return {standing, important: warnings.filter(text => !standing.includes(text))};
 }
 
 export function comparePlans(left, right) {

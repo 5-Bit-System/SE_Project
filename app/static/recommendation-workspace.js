@@ -1,6 +1,6 @@
 import {VARIANTS, comparePlans, constrainRecommendations, creditLimits, creditsForWorkload,
   defaultGraduationGoal, defaultTerm, estimateRemainingTerms, explainPayload, graduationWindow,
-  normalizePlanExplanation, recommendationPayload, validGraduationGoal, variantsPayload} from './recommendation-model.mjs';
+  normalizePlanExplanation, recommendationPayload, splitWarnings, validGraduationGoal, variantsPayload} from './recommendation-model.mjs';
 
 const root = document.getElementById('recommendation-workspace');
 const tools = document.getElementById('academic-plan-tools');
@@ -261,6 +261,11 @@ function answered(key) {
 }
 function readyToGenerate() { return steps().every(answered); }
 function currentStep() { return steps()[Math.min(step, steps().length - 1)]; }
+// Total programme credits for the input cap; the final term is exempt from the frame.
+function frameTotalCredits() {
+  if (answers.confirmedDeadline && estimateRemainingTerms(answers.targetYear, answers.targetSemester) === 1) return null;
+  return live.board?.progress?.total?.required_credits ?? null;
+}
 function workloadLabel() {
   return ({light: copy('Nhẹ nhàng', 'Light'), moderate: copy('Cân bằng', 'Moderate'), heavy: copy('Tập trung', 'Intensive')})[answers.workload];
 }
@@ -809,16 +814,17 @@ function renderQuestion() {
     section.append(node('p', copy('Chọn nhịp học và điều chỉnh số tín chỉ kỳ tới rồi bấm Tiếp tục.', 'Choose a study pace and credit target, then click Continue.'), 'rec-question-hint'));
     const loads = node('div', undefined, 'rec-load-options');
     for (const [value, vi, en, image] of [['light', 'Nhẹ nhàng', 'Light', 'leaf'], ['moderate', 'Cân bằng', 'Moderate', 'waves'], ['heavy', 'Tập trung', 'Intensive', 'spark']]) {
-      const {min: loadMin, max: loadMax} = creditLimits(value);
+      const {min: loadMin, max: loadMax} = creditLimits(value, frameTotalCredits());
       const option = button('', () => {
-        answers.workload = value; answers.credits = creditsForWorkload(value, answers.credits);
+        answers.workload = value; answers.credits = creditsForWorkload(value, answers.credits, frameTotalCredits());
         answers.confirmedWorkload = false; clearResults(); render();
       }, 'rec-load-choice');
       option.setAttribute('aria-pressed', String(answers.workload === value)); option.dataset.recLoad = value;
       option.append(icon(image), node('span', copy(vi, en)), node('small', `${loadMin}–${loadMax} ${copy('TC', 'cr')}`, 'rec-load-range')); loads.append(option);
     }
     const budget = node('div', undefined, `rec-budget rec-load-${answers.workload}`);
-    const {min, max} = creditLimits(answers.workload);
+    const {min, max} = creditLimits(answers.workload, frameTotalCredits());
+    if (answers.credits > max) answers.credits = max;
     const label = node('label', copy('Tín chỉ kỳ tới', 'Next-term credits')); label.htmlFor = 'rec-credit-budget';
     const number = node('input'); number.id = 'rec-credit-budget'; number.type = 'number';
     number.min = String(min); number.max = String(max); number.step = '1'; number.value = answers.credits;
@@ -1376,14 +1382,13 @@ function renderCourseSubView(content, course) {
         const prerequisite = catalog.get(code) || live.board?.prerequisite_courses?.[code];
         const label = node('span', undefined, 'rec-prerequisite-node');
         const completed = generationPassed.has(code);
-        const coEnrolled = !completed && Boolean(results[selected]?.rows?.some(item => item.code === code));
+        const studying = !completed && Boolean(results[selected]?.studying?.includes(code));
         label.classList.toggle('is-completed', completed);
-        label.classList.toggle('is-co-enrolled', coEnrolled);
-        label.append(icon(completed ? 'check' : 'clock'), node('span', `${code}${prerequisite ? ': ' + courseName(prerequisite) : ''}${coEnrolled ? copy(' (học cùng kỳ)', ' (co-enrolled)') : ''}`));
+        label.append(icon(completed ? 'check' : 'clock'), node('span', `${code}${prerequisite ? ': ' + courseName(prerequisite) : ''}${studying ? copy(' (Đang học)', ' (In progress)') : ''}`));
         label.setAttribute('title', completed
           ? copy('Đã hoàn thành', 'Completed')
-          : coEnrolled
-            ? copy('Chưa hoàn thành — đang xếp học cùng kỳ trong phương án này', 'Not yet completed — co-enrolled in this term plan')
+          : studying
+            ? copy('Đang học', 'In progress')
             : copy('Không ghi nhận hoàn thành', 'Not recorded as completed')); row.append(label);
       }); graph.append(row);
     });
@@ -1447,9 +1452,12 @@ function renderPlanExplanation(plan) {
     notice.setAttribute('role', 'status');
     card.append(notice);
   }
-  if (explanation.caveats?.length) {
+  // The request notice above already lists these in full.
+  const {important} = splitWarnings(plan.warnings);
+  const otherCaveats = (explanation.caveats || []).filter(item => !important.includes(item));
+  if (otherCaveats.length) {
     const caveats = node('ul', undefined, 'rec-plan-caveats');
-    explanation.caveats.forEach(item => caveats.append(node('li', translateText(item))));
+    otherCaveats.forEach(item => caveats.append(node('li', translateText(item))));
     card.append(caveats);
   }
   return card;
@@ -1688,6 +1696,8 @@ function renderResults() {
     if (prereqNotice) panel.append(prereqNotice);
   } else if (!plan.rows.length) {
     if (pinnedCodes.length || excludedCodes.length) panel.append(renderConstraintBar());
+    const requestNotice = renderRequestNotice(plan.warnings);
+    if (requestNotice) panel.append(requestNotice);
     const prereqNotice = renderPrerequisiteAlertNotice(plan.prerequisite_alerts);
     if (prereqNotice) panel.append(prereqNotice);
     const explanationCard = renderPlanExplanation(plan);
@@ -1700,6 +1710,8 @@ function renderResults() {
       : Math.abs(delta) <= 2 ? ` (${delta > 0 ? '+' : ''}${delta} ${copy('TC · biên ±2 TC', 'cr · ±2 cr band')})`
       : ` (${delta > 0 ? '+' : ''}${delta} ${copy('TC so với mục tiêu', 'cr vs target')})`;
     caption.append(node('p', hintFor(selected)), node('strong', `${plan.credits} / ${answers.credits} ${copy('tín chỉ', 'credits')}${deltaText}`)); panel.append(caption);
+    const requestNotice = renderRequestNotice(plan.warnings);
+    if (requestNotice) panel.append(requestNotice);
     const prereqNotice = renderPrerequisiteAlertNotice(plan.prerequisite_alerts);
     if (prereqNotice) panel.append(prereqNotice);
     const explanationCard = renderPlanExplanation(plan);
@@ -1762,15 +1774,17 @@ function renderResults() {
     const actions = node('div', undefined, 'rec-plan-actions');
     const edit = button(copy('Chỉnh sửa phương án', 'Edit alternative'), () => {
       const adopted = window.workspacePlanning?.useDraft({codes: plan.rows.map(row => row.code),
-        title: titleFor(selected), year: answers.year, semester: answers.semester});
+        title: titleFor(selected), year: answers.year, semester: answers.semester,
+        inProgress: plan.assumedInProgress});
       if (adopted) openTools(); else { error = copy('Dữ liệu đã đổi. Hãy tạo lại gợi ý trước khi chỉnh sửa.', 'Academic data changed. Generate new suggestions before editing.'); renderResults(); }
     }, 'rec-button rec-secondary');
     actions.append(edit); panel.append(actions);
     if (plan.omitted.length) panel.append(node('p', copy('Các môn đủ điều kiện còn lại được lược bỏ khỏi tổ hợp này để giữ tổng tín chỉ quanh mục tiêu và tuân thủ hạn mức nhóm tự chọn.', 'Other eligible courses were left out of this bundle to stay near your credit target and respect elective group quotas.'), 'rec-question-hint'));
-    if (plan.warnings.length) {
+    const {standing} = splitWarnings(plan.warnings);
+    if (standing.length) {
       const warnings = node('details', undefined, 'rec-result-warnings');
       warnings.append(node('summary', copy('Thông tin cần đối chiếu', 'Information to confirm')));
-      const list = node('ul'); plan.warnings.forEach(warning => list.append(node('li', warning))); warnings.append(list); panel.append(warnings);
+      const list = node('ul'); standing.forEach(warning => list.append(node('li', warning))); warnings.append(list); panel.append(warnings);
     }
     const successful = Object.values(results).filter(value => value.status === 'done');
     if (successful.length > 1 && successful.every(value => {
@@ -1780,6 +1794,21 @@ function renderResults() {
   }
   body.append(panel);
   resultsArea.append(header, body);
+}
+function renderRequestNotice(warnings) {
+  const {important} = splitWarnings(warnings);
+  if (!important.length) return null;
+  const notice = node('div', undefined, 'rec-prereq-notice rec-request-notice');
+  notice.setAttribute('role', 'note');
+  notice.append(node('div', copy('Bạn cần biết về phương án này', 'What to know about this plan'), 'rec-prereq-notice-title'));
+  const list = node('ul', undefined, 'rec-prereq-alert-list');
+  important.forEach(text => {
+    const item = node('li', undefined, 'rec-prereq-alert-item');
+    item.append(node('p', translateText(text)));
+    list.append(item);
+  });
+  notice.append(list);
+  return notice;
 }
 function selectVariant(id) {
   const previous = new Map([...resultsArea.querySelectorAll('[data-rec-course]')].map(element => [element.dataset.recCourse, element.getBoundingClientRect()]));
@@ -2021,7 +2050,8 @@ async function generate() {
         continue;
       }
       results[id] = {
-        ...constrainRecommendations(variantRes, board, Number(answers.credits)),
+        ...constrainRecommendations(variantRes, board, Number(answers.credits),
+          response.in_progress_course_codes || inProgressCodes),
         prerequisite_alerts: normalizePrerequisiteAlerts(variantRes.prerequisite_alerts),
         status: 'done',
         enhancing: false,
@@ -2088,7 +2118,7 @@ async function enhancePlanExplanation(variant) {
     }
     const rawExplanation = response.plan_explanation ?? response.explanation ?? (response.headline ? response : null);
     const nextExplanation = Array.isArray(response.recommendations)
-      ? constrainRecommendations(response, board, Number(answers.credits)).planExplanation
+      ? constrainRecommendations(response, board, Number(answers.credits), plan.studying).planExplanation
       : normalizePlanExplanation(rawExplanation, plan.omitted || []);
     if (nextExplanation?.explanation_source === 'llm_grounded') {
       plan.planExplanation = nextExplanation;
@@ -2186,6 +2216,7 @@ function renderSaveSubView(content, view) {
         title: title.value.trim(), academic_year_start: Number(answers.year), semester: Number(answers.semester),
         max_credits: Math.min(30, Math.max(Number(answers.credits), plan.credits)), selected_track_id: answers.track || null,
         selected_graduation_path_id: answers.path || null, course_codes: plan.rows.map(row => row.code),
+        ...(plan.assumedInProgress.length ? {in_progress_course_codes: plan.assumedInProgress} : {}),
         expected_basis: live.board.plan_basis,
       }});
       if (epoch !== requestEpoch || owner !== live.identity) return;

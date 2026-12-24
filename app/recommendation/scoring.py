@@ -393,7 +393,13 @@ def early_thesis_reason(
         if ctx.remaining_total_credits is not None
         else 0
     )
-    if non_thesis_remaining >= 12 and ctx.unpassed_non_grad_credits >= 12:
+    # Sinh viên đã chọn kỳ tới là kỳ cuối và phần còn lại vừa một kỳ: hoãn khóa luận là lỡ hạn.
+    last_term = (
+        ctx.target_remaining_terms == 1
+        and ctx.remaining_total_credits is not None
+        and ctx.remaining_total_credits <= 30
+    )
+    if not last_term and non_thesis_remaining >= 12 and ctx.unpassed_non_grad_credits >= 12:
         if is_en:
             return (
                 "Graduation thesis is normally taken in the final semester near program completion; "
@@ -523,11 +529,13 @@ def transcript_need_score(
             )
     elif course.requirement_type == "required":
         req_score = 0.92
-        signals.append(
-            "Uncompleted required course in the curriculum."
-            if is_en
-            else "Học phần bắt buộc còn thiếu trong chương trình đào tạo."
-        )
+        # Môn D/D+ học cải thiện đã qua rồi, không còn thiếu.
+        if course.code not in ctx.improvement_codes:
+            signals.append(
+                "Uncompleted required course in the curriculum."
+                if is_en
+                else "Học phần bắt buộc còn thiếu trong chương trình đào tạo."
+            )
     elif course.requirement_type == "elective":
         req_score = 0.08
     else:
@@ -703,10 +711,18 @@ def fit_reason(
         if is_en:
             return f"Belongs to your preferred {req_label} course type."
         return f"Thuộc nhóm học phần {req_label} đúng theo ưu tiên của bạn."
-    if score > 0:
+    stated = (
+        preference.interest_topics or preference.career_paths or preference.orientation
+        or preference.difficulty or preference.workload or preference.course_type
+    )
+    if not stated:
         if is_en:
-            return "Partially related to your study goal and curriculum structure."
-        return "Có nội dung liên quan một phần tới mục tiêu và cấu trúc chương trình."
+            return "You have not stated any preference; this course was chosen for curriculum progress."
+        return "Bạn chưa nêu sở thích; môn này được chọn theo tiến độ chương trình."
+    if course.topics or course.career_paths or course.orientation:
+        if is_en:
+            return "This course does not match your stated preferences; it was chosen for curriculum progress."
+        return "Môn này không trùng sở thích bạn đã nêu; được chọn theo tiến độ chương trình."
     if is_en:
         return "Insufficient catalog metadata to determine a specific preference match."
     return "Catalog hiện chưa có metadata đủ để xác định mức độ phù hợp cụ thể cho lựa chọn này."
