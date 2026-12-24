@@ -471,7 +471,7 @@ def test_prerequisites_with_a_condition_are_one_table_question(data):
 def test_a_question_about_nothing_we_hold_is_not_blamed_on_a_busy_assistant(data, question):
     for model in (FakeModel(QuestionFlag=TimeoutError()), None):
         reply = ask(data, model, question)
-        assert "Mình chưa hiểu câu này" in reply.reply and "môn cần học trước" in reply.reply
+        assert "Trợ lý AI hiện chưa trả lời được" in reply.reply and "môn cần học trước" in reply.reply
         assert BUSY not in reply.reply and reply.hus_answer.status == "needs_clarification"
 
 
