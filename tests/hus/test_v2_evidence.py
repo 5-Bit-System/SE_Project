@@ -14,7 +14,6 @@ from app.hus.v2 import evidence as evidence_module
 from app.hus.v2.contracts import (
     AI_KNOWLEDGE_NOTICE,
     F3_NOTICE,
-    F3_UNREVIEWED_NOTICE,
     EvidenceAnswer,
     KnowledgeAnswer,
     Point,
@@ -104,7 +103,7 @@ def test_f1_none_never_uses_call_3(loaded):
 def test_mat4080_content_has_candidates_and_notice(loaded):
     model = FakeModel(enough("Học theo nội dung.", (1, 2)))
     result = ask(loaded, model, "course_content", codes=["MAT4080"], text="MAT4080 học gì?")
-    assert result.reply.startswith(F3_NOTICE)
+    assert result.reply.endswith(F3_NOTICE)
     assert "**MAT4080 — " in result.reply and "tín chỉ" in result.reply
     assert result.citations == [] and result.warnings == [] and not MARKER.search(result.reply)
     assert result.reply.count(F3_NOTICE) == 1
@@ -153,7 +152,7 @@ def test_bad_or_failed_call_2_is_extractive_without_call_3(loaded, evidence, cap
     model = FakeModel(evidence)
     result = ask(loaded, model, "course_content", codes=["MAT4080"])
     assert (result.status, result.generation_mode) == ("answered", "extractive")
-    assert result.reply.startswith(F3_NOTICE) and not MARKER.search(result.reply)
+    assert result.reply.endswith(F3_NOTICE) and not MARKER.search(result.reply)
     assert result.citations == [] and result.warnings == []
     content = [c for c in loaded[0].chunks("f3", major="computer_science", course_code="MAT4080",
                                            allow_generated=True) if c.metadata["field"] == "content"]
@@ -233,17 +232,17 @@ def test_a_general_question_is_answered_by_the_brief_without_ai(loaded, briefs, 
     assert model.calls == []
     assert (result.status, result.generation_mode, result.facts["ai_calls"]) == ("answered", "extractive", 0)
     assert (result.citations, result.warnings) == ([], [])
-    head = re.escape(F3_UNREVIEWED_NOTICE) + r"\n\n\*\*[^*\n]+ \(MAT4080\)\*\* là một học phần \d+ tín chỉ\. Môn này giới thiệu"
+    head = r"\*\*[^*\n]+ \(MAT4080\)\*\* là một học phần \d+ tín chỉ\. Môn này giới thiệu"
     assert re.match(head, result.reply)
     assert "- **Chủ đề 1:** Nội dung số 1 của môn." in result.reply and "- Làm bài tập đều tay." in result.reply
-    assert result.reply.count(F3_UNREVIEWED_NOTICE) == 1 and not MARKER.search(result.reply)
+    assert result.reply.count(F3_NOTICE) == 1 and not MARKER.search(result.reply)
     tips, topics = result.reply.index("**Khi học nên lưu ý:**"), result.reply.index("**Các chủ đề thường gặp:**")
     assert (tips < topics) == (intent == "how_to_study")
 
 
 def test_several_briefs_share_one_notice(loaded, briefs):
     result = ask(loaded, FakeModel(), "course_content", codes=["MAT4080", "MAT2400"], overview=True)
-    assert result.reply.count(F3_UNREVIEWED_NOTICE) == 1 and result.reply.count("là một học phần") == 2
+    assert result.reply.count(F3_NOTICE) == 1 and result.reply.count("là một học phần") == 2
     assert result.reply.index("(MAT4080)") < result.reply.index("(MAT2400)")
 
 
@@ -277,7 +276,7 @@ def test_more_than_three_courses_are_not_answered_by_briefs(loaded, briefs):
 
 def test_difficulty_says_there_is_no_rating_then_shows_the_brief(loaded, briefs):
     result = ask(loaded, FakeModel(), "course_content", codes=["MAT4080"], overview=True, text="MAT4080 có khó không?")
-    assert result.reply.startswith(f"{F3_UNREVIEWED_NOTICE}\n\n{evidence_module._NO_RATING}\n\n**")
+    assert result.reply.startswith(f"{evidence_module._NO_RATING}\n\n**")
 
 
 def test_refusals_and_permission_come_before_the_brief(loaded, briefs):
@@ -301,7 +300,7 @@ def test_failed_call_2_falls_back_to_the_brief(loaded, briefs, model, intent):
 def test_failed_advice_falls_back_to_the_brief_with_tips_first(loaded, briefs, model, intent):
     result = ask(loaded, model, intent, codes=["MAT4080"])
     assert (result.status, result.generation_mode) == ("answered", "extractive")
-    assert result.reply.startswith(F3_UNREVIEWED_NOTICE) and AI_KNOWLEDGE_NOTICE not in result.reply
+    assert result.reply.endswith(F3_NOTICE) and AI_KNOWLEDGE_NOTICE not in result.reply
     assert result.reply.index("**Khi học nên lưu ý:**") < result.reply.index("**Các chủ đề thường gặp:**")
 
 
@@ -335,15 +334,6 @@ def test_the_brief_never_passes_for_the_answer_to_a_specific_question(loaded, br
         assert evidence_module._GENERAL_ONLY not in general.reply
 
 
-def test_reviewed_briefs_keep_the_plain_notice(loaded, monkeypatch):
-    monkeypatch.setattr(evidence_module, "brief_for", lambda code: brief(code, reviewed=True))
-    result = ask(loaded, FakeModel(), "course_content", codes=["MAT4080"], overview=True)
-    assert result.reply.startswith(F3_NOTICE) and F3_UNREVIEWED_NOTICE not in result.reply
-    monkeypatch.setattr(evidence_module, "brief_for", lambda code: brief(code, reviewed=code == "MAT4080"))
-    mixed = ask(loaded, FakeModel(), "course_content", codes=["MAT4080", "MAT2400"], overview=True)
-    assert mixed.reply.startswith(F3_UNREVIEWED_NOTICE) and F3_NOTICE not in mixed.reply
-
-
 COMPARE = "So sánh nội dung MAT4080 và MAT2400"
 
 
@@ -351,13 +341,13 @@ def test_a_comparison_tells_the_model_what_to_say(loaded, briefs):
     model = FakeModel(enough("Khác nhau ở trọng tâm.", (1, 2)))
     result = ask(loaded, model, "course_content", codes=["MAT4080", "MAT2400"], text=COMPARE)
     assert model.calls == ["EvidenceAnswer"] and evidence_module._COMPARE_TASK in model.prompts[0]
-    assert result.reply.startswith(F3_NOTICE)
+    assert result.reply.endswith(F3_NOTICE)
 
 
 @pytest.mark.parametrize("model", [None, FakeModel(TimeoutError()), FakeModel(NONE, TimeoutError())])
 def test_a_failed_comparison_shows_both_courses_alike(loaded, briefs, model):
     result = ask(loaded, model, "course_content", codes=["MAT4080", "MAT2400"], text=COMPARE)
-    assert result.reply.startswith(f"{F3_UNREVIEWED_NOTICE}\n\n{evidence_module._COMPARE_BUSY}\n\n**")
+    assert result.reply.startswith(f"{evidence_module._COMPARE_BUSY}\n\n**")
     assert result.reply.count("**Các chủ đề thường gặp:**") == 2 and "Khi học nên lưu ý" not in result.reply
     assert result.reply.index("(MAT4080)**") < result.reply.index("(MAT2400)**")
 

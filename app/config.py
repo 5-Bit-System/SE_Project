@@ -70,8 +70,8 @@ def get_settings() -> Settings:
     if hus_warmup_raw not in {"1", "true", "yes", "on", "0", "false", "no", "off"}:
         raise ValueError("HUS_WARMUP_ON_STARTUP must be a boolean value")
     hus_pipeline = os.getenv("HUS_PIPELINE", "v1").strip().casefold() or "v1"
-    if hus_pipeline not in {"v1", "v2"}:
-        raise ValueError("HUS_PIPELINE must be v1 or v2")
+    if hus_pipeline not in {"v1", "v2", "v3"}:
+        raise ValueError("HUS_PIPELINE must be v1, v2 or v3")
     gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
     gemini_api_keys = _load_api_keys(
         os.getenv("GEMINI_API_KEYS_FILE", "").strip(), os.getenv("GEMINI_API_KEYS", "")

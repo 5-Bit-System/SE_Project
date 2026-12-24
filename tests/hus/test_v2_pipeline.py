@@ -1,7 +1,7 @@
 """v2 Lookup: flag checks and graph wiring, offline."""
 
 import threading
-import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from types import SimpleNamespace
 
 import pytest
@@ -9,7 +9,7 @@ from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.hus.rag_loader import HUSRAGData
-from app.hus.v2 import evidence, model_call
+from app.hus.v2 import evidence, model_call, workflow
 from app.hus.v2.contracts import (
     AI_KNOWLEDGE_NOTICE,
     EvidenceAnswer,
@@ -23,6 +23,7 @@ from app.hus.v2.series import expand_short_names, find_series, settled_course
 from app.hus.v2.table_answer import BUSY, TableAnswer
 from app.hus.v2.workflow import OLDER_COHORT, _older_cohort, _unflagged_reply
 from app.schemas.hus import HUSQuestion
+from app.services import hus_service
 from app.services.hus_service import HUSRAGRuntime
 
 MAJOR, VERSION = "computer_science", "QD3568-2023"
@@ -367,32 +368,143 @@ def test_nothing_is_sent_once_the_turn_is_out_of_time():
     assert model.calls == []
 
 
+class FakeClock:
+    """Time for model_call that only moves when a test moves it, so a busy machine changes nothing.
+
+    The graph, its pool threads and the model pool are the real ones; only the clock and the wait are not.
+    """
+
+    def __init__(self, monkeypatch, *, hanging=1):
+        self.now, self.limits, self._lock = 100.0, [], threading.Lock()
+        self._all_waiting = threading.Barrier(hanging)
+        monkeypatch.setattr(model_call, "time", SimpleNamespace(monotonic=lambda: self.now))
+        monkeypatch.setattr(model_call, "wait", self._wait)
+
+    def _wait(self, futures, timeout):
+        """`wait` in fake time: a call that raises NeverReplies uses up its whole limit."""
+        with self._lock:
+            self.limits.append(timeout)
+            deadline = self.now + timeout
+        done = wait(futures, timeout=60)  # real time, only so that a broken test cannot hang
+        assert not done.not_done
+        if not isinstance(futures[0].exception(), NeverReplies):
+            return done
+        self._all_waiting.wait(60)  # parts asked at the same time also wait at the same time
+        with self._lock:
+            self.now = max(self.now, deadline)
+        return SimpleNamespace(done=set(), not_done=set(futures))
+
+
+class NeverReplies(Exception):
+    pass
+
+
+class SlowFlagThenNoReply:
+    """The flag call takes `flag_seconds` of fake time; no answer call ever replies."""
+
+    def __init__(self, clock, chosen, flag_seconds):
+        self.clock, self.chosen, self.flag_seconds, self.calls = clock, chosen, flag_seconds, []
+
+    def with_structured_output(self, schema):
+        def invoke(prompt):
+            self.calls.append(schema.__name__)
+            if schema is not QuestionFlag:
+                raise NeverReplies
+            self.clock.now += self.flag_seconds
+            return self.chosen
+        return RunnableLambda(invoke)
+
+
+def how_to_study(two_parts):
+    return flag("f3", "how_to_study", course_codes=["MAT2503"],
+                second=second("f3", "how_to_study", course_codes=["MAT3533"]) if two_parts else None)
+
+
 @pytest.mark.parametrize("two_parts", [False, True])
 def test_the_turn_budget_reaches_every_node_and_pool_thread(data, no_briefs, monkeypatch, two_parts):
     """The flag call spends most of the turn; the answer calls only get what is left."""
-    monkeypatch.setattr(model_call, "TURN_SECONDS", 3.0)  # code alone takes up to 1 s on a busy machine
+    monkeypatch.setattr(model_call, "TURN_SECONDS", 3.0)
     monkeypatch.setattr(model_call, "ANSWER_SECONDS", 30.0)
-    chosen = flag("f3", "how_to_study", course_codes=["MAT2503"],
-                  second=second("f3", "how_to_study", course_codes=["MAT3533"]) if two_parts else None)
-    hanging = Hanging()
+    parts = 2 if two_parts else 1
+    clock = FakeClock(monkeypatch, hanging=parts)
+    model, began = SlowFlagThenNoReply(clock, how_to_study(two_parts), flag_seconds=1.0), clock.now
+    reply = ask(data, model, "so sánh cách tiếp cận hai thứ này giúp mình")
+    assert model.calls == ["QuestionFlag"] + ["KnowledgeAnswer"] * parts
+    assert clock.limits == [3.0] + [2.0] * parts  # 30.0 where a node or a thread lost the budget
+    assert clock.now - began == 3.0 and reply.reply
 
-    class Model:
+
+@pytest.mark.parametrize("late", [3.0, 4.5])
+@pytest.mark.parametrize("two_parts", [False, True])
+def test_a_turn_that_runs_out_before_its_first_call_asks_no_model_and_still_replies(
+        data, no_briefs, monkeypatch, two_parts, late):
+    """A busy machine can use up the turn in our own code, before the flag call."""
+    monkeypatch.setattr(model_call, "TURN_SECONDS", 3.0)
+    clock = FakeClock(monkeypatch)
+    model = SlowFlagThenNoReply(clock, how_to_study(two_parts), flag_seconds=1.0)
+
+    def late_flag_question(*args, **kwargs):
+        clock.now += late
+        return flag_question(*args, **kwargs)
+
+    monkeypatch.setattr(workflow, "flag_question", late_flag_question)
+    reply = ask(data, model, "so sánh cách tiếp cận hai thứ này giúp mình")
+    assert model.calls == [] and clock.limits == []
+    assert "Trợ lý AI hiện chưa trả lời được" in reply.reply
+
+
+@pytest.mark.parametrize("two_parts", [False, True])
+def test_a_really_stuck_model_holds_its_threads_but_not_the_turn_until_the_call_ends(data, monkeypatch, two_parts):
+    """Real clock, wait and threads. Order of events is checked, not speed, so a busy machine may be slow."""
+    parts = 2 if two_parts else 1
+    monkeypatch.setattr(model_call, "TURN_SECONDS", 120.0)
+    monkeypatch.setattr(model_call, "ANSWER_SECONDS", 2.0)  # a real wait, long enough for a thread to start
+    monkeypatch.setattr(model_call, "FLAG_SECONDS", 60.0)
+    monkeypatch.setattr(hus_service, "MAX_TURNS_AT_ONCE", 1)  # a turn not given back leaves no other
+    monkeypatch.setattr(hus_service, "TURN_WAIT_SECONDS", 0.01)
+    pool = ThreadPoolExecutor(max_workers=parts)  # a thread not given back leaves none for the next turn
+    monkeypatch.setattr(model_call, "_POOL", pool)
+    release, ended, calls = threading.Event(), threading.Semaphore(0), []
+
+    class Stuck:
         def with_structured_output(self, schema):
-            if schema is not QuestionFlag:
-                return hanging.with_structured_output(schema)
+            def invoke(prompt):
+                calls.append(schema.__name__)
+                if schema is QuestionFlag:
+                    return how_to_study(two_parts)
+                try:
+                    release.wait(100)
+                    raise RuntimeError("released")
+                finally:
+                    ended.release()
+            return RunnableLambda(invoke)
 
-            def slow_flag(prompt):
-                time.sleep(1.0)
-                return chosen
-            return RunnableLambda(slow_flag)
-
-    started = time.monotonic()
+    runtime = HUSRAGRuntime(data, chat_model=Stuck(), structured_model=Stuck(), checkpointer=MemorySaver(),
+                            pipeline="v2")
+    question = HUSQuestion(question="so sánh cách tiếp cận hai thứ này giúp mình", major=MAJOR,
+                           allow_generated_reference=True)
+    one_turn = ["QuestionFlag"] + ["KnowledgeAnswer"] * parts
     try:
-        reply = ask(data, Model(), "so sánh cách tiếp cận hai thứ này giúp mình")
-        elapsed = time.monotonic() - started
+        reply = runtime.chat(question, account_id="a")
+        assert not ended.acquire(blocking=False)  # the reply came while every answer call was still stuck
+        assert calls == one_turn
+        assert "Trợ lý AI chưa trả lời được" in reply.reply and "Giải tích 3" in reply.reply
+        # The turn is given back at once. The worker threads are not: Python cannot stop them.
+        assert runtime._turns.acquire(blocking=False)
+        runtime._turns.release()
+        # Every worker is stuck, so the next turn's calls queue, run out of time and are never sent.
+        monkeypatch.setattr(model_call, "FLAG_SECONDS", 0.5)
+        crowded = runtime.chat(question, account_id="crowded")
+        assert "Trợ lý AI hiện chưa trả lời được" in crowded.reply and calls == one_turn
+        assert not ended.acquire(blocking=False)
+        monkeypatch.setattr(model_call, "FLAG_SECONDS", 60.0)
+        release.set()  # stands for the provider's own limit, which is what ends a real call
+        assert all(ended.acquire(timeout=60) for _ in range(parts))
+        again = runtime.chat(question, account_id="b")
+        assert calls == one_turn * 2 and again.reply == reply.reply
     finally:
-        hanging.release.set()
-    assert hanging.calls and elapsed < 5 and reply.reply
+        release.set()
+        pool.shutdown(wait=True)
 
 
 def test_a_failing_model_call_raises_without_waiting():

@@ -247,6 +247,12 @@ def _keep_what_was_done(a: TableAnswer, question: str, named: list[str], outside
     return a
 
 
+def _same_accents(topic: str, name: str) -> bool:
+    """A topic of one syllable needs its accents: "ảnh" is not "Tiếng Anh"."""
+    word = topic.strip().casefold()
+    return " " in word or word.isascii() or bool(re.search(rf"(?<!\w){re.escape(word)}(?!\w)", name.casefold()))
+
+
 def filter_courses(
     a: TableAnswer, table: ProgramTable, previous: list[str], *, show_before: bool = False,
 ) -> tuple[str, list[str]]:
@@ -266,7 +272,8 @@ def filter_courses(
         # The model finds titles with the same meaning; titles holding the very words are added by code.
         topic = title_norm(a.topic)
         words = re.compile(rf"\b(?:{_FIELDS.get(topic, re.escape(topic))})\b")
-        rows = [c for c in rows if c.course_code in a.topic_codes or words.search(title_norm(c.course["course_name"]))]
+        rows = [c for c in rows if c.course_code in a.topic_codes or words.search(title_norm(c.course["course_name"]))
+                and _same_accents(a.topic, c.course["course_name"])]
         label += f" về {plain_line(a.topic)}"
     if a.credits is not None:
         rows = [c for c in rows if c.course.get("credits") == a.credits]

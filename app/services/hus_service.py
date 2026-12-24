@@ -73,6 +73,7 @@ class HUSRAGRuntime:
         api_key_for_redaction: str | tuple[str, ...] = "",
         degraded_checkpointer: bool = False,
         pipeline: str = "v1",
+        backup_model: Any = None,  # v3 only; build_hus_runtime never sets it, so only a local script can
     ):
         self.data = data
         self.programs = data.program_scopes()
@@ -98,6 +99,10 @@ class HUSRAGRuntime:
             from app.hus.v2.workflow import build_v2_graph
 
             self._graph = build_v2_graph(nodes, checkpointer=checkpointer)
+        elif pipeline == "v3":
+            from app.hus.v3.workflow import build_v3_graph
+
+            self._graph = build_v3_graph(nodes, checkpointer=checkpointer, backup_model=backup_model)
         else:
             self._graph = build_hus_rag_graph(nodes, checkpointer=checkpointer)
 
@@ -226,8 +231,8 @@ def build_hus_runtime(
     pipeline = getattr(resolved_settings, "hus_pipeline", "v1")
     if vector_store is not _UNSET:
         resolved_vs = vector_store
-    elif pipeline != "v2" and getattr(resolved_settings, "storage_backend", "json") == "postgres" and api_keys:
-        # v2 reads every passage of a programme or course, so it needs no embeddings and no vector store.
+    elif pipeline == "v1" and getattr(resolved_settings, "storage_backend", "json") == "postgres" and api_keys:
+        # v2 and v3 read every passage of a programme or course, so they need no embeddings and no vector store.
         try:
             conn_url = resolve_hus_postgres_url(resolved_settings)
             embeddings = build_embeddings(resolved_settings)

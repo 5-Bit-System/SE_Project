@@ -19,7 +19,6 @@ from app.hus.retrieval import _body
 from app.hus.v2.contracts import (
     AI_KNOWLEDGE_NOTICE,
     F3_NOTICE,
-    F3_UNREVIEWED_NOTICE,
     EvidenceAnswer,
     KnowledgeAnswer,
     PipelineAnswer,
@@ -211,10 +210,6 @@ def _topics(brief: CourseBrief) -> str:
     return "\n".join(["**Các chủ đề thường gặp:**", *(f"- **{t.title}:** {t.text}" for t in brief.topics)])
 
 
-def _brief_notice(briefs: list[CourseBrief]) -> str:
-    return F3_NOTICE if all(brief.reviewed for brief in briefs) else F3_UNREVIEWED_NOTICE
-
-
 def _compare_blocks(courses: list[dict[str, Any]], codes: list[str], briefs: list[CourseBrief | None]) -> list[str]:
     """Both courses under the same headings; a course without a brief is named, never silently left out."""
     blocks = [_COMPARE_BUSY]
@@ -322,7 +317,7 @@ def answer_from_evidence(
         if not question.allow_generated_reference:
             return _stop("Cần bật “Cho phép kiến thức AI tham khảo” để xem nội dung học phần F3 do AI sinh.",
                          "permission_required", "needs_clarification")
-    header = [F3_NOTICE, *course_lines] if dataset == "f3" else []
+    label = [F3_NOTICE] if dataset == "f3" else []  # ends the answer
     notes: list[str] = []  # said before the answer, whichever step writes it
     asked = title_norm(question.question)
     if dataset == "f3" and _EXAM_FORM_RE.search(asked):
@@ -341,7 +336,7 @@ def answer_from_evidence(
         passages = list(data.chunks("f3", major=question.major, version=version, allow_generated=True))
         ask = ASK_SERIES.get(flag.intent, ASK_SERIES[None])
         overview = "\n".join(_series_overview(passages, codes, course_lines))
-        return _stop("\n\n".join([F3_NOTICE, f"{flag.series} gồm {len(codes)} môn:", overview, ask]),
+        return _stop("\n\n".join([f"{flag.series} gồm {len(codes)} môn:", overview, ask, *label]),
                      "clarification_required", "needs_clarification")
 
     briefs: list[CourseBrief] = []
@@ -354,11 +349,10 @@ def answer_from_evidence(
     def _from_brief(*lead: str) -> PipelineAnswer:
         blocks = [block for code, course, brief in zip(codes, found, briefs, strict=True)
                   for block in _brief_blocks(course, code, brief, tips_first=flag.intent in _ADVICE)]
-        return PipelineAnswer("\n\n".join([_brief_notice(briefs), *notes, *lead, *blocks]), facts=facts)
+        return PipelineAnswer("\n\n".join([*notes, *lead, *blocks, *label]), facts=facts)
 
     def _from_comparison() -> PipelineAnswer:
-        notice = _brief_notice([brief for brief in compared if brief])
-        return PipelineAnswer("\n\n".join([notice, *notes, *_compare_blocks(found, codes, compared)]), facts=facts)
+        return PipelineAnswer("\n\n".join([*notes, *_compare_blocks(found, codes, compared), *label]), facts=facts)
 
     def _brief_instead() -> PipelineAnswer:
         if any(compared):
@@ -387,7 +381,7 @@ def answer_from_evidence(
         raise ValueError("answer not in proper Vietnamese")
 
     def _answered(body: str, cited: list[RAGChunk], mode: str) -> PipelineAnswer:
-        reply = "\n\n".join([*header, *notes, body])
+        reply = "\n\n".join([*course_lines, *notes, body, *label])
         # AI-written F3 passages are not sources, and the notice already says what the chunk warnings say.
         if dataset == "f3":
             return PipelineAnswer(reply, generation_mode=mode, facts=facts)

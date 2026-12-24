@@ -38,10 +38,8 @@ INTENT_DATASET: dict[str, str] = {
                      "official_assessment"), "f3"),
 }
 
-F3_NOTICE = "Phần tham khảo do AI soạn. Hệ thống chưa có đề cương chính thức của môn này."
-# For a course brief that nobody of the team has read yet.
-F3_UNREVIEWED_NOTICE = (
-    "Phần tham khảo do AI soạn, chưa có người duyệt. Hệ thống chưa có đề cương chính thức của môn này.")
+# The last line of every answer made from AI-written course text.
+F3_NOTICE = "Kiến thức tham khảo từ AI."
 AI_KNOWLEDGE_NOTICE = (
     "Phần này AI trả lời bằng kiến thức chung, không lấy từ dữ liệu tra cứu "
     "và chưa đối chiếu đề cương chính thức."

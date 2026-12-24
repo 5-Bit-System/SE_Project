@@ -648,6 +648,20 @@ def _which_of_these(table: ProgramTable, codes: list[str], *, failed: list[str],
     return "\n\n".join(blocks)
 
 
+def still_open(table: ProgramTable, failed: list[str]) -> tuple[str, list[str]]:
+    """The major courses that do not wait for the failed ones."""
+    blocked = table.blocked_by(set(failed))
+    major = [c.course_code for k in table.rules if k.startswith("V") and "khoa luan" not in title_norm(table.title(k))
+             for c in table.members[k]]
+    major = list(dict.fromkeys(major))
+    free = [c for c in major if c not in blocked]
+    name = course_names(table, failed, " và ")
+    body = (f"**Chưa qua {name}, bạn vẫn học được {len(free)} trong {len(major)} môn của phần kiến thức ngành, nếu đã học đủ "
+            f"các môn ghi trong ngoặc:** [1]\n\n{course_lines(table, free, before=True)}\n\n"
+            f"Phải chờ qua {name}: {course_names(table, [c for c in major if c in blocked])}.")
+    return body, free
+
+
 def _after_failing(text, table, named, refs, pair, last) -> DirectAnswer | None:
     if not named or not _FAILED.search(text) or re.search(r"\b(?:xong|da hoc|hoc roi)\b", text):
         return None
@@ -666,15 +680,7 @@ def _after_failing(text, table, named, refs, pair, last) -> DirectAnswer | None:
     if len(refs) > 1 and _THESE.search(text):
         return DirectAnswer(_which_of_these(table, refs, failed=named, learned=[]), refs, fields=fields)
     if _CAN_STILL.search(text) and re.search(rf"\b{_WHICH}\b|\bnhung mon\b|\bmon gi\b", text):
-        blocked = table.blocked_by(set(named))
-        major = [c.course_code for k in table.rules if k.startswith("V") and "khoa luan" not in title_norm(table.title(k))
-                 for c in table.members[k]]
-        major = list(dict.fromkeys(major))
-        free = [c for c in major if c not in blocked]
-        name = course_names(table, named, " và ")
-        body = (f"**Chưa qua {name}, bạn vẫn học được {len(free)} trong {len(major)} môn của phần kiến thức ngành, nếu đã học đủ "
-                f"các môn ghi trong ngoặc:** [1]\n\n{course_lines(table, free, before=True)}\n\n"
-                f"Phải chờ qua {name}: {course_names(table, [c for c in major if c in blocked])}.")
+        body, free = still_open(table, named)
         return DirectAnswer(body, free, fields=fields)
     if _ASKS_BLOCKED.search(text) or re.fullmatch(rf"(?:{_FILLERS} )*(?:rot|truot|no mon) .+", text):
         if found := eligibility_answer(TableAnswer(kind="eligibility", not_learned=named), table):
