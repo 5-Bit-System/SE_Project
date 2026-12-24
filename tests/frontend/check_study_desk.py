@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 from tests.frontend.check_course_status import course
-from tests.frontend.presentation_fixture import common_route, open_plan_tools
+from tests.frontend.presentation_fixture import click_header_control, common_route, open_plan_tools
 
 
 def book_clearance(page):
@@ -138,7 +138,7 @@ def main():
         for width in (1440, 1024, 390):
             page.set_viewport_size({"width": width, "height": 900})
             for theme in ("light", "dark"):
-                page.locator(f'[data-theme-choice="{theme}"]').click()
+                click_header_control(page, f'[data-theme-choice="{theme}"]')
                 for route in ("dashboard", "profile", "rules", "recommend"):
                     page.locator(f"#tab-btn-{route}").click()
                     page.wait_for_timeout(300)
@@ -150,14 +150,14 @@ def main():
                         assert page.locator(".study-book").evaluate("n=>getComputedStyle(n).display==='none'")
                     page.evaluate("scrollTo(0,0)")
                     page.screenshot(path=str(evidence / f"{route}-{theme}-{width}.png"), animations="disabled")
-                    page.locator('[data-language-choice="en"]').click()
+                    click_header_control(page, '[data-language-choice="en"]')
                     page.wait_for_timeout(80)
                     english = book_clearance(page)
                     assert not english['overlaps'], (width, theme, route, english)
-                    page.locator('[data-language-choice="vi"]').click()
+                    click_header_control(page, '[data-language-choice="vi"]')
                     page.wait_for_timeout(80)
         page.set_viewport_size({"width": 1440, "height": 900})
-        page.locator('[data-theme-choice="light"]').click()
+        click_header_control(page, '[data-theme-choice="light"]')
         page.locator("#tab-btn-recommend").click()
         open_plan_tools(page)
         page.wait_for_selector('[data-plan-course="TEST-A"]')

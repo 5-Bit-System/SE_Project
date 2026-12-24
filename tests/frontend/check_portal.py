@@ -7,6 +7,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from tests.frontend.auth_fixture import EMPTY_PROFILE, session_payload
+from tests.frontend.presentation_fixture import click_header_control
 
 
 def main():
@@ -87,12 +88,12 @@ def main():
         assert "<script>synthetic</script>" in page.locator("#portal-table").inner_text()
         assert page.locator("#portal-table script").count() == 0
         for theme in ("light", "dark"):
-            page.locator(f'[data-theme-choice="{theme}"]').click()
+            click_header_control(page, f'[data-theme-choice="{theme}"]')
             for width in (1440, 390):
                 page.set_viewport_size({"width": width, "height": 1000})
                 page.screenshot(path=str(evidence / f"profile-{theme}-{width}.png"))
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.locator('[data-language-choice="en"]').click()
+        click_header_control(page, '[data-language-choice="en"]')
         assert page.locator("#portal-heading").inner_text() == "Academic profile"
         page.locator('#portal-source-details > summary').click()
         page.wait_for_function("document.querySelector('#portal-summary').innerText.startsWith('Total credits: 6')")
@@ -120,7 +121,7 @@ def main():
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         page.wait_for_timeout(150)
         assert pending
-        page.locator("#system-logout").click()
+        click_header_control(page, "#system-logout")
         page.wait_for_function("document.getElementById('portal-profile').hidden")
         for route in pending:
             route.fulfill(content_type="application/json", body=json.dumps(sample))
@@ -149,7 +150,7 @@ def main():
         page.wait_for_function("document.body.dataset.authState === 'workspace'")
         state["challenge"] = True
         for language in ("en", "vi"):
-            page.locator(f'[data-language-choice="{language}"]').click()
+            click_header_control(page, f'[data-language-choice="{language}"]')
             page.locator("#portal-username").fill("synthetic-only")
             page.locator("#portal-password").fill("synthetic-password")
             page.locator("#portal-submit").click()

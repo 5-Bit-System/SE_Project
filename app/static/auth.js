@@ -17,6 +17,10 @@
   Object.assign(copy.en, {accountMenu: 'Account menu'});
   const headerControls = $('system-header-controls');
   const menuToggle = $('system-menu-toggle');
+  function usesAccountMenu() {
+    const query = {admin: '(max-width: 1080px)', workspace: '(max-width: 800px), (max-width: 1000px) and (max-height: 540px)'}[mode];
+    return Boolean(account && query) && typeof matchMedia === 'function' && matchMedia(query).matches;
+  }
   function positionAccountMenu() {
     const button = menuToggle.getBoundingClientRect();
     const top = Math.min(button.bottom + 10, innerHeight - 80);
@@ -28,10 +32,7 @@
     if (event.newState === 'open') positionAccountMenu();
   });
   window.addEventListener('resize', () => {
-    if (account?.role === 'admin' && mode === 'admin') {
-      const compact = typeof matchMedia === 'function' && matchMedia('(max-width: 1080px)').matches;
-      if (compact !== !menuToggle.hidden) render();
-    }
+    if (usesAccountMenu() !== !menuToggle.hidden) render();
     if (headerControls.matches(':popover-open')) positionAccountMenu();
   });
   headerControls.addEventListener('toggle', event => {
@@ -273,12 +274,11 @@
     $('system-session-loading').setAttribute('aria-busy', String(restoringSession));
     document.body.dataset.authState = restoringSession ? 'loading' : mode === 'admin' && account ? 'admin' : mode === 'workspace' && account ? 'workspace' : 'auth';
     $('system-account').hidden = !account; $('system-account-name').textContent = account ? (account.vnu_subject || account.email || account.display_name) + ' · ' + t(account.role === 'admin' ? 'adminRole':'studentRole') : '';
-    const compactAdminHeader = typeof matchMedia === 'function' && matchMedia('(max-width: 1080px)').matches;
-    const adminMenu = account?.role === 'admin' && mode === 'admin' && compactAdminHeader;
-    menuToggle.hidden = !adminMenu;
+    const accountMenu = usesAccountMenu();
+    menuToggle.hidden = !accountMenu;
     menuToggle.setAttribute('aria-label', t('accountMenu'));
     headerControls.setAttribute('aria-label', t('accountMenu'));
-    if (adminMenu) {
+    if (accountMenu) {
       headerControls.setAttribute('popover', 'auto');
     } else {
       if (headerControls.matches(':popover-open')) headerControls.hidePopover();

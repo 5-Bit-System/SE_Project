@@ -393,7 +393,9 @@
     return states.reduce((total, state) => total + (visibleCourses(state) || []).filter(matchesSearch).length, 0);
   }
 
+  const openGroups = new Set();
   function renderColumns() {
+    const folded = matchMedia('(max-width: 650px)').matches;
     const columns = el('div', undefined, 'course-status-columns');
     const courseLookup = new Map(Object.entries(board?.prerequisite_courses || {}));
     states.forEach(state => (board?.courses?.[state] || []).forEach(course => {
@@ -421,7 +423,14 @@
             : copy('Chờ dữ liệu học tập được xác minh', 'Awaiting verified academic data');
         list.append(el('p', !courses ? pending : copy('Không có môn phù hợp', 'No matching courses'), 'course-status-empty'));
       }
-      section.append(header, list); columns.append(section);
+      if (folded) {
+        // Phones start with the three counts; a search opens every group.
+        const group = el('details'), summary = el('summary');
+        group.open = Boolean(search) || openGroups.has(state);
+        summary.addEventListener('click', () => openGroups[group.open ? 'delete' : 'add'](state));
+        summary.append(header); group.append(summary, list); section.append(group);
+      } else section.append(header, list);
+      columns.append(section);
     });
     const cards = [...columns.querySelectorAll('.course-status-card')];
     const allCards = new Map(cards.map(item => [item.dataset.courseCode, item]));
@@ -446,7 +455,10 @@
         if (!highlighted.some(node => {
           const box = node.getBoundingClientRect();
           return box.bottom > 0 && box.top < innerHeight;
-        })) highlighted[0]?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+        })) {
+          highlighted[0]?.closest('details')?.setAttribute('open', '');
+          highlighted[0]?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+        }
       });
       item.addEventListener('keydown', event => {
         if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); item.click(); }

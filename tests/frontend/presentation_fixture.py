@@ -27,12 +27,25 @@ def open_plan_tools(page):
     }""")
 
 
+def click_header_control(page, selector):
+    """Phones keep the language, theme and sign-out controls inside the account menu."""
+    menu = page.locator('#system-menu-toggle')
+    in_menu = menu.is_visible()
+    if in_menu:
+        menu.click()
+    page.locator(selector).click()
+    if in_menu:
+        page.keyboard.press('Escape')
+
+
 def common_route(route, *, authenticated=True):
     path = urlsplit(route.request.url).path
     if path == '/auth/session':
         route.fulfill(json=session_payload(authenticated))
     elif path == '/auth/config':
         route.fulfill(json={'turnstile_enabled': False, 'turnstile_site_key': None})
+    elif path == '/academic/announcements':
+        route.fulfill(json=[])
     elif path == '/me/sessions':
         route.fulfill(json={'sessions': [], 'current_session_id': None})
     elif path == '/me/2fa/status':

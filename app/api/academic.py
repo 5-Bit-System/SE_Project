@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -1248,9 +1248,11 @@ async def semester_plan_delete(plan_id: UUID, request: Request):
 @router.get('/academic/announcements')
 async def list_active_announcements(
     request: Request,
+    response: Response,
     audience: str | None = None,
 ) -> list[dict[str, Any]]:
     """Return active published academic announcements with valid attributable source."""
+    response.headers["Cache-Control"] = "private, no-store"
     principal = await optional_account(request)
 
     if audience is not None and audience not in {'all', 'students', 'faculty'}:

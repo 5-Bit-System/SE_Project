@@ -11,7 +11,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from tests.frontend.auth_fixture import session_payload
 from tests.frontend.check_course_status import course
-from tests.frontend.presentation_fixture import common_route
+from tests.frontend.presentation_fixture import click_header_control, common_route
 
 
 def main():
@@ -409,11 +409,11 @@ def main():
         assert 'Khoa' in wizard_notice_text
         assert wizard_notice.locator('img').count() == 0
         page.set_viewport_size({'width': 375, 'height': 812})
-        page.locator('[data-theme-choice="dark"]').click()
+        click_header_control(page, '[data-theme-choice="dark"]')
         page.wait_for_timeout(150)
         expect(wizard_notice).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-        page.locator('[data-theme-choice="light"]').click()
+        click_header_control(page, '[data-theme-choice="light"]')
         page.set_viewport_size({'width': 1440, 'height': 1000})
         thesis_option.click()
         expect(thesis_option).to_have_attribute('aria-pressed', 'true')
@@ -670,19 +670,21 @@ def main():
             page.set_viewport_size({'width': width, 'height': 1000})
             for theme in ('light', 'dark'):
                 close_results_modal()
-                page.locator(f'[data-theme-choice="{theme}"]').click()
+                click_header_control(page, f'[data-theme-choice="{theme}"]')
                 page.wait_for_timeout(300)
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, theme, 'closed')
                 reopen_btn.click()
                 expect(results_modal).to_be_visible()
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, theme, 'open')
                 assert results_modal.evaluate('element => element.scrollWidth <= element.clientWidth + 1'), (width, theme, 'modal')
+                heading, close = (page.locator(target).bounding_box() for target in ('#rec-results-modal-title', '#rec-results-close'))
+                assert close['y'] < heading['y'] + heading['height'] and close['x'] >= heading['x'] + heading['width'], (width, 'close')
                 page.screenshot(path=str(evidence / f'results-{theme}-{width}.png'), full_page=True)
                 close_results_modal()
         page.locator('.rec-mobile-roadmap').click()
         expect(page.locator('.rec-roadmap-sheet')).to_be_visible()
         page.keyboard.press('Escape')
-        page.locator('[data-language-choice=en]').click()
+        click_header_control(page, '[data-language-choice=en]')
         expect(page.get_by_role('heading', name='Next-term suggestions', exact=True)).to_be_visible()
         expect(page.locator('.rec-algorithm-guide')).to_have_count(0)
         reopen_btn.click()
@@ -714,7 +716,7 @@ def main():
         assert page.locator('.rec-flying-chip').count() == 0
         results_modal.locator('[data-rec-variant="balanced"]').click()
         close_results_modal()
-        page.locator('[data-language-choice=vi]').click()
+        click_header_control(page, '[data-language-choice=vi]')
         page.set_viewport_size({'width': 1440, 'height': 1000})
         variants_payloads.clear()
         page.locator('#rec-include-narrative').check()
@@ -804,7 +806,7 @@ def main():
         assert 'học thêm' in extra_vi and 'nhóm tự chọn đã tích lũy đủ' in extra_vi and 'Khoa' in extra_vi
         assert 'được phép' not in extra_vi.lower() and 'allowed' not in extra_vi.lower() and 'permitted' not in extra_vi.lower()
         close_results_modal()
-        page.locator('[data-language-choice=en]').click()
+        click_header_control(page, '[data-language-choice=en]')
         reopen_btn.click()
         expect(results_modal).to_be_visible()
         extra_en = results_notice.inner_text()
@@ -812,7 +814,7 @@ def main():
         assert 'in addition to an elective group you have already completed' in extra_en and 'Faculty' in extra_en
         assert 'allowed' not in extra_en.lower() and 'permitted' not in extra_en.lower()
         close_results_modal()
-        page.locator('[data-language-choice=vi]').click()
+        click_header_control(page, '[data-language-choice=vi]')
         reopen_btn.click()
         expect(results_modal).to_be_visible()
         results_modal.locator('[data-rec-variant="direction"]').click()
@@ -822,7 +824,7 @@ def main():
         assert results_modal.locator('.rec-course').count() == 0
         close_results_modal()
         page.set_viewport_size({'width': 375, 'height': 812})
-        page.locator('[data-theme-choice="dark"]').click()
+        click_header_control(page, '[data-theme-choice="dark"]')
         page.wait_for_timeout(150)
         reopen_btn.click()
         expect(results_modal).to_be_visible()
@@ -831,7 +833,7 @@ def main():
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert results_modal.evaluate('element => element.scrollWidth <= element.clientWidth + 1')
         close_results_modal()
-        page.locator('[data-theme-choice="light"]').click()
+        click_header_control(page, '[data-theme-choice="light"]')
         page.set_viewport_size({'width': 1440, 'height': 1000})
         expect(page.locator('.rec-algorithm-guide')).to_have_count(0)
         page.emulate_media(reduced_motion='no-preference')
