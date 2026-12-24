@@ -1232,6 +1232,30 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
   }
 }
 
+/* Wide but short windows keep the full header, so the page scrolls instead of crushing the chat. */
+@media (min-width: 1001px) and (max-height: 540px) {
+  body[data-auth-state="workspace"]:has(#tab-lookup.active) {
+    overflow-y: auto;
+  }
+
+  body[data-auth-state="workspace"]:has(#tab-lookup.active) .main-content,
+  body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body,
+  #tab-lookup.active {
+    flex: 1 0 auto;
+    height: auto;
+    overflow: visible;
+  }
+
+  body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-sidebar {
+    max-height: calc(100dvh - 90px);
+  }
+
+  /* A fixed basis keeps long conversations scrolling inside the chat. */
+  #tab-lookup .lookup-workspace {
+    flex: 1 0 220px;
+  }
+}
+
 @media (pointer: coarse) {
   #tab-lookup .lookup-panel-close,
   #tab-lookup .lookup-session-delete {

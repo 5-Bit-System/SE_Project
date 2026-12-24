@@ -341,3 +341,13 @@ def test_lookup_conversation_stays_on_a_landscape_phone():
         expect(page.locator("#lookup-question")).to_be_enabled()
         assert box(page, "#lookup-messages")["height"] >= LANDSCAPE[1] / 3
         assert box(page, "#lookup-send")["bottom"] <= LANDSCAPE[1]
+
+
+def test_lookup_scrolls_to_the_question_box_in_a_wide_short_window():
+    with open_app("student", (1024, 400)) as page:
+        page.locator("#tab-btn-lookup").click()
+        expect(page.locator("#lookup-question")).to_be_enabled()
+        assert box(page, "#lookup-messages")["height"] >= 120
+        page.mouse.move(600, 200)
+        page.mouse.wheel(0, 2000)
+        page.wait_for_function("document.querySelector('#lookup-send').getBoundingClientRect().bottom <= innerHeight", timeout=5000)
