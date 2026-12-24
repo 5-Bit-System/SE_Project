@@ -1639,16 +1639,7 @@
         <div class="transcript-refresh-actions"><button type="button" id="portal-sync" class="portal-button primary-action" data-portal-copy="sync"></button><button type="button" id="portal-cancel" class="portal-button" hidden data-portal-copy="cancel"></button></div>
       </section>
     <section id="tab-dashboard" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-dashboard">
-      <div id="dashboard-content" class="dashboard-heading workspace-page-header workspace-hero">
-        <div class="workspace-page-intro"><h2>Dashboard học tập</h2><p>Kết quả đã ghi nhận, những lựa chọn phía trước.</p></div>
-        <div class="dashboard-actions">
-          <button type="button" class="portal-button dashboard-gpa-action" data-navigate="tab-gpa">
-            <span class="gpa-motion-mark" data-motion-shared="gpa" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span>Lập kế hoạch GPA</span>
-          </button>
-          <button type="button" class="portal-button primary-action" data-navigate="portal-dialog">Xem bảng điểm VNU</button>
-        </div>
-      </div>
+      <h2 class="sr-only">Dashboard học tập</h2>
       <section id="student-announcements" class="workspace-surface student-announcements"
                aria-labelledby="student-announcements-title" hidden>
         <div class="section-title"><h3 id="student-announcements-title">Thông báo học vụ</h3></div>
@@ -1693,10 +1684,8 @@
       </section>
     </section>
   <section id="portal-dialog" class="tab-panel profile-page" role="tabpanel" aria-labelledby="tab-btn-profile">
-    <div class="portal-top workspace-page-header workspace-hero">
-      <div class="workspace-page-intro"><h2 id="portal-heading" tabindex="-1">Hồ sơ học tập</h2><p id="portal-status" role="status" aria-live="polite"></p></div>
-      <button type="button" id="portal-close" class="portal-button">Về Dashboard</button>
-    </div>
+    <h2 id="portal-heading" class="sr-only" tabindex="-1">Hồ sơ học tập</h2>
+    <p id="portal-status" role="status" aria-live="polite"></p>
     <div id="portal-collection-review" class="source-notice" role="status" hidden></div>
     <div class="profile-login-layout">
     <aside id="portal-welcome" class="profile-welcome"><span class="profile-emblem" aria-hidden="true">◎</span><h3 data-portal-copy="welcomeTitle"></h3><p data-portal-copy="welcomeDescription"></p><ul><li data-portal-copy="welcomeSource"></li><li data-portal-copy="welcomeSync"></li><li data-portal-copy="welcomeOwner"></li></ul></aside>
@@ -1763,18 +1752,12 @@
     </div>
   </section>
   <section id="tab-gpa" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-gpa">
-      <header class="gpa-heading workspace-page-header workspace-hero">
-        <div class="workspace-page-intro">
-          <div class="gpa-title-group">
-            <h2 id="gpa-heading" tabindex="-1" data-gpa-en="GPA target">GPA mục tiêu</h2>
-            <span class="gpa-motion-mark" data-motion-shared="gpa" aria-hidden="true"><i></i><i></i><i></i></span>
-          </div>
-          <p data-gpa-en="Estimate the grades you need on your remaining credits.">Dự tính điểm cần đạt trên phần tín chỉ còn lại.</p>
-        </div>
-        <button type="button" id="gpa-import" class="portal-button" disabled data-gpa-en="Use VNU transcript">Dùng bảng điểm VNU</button>
-      </header>
+      <h2 id="gpa-heading" class="sr-only" tabindex="-1" data-gpa-en="GPA target">GPA mục tiêu</h2>
     <section id="gpa-planner" class="workspace-surface gpa-planner" aria-labelledby="gpa-heading">
-      <p id="gpa-source" class="gpa-source" role="status"></p>
+      <div class="gpa-source-row">
+        <p id="gpa-source" class="gpa-source" role="status"></p>
+        <button type="button" id="gpa-import" class="portal-button" disabled data-gpa-en="Use VNU transcript">Dùng bảng điểm VNU</button>
+      </div>
       <section id="gpa-gates" class="gpa-gates" aria-labelledby="gpa-gates-label" hidden>
         <div class="gpa-gates-head">
           <span id="gpa-gates-label" class="gpa-gates-badge" data-gpa-en="GPA thresholds (Graduation 2.00 · Custom thesis)">Ngưỡng GPA (Tốt nghiệp 2,00 · Khóa luận tùy chỉnh)</span>
@@ -1893,11 +1876,8 @@
       </details>
     </section>
     <section id="tab-lookup" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-lookup">
-      <div class="lookup-topbar workspace-page-header workspace-hero">
-        <div class="lookup-topbar-title workspace-page-intro">
-          <h2>Tra cứu thông tin</h2>
-          <p>Hỏi đáp chương trình &amp; môn học</p>
-        </div>
+      <h2 class="sr-only">Tra cứu thông tin</h2>
+      <div class="lookup-topbar">
         <div class="lookup-context">
           <div class="lookup-major-field">
             <label for="lookup-major" class="sr-only">Ngành đang tra cứu</label>

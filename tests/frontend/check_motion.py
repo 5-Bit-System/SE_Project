@@ -21,7 +21,7 @@ def background_contrast(page):
             page.locator(".ambient-orb, .ambient-grid, .ambient-icon").evaluate_all(
                 "(nodes,t)=>nodes.forEach(n=>n.getAnimations().forEach(a=>{a.pause();a.currentTime=t}))",
                 seconds * 1000)
-            nodes = page.evaluate("""() => ['#tab-dashboard .dashboard-heading p:last-child','.page-context',
+            nodes = page.evaluate("""() => ['#analytics-shared-note','.page-context',
               '#analytics-status','.selector-label','.sidebar-profile span','.tab-btn:not(.active)'].map(selector=>{
                 const n=document.querySelector(selector), r=n.getBoundingClientRect(), color=getComputedStyle(n).color;
                 n.style.visibility='hidden'; return {selector,x:r.x,y:r.y,width:r.width,height:r.height,color};
@@ -133,7 +133,6 @@ def main():
         assert page.locator(".ambient-background").evaluate("n => n.inert && getComputedStyle(n).pointerEvents === 'none'")
         scenery = page.locator(".ambient-scenery")
         assert scenery.evaluate("n => getComputedStyle(n, '::before').animationName === 'backdrop-sway'")
-        page.wait_for_function("getComputedStyle(document.querySelector('.dashboard-heading'), '::before').backgroundImage.includes('aurora-mesh.webp')")
         assert page.locator(".ambient-orb").count() == 3
         assert page.locator(".ambient-orb").evaluate_all(
             "nodes => nodes.every(n => n.getAnimations().length === 1 && getComputedStyle(n).animationPlayState === 'running')")
@@ -201,7 +200,7 @@ def main():
             assert len({sample[index]["transform"] for sample in samples}) >= 5
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         background_box = page.locator(".ambient-background").bounding_box()
-        page.set_viewport_size({"width": 1440, "height": 650})
+        page.set_viewport_size({"width": 1440, "height": 480})
         page.evaluate("scrollTo(0,0); workspaceNavigate('portal-dialog'); workspaceNavigate('tab-dashboard')")
         assert page.locator(".analytics-grid > .analytics-distribution").evaluate("n => n.getBoundingClientRect().top >= innerHeight")
         page.locator(".analytics-grid > .analytics-distribution").evaluate("n => n.scrollIntoView({block: 'center'})")
@@ -216,9 +215,9 @@ def main():
         assert page.locator("#tab-btn-profile").get_attribute("aria-selected") == "true"
         profile_slides = page.evaluate(
             "start => motionCalls.slice(start).filter(call => call.duration === 480)", profile_start)
-        assert profile_slides[0]["target"].startswith("portal-top")
+        assert profile_slides[0]["target"].startswith("profile-identity-strip")
         assert profile_slides[0]["delay"] == 0
-        assert profile_slides[1]["target"] == "profile-identity-strip"
+        assert profile_slides[1]["target"] == "profile-facts"
         assert profile_slides[1]["delay"] == 52
         assert all(call["startTransform"] == "translate(20px, 9px)" for call in profile_slides)
         page.wait_for_function("animatedNumbers.has('portal-earned-credits')")
@@ -248,22 +247,20 @@ def main():
         dashboard_start = page.evaluate("motionCalls.length")
         page.locator("#tab-btn-dashboard").click()
         assert page.evaluate("""start => motionCalls.slice(start).some(call =>
-          call.target === 'dashboard-content' && call.duration === 480 &&
+          call.target === 'analytics-topbar' && call.duration === 480 &&
           call.startTransform === 'translate(-20px, 9px)')""", dashboard_start)
-        page.wait_for_function("document.querySelector('.dashboard-heading').getAnimations().length === 0")
+        page.wait_for_function("document.querySelector('.analytics-topbar').getAnimations().length === 0")
         page.locator("#analytics-year").select_option("2099–2100")
         assert page.locator("#analytics-kpi-attempts").get_attribute("data-motion-number") is not None
-        assert page.locator("#tab-dashboard .dashboard-heading").evaluate("n => n.getAnimations().length === 0")
+        assert page.locator("#tab-dashboard .analytics-topbar").evaluate("n => n.getAnimations().length === 0")
         page.locator("#analytics-year").select_option("")
         page.locator(".analytics-data-table summary").click()
         page.locator("#analytics-table").wait_for(state="visible")
         page.locator(".analytics-data-table summary").click()
         page.locator("#analytics-table").wait_for(state="hidden")
 
-        page.locator(".dashboard-gpa-action").click()
-        page.wait_for_function("motionCalls.some(call => call.target?.includes('gpa-motion-ghost') && call.duration === 420)")
+        page.locator("#tab-btn-gpa").click()
         assert scenery.evaluate("n => getComputedStyle(n, '::before').animationName === 'backdrop-orbit'")
-        page.wait_for_function("!document.querySelector('.gpa-motion-ghost')")
         page.wait_for_function("document.activeElement.id === 'gpa-heading'")
         notice = page.locator('#gpa-milestone-notice')
         page.locator('#gpa-current').fill('3,20')
@@ -312,7 +309,7 @@ def main():
                     assert page.locator(".ambient-icon:visible").count() == 8
                 page.evaluate("scrollTo(0,0)")
                 page.screenshot(path=str(evidence / f"motion-{theme}-{width}.png"))
-        page.locator(".dashboard-gpa-action").click()
+        page.locator("#tab-btn-gpa").click()
         assert page.locator("#gpa-heading").is_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         mobile_start = page.evaluate("motionCalls.length")
@@ -331,11 +328,9 @@ def main():
         assert page.evaluate('constellationPaint.frames') == paused_frame
         assert page.locator(".navigation-indicator").evaluate("n => getComputedStyle(n).transitionDuration === '0s'")
         assert scenery.evaluate("n => getComputedStyle(n, '::before').animationName === 'none'")
-        assert page.locator(".dashboard-heading").evaluate("n => !getComputedStyle(n, '::before').backgroundImage.includes('aurora-mesh.webp')")
         baseline = page.evaluate("motionCalls.length")
-        page.locator(".dashboard-gpa-action").click()
+        page.locator("#tab-btn-gpa").click()
         assert page.locator("#gpa-heading").is_visible()
-        assert page.locator(".gpa-motion-ghost").count() == 0
         page.locator('#gpa-current').fill('3,19')
         page.locator('#gpa-current').fill('3,20')
         assert notice.is_visible()
@@ -356,8 +351,8 @@ def main():
         fallback.route("**/*", intercept)
         fallback.route("**/static/motion.js*", lambda route: route.abort())
         fallback.goto("http://127.0.0.1:8000/#dashboard")
-        assert fallback.locator("#tab-dashboard .dashboard-heading").is_visible()
-        assert fallback.locator("#tab-dashboard .dashboard-heading").evaluate("n => getComputedStyle(n).opacity === '1'")
+        assert fallback.locator("#tab-dashboard .analytics-topbar").is_visible()
+        assert fallback.locator("#tab-dashboard .analytics-topbar").evaluate("n => getComputedStyle(n).opacity === '1'")
         fallback.locator("#tab-btn-profile").click()
         assert fallback.locator("#portal-heading").is_visible()
         fallback.locator("#tab-btn-dashboard").click()

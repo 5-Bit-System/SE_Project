@@ -523,11 +523,10 @@
     saveDraft();
     root.replaceChildren(); root.setAttribute('aria-busy', String(loading));
     planningRoot.replaceChildren(); planningRoot.setAttribute('aria-busy', String(loading));
-    const heading = el('div', undefined, 'course-status-heading workspace-page-header workspace-hero');
-    const intro = el('div', undefined, 'workspace-page-intro'); intro.append(el('h2', copy('Điều kiện học', 'Eligibility')), el('p', copy('Xem môn đã hoàn thành, có thể học và điều kiện còn thiếu.', 'See completed courses, available courses and remaining requirements.')));
+    root.append(el('h2', copy('Điều kiện học', 'Eligibility'), 'sr-only'));
     const refresh = el('button', copy('Cập nhật', 'Refresh'), 'portal-button'); refresh.type = 'button'; refresh.disabled = !source || loading || planBusy;
     refresh.dataset.courseStatusFocus = 'refresh';
-    refresh.addEventListener('click', () => load('refresh')); heading.append(intro, refresh); root.append(heading);
+    refresh.addEventListener('click', () => load('refresh'));
     const displayable = Boolean(board?.courses);
     recovery = source && board && !loading && !failed && !displayable
       ? el('section', undefined, 'course-status-recovery') : null;
@@ -606,7 +605,7 @@
       root.querySelector('.course-status-columns').replaceWith(renderColumns());
       animateSearch?.();
     });
-    searchLabel.append(searchInput); toolbar.append(searchLabel); root.append(toolbar, searchResults);
+    searchLabel.append(searchInput); toolbar.append(searchLabel, refresh); root.append(toolbar, searchResults);
     planningToolbar.append(budgetLabel, apply); planningRoot.append(planningToolbar);
     if (displayable && !loading) {
       const summary = el('div', undefined, 'course-status-summary');

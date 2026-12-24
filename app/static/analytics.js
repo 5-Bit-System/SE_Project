@@ -93,6 +93,8 @@ if (typeof document !== 'undefined') {
     const semester = group.term.match(/K[ỲÌ]\s*(\d+)/i)?.[1];
     return semester && group.year ? `${t('HK', 'S')}${semester} · ${group.year}` : group.term;
   };
+  // Chart axes have little room: "HK1 22–23". Full labels stay in tooltips and tables.
+  const axisLabel = group => termLabel(group).replace(/ · \d{2}(\d{2})\s*[-–]\s*\d{2}(\d{2})$/, ' $1–$2');
   function svgRoot(label, width, height) {
     const root = svgElement('svg', {viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': label});
     return root;
@@ -218,7 +220,7 @@ if (typeof document !== 'undefined') {
     stats.groups.forEach((group, index) => {
       const x = xAt(index);
       const label = svgElement('text', {x, y: 226, 'text-anchor': 'middle', class: 'chart-axis'});
-      label.textContent = termLabel(group); svg.append(label);
+      label.textContent = axisLabel(group); svg.append(label);
       // No numeric zero or connecting line is invented for a semester without grades.
       if (group[meanKey] === null) { flush(); return; }
       segment.push(`${x},${baseline - group[meanKey] * plotHeight / scale}`);

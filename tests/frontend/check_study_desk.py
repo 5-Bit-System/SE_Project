@@ -90,7 +90,7 @@ def main():
           Element.prototype.animate=function(frames,options){studyCalls.push({target:this.className?.baseVal||this.className,
             course:this.dataset?.planCourse,duration:options.duration});return original.call(this,frames,options);};})();""")
         page.route("**/*", intercept)
-        page.goto("http://127.0.0.1:8000/?ui=study-desk#dashboard")
+        page.goto("http://127.0.0.1:8000/?ui=study-desk#recommend")
         page.wait_for_function("document.querySelector('.study-book').dataset.visible === 'true'")
         page.wait_for_timeout(650)
         assert page.locator(".study-book").count() == 1
@@ -112,10 +112,12 @@ def main():
         assert len({row["transform"] for row in samples}) >= 4
         observed_elapsed = time.monotonic() - start
         leaf = page.locator(".book-turning-leaf")
+        # This page can be shorter than the window; make room to scroll the book out of view.
+        page.evaluate("document.body.style.paddingBottom='1600px'")
         page.evaluate("scrollTo(0,document.body.scrollHeight)")
         page.wait_for_function("document.querySelector('.study-book').dataset.paused === 'true'")
         assert leaf.evaluate("n=>getComputedStyle(n).animationPlayState==='paused'")
-        page.evaluate("scrollTo(0,0)")
+        page.evaluate("document.body.style.paddingBottom='';scrollTo(0,0)")
 
         # Keyboard and pointer ripple coordinates; repeated activation is bounded and cleaned.
         nav = page.locator("#tab-btn-profile")
@@ -214,7 +216,7 @@ def main():
         page.wait_for_timeout(50)
         assert page.locator('.book-turning-leaf').evaluate("n=>n.getAnimations().length===0")
         assert page.locator('.control-ripple').count() == 0
-        assert page.locator('#tab-dashboard .dashboard-heading').evaluate("n=>getComputedStyle(n).opacity==='1'")
+        assert page.locator('#tab-dashboard .analytics-topbar').evaluate("n=>getComputedStyle(n).opacity==='1'")
         for _ in range(12):
             page.locator('#tab-btn-profile').click()
             page.locator('#tab-btn-dashboard').click()
@@ -227,7 +229,7 @@ def main():
             video.save_as(str(evidence / 'study-desk-preview.webm'))
         detail = browser.new_page(viewport={"width": 1440, "height": 900}, device_scale_factor=3)
         detail.route('**/*', intercept)
-        detail.goto('http://127.0.0.1:8000/#dashboard')
+        detail.goto('http://127.0.0.1:8000/#recommend')
         detail.wait_for_function("document.querySelector('.study-book').dataset.visible==='true'")
         detail.locator('.study-book *').evaluate_all('nodes=>nodes.forEach(n=>n.getAnimations().forEach(a=>a.pause()))')
         transforms = []

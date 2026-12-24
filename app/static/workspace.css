@@ -112,7 +112,6 @@ body[data-auth-state="workspace"] .sidebar-note { display: none; }
 .guide-symbol, .profile-emblem { display: grid; place-items: center; color: var(--accent-primary); background: var(--selected-surface); width: 52px; height: 52px; flex-shrink: 0; border-radius: 12px; font-size: 30px; }
 /* The profile is now a full tab panel; no modal or nested vertical scrolling. */
 #portal-dialog { width: 100%; max-height: none; padding: 0; border: 0; border-radius: 0; background: transparent; }
-#portal-status { min-height: 1.5em; }
 .profile-login-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: stretch; }
 .profile-welcome { padding: var(--space-8); background: var(--selected-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-surface); }
 .profile-welcome h3 { font-size: 28px; margin-top: var(--space-6); max-width: 17ch; letter-spacing: -.4px; font-weight: 700; }

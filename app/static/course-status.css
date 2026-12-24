@@ -22,6 +22,7 @@
 #course-status-board > .course-status-toolbar { margin: 10px 0 14px; }
 .course-status-toolbar label { display: grid; gap: 6px; font-size: var(--text-xs); color: var(--text-muted); min-width: 0; }
 .course-status-toolbar .course-status-search { flex: 1; min-width: 170px; }
+.course-status-toolbar > .portal-button { min-height: 42px; margin: 0; font-size: var(--text-sm); }
 .course-status-search-results { color: var(--text-muted); font-size: var(--text-xs); margin: -6px 0 12px; }
 .course-status-search-results:empty { display: none; }
 .course-status input[type="search"], .course-status input[type="number"], .course-status select { border: 1px solid var(--border-medium); border-radius: var(--radius-control); background: var(--bg-input); color: var(--text-main); font: inherit; font-size: var(--text-sm); min-height: 42px; padding: 9px 12px; width: 100%; min-width: 0; }
