@@ -446,6 +446,27 @@ async def users(request: Request, page: int = 1, q: str = ''):
     return await call(repository.list_users, principal, page, q)
 
 
+@router.post('/admin/users/admin')
+async def create_admin_user(request: Request):
+    principal = await require_account(request)
+    if principal['role'] != 'admin':
+        raise HTTPException(403, 'forbidden')
+    value = await body(request, {'email', 'display_name', 'username'}, {'email', 'display_name'})
+    await throttle(request, 'create_admin', principal['account_id'])
+    try:
+        async with hash_slots:
+            result = await call(
+                repository.create_admin_account,
+                principal,
+                value['email'],
+                value['display_name'],
+                value.get('username'),
+            )
+    finally:
+        value.clear()
+    return JSONResponse(result, status_code=201)
+
+
 @router.get('/admin/users/{account_id}')
 async def user_detail(request: Request, account_id: str):
     principal = await require_account(request)

@@ -13,10 +13,13 @@ from app.auth.security import (
     backup_code_digest,
     decrypt_totp_secret,
     digest,
+    email_address,
     encrypt_totp_secret,
     generate_backup_codes,
+    generate_temporary_password,
     generate_totp_secret,
     lockout_backoff_seconds,
+    password_hash,
     password_matches,
     sanitize_client_ip,
     sanitize_failure_reason,
@@ -24,6 +27,7 @@ from app.auth.security import (
     summarize_user_agent,
     token,
     totp_provisioning_uri,
+    validate_admin_username,
     verify_totp_code,
 )
 from app.auth.settings import settings
@@ -703,13 +707,104 @@ def list_users(principal, page, query):
         actor = current(conn, principal['session_id'])
         if actor['role'] != 'admin':
             raise AuthFailure('forbidden', 403)
-        where = "(email ILIKE :query OR display_name ILIKE :query OR vnu_subject ILIKE :query)"
+        where = "(email ILIKE :query OR display_name ILIKE :query OR vnu_subject ILIKE :query OR username ILIKE :query)"
         params = {'query': '%' + query + '%', 'offset': (page - 1) * 25}
         total = conn.execute(text('SELECT count(*) FROM accounts WHERE ' + where), params).scalar_one()
-        rows = conn.execute(text('SELECT id::text,email,vnu_subject,display_name,role,is_active,email_verified_at,'
-                                 'created_at,seeded_for_dev FROM accounts WHERE ' + where +
-                                 ' ORDER BY created_at,id LIMIT 25 OFFSET :offset'), params).mappings().all()
+        rows = conn.execute(text(
+            "SELECT id::text,username,email,vnu_subject,display_name,role,is_active,email_verified_at,"
+            "(email_verified_at IS NOT NULL AND password_hash LIKE '$argon2id$%') AS has_admin_credentials,"
+            "created_at,seeded_for_dev FROM accounts WHERE " + where +
+            " ORDER BY created_at,id LIMIT 25 OFFSET :offset"
+        ), params).mappings().all()
         return {'items': [dict(row) for row in rows], 'total': total, 'page': page, 'page_size': 25}
+
+
+def create_admin_account(principal, email: str, display_name: str, username: str | None = None) -> dict:
+    """Create a dedicated local administrator account with a one-time strong temporary password."""
+    normalized_email, email_lower = email_address(email)
+    if not isinstance(display_name, str) or not 1 <= len(display_name.strip()) <= 100:
+        raise AuthFailure('invalid_display_name', 400)
+    clean_name = display_name.strip()
+    custom_username = validate_admin_username(username) if (isinstance(username, str) and username.strip()) else None
+
+    account_id = str(uuid.uuid4())
+    resolved_username = custom_username or ('local:' + account_id)
+    temp_password = generate_temporary_password(20, identifiers=(email_lower, resolved_username))
+    encoded = password_hash(temp_password, identifiers=(email_lower, resolved_username))
+
+    with engine().begin() as conn:
+        conn.execute(text('SELECT pg_advisory_xact_lock(18107025)'))
+        actor = current(conn, principal['session_id'], lock=True)
+        if actor['role'] != 'admin':
+            raise AuthFailure('forbidden', 403)
+        existing_email = conn.execute(
+            text('SELECT id FROM accounts WHERE email_normalized=:email'),
+            {'email': email_lower},
+        ).scalar_one_or_none()
+        if existing_email is not None:
+            raise AuthFailure('email_already_exists', 409)
+        if custom_username is not None:
+            existing_user = conn.execute(
+                text('SELECT id FROM accounts WHERE lower(username)=:username'),
+                {'username': custom_username.lower()},
+            ).scalar_one_or_none()
+            if existing_user is not None:
+                raise AuthFailure('username_already_exists', 409)
+
+        row = conn.execute(text("""
+            INSERT INTO accounts
+                (username,id,email,email_normalized,display_name,password_hash,role,
+                 email_verified_at,seeded_for_dev,must_change_password)
+            VALUES
+                (:username,:id,:email,:email_normalized,:display_name,:password,'admin',
+                 now(),false,true)
+            RETURNING id::text,username,email,display_name,role,is_active,
+                      email_verified_at,created_at,must_change_password
+        """), {
+            'username': resolved_username,
+            'id': account_id,
+            'email': normalized_email,
+            'email_normalized': email_lower,
+            'display_name': clean_name,
+            'password': encoded,
+        }).mappings().one()
+
+        audit(conn, actor['account_id'], account_id, 'create_admin')
+        try:
+            from app.audit.service import log_admin_action
+
+            log_admin_action(
+                conn,
+                actor_id=actor['account_id'],
+                actor_email=actor.get('email'),
+                action='account.create_admin',
+                target_type='account',
+                target_id=account_id,
+                summary=f'Created admin account {normalized_email}',
+                details={
+                    'target_email': normalized_email,
+                    'username': resolved_username,
+                    'display_name': clean_name,
+                    'must_change_password': True,
+                },
+            )
+        except Exception:
+            pass
+
+    return {
+        'account': {
+            'id': row['id'],
+            'username': row['username'],
+            'email': row['email'],
+            'display_name': row['display_name'],
+            'role': row['role'],
+            'is_active': bool(row['is_active']),
+            'must_change_password': bool(row['must_change_password']),
+            'has_admin_credentials': True,
+            'created_at': row['created_at'].isoformat() if row['created_at'] else None,
+        },
+        'temporary_password': temp_password,
+    }
 
 
 def record_activity(account_id: str, kind: str) -> None:
