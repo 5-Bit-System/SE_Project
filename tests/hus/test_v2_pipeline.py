@@ -508,6 +508,13 @@ def test_an_off_topic_flag_ends_the_turn_after_one_call(data):
     assert "ngoài phạm vi" in reply.reply
 
 
+@pytest.mark.parametrize("question, plan", [
+    ("học phí kỳ này bao nhiêu", False), ("điểm chuẩn kỳ tới thế nào", False), ("kỳ 1 nên học gì", True)])
+def test_only_a_question_about_terms_gets_the_study_plan_reply(data, question, plan):
+    reply = ask(data, FakeModel(QuestionFlag=flag("out_of_scope", "none")), question).reply
+    assert ("kế hoạch học theo từng học kỳ" in reply) is plan
+
+
 def test_a_content_flag_without_a_course_never_reaches_ai_knowledge(data):
     model = FakeModel(QuestionFlag=flag("f3", "course_content"),
                       KnowledgeAnswer=KnowledgeAnswer(can_answer=True, summary="Ăn phở."))

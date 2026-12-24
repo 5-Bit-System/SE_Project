@@ -62,6 +62,8 @@ _OKAY_RE = re.compile(
     r"(?: (?:ban|ad|nha|nhe|roi|a|e|em|minh|hieu|ok|cam on))*")
 _ASKS_RE = re.compile(r"\b(?:gi|nao|may|bao nhieu|khong|ko|sao|mon|nganh|hoc|tin)\b")
 _SEMESTER_RE = re.compile(r"\b(?:hoc )?k[yi] (?:\d|mot|hai|dau|nay|toi|sau|nao|may)\b|\bhk ?\d\b")
+# "học phí kỳ này" asks about money, not about which term a course is in.
+_NOT_A_PLAN_RE = re.compile(r"\b(?:hoc phi|hoc bong|diem chuan|lich thi|thoi khoa bieu|dong tien)\b")
 # The shared review line is worded for data reviewers.
 _REVIEW_LINE = re.compile(r"Trạng thái review: verified; chưa xác minh hiệu lực hiện tại\s+hoặc áp dụng cho từng sinh viên\.")
 _FOR_STUDENTS = "Số liệu theo quyết định ghi ở phần nguồn; bạn hỏi Khoa nếu cần xác nhận cho khóa của mình."
@@ -245,7 +247,8 @@ class V2Nodes:
         self, req: HUSQuestion, flag: QuestionFlag, history: list[tuple[str, str]], state: HUSV2State,
     ) -> PipelineAnswer:
         if flag.dataset == "out_of_scope":
-            semester = _SEMESTER_RE.search(" ".join(tokens(req.question)))
+            text = " ".join(tokens(req.question))
+            semester = _SEMESTER_RE.search(text) and not _NOT_A_PLAN_RE.search(text)
             return PipelineAnswer(NO_SEMESTER if semester else OUT_OF_SCOPE, status="no_information", generation_mode=None,
                                   diagnostic="unsupported_operation")
         if flag.dataset == "clarify":
