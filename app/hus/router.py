@@ -25,6 +25,7 @@ from app.schemas.hus import (
 )
 from app.services import hus_service
 from app.services.hus_service import HUSRAGRuntime, HUSRuntimeUnavailable, get_hus_runtime
+from app.services.lookup_turns import LookupBusy
 
 LOGGER = logging.getLogger(__name__)
 router = APIRouter(prefix="/hus", tags=["hus"])
@@ -89,9 +90,13 @@ async def reply(
     account_id = await _resolve_account_id(request)
     try:
         runtime = await asyncio.to_thread(current_runtime)
-        result = await asyncio.to_thread(
-            runtime.chat, payload, account_id=account_id, conversation_id=conversation_id
-        )
+        try:
+            result = await hus_service.TURNS.run(
+                runtime.chat, payload, account_id=account_id, conversation_id=conversation_id
+            )
+        except LookupBusy as exc:
+            LOGGER.warning("Lookup turned a question away: %s", exc)
+            return hus_service.busy_reply(payload)
         if result.hus_answer and result.hus_answer.diagnostic:
             log_block(result.hus_answer.diagnostic)
         return result

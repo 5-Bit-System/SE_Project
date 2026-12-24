@@ -47,12 +47,15 @@ from app.schemas.hus import (
     HUSQuestion,
     HUSRetrievalBundle,
 )
+from app.services.lookup_turns import TurnGate
 
 LOGGER = logging.getLogger(__name__)
 _UNSET: Any = object()
-# One turn makes one to four model calls, and other pages share the same thread pool.
+# One turn makes one to four model calls. TURNS keeps turns on threads of their own, away from the other pages.
 MAX_TURNS_AT_ONCE = 8
 TURN_WAIT_SECONDS = 20.0
+MAX_TURNS_WAITING = 16
+TURNS = TurnGate(MAX_TURNS_AT_ONCE, MAX_TURNS_WAITING, TURN_WAIT_SECONDS)
 BUSY_REPLY = "Đang có nhiều bạn hỏi cùng lúc. Bạn gửi lại câu hỏi sau ít giây nhé."
 _RUNTIME_LOCK = threading.Lock()
 _CACHED_RUNTIME: HUSRAGRuntime | None = None
@@ -68,6 +71,12 @@ class HUSRuntimeUnavailable(RuntimeError):
     def __init__(self, error_type: str):
         super().__init__(f"HUS runtime unavailable ({error_type})")
         self.error_type = error_type
+
+
+def busy_reply(request: HUSQuestion) -> HUSChatReply:
+    return HUSChatReply(mode="hus_rag", reply=BUSY_REPLY, hus_answer=HUSAnswer(
+        reply=BUSY_REPLY, status="no_information", major=request.major, version=request.version,
+        diagnostic=HUSDiagnostic(code="busy")))
 
 
 class HUSRAGRuntime:
@@ -123,9 +132,7 @@ class HUSRAGRuntime:
         # A crowd waits a little here instead of burning every key's requests per minute at once.
         if not self._turns.acquire(timeout=TURN_WAIT_SECONDS):
             LOGGER.warning("Lookup is busy: no free turn after %ss", TURN_WAIT_SECONDS)
-            return HUSChatReply(mode="hus_rag", reply=BUSY_REPLY, hus_answer=HUSAnswer(
-                reply=BUSY_REPLY, status="no_information", major=request.major, version=request.version,
-                diagnostic=HUSDiagnostic(code="busy")))
+            return busy_reply(request)
         try:
             with turn_budget():
                 return invoke_chat(
