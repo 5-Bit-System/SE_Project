@@ -60,7 +60,6 @@ def _check_state(browser, role, viewport, theme):
     page.on("pageerror", lambda error: errors.append(str(error)))
 
     def intercept(route):
-        path = route.request.url.split("://", 1)[-1].split("/", 1)[-1]
         if route.request.url.endswith("/academic/announcements"):
             route.fulfill(json=ANNOUNCEMENTS)
         elif route.request.url.endswith("/auth/session"):
