@@ -117,21 +117,14 @@
   }
 
   /* The controls take one row so the conversation keeps most of a phone screen. */
-  #tab-lookup .workspace-hero.workspace-page-header {
-    margin-bottom: 6px;
-    padding: 0;
-    border: 0;
-    background: none;
-    box-shadow: none;
-  }
-  #tab-lookup .workspace-hero .lookup-topbar-title { position: absolute; clip-path: inset(50%); }
-  #tab-lookup .workspace-hero .lookup-version-field { display: none; }
-  #tab-lookup .workspace-hero .lookup-toolbar-actions { grid-column: auto; width: auto; flex-wrap: nowrap; }
+  #tab-lookup .lookup-topbar { margin-bottom: 6px; }
+  #tab-lookup .lookup-topbar .lookup-version-field { display: none; }
+  #tab-lookup .lookup-topbar .lookup-toolbar-actions { grid-column: auto; width: auto; flex-wrap: nowrap; }
   /* A program name too long for this row pushes the buttons to the next one instead of being cut. */
-  #tab-lookup .workspace-hero .lookup-context { display: flex; }
-  #tab-lookup .workspace-hero .lookup-major-field { flex: 1 0 auto; }
-  #tab-lookup .workspace-hero #lookup-major { field-sizing: content; }
+  #tab-lookup .lookup-topbar .lookup-context { display: flex; }
+  #tab-lookup .lookup-topbar .lookup-major-field { flex: 1 0 auto; }
+  #tab-lookup .lookup-topbar #lookup-major { field-sizing: content; }
   /* Only the plus sign shows; the full label stays the accessible name. */
-  #tab-lookup .workspace-hero #lookup-new-chat { min-width: 44px; font-size: 0; }
+  #tab-lookup .lookup-topbar #lookup-new-chat { min-width: 44px; font-size: 0; }
   #tab-lookup #lookup-new-chat::before { content: "+"; content: "+" / ""; font-size: 22px; }
 }
