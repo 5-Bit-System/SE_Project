@@ -163,7 +163,7 @@ def test_bad_or_failed_call_2_is_extractive_without_call_3(loaded, evidence, cap
 
 
 def test_no_model_is_extractive(loaded):
-    result = ask(loaded, None, "careers")
+    result = ask(loaded, None, "introduction")
     assert (result.generation_mode, result.facts["ai_calls"]) == ("extractive", 0)
     assert result.reply.startswith("Chương trình chuẩn:") and result.citations
 

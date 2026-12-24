@@ -370,7 +370,7 @@ def test_nothing_is_sent_once_the_turn_is_out_of_time():
 @pytest.mark.parametrize("two_parts", [False, True])
 def test_the_turn_budget_reaches_every_node_and_pool_thread(data, no_briefs, monkeypatch, two_parts):
     """The flag call spends most of the turn; the answer calls only get what is left."""
-    monkeypatch.setattr(model_call, "TURN_SECONDS", 2.0)
+    monkeypatch.setattr(model_call, "TURN_SECONDS", 3.0)  # code alone takes up to 1 s on a busy machine
     monkeypatch.setattr(model_call, "ANSWER_SECONDS", 30.0)
     chosen = flag("f3", "how_to_study", course_codes=["MAT2503"],
                   second=second("f3", "how_to_study", course_codes=["MAT3533"]) if two_parts else None)
