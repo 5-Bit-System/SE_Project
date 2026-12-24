@@ -36,6 +36,7 @@ class Settings:
     hus_pgvector_collection: str = "hus_rag_chunks_1024"
     auto_sync_document_reviews: bool = False
     hus_warmup_on_startup: bool = True
+    hus_pipeline: str = "v1"
     gemini_api_keys: tuple[str, ...] = ()
     api_key_cooldown_seconds: float = 60.0
 
@@ -68,6 +69,9 @@ def get_settings() -> Settings:
     hus_warmup_raw = os.getenv("HUS_WARMUP_ON_STARTUP", "true").strip().casefold()
     if hus_warmup_raw not in {"1", "true", "yes", "on", "0", "false", "no", "off"}:
         raise ValueError("HUS_WARMUP_ON_STARTUP must be a boolean value")
+    hus_pipeline = os.getenv("HUS_PIPELINE", "v1").strip().casefold() or "v1"
+    if hus_pipeline not in {"v1", "v2", "v3"}:
+        raise ValueError("HUS_PIPELINE must be v1, v2 or v3")
     gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
     gemini_api_keys = _load_api_keys(
         os.getenv("GEMINI_API_KEYS_FILE", "").strip(), os.getenv("GEMINI_API_KEYS", "")
@@ -103,6 +107,7 @@ def get_settings() -> Settings:
         in {"1", "true", "yes", "on"},
         hus_warmup_on_startup=hus_warmup_raw in {"1", "true", "yes", "on"},
         api_key_cooldown_seconds=api_key_cooldown_seconds,
+        hus_pipeline=hus_pipeline,
     )
 
 

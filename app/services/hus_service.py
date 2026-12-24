@@ -37,16 +37,23 @@ from app.hus.graph.workflow import (
     retrieve_hybrid_bundle,
 )
 from app.hus.rag_loader import HUSRAGData
+from app.hus.v2.model_call import turn_budget
 from app.schemas.hus import (
+    HUSAnswer,
     HUSChatMessage,
     HUSChatReply,
     HUSChatSessionSummary,
+    HUSDiagnostic,
     HUSQuestion,
     HUSRetrievalBundle,
 )
 
 LOGGER = logging.getLogger(__name__)
 _UNSET: Any = object()
+# One turn makes one to four model calls, and other pages share the same thread pool.
+MAX_TURNS_AT_ONCE = 8
+TURN_WAIT_SECONDS = 20.0
+BUSY_REPLY = "Đang có nhiều bạn hỏi cùng lúc. Bạn gửi lại câu hỏi sau ít giây nhé."
 _RUNTIME_LOCK = threading.Lock()
 _CACHED_RUNTIME: HUSRAGRuntime | None = None
 RETRY_SECONDS = 30.0
@@ -78,6 +85,8 @@ class HUSRAGRuntime:
         asset_root: Path | None = None,
         api_key_for_redaction: str | tuple[str, ...] = "",
         degraded_checkpointer: bool = False,
+        pipeline: str = "v1",
+        backup_model: Any = None,  # v3 only; build_hus_runtime never sets it, so only a local script can
     ):
         self.data = data
         self.programs = data.program_scopes()
@@ -90,26 +99,44 @@ class HUSRAGRuntime:
         self.chat_model = chat_model
         self._api_key = api_key_for_redaction
         self._degraded_checkpointer = degraded_checkpointer
-        self._graph = build_hus_rag_graph(
-            HUSGraphNodes(
-                data,
-                self.citation_resolver,
-                chat_model=chat_model,
-                structured_model=structured_model,
-                vector_store=vector_store,
-                api_key_for_redaction=api_key_for_redaction,
-            ),
-            checkpointer=checkpointer,
+        self._turns = threading.BoundedSemaphore(MAX_TURNS_AT_ONCE)
+        nodes = HUSGraphNodes(
+            data,
+            self.citation_resolver,
+            chat_model=chat_model,
+            structured_model=structured_model,
+            vector_store=vector_store,
+            api_key_for_redaction=api_key_for_redaction,
         )
+        if pipeline == "v2":
+            from app.hus.v2.workflow import build_v2_graph
+
+            self._graph = build_v2_graph(nodes, checkpointer=checkpointer)
+        elif pipeline == "v3":
+            from app.hus.v3.workflow import build_v3_graph
+
+            self._graph = build_v3_graph(nodes, checkpointer=checkpointer, backup_model=backup_model)
+        else:
+            self._graph = build_hus_rag_graph(nodes, checkpointer=checkpointer)
 
     def chat(self, request: HUSQuestion, *, account_id: str, conversation_id: UUID | None = None) -> HUSChatReply:
-        return invoke_chat(
-            self._graph,
-            request,
-            account_id=account_id,
-            conversation_id=conversation_id,
-            release_identity=self.data.release_identity,
-        )
+        # A crowd waits a little here instead of burning every key's requests per minute at once.
+        if not self._turns.acquire(timeout=TURN_WAIT_SECONDS):
+            LOGGER.warning("Lookup is busy: no free turn after %ss", TURN_WAIT_SECONDS)
+            return HUSChatReply(mode="hus_rag", reply=BUSY_REPLY, hus_answer=HUSAnswer(
+                reply=BUSY_REPLY, status="no_information", major=request.major, version=request.version,
+                diagnostic=HUSDiagnostic(code="busy")))
+        try:
+            with turn_budget():
+                return invoke_chat(
+                    self._graph,
+                    request,
+                    account_id=account_id,
+                    conversation_id=conversation_id,
+                    release_identity=self.data.release_identity,
+                )
+        finally:
+            self._turns.release()
 
     def get_history(self, account_id: str, *, major: str, conversation_id: UUID | None = None) -> list[HUSChatMessage]:
         return get_thread_history(self._graph, account_id=account_id, major=major, conversation_id=conversation_id)
@@ -214,9 +241,11 @@ def build_hus_runtime(
     else:
         resolved_cp = MemorySaver()
 
+    pipeline = getattr(resolved_settings, "hus_pipeline", "v1")
     if vector_store is not _UNSET:
         resolved_vs = vector_store
-    elif getattr(resolved_settings, "storage_backend", "json") == "postgres" and api_keys:
+    elif pipeline == "v1" and getattr(resolved_settings, "storage_backend", "json") == "postgres" and api_keys:
+        # v2 and v3 read every passage of a programme or course, so they need no embeddings and no vector store.
         try:
             conn_url = resolve_hus_postgres_url(resolved_settings)
             embeddings = build_embeddings(resolved_settings)
@@ -245,6 +274,7 @@ def build_hus_runtime(
         asset_root=asset_root,
         api_key_for_redaction=api_keys,
         degraded_checkpointer=degraded_checkpointer,
+        pipeline=pipeline,
     )
 
 
