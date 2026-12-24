@@ -231,7 +231,7 @@ def test_a_second_request_that_is_not_one_is_dropped(data):
 
 def test_a_third_request_is_mentioned(data):
     model = FakeModel(QuestionFlag=flag("f2", "program_credits", has_more=True))
-    assert "hỏi tiếp phần còn lại" in ask(data, model, "x").reply
+    assert "Mình mới trả lời phần: tổng số tín chỉ của ngành. Câu hỏi còn ý khác" in ask(data, model, "x").reply
 
 
 def test_course_info_names_credits_block_and_prerequisites(data):
@@ -302,10 +302,9 @@ def test_a_reply_naming_all_or_the_next_course_is_completed(data):
     model = FakeModel(QuestionFlag=flag("f3", "course_content", course_codes=["MAT2501"]))
     ask(data, model, "giải tích học những gì", "cả 3 môn")
     assert "(ý là các môn Giải tích 1, Giải tích 2, Giải tích 3)" in flag_prompt(model)
-    model = FakeModel(QuestionFlag=flag("f2", "prerequisites", course_codes=["MAT2502"]))
-    ask(data, model, "giải tích 2 cần học gì trước", "còn 1")
-    assert "còn 1 (ý là môn Giải tích 1, hỏi đúng điều vừa hỏi ở câu trước)" in flag_prompt(model)
-    assert "giải tích 2 cần học gì trước" in flag_prompt(model)
+    model = FakeModel()
+    reply = ask(data, model, "giải tích 2 cần học gì trước", "còn 1")
+    assert "MAT2501" in reply.reply and model.calls == []
 
 
 def table_answer(**values):
