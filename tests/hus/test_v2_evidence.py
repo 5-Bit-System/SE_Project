@@ -14,6 +14,7 @@ from app.hus.v2 import evidence as evidence_module
 from app.hus.v2.contracts import (
     AI_KNOWLEDGE_NOTICE,
     F3_NOTICE,
+    F3_UNREVIEWED_NOTICE,
     EvidenceAnswer,
     KnowledgeAnswer,
     Point,
@@ -27,9 +28,9 @@ NONE = EvidenceAnswer(verdict="none")
 MARKER = re.compile(r"\[\d+\]")
 
 
-def brief(code):
+def brief(code, **changes):
     return CourseBrief(
-        codes=[code], name="Môn mẫu", about="Môn này giới thiệu cách học từ dữ liệu.",
+        **changes, codes=[code], name="Môn mẫu", about="Môn này giới thiệu cách học từ dữ liệu.",
         topics=[{"title": f"Chủ đề {i}", "text": f"Nội dung số {i} của môn."} for i in (1, 2, 3)],
         tips=["Làm bài tập đều tay."])
 
@@ -232,17 +233,17 @@ def test_a_general_question_is_answered_by_the_brief_without_ai(loaded, briefs, 
     assert model.calls == []
     assert (result.status, result.generation_mode, result.facts["ai_calls"]) == ("answered", "extractive", 0)
     assert (result.citations, result.warnings) == ([], [])
-    head = re.escape(F3_NOTICE) + r"\n\n\*\*[^*\n]+ \(MAT4080\)\*\* là một học phần \d+ tín chỉ\. Môn này giới thiệu"
+    head = re.escape(F3_UNREVIEWED_NOTICE) + r"\n\n\*\*[^*\n]+ \(MAT4080\)\*\* là một học phần \d+ tín chỉ\. Môn này giới thiệu"
     assert re.match(head, result.reply)
     assert "- **Chủ đề 1:** Nội dung số 1 của môn." in result.reply and "- Làm bài tập đều tay." in result.reply
-    assert result.reply.count(F3_NOTICE) == 1 and not MARKER.search(result.reply)
+    assert result.reply.count(F3_UNREVIEWED_NOTICE) == 1 and not MARKER.search(result.reply)
     tips, topics = result.reply.index("**Khi học nên lưu ý:**"), result.reply.index("**Các chủ đề thường gặp:**")
     assert (tips < topics) == (intent == "how_to_study")
 
 
 def test_several_briefs_share_one_notice(loaded, briefs):
     result = ask(loaded, FakeModel(), "course_content", codes=["MAT4080", "MAT2400"], overview=True)
-    assert result.reply.count(F3_NOTICE) == 1 and result.reply.count("là một học phần") == 2
+    assert result.reply.count(F3_UNREVIEWED_NOTICE) == 1 and result.reply.count("là một học phần") == 2
     assert result.reply.index("(MAT4080)") < result.reply.index("(MAT2400)")
 
 
@@ -276,7 +277,7 @@ def test_more_than_three_courses_are_not_answered_by_briefs(loaded, briefs):
 
 def test_difficulty_says_there_is_no_rating_then_shows_the_brief(loaded, briefs):
     result = ask(loaded, FakeModel(), "course_content", codes=["MAT4080"], overview=True, text="MAT4080 có khó không?")
-    assert result.reply.startswith(f"{F3_NOTICE}\n\n{evidence_module._NO_RATING}\n\n**")
+    assert result.reply.startswith(f"{F3_UNREVIEWED_NOTICE}\n\n{evidence_module._NO_RATING}\n\n**")
 
 
 def test_refusals_and_permission_come_before_the_brief(loaded, briefs):
@@ -300,7 +301,7 @@ def test_failed_call_2_falls_back_to_the_brief(loaded, briefs, model, intent):
 def test_failed_advice_falls_back_to_the_brief_with_tips_first(loaded, briefs, model, intent):
     result = ask(loaded, model, intent, codes=["MAT4080"])
     assert (result.status, result.generation_mode) == ("answered", "extractive")
-    assert result.reply.startswith(F3_NOTICE) and AI_KNOWLEDGE_NOTICE not in result.reply
+    assert result.reply.startswith(F3_UNREVIEWED_NOTICE) and AI_KNOWLEDGE_NOTICE not in result.reply
     assert result.reply.index("**Khi học nên lưu ý:**") < result.reply.index("**Các chủ đề thường gặp:**")
 
 
@@ -332,3 +333,91 @@ def test_the_brief_never_passes_for_the_answer_to_a_specific_question(loaded, br
         general = ask(loaded, failing, intent, codes=["MAT4080"], overview=True)
         assert evidence_module._GENERAL_ONLY in specific.reply
         assert evidence_module._GENERAL_ONLY not in general.reply
+
+
+def test_reviewed_briefs_keep_the_plain_notice(loaded, monkeypatch):
+    monkeypatch.setattr(evidence_module, "brief_for", lambda code: brief(code, reviewed=True))
+    result = ask(loaded, FakeModel(), "course_content", codes=["MAT4080"], overview=True)
+    assert result.reply.startswith(F3_NOTICE) and F3_UNREVIEWED_NOTICE not in result.reply
+    monkeypatch.setattr(evidence_module, "brief_for", lambda code: brief(code, reviewed=code == "MAT4080"))
+    mixed = ask(loaded, FakeModel(), "course_content", codes=["MAT4080", "MAT2400"], overview=True)
+    assert mixed.reply.startswith(F3_UNREVIEWED_NOTICE) and F3_NOTICE not in mixed.reply
+
+
+COMPARE = "So sánh nội dung MAT4080 và MAT2400"
+
+
+def test_a_comparison_tells_the_model_what_to_say(loaded, briefs):
+    model = FakeModel(enough("Khác nhau ở trọng tâm.", (1, 2)))
+    result = ask(loaded, model, "course_content", codes=["MAT4080", "MAT2400"], text=COMPARE)
+    assert model.calls == ["EvidenceAnswer"] and evidence_module._COMPARE_TASK in model.prompts[0]
+    assert result.reply.startswith(F3_NOTICE)
+
+
+@pytest.mark.parametrize("model", [None, FakeModel(TimeoutError()), FakeModel(NONE, TimeoutError())])
+def test_a_failed_comparison_shows_both_courses_alike(loaded, briefs, model):
+    result = ask(loaded, model, "course_content", codes=["MAT4080", "MAT2400"], text=COMPARE)
+    assert result.reply.startswith(f"{F3_UNREVIEWED_NOTICE}\n\n{evidence_module._COMPARE_BUSY}\n\n**")
+    assert result.reply.count("**Các chủ đề thường gặp:**") == 2 and "Khi học nên lưu ý" not in result.reply
+    assert result.reply.index("(MAT4080)**") < result.reply.index("(MAT2400)**")
+
+
+def test_a_comparison_with_one_brief_says_which_is_missing(loaded, monkeypatch):
+    monkeypatch.setattr(evidence_module, "brief_for", lambda code: brief(code) if code == "MAT4080" else None)
+    result = ask(loaded, FakeModel(TimeoutError()), "course_content", codes=["MAT4080", "MAT2400"], text=COMPARE)
+    assert "(MAT2400)**\n\nMôn này chưa có phần giới thiệu" in result.reply
+    assert result.reply.count("**Các chủ đề thường gặp:**") == 1
+
+
+@pytest.mark.parametrize("major", ["computer_science", "data_science", "mathematics", "mathematics_informatics"])
+@pytest.mark.parametrize("intent", ["careers", "further_study"])
+def test_a_short_section_is_shown_whole_by_code(loaded, major, intent):
+    question = HUSQuestion(question="x", major=major)
+    flag = QuestionFlag(dataset="f1", intent=intent, standalone_question="x", overview=True)
+    result = answer_from_evidence(*loaded, question=question, flag=flag, history=[], structured_model=FakeModel())
+    assert (result.generation_mode, result.facts["ai_calls"]) == ("extractive", 0)
+    assert len(result.citations) == len(set(MARKER.findall(result.reply))) >= 1
+    passages = [c for c in loaded[0].chunks("f1", major=major) if c.metadata["field"] == intent]
+    cited = {c.chunk_id for c in passages}
+    assert all(c.metadata["chunk_id"] in cited for c in result.citations)
+
+
+def test_a_long_section_still_asks_the_model(loaded):
+    model = FakeModel(enough("Mục tiêu.", (1,)))
+    result = ask(loaded, model, "program_objectives", overview=True)
+    assert model.calls == ["EvidenceAnswer"] and result.generation_mode == "grounded_llm"
+
+
+@pytest.mark.parametrize(("model", "overview"), [(FakeModel(), True), (FakeModel(TimeoutError()), False)])
+def test_a_missing_section_is_not_replaced_by_another(loaded, monkeypatch, model, overview):
+    real = evidence_module._candidates
+    monkeypatch.setattr(evidence_module, "_candidates", lambda *a, **kw: [
+        c for c in real(*a, **kw) if c.metadata["field"] != "careers"])
+    result = ask(loaded, model, "careers", overview=overview)
+    assert result.diagnostic == "retrieval_empty" and "chưa có phần việc làm" in result.reply
+
+
+def test_a_failed_f1_call_shows_only_the_asked_field(loaded):
+    result = ask(loaded, FakeModel(TimeoutError()), "further_study")
+    fields = {c.chunk_id: c.metadata["field"] for c in loaded[0].chunks("f1", major="computer_science")}
+    assert result.citations and {fields[c.metadata["chunk_id"]] for c in result.citations} == {"further_study"}
+
+
+@pytest.mark.parametrize("text", [
+    "Môn này có dạy mạng nơ ron không?", "MAT4080 có học đồ án ko", "Môn này có được thực hành trên máy không?"])
+def test_not_mentioned_is_never_not_taught(loaded, briefs, text):
+    note = evidence_module._NOT_CONFIRMED
+    said = ask(loaded, FakeModel(enough("Các đoạn chưa thấy nhắc đến.", (1,))), "course_content", codes=["MAT4080"], text=text)
+    assert said.generation_mode == "grounded_llm" and said.reply.index(note) < said.reply.index("chưa thấy nhắc")
+    denied = ask(loaded, FakeModel(enough("Môn này không dạy phần đó.", (1,))), "course_content", codes=["MAT4080"], text=text)
+    assert denied.generation_mode == "extractive" and "không dạy" not in denied.reply and note in denied.reply
+    model = FakeModel(NONE, KnowledgeAnswer(can_answer=True, summary="Phần đó thường gặp."))
+    general = ask(loaded, model, "course_content", codes=["MAT4080"], text=text)
+    assert general.generation_mode == "ai_knowledge" and general.reply.index(note) < general.reply.index("thường gặp.")
+    assert "tuyệt đối không kết luận" in model.prompts[0]
+
+
+@pytest.mark.parametrize("text", ["MAT4080 có khó không?", "Học máy học những gì", "Môn này có cần học trước gì không"])
+def test_other_questions_get_no_teaching_note(loaded, briefs, text):
+    result = ask(loaded, FakeModel(), "course_content", codes=["MAT4080"], overview=True, text=text)
+    assert evidence_module._NOT_CONFIRMED not in result.reply
