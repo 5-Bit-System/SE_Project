@@ -39,6 +39,9 @@ INTENT_DATASET: dict[str, str] = {
 }
 
 F3_NOTICE = "Phần tham khảo do AI soạn. Hệ thống chưa có đề cương chính thức của môn này."
+# For a course brief that nobody of the team has read yet.
+F3_UNREVIEWED_NOTICE = (
+    "Phần tham khảo do AI soạn, chưa có người duyệt. Hệ thống chưa có đề cương chính thức của môn này.")
 AI_KNOWLEDGE_NOTICE = (
     "Phần này AI trả lời bằng kiến thức chung, không lấy từ dữ liệu tra cứu "
     "và chưa đối chiếu đề cương chính thức."
@@ -58,7 +61,8 @@ class FlagPart(BaseModel):
         default="all", description="Lọc môn bắt buộc hoặc tự chọn.")
     detail: Literal["brief", "full"] = Field(default="brief", description="full khi muốn chi tiết hoặc đầy đủ.")
     overview: bool = Field(
-        default=False, description="F3: true khi hỏi chung cả môn (học gì, học như nào); false khi hỏi một điểm cụ thể.")
+        default=False, description="F3: true khi hỏi chung cả môn (học gì, học như nào); false khi hỏi một điểm cụ thể. "
+        "F1: true khi hỏi chung cả mục (ra trường làm gì, học tiếp được không); false khi hỏi một điểm cụ thể.")
     standalone_question: str = Field(min_length=1, max_length=1000, description="Riêng ý này, viết lại cho đủ ý.")
     reason: str | None = Field(default=None, max_length=300, description="Câu hỏi lại khi clarify.")
 

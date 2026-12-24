@@ -46,9 +46,17 @@ def ask_model(structured_model: Any, schema: type, prompt_value: Any, *, seconds
         seconds = min(seconds, ends - time.monotonic())
     if seconds <= 0:
         raise TimeoutError(f"no time left in this turn for {schema.__name__}")
+    began, outcome = time.monotonic(), "timeout"
     future = _POOL.submit(structured_model.with_structured_output(schema).invoke, prompt_value)
-    if not wait([future], timeout=seconds).done:
-        future.cancel()  # still queued: never send it
-        LOGGER.warning("No model reply for %s within %.1f s", schema.__name__, seconds)
-        raise TimeoutError(f"no model reply for {schema.__name__}")
-    return future.result()
+    try:
+        if not wait([future], timeout=seconds).done:
+            future.cancel()  # still queued: never send it
+            raise TimeoutError(f"no model reply for {schema.__name__}")
+        outcome = "error"
+        result = future.result()
+        outcome = "ok"
+        return result
+    finally:
+        # One line per step, also for the ones cut off, so waiting times can be compared later.
+        LOGGER.log(logging.INFO if outcome == "ok" else logging.WARNING, "Lookup model step=%s outcome=%s seconds=%.1f limit=%.1f",
+                   schema.__name__, outcome, time.monotonic() - began, seconds)

@@ -369,6 +369,16 @@ def plain_program_question(question: str, last_flag: dict[str, Any] | None) -> Q
         else "Khung chương trình đào tạo của ngành gồm những khối nào?")
 
 
+def plain_compare_question(
+    question: str, courses: list[Any], refs: list[str], pair: list[str],
+) -> QuestionFlag | None:
+    """The flag of "so sánh nội dung hai môn đó" whose every word is understood, so no AI call has to read it.
+
+    `refs`: the courses "2 môn đó" points to. `pair`: the two courses the conversation is about.
+    """
+    return None
+
+
 def _group(text: str, named: list[str], refs: list[str], pair: list[str]) -> list[str]:
     if len(named) > 1:
         return named

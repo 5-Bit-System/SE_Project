@@ -22,7 +22,12 @@ from app.hus.graph.state import HUSRAGState
 from app.hus.text_utils import COURSE_FIELD_TERMS, extract_course_codes, extract_group_keys, tokens
 from app.hus.v2.compose import compose
 from app.hus.v2.contracts import FlagPart, PipelineAnswer, QuestionFlag
-from app.hus.v2.direct import answer_directly, plain_course_question, plain_program_question
+from app.hus.v2.direct import (
+    answer_directly,
+    plain_compare_question,
+    plain_course_question,
+    plain_program_question,
+)
 from app.hus.v2.evidence import answer_from_evidence
 from app.hus.v2.f2_answer import answer_f2
 from app.hus.v2.flagging import (
@@ -164,6 +169,9 @@ class V2Nodes:
                 pointed=bool(refers_to))):
             source = "code"
         if flag is None and (flag := plain_program_question(req.question, turns[-1]["flag"] if turns else None)):
+            source = "code"
+        if flag is None and (flag := plain_compare_question(
+                req.question, list(courses), refers_to, last_pair(turns))):
             source = "code"
         if flag is None and (elsewhere := _in_other_programmes(self._all_courses(), req, courses)):
             flag = QuestionFlag(dataset="clarify", intent="none", standalone_question=req.question, reason=elsewhere)
