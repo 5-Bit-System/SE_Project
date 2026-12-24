@@ -25,7 +25,8 @@ def ask(data, question, **kw):
 @pytest.mark.parametrize("question", [
     "chào", "Xin chào", "xin chào nhé", "chào bạn", "chafoo bạn", "chaof bạn", "chafo ban", "chàoo bạn", "chòa bạn",
     "helo bạn", "chaoo banj", "chào ad", "chào admin ơi", "chào bot", "chào shop", "chào anh chị", "chào thầy cô",
-    "chào mọi người", "chào trợ lý", "em chào thầy ạ", "dạ em chào ạ", "cho em chào", "hi", "hii", "hiii", "hey",
+    "chào mọi người", "chào trợ lý", "chào trợ lý HUS", "chào chatbot", "chào cậu", "hi there",
+    "em chào thầy ạ", "dạ em chào ạ", "cho em chào", "hi", "hii", "hiii", "hey",
     "hellooo", "hallo", "halo", "alo", "alô", "lô", "hế lô", "hí", "yo", "good morning", "good afternoon",
     "good evening", "chào buổi sáng", "chào buổi trưa", "chào buổi chiều", "chào buổi tối", "buổi sáng tốt lành",
     "chúc bạn một ngày tốt lành", "chúc bạn một ngày vui vẻ", "xin chào, chúc bạn một ngày tốt lành", "ad ơi",

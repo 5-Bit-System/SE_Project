@@ -382,6 +382,17 @@ def test_a_short_section_is_shown_whole_by_code(loaded, major, intent):
     assert all(c.metadata["chunk_id"] in cited for c in result.citations)
 
 
+def test_jobs_listed_in_one_passage_are_shown_as_bullets(loaded):
+    reply = ask(loaded, FakeModel(), "careers", overview=True).reply
+    assert "có thể:\n- Làm chuyên gia" in reply and reply.count("\n- ") == 4 and ";" not in reply
+
+
+def test_the_introduction_is_not_shown_alone(loaded):
+    # The passage only says when the programme began.
+    model = FakeModel(enough("Ngành học về máy tính.", (1,)))
+    assert ask(loaded, model, "introduction", overview=True).generation_mode == "grounded_llm"
+
+
 def test_a_long_section_still_asks_the_model(loaded):
     model = FakeModel(enough("Mục tiêu.", (1,)))
     result = ask(loaded, model, "program_objectives", overview=True)

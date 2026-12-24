@@ -69,8 +69,10 @@ _COMPARE_TASK = ("Đây là câu so sánh hai môn: nói rõ hai môn khác nhau
                  "xét cả hai môn theo cùng một tiêu chí.")
 _COMPARE_BUSY = ("Trợ lý AI đang bận nên chưa phân tích được điểm khác nhau. "
                  "Dưới đây là nội dung thường gặp của từng môn để bạn đối chiếu:")
-# A general question about a section this short is answered with the section itself.
+# A general question about a section this short is answered with the section itself. Not the introduction: for most
+# programmes it only tells when the programme began, so "ngành này là gì" needs the other sections too.
 _WHOLE_SECTION_CHARS = 1_200
+_SHOWN_WHOLE = frozenset({"careers", "further_study", "objectives"})
 _SECTION_TITLES = {
     "introduction": "Giới thiệu", "careers": "Việc làm sau tốt nghiệp",
     "further_study": "Khả năng học tiếp", "objectives": "Mục tiêu đào tạo",
@@ -238,7 +240,11 @@ def _section(chunks: list[RAGChunk], field: str, *, standard_only: bool) -> list
 
 def _readable(chunk: RAGChunk) -> str:
     # The document's own heading repeats the line the reply opens with, and reflowing would glue it to the text.
-    text = _reflow_pdf_text(_SECTION_HEADING_RE.sub("", _text(chunk)))
+    text = _SECTION_HEADING_RE.sub("", _text(chunk))
+    opening, *items = [_reflow_pdf_text(block) for block in re.split(r"\n\s*\n", text)]
+    if opening.endswith(":") and len(items) > 1:  # "có thể:" and one paragraph per job
+        return "\n".join([opening, *(f"- {re.sub(r';$', '.', item)}" for item in items)])
+    text = _reflow_pdf_text(text)
     text = re.sub(r";$", ".", text.removeprefix("- "))
     return text[:1].upper() + text[1:]
 
@@ -392,7 +398,7 @@ def answer_from_evidence(
                               facts=facts, warnings=list(dict.fromkeys(warnings)))
 
     missing_section = f"Dữ liệu của ngành này chưa có phần {_SECTION_TITLES.get(field, '').lower()}."
-    if dataset == "f1" and flag.overview and field and not _OTHER_PROGRAMME_RE.search(asked):
+    if dataset == "f1" and flag.overview and field in _SHOWN_WHOLE and not _OTHER_PROGRAMME_RE.search(asked):
         passages = _section(chunks, field, standard_only=question.program_variant is None)
         if not passages:
             return _stop(missing_section, "retrieval_empty")

@@ -27,7 +27,7 @@ def _collapse(text: str) -> str:
 _WORDS = frozenset(_collapse(word) for word in (
     "chào chòa choà chaò xin hi hí hii hey hello helo hallo halo alo alô lô hế lô yo good morning afternoon evening "
     "buổi sáng trưa chiều tối tốt lành chúc một ngày vui vẻ có ai ở đây đó không rất được gặp khỏe khoẻ dạo này thế nào "
-    "bạn ad admin bot shop em anh chị thầy cô mọi người trợ lý lí mình tôi tớ các cả nhà mn "
+    "bạn ad admin bot chatbot shop em anh chị thầy cô cậu mọi người trợ lý lí hus mình tôi tớ các cả nhà mn there "
     "cho hỏi chút tí xíu câu cần muốn hỗ trợ tư vấn giúp đỡ với ơi nhé nha nhá nhe ạ à dạ nè").split())
 _BARE = frozenset("".join(tokens(word)) for word in _WORDS)
 # "chòa" and Telex "chofa" lose their accent as "choa".
@@ -49,7 +49,7 @@ def _word(raw: str) -> str:
     return _SAME.get(plain, plain)
 
 
-_WHO = r"(?:(?:cac|ca) )?(?:ban|admin|ad|bot|shop|em|anh|chi|thay|co|moi nguoi|mn|tro ly|tro li|nha|minh|toi|to)"
+_WHO = r"(?:(?:cac|ca) )?(?:ban|admin|ad|bot|chatbot|shop|em|anh|chi|thay|co|cau|moi nguoi|mn|tro ly(?: hus)?|tro li(?: hus)?|there|nha|minh|toi|to)"
 _DAY = r"buoi (?:sang|trua|chieu|toi)"
 _PATTERNS = {kind: re.compile(rf"(?:{_collapse(pattern)})(?= |$)") for kind, pattern in {
     "greeting": "|".join((
