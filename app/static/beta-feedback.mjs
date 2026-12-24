@@ -163,7 +163,12 @@ export function mountBetaStudent(host, options) {
   footer.append(cancel, send);
   form.append(context, label, attachments, upload, thumbs, note, status, footer);
   dialog.append(header, form);
-  host.append(launch, dialog);
+  host.append(dialog);
+  // On phones the button joins the header row, so it can never cover its neighbours. React has no such row.
+  const phone = matchMedia('(max-width: 800px)'), menu = document.getElementById('system-menu-toggle');
+  const placeLaunch = () => phone.matches && menu ? menu.before(launch) : host.append(launch);
+  phone.addEventListener('change', placeLaunch, {signal: scope.signal});
+  placeLaunch();
   focusAfterClose(dialog, () => launch);
   function renderThumbs() {
     thumbs.replaceChildren();

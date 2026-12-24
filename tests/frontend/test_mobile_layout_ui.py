@@ -145,6 +145,35 @@ def test_beta_button_never_covers_phone_content():
         expect(page.get_by_role("dialog", name="Báo lỗi beta")).to_be_visible()
 
 
+@pytest.mark.parametrize("width", [360, 390, 768])
+def test_beta_button_makes_room_for_another_header_button(width):
+    with open_app("student", (width, 664)) as page:
+        expect(page.locator(".beta-launch")).to_be_visible()
+        page.locator("#system-menu-toggle").evaluate("""menu => {
+          document.getElementById('announcement-bell')?.remove();
+          const bell = document.createElement('button');
+          bell.id = 'extra-header-button';
+          bell.style.cssText = 'width:40px;height:40px;padding:0;flex-shrink:0';
+          menu.parentElement.prepend(bell);
+        }""")
+        row = [box(page, target) for target in (".brand", "#extra-header-button", ".beta-launch", "#system-menu-toggle")]
+        assert all(left["right"] <= right["left"] for left, right in zip(row, row[1:])), row
+        assert box(page, ".app-header")["height"] <= 80
+
+
+def test_beta_button_floats_where_the_page_has_no_account_menu():
+    # The React frontend mounts the same module without this header.
+    with open_app("student") as page:
+        expect(page.locator(".beta-launch")).to_be_visible()
+        page.evaluate("""async () => {
+          document.querySelector('.app-header').remove();
+          const {mountBetaStudent} = await import('/static/beta-feedback.mjs');
+          mountBetaStudent(document.body, {lang: 'vi', csrf: () => ''});
+        }""")
+        expect(page.locator(".beta-launch")).to_be_visible()
+        assert page.locator(".beta-launch").evaluate("node => getComputedStyle(node).position") == "fixed"
+
+
 def test_lookup_conversation_fills_half_the_phone_screen():
     with open_app("student") as page:
         page.locator("#tab-btn-lookup").click()
