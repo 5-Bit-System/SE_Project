@@ -161,17 +161,28 @@ def main():
         page.set_viewport_size({"width": 1440, "height": 900})
         click_header_control(page, '[data-theme-choice="light"]')
         page.locator("#tab-btn-recommend").click()
+        # The one-page planner has its own list, so the panel stays empty until a saved plan is opened.
         open_plan_tools(page)
-        page.wait_for_selector('[data-plan-course="TEST-A"]')
-        assert page.locator('.course-status-columns input[type=checkbox]').count() == 0
-        page.wait_for_selector('[data-plan-course="TEST-B"]')
-        page.locator('[data-plan-course="TEST-A"] button').click()
-        page.wait_for_selector('.plan-exit-ghost')
-        assert page.locator('.plan-exit-ghost').first.evaluate("n=>n.inert && n.getAttribute('aria-hidden')==='true'")
-        assert page.evaluate("studyCalls.some(x=>x.course==='TEST-B' && x.duration===220)")
-        assert "4 / 20" in page.locator('.course-status-summary > div:nth-child(2) strong').inner_text()
-        page.wait_for_timeout(300)
-        assert page.locator('.plan-exit-ghost').count() == 0
+        assert page.locator('#recommendation-planner').is_visible()
+        assert page.locator('[data-plan-course]').count() == 0
+        for old_wizard in (False, True):
+            if old_wizard:
+                page.goto("http://127.0.0.1:8000/?ui=study-desk&planner=old#recommend")
+                open_plan_tools(page)
+                assert page.locator('#recommendation-workspace').is_visible()
+            page.locator('#course-planning-panel').get_by_role('button', name='Lấy lại gợi ý', exact=True).click()
+            page.wait_for_selector('[data-plan-course="TEST-A"]')
+            assert page.locator('.course-status-columns input[type=checkbox]').count() == 0
+            page.wait_for_selector('[data-plan-course="TEST-B"]')
+            page.evaluate("studyCalls.length = 0")
+            page.locator('[data-plan-course="TEST-A"] button').click()
+            page.wait_for_selector('.plan-exit-ghost')
+            assert page.locator('.plan-exit-ghost').first.evaluate("n=>n.inert && n.getAttribute('aria-hidden')==='true'")
+            assert page.evaluate("studyCalls.some(x=>x.course==='TEST-B' && x.duration===220)")
+            budget = page.locator('#course-credit-budget').input_value()
+            assert f"4 / {budget}" in page.locator('.course-status-summary > div:nth-child(2) strong').inner_text()
+            page.wait_for_timeout(300)
+            assert page.locator('.plan-exit-ghost').count() == 0
         page.locator("#tab-btn-rules").click()
         search = page.locator('#course-status-board input[type=search]')
         search.fill('NO-MATCH-SYNTHETIC')

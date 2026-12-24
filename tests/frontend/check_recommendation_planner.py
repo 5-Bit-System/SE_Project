@@ -1,4 +1,4 @@
-"""One-page planner (?planner=new) against intercepted, invented data; no VNU, model or DB calls.
+"""One-page planner against intercepted, invented data; no VNU, model or DB calls.
 
 Run: python -m tests.frontend.check_recommendation_planner [screenshot-directory]
 """
@@ -14,7 +14,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from tests.frontend.auth_fixture import session_payload
 from tests.frontend.check_course_status import course
-from tests.frontend.presentation_fixture import common_route
+from tests.frontend.presentation_fixture import click_header_control, common_route
 
 URL = 'http://127.0.0.1:8000/?planner=new#recommend'
 HTML_NAME = '<img src=x onerror=alert(1)>'
@@ -286,6 +286,9 @@ def main():
         expect(planner).not_to_contain_text('VERY LONG TECHNICAL REASON')
         expect(planner).to_contain_text(HTML_NAME)
         assert planner.locator('img').count() == 0
+        expect(planner.locator('.rp-footnote')).to_be_visible()
+        expect(planner.locator('.rp-footnote')).to_contain_text(
+            'Chưa biết môn nào sẽ mở lớp, hãy xem lịch của trường khi đăng ký.')
         shot(page, '1440_light_list')
 
         by_key('why:E400').click()
@@ -462,15 +465,16 @@ def main():
             assert server.variants == []
             context.close()
 
-        # The wizard stays the default, and ?planner=old switches back.
+        # This page is the default; ?planner=old opens the previous wizard.
         server = Server()
         context, page = open_page(server, url='http://127.0.0.1:8000/#recommend')
+        expect(page.locator('#recommendation-planner .rp-ask')).to_be_visible()
+        expect(page.locator('#recommendation-workspace')).to_be_hidden()
+        page.goto('http://127.0.0.1:8000/?planner=old#recommend')
         expect(page.locator('#recommendation-workspace .rec-question')).to_be_visible()
         expect(page.locator('#recommendation-planner')).to_be_hidden()
         page.goto(URL)
         expect(page.locator('#recommendation-planner')).to_be_visible()
-        page.goto('http://127.0.0.1:8000/?planner=old#recommend')
-        expect(page.locator('#recommendation-planner')).to_be_hidden()
         context.close()
 
         # Phone width.
@@ -521,7 +525,7 @@ def main():
         by_key('swap:H700').click()
         expect(planner.locator('[data-alternative]')).to_have_count(3)
         assert page.evaluate(fits)
-        page.locator('[data-theme-choice="dark"]').click()
+        click_header_control(page, '[data-theme-choice="dark"]')
         shot(page, '390_dark_list')
         page.evaluate('scrollTo(0, 0)')
         shot(page, '390_dark_first_screen', full=False)

@@ -18,7 +18,7 @@ def course(code, name, credits=3, **changes):
             "reasons": [], "suggested": False, **changes}
 
 
-def main():
+def main(old_wizard):
     group = {"id": "choice", "name": "Synthetic elective group", "earned_credits": 0,
              "required_credits": 3, "remaining_credits": 3}
     data = {
@@ -128,9 +128,10 @@ def main():
         page = browser.new_page(viewport={"width": 1600, "height": 1050})
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.route('**/*', intercept)
-        page.goto('http://127.0.0.1:8000/#rules')
+        page.goto(f"http://127.0.0.1:8000/{'?planner=old' if old_wizard else ''}#rules")
         root = page.locator('#course-status-board')
         planner = page.locator('#course-planning-panel')
+        total = '3 / 6 TC' if old_wizard else '3 / 14 TC'
         page.wait_for_selector('[data-course-code="TEST-A"]')
 
         def emit_source():
@@ -172,7 +173,7 @@ def main():
         assert 'chưa xác định yêu cầu' in progress_detail.inner_text()
         assert 'Nhóm tự chọn' in progress_detail.inner_text()
         assert 'khối/nhóm có thể chồng lấp' in progress_detail.inner_text()
-        assert page.locator('#course-credit-budget').input_value() == '20'
+        assert page.locator('#course-credit-budget').input_value() == ('20' if old_wizard else '18')
         page.locator('#tab-btn-rules').click()
         assert '(TEST-B: Synthetic required hoặc TEST-OR) và (TEST-AND: Synthetic prerequisite outside columns)' in root.inner_text()
         assert 'Thông tin mã môn, tên, tín chỉ hoặc khối chưa được xác minh.' in root.locator('[data-course-code="TEST-D"]').inner_text()
@@ -181,14 +182,23 @@ def main():
         assert 'mặc định đã chọn; điều kiện tiên quyết đã thỏa' in root.locator('[data-course-code="TEST-E1"]').inner_text()
         assert 'môn không có điều kiện tiên quyết' in root.locator('[data-course-code="TEST-E2"]').inner_text()
         assert 'chưa tính là đã hoàn thành' in root.locator('[data-course-code="TEST-E2"]').inner_text()
-        assert '3 / 20 TC' in planner.inner_text()
+        assert ('3 / 20 TC' if old_wizard else 'Chưa mở phương án nào') in planner.inner_text()
         assert root.locator('[data-course-code="TEST-C"]').count() == 1
         assert root.locator('.course-state-completed [data-course-code="TEST-B"]').count() == 0
         page.locator('#tab-btn-recommend').click()
         page.locator('#course-credit-budget').fill('6')
         planner.get_by_role('button', name='Áp dụng', exact=True).click()
-        page.wait_for_function("document.querySelector('#course-planning-panel').textContent.includes('3 / 6 TC')")
-        assert page.evaluate("document.activeElement?.dataset.courseStatusFocus") == 'budget'
+        if not old_wizard:
+            # The planner accepts 14 credits or more, and leaves the panel empty until asked.
+            page.wait_for_function("document.querySelector('#course-credit-budget').value === '14'")
+            assert page.evaluate("document.activeElement?.dataset.courseStatusFocus") == 'budget'
+            assert planner.locator('[data-plan-course]').count() == 0
+            planner.get_by_role('button', name='Lấy lại gợi ý', exact=True).click()
+        page.wait_for_function("total => document.querySelector('#course-planning-panel').textContent.includes(total)",
+                               arg=total)
+        assert 'Chưa mở phương án nào' not in planner.inner_text()
+        if old_wizard:
+            assert page.evaluate("document.activeElement?.dataset.courseStatusFocus") == 'budget'
         assert planner.locator('[data-plan-course="TEST-E1"]').count() == 1
         assert planner.locator('[data-plan-course="TEST-F"]').count() == 0
         page.locator('#tab-btn-rules').click()
@@ -241,7 +251,8 @@ def main():
         assert 'Chọn nhánh tốt nghiệp' not in root.inner_text()
         mode = 'ready'
         root.get_by_role('button', name='Cập nhật', exact=True).click()
-        page.wait_for_function("document.querySelector('#course-planning-panel').textContent.includes('3 / 6 TC')")
+        page.wait_for_function("total => document.querySelector('#course-planning-panel').textContent.includes(total)",
+                               arg=total)
         mode = 'failed'
         root.get_by_role('button', name='Cập nhật', exact=True).click()
         page.wait_for_function("document.querySelector('#course-status-board').textContent.includes('Chưa tải được kết quả')")
@@ -293,8 +304,9 @@ def main():
         assert not set(requests) & {'/eligibility', '/recommendations', '/transcript/summary', '/programs'}
         assert page.evaluate("Object.keys(localStorage).every(key => key.startsWith('study-workspace-'))")
         browser.close()
-    print('Course board: states, reasons, quotas, budget, search, VI/EN, themes/mobile and logout race passed')
+    print(f"Course board ({'previous wizard' if old_wizard else 'one-page planner'}): states, reasons, quotas, budget, search, VI/EN, themes/mobile and logout race passed")
 
 
 if __name__ == '__main__':
-    main()
+    for old_wizard in (True, False):
+        main(old_wizard)

@@ -11,7 +11,8 @@ def open_plan_tools(page):
     """Open the retained academic/saved-plan tools through their visible control."""
     tools = page.locator('#academic-plan-tools')
     if tools.get_attribute('open') is None:
-        trigger = page.locator('[data-rec-open-tools]:visible')
+        # The one-page planner and the previous wizard each have their own button for it.
+        trigger = page.locator('[data-rec-open-tools]:visible, #recommendation-planner [data-key^="tools"]:visible')
         summary = page.locator('#academic-plan-tools > summary:visible')
         trigger.or_(summary).first.wait_for(state='visible')
         if trigger.count() > 0:

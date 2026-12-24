@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 
 from tests.frontend.presentation_fixture import click_header_control, common_route
 
-NAVIGATION = ["tab-btn-dashboard", "tab-btn-profile", "tab-btn-rules", "tab-btn-recommend", "tab-btn-lookup"]
+NAVIGATION = ["tab-btn-dashboard", "tab-btn-profile", "tab-btn-gpa", "tab-btn-rules", "tab-btn-recommend", "tab-btn-lookup"]
 VIETNAMESE = "Đường đến học phần tiếp theo: điều kiện, tín chỉ và kết quả đã ghi nhận."
 
 
@@ -143,7 +143,7 @@ def main():
         page.wait_for_function("document.querySelectorAll('#analytics-trend .chart-point').length === 2")
         assert page.locator(".nav-tabs .tab-btn").evaluate_all("nodes => nodes.map(n=>n.id)") == NAVIGATION
         assert page.locator(".workspace-body > .tab-panel").evaluate_all(
-            "nodes => nodes.map(n=>n.id)") == ["tab-dashboard", "portal-dialog", "tab-rules", "tab-recommend", "tab-lookup"]
+            "nodes => nodes.map(n=>n.id)") == ["tab-dashboard", "portal-dialog", "tab-gpa", "tab-rules", "tab-recommend", "tab-lookup"]
         for weight in (400, 500, 600, 700, 800):
             assert page.evaluate("""async ({weight, text}) => {
               await document.fonts.load(`${weight} 16px "Be Vietnam Pro"`, text);
@@ -157,7 +157,8 @@ def main():
                 expected_orientation = "horizontal" if width <= 800 else "vertical"
                 page.wait_for_function("expected => document.querySelector('.nav-tabs').getAttribute('aria-orientation') === expected",
                                        arg=expected_orientation)
-                for name, navigation in zip(("dashboard", "profile", "courses", "recommend", "lookup"), NAVIGATION):
+                for name, navigation in zip(("dashboard", "profile", "gpa", "courses", "recommend", "lookup"), NAVIGATION,
+                                            strict=True):
                     page.locator(f"#{navigation}").click()
                     if name == "courses":
                         page.wait_for_selector('[data-course-code="TEST004"]')
@@ -175,8 +176,11 @@ def main():
                             "n => n.getBoundingClientRect().width >= n.viewBox.baseVal.width")
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (theme, width, name)
                     assert page.locator(".tab-panel.active").count() == 1
-                    if name in ("courses", "recommend"):
+                    if name == "courses":
                         assert page.locator(".tab-panel.active .source-notice").is_visible()
+                    if name == "recommend":
+                        # Its caution about course offerings stands below the list; see check_recommendation_planner.
+                        page.wait_for_selector("#recommendation-planner h3")
                     # The active menu item names the page; five pages keep only a screen-reader title.
                     if name != "recommend":
                         heading = page.locator(".tab-panel.active h2").first
@@ -184,8 +188,10 @@ def main():
                         assert heading.evaluate("n => n.getBoundingClientRect().height <= 1"), (theme, width, name)
                         assert page.locator(".tab-panel.active .workspace-page-header").count() == 0
                     selectors = [".tab-btn.active", ".sidebar-profile strong"]
-                    if name in ("courses", "recommend"):
+                    if name == "courses":
                         selectors.append(".tab-panel.active .source-notice p")
+                    if name == "recommend":
+                        selectors += ["#recommendation-planner h3", "#recommendation-planner p.rp-muted"]
                     for selector in selectors:
                         value = contrast(page, selector)
                         assert value >= 4.5, (theme, selector, value)
