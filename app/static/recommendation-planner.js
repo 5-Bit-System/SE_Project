@@ -143,7 +143,7 @@ function errorText(failure) {
 // Remember what this page asked for, so a change made elsewhere can be told apart.
 function sendBoard(credits, track, path) {
   state.boardKey = `${track}|${path}`;
-  return window.workspacePlanning.configure({credits, trackId: track, pathId: path});
+  return window.workspacePlanning.configure({credits, trackId: track, pathId: path, ownList: true});
 }
 
 // configure() may resolve while a newer board load is still running; wait for that one.
@@ -1220,7 +1220,7 @@ function sync() {
   watchSavedPlan();
   render();
   if (!live.board && !live.loading && !live.failed && document.documentElement.dataset.view === 'tab-recommend') {
-    window.workspacePlanning.configure({credits: state.settings.credits}).catch(() => {});
+    window.workspacePlanning.configure({credits: state.settings.credits, ownList: true}).catch(() => {});
     return;
   }
   advance();

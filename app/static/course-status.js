@@ -763,12 +763,16 @@
   document.addEventListener('workspace:plans-changed', () => { if (source) fetchPlans(); });
   window.workspacePlanning = {
     snapshot: planningSnapshot,
-    async configure({credits = budget, trackId = track, pathId = path} = {}) {
+    async configure({credits = budget, trackId = track, pathId = path, ownList = false} = {}) {
       if (!source || !Number.isInteger(credits) || credits < 1 || credits > 30) throw new Error('planning_source_required');
+      // A page with a list of its own does not want this panel's automatic one beside it.
+      const cleared = ownList && !activePlan && !planDirty && !restoringDraft && chosen.size > 0;
+      if (cleared) { chosen = new Set(); studying = []; }
+      if (ownList) pageConfigured = true;
       if (budget !== credits || track !== trackId || path !== pathId || !board || failed) {
         budget = credits; track = trackId || ''; path = pathId || ''; pageConfigured = true;
         await load();
-      }
+      } else if (cleared) render();
       return planningSnapshot();
     },
     useDraft({codes, title, year, semester, inProgress = []}) {
