@@ -595,3 +595,82 @@ def test_admin_login_alert_triggered_on_new_device_and_silent_on_known_device(sy
         json={'email': 'admin@sohoctap.test', 'password': PASSWORD},
         headers={'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) Firefox/131.0'},
     ).status_code == 200
+
+
+def test_list_users_admin_credentials_flag_and_create_admin_flow(system):
+    client, engine, messages = system
+
+    # 1. Create a VNU student account (VNU-only, no local admin credentials)
+    assert client.post('/auth/vnu', json={'username': '23009999', 'password': 'private'}).status_code == 200
+    student_state = client.get('/auth/session').json()
+    client.headers['x-csrf-token'] = student_state['csrf_token']
+    # Student cannot create admin account
+    assert client.post('/admin/users/admin', json={
+        'email': 'nope@sohoctap.test', 'display_name': 'Nope'
+    }).status_code == 403
+    assert client.post('/auth/logout').status_code == 200
+
+    # 2. Sign in as existing admin and check has_admin_credentials flags in GET /admin/users
+    verified_login(client, messages)
+    rows = client.get('/admin/users').json()['items']
+    admin_row = next(r for r in rows if r['email'] == 'admin@sohoctap.test')
+    student_row = next(r for r in rows if r['vnu_subject'] == '23009999')
+    assert admin_row['has_admin_credentials'] is True
+    assert student_row['has_admin_credentials'] is False
+    # VNU student still cannot be directly promoted to admin
+    assert client.patch(f"/admin/users/{student_row['id']}", json={'role': 'admin'}).json() == {
+        'detail': 'admin_credentials_required'
+    }
+
+    # 3. Create a new dedicated admin via POST /admin/users/admin
+    created = client.post('/admin/users/admin', json={
+        'email': 'newadmin@sohoctap.test',
+        'display_name': 'New Administrator',
+        'username': 'new-admin',
+    })
+    assert created.status_code == 201, created.text
+    payload = created.json()
+    temp_pwd = payload['temporary_password']
+    assert len(temp_pwd) >= 16
+    new_acct = payload['account']
+    assert new_acct['role'] == 'admin'
+    assert new_acct['must_change_password'] is True
+    assert new_acct['has_admin_credentials'] is True
+    assert new_acct['username'] == 'new-admin'
+
+    # Duplicate email and duplicate username rejected with 409
+    dup_email = client.post('/admin/users/admin', json={'email': 'NEWADMIN@sohoctap.test', 'display_name': 'Dup'})
+    assert dup_email.status_code == 409 and dup_email.json() == {'detail': 'email_already_exists'}
+    dup_user = client.post('/admin/users/admin', json={
+        'email': 'another@sohoctap.test', 'display_name': 'Dup2', 'username': 'NEW-ADMIN'
+    })
+    assert dup_user.status_code == 409 and dup_user.json() == {'detail': 'username_already_exists'}
+
+    # Audit log recorded account.create_admin without leaking the temporary password
+    with engine.connect() as conn:
+        audit_row = conn.execute(text(
+            "SELECT action, summary, details::text FROM admin_audit_logs WHERE action='account.create_admin'"
+        )).mappings().one()
+        assert 'newadmin@sohoctap.test' in audit_row['summary']
+        assert temp_pwd not in audit_row['details']
+        assert conn.execute(text("SELECT count(*) FROM auth_audit_events WHERE action='create_admin'")).scalar_one() == 1
+
+    # 4. New admin can be demoted and re-promoted via PATCH /admin/users/{id} because it has local credentials
+    assert client.patch(f"/admin/users/{new_acct['id']}", json={'role': 'student'}).status_code == 200
+    assert client.patch(f"/admin/users/{new_acct['id']}", json={'role': 'admin'}).status_code == 200
+
+    # 5. New admin signs in with temporary password -> must change password -> then accesses admin & 2FA
+    assert client.post('/auth/logout').status_code == 200
+    assert client.post('/auth/login', json={'username': 'new-admin', 'password': temp_pwd}).status_code == 200
+    state = client.get('/auth/session').json()
+    assert state['account']['must_change_password'] is True
+    client.headers['x-csrf-token'] = state['csrf_token']
+    assert client.get('/admin/users').json() == {'detail': 'password_change_required'}
+
+    new_strong = 'FreshAdminPassphrase!2099'
+    assert client.post('/me/password', json={'current_password': temp_pwd, 'new_password': new_strong}).status_code == 200
+    state2 = client.get('/auth/session').json()
+    assert state2['account']['must_change_password'] is False
+    client.headers['x-csrf-token'] = state2['csrf_token']
+    assert client.get('/admin/users').status_code == 200
+    assert client.get('/me/2fa/status').status_code == 200
