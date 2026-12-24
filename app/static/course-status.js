@@ -15,6 +15,7 @@
   let planDirty = false;
   // A page set the inputs through configure(): keep the board's automatic list out, without counting as an edit.
   let pageConfigured = false;
+  let focusAfterLoad = null;
   let sourceKey = '', sourceOwner = null, restoringDraft = false;
   let recovery = null;
   // State of portal.js's profile read: a null source is only "no transcript" once it is 'done'.
@@ -683,6 +684,8 @@
 
   async function load(focusKey = null) {
     if (!source) return;
+    // A later load may replace this one; the control the student used still gets the focus back.
+    if (focusKey) focusAfterLoad = focusKey;
     const current = ++sequence; controller?.abort(); controller = new AbortController();
     const loadController = controller;
     const timeout = setTimeout(() => loadController.abort(), LOAD_TIMEOUT_MS);
@@ -714,9 +717,12 @@
       if (current === sequence) {
         loading = false; render();
         if (board && !failed) animateColumns();
-        if (focusKey) {
+        // render() may have started the next load; that one gives the focus back.
+        const wanted = current === sequence ? focusAfterLoad : null;
+        if (wanted) {
+          focusAfterLoad = null;
           const focusTarget = [...root.querySelectorAll('[data-course-status-focus]'), ...planningRoot.querySelectorAll('[data-course-status-focus]')]
-            .find(element => element.dataset.courseStatusFocus === focusKey);
+            .find(element => element.dataset.courseStatusFocus === wanted);
           focusTarget?.focus();
         }
       }
@@ -730,7 +736,7 @@
     const sameSession = Boolean(next && source && sourceOwner === sessionIdentity());
     if (source) saveDraft();
     if (!next && (source || !sessionIdentity())) clearDraft();
-    ++sequence; ++planOwnerEpoch; ++plansSequence;
+    ++sequence; ++planOwnerEpoch; ++plansSequence; focusAfterLoad = null;
     controller?.abort(); source = next; sourceKey = nextKey; sourceOwner = next ? sessionIdentity() : null; board = null;
     // True from here so no snapshot reads "plans loaded" before fetchPlans() below starts.
     savedPlans = []; planBusy = false; plansLoading = Boolean(source); planError = '';

@@ -327,6 +327,9 @@ function applied(event) {
   if (!state.account) return;
   state.boardKey = `${detail.trackId || ''}|${detail.pathId || ''}`;
   takeOver(detail);
+  // Show the accepted number in the panel too, not the one that was out of range.
+  const {credits, track, path} = state.settings;
+  if (Number.isInteger(detail.credits) && detail.credits !== credits) sendBoard(credits, track, path).catch(() => {});
 }
 
 // A track or graduation option the board was given by someone else, such as opening a saved plan.

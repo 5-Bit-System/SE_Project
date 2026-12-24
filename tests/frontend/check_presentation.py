@@ -161,6 +161,15 @@ def main():
                                             strict=True):
                     page.locator(f"#{navigation}").click()
                     if name == "courses":
+                        page.wait_for_selector('[data-course-code="TEST004"]', state="attached")
+                        if width == 390:
+                            # Phones start with the three groups folded; a tap opens each of them.
+                            page.evaluate("document.dispatchEvent(new Event('workspace:language-change'))")
+                            groups = page.locator("#course-status-board .course-status-column details")
+                            assert groups.count() == 3
+                            for number in range(3):
+                                if groups.nth(number).get_attribute("open") is None:
+                                    groups.nth(number).locator("summary").click()
                         page.wait_for_selector('[data-course-code="TEST004"]')
                         assert contrast(page, "#course-status-board input[type=search]", pseudo="::placeholder") >= 4.5
                         for state_name in ("completed", "eligible", "blocked"):
