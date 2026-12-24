@@ -7,6 +7,7 @@ from app.academic_policies import gpa_gates
 from app.models import (
     Catalog,
     Course,
+    CourseRef,
     EligibilityResult,
     PlanExplanation,
     PrerequisiteAlert,
@@ -32,6 +33,7 @@ from app.recommendation.scoring import (
     compute_transcript_context,
     early_thesis_reason,
     fit_reason,
+    fits_direction,
     gpa_thesis_advisory,
     is_thesis_course,
     pref_fit_score,
@@ -1268,6 +1270,11 @@ def _prepare_recommendation_context(
         improvement_codes=improvement,
         in_progress_codes=in_progress,
     )
+    transcript_ctx.finishes_next_term = (
+        request.target_remaining_terms is None
+        and transcript_ctx.remaining_total_credits is not None
+        and 0 < transcript_ctx.remaining_total_credits <= upper_credits
+    )
     for group_id in transcript_ctx.infeasible_group_ids:
         group_name = transcript_ctx.group_names[group_id]
         warnings.append(
@@ -1681,6 +1688,45 @@ def _below_minimum_warning(
     return message + cause if few_takeable else message
 
 
+def _course_ref(course: Course) -> CourseRef:
+    return CourseRef(code=course.code, name=course.name, name_en=course.name_en)
+
+
+def _courses_in_scope(catalog: Catalog, request: RecommendationRequest) -> list[Course]:
+    """Môn thuộc hướng chuyên sâu và hướng tốt nghiệp đã chọn, theo thứ tự mã môn."""
+    (_, _, selected_track_groups, all_track_groups, _, _, selected_path_courses, path_course_ids) = (
+        _prepare_selection_context(
+            catalog, request.selected_track_id, request.selected_graduation_path_id
+        )
+    )
+    scope: list[Course] = []
+    for course in sorted(catalog.courses, key=lambda c: c.code):
+        track_groups = set(course.choice_group_ids) & all_track_groups
+        if request.selected_track_id and track_groups and not track_groups & selected_track_groups:
+            continue
+        if (
+            request.selected_graduation_path_id
+            and course.code in path_course_ids
+            and course.code not in selected_path_courses
+        ):
+            continue
+        scope.append(course)
+    return scope
+
+
+def _elective_group_name(course: Course, prepared: _PreparedRecommendation) -> str | None:
+    """Tên nhóm tự chọn của môn, ưu tiên nhóm còn thiếu tín chỉ."""
+    ctx = prepared.transcript_ctx
+    if course.requirement_type != "elective" or ctx is None:
+        return None
+    # group_names chỉ gồm nhóm thuộc hướng đang chọn.
+    group_ids = [gid for gid in course.choice_group_ids if gid in ctx.group_names]
+    if not group_ids:
+        return None
+    unmet = [gid for gid in group_ids if ctx.group_remaining.get(gid, 0) > 0]
+    return ctx.group_names[(unmet or group_ids)[0]]
+
+
 def _finalize_selected_items(
     catalog: Catalog,
     request: RecommendationRequest,
@@ -1695,8 +1741,28 @@ def _finalize_selected_items(
     co_enrolled_prereqs: dict[str, list[str]] = {}
     selected: list[RecommendedCourse] = []
     total = 0
+    course_by_code = {c.code: c for c in catalog.courses}
+    passed = set(request.passed_course_codes)
+    studied = passed | prepared.in_progress
+    pending_scope = [c for c in _courses_in_scope(catalog, request) if c.code not in studied]
     for ev in chosen_evals:
         course = ev.course
+        needed_now = {
+            code
+            for clause in course.prerequisites
+            if not passed.intersection(clause)
+            for code in clause
+            if code in prepared.in_progress
+        }
+        unlocks = [
+            _course_ref(other)
+            for other in pending_scope
+            if other.code != course.code
+            and any(
+                course.code in clause and not studied.intersection(clause)
+                for clause in other.prerequisites
+            )
+        ]
         co_prereqs: list[str] = []
         if ev.co_prerequisite_clauses:
             for clause in ev.co_prerequisite_clauses:
@@ -1755,6 +1821,12 @@ def _finalize_selected_items(
                 fit_reason=fit,
                 source_status=catalog.program.catalog_status,
                 offering_status="unknown",
+                name_en=course.name_en,
+                requirement_type=course.requirement_type,
+                group_name=_elective_group_name(course, prepared),
+                needs_in_progress=[_course_ref(course_by_code[code]) for code in sorted(needed_now)],
+                unlocks=unlocks,
+                fits_direction=fits_direction(course, prepared.preference),
             )
         )
         total += course.credits
@@ -2249,6 +2321,40 @@ def recommend_variants(
     return {name: responses[name] for name in variant_weights}
 
 
+def _evaluate_candidate(
+    course: Course,
+    request: RecommendationRequest,
+    prepared: _PreparedRecommendation,
+    ranking_weights: RankingWeights,
+) -> _CandidateEval:
+    p_score = pref_fit_score(course, prepared.preference, ranking_weights)
+    n_score, signals = transcript_need_score(
+        course, prepared.transcript_ctx, language=request.language
+    )
+    is_retake = course.code in prepared.failed
+    is_improvement = course.code in prepared.improvement
+    t_score = combine_scores(
+        p_score,
+        n_score,
+        ranking_weights,
+        early_thesis_penalty=False,
+        is_retake=is_retake,
+        is_improvement=is_improvement,
+    )
+    return _CandidateEval(
+        course=course,
+        pref_score=p_score,
+        need_score=n_score,
+        total_score=t_score,
+        probability=0.0,
+        signals=signals,
+        is_retake=is_retake,
+        is_improvement=is_improvement,
+        co_prerequisite_clauses=prepared.co_clauses_by_code.get(course.code, ()),
+        dag_layer=prepared.dag_layers.get(course.code, 0),
+    )
+
+
 def explain_selected_bundle(
     catalog: Catalog,
     request: RecommendationRequest,
@@ -2285,37 +2391,10 @@ def explain_selected_bundle(
         )
 
     ranking_weights = request.ranking_weights or RankingWeights()
-    selected_evals: list[_CandidateEval] = []
-    for code in dedup_codes:
-        course = prepared.active_by_code[code]
-        p_score = pref_fit_score(course, prepared.preference, ranking_weights)
-        n_score, signals = transcript_need_score(
-            course, prepared.transcript_ctx, language=request.language
-        )
-        is_retake = course.code in prepared.failed
-        is_improvement = course.code in prepared.improvement
-        t_score = combine_scores(
-            p_score,
-            n_score,
-            ranking_weights,
-            early_thesis_penalty=False,
-            is_retake=is_retake,
-            is_improvement=is_improvement,
-        )
-        selected_evals.append(
-            _CandidateEval(
-                course=course,
-                pref_score=p_score,
-                need_score=n_score,
-                total_score=t_score,
-                probability=0.0,
-                signals=signals,
-                is_retake=is_retake,
-                is_improvement=is_improvement,
-                co_prerequisite_clauses=prepared.co_clauses_by_code.get(course.code, ()),
-                dag_layer=prepared.dag_layers.get(course.code, 0),
-            )
-        )
+    selected_evals = [
+        _evaluate_candidate(prepared.active_by_code[code], request, prepared, ranking_weights)
+        for code in dedup_codes
+    ]
 
     if selected_evals and not _is_bundle_prereq_valid(selected_evals):
         raise ValueError(
@@ -2348,3 +2427,99 @@ def explain_selected_bundle(
         plan_explainer=plan_explainer,
         allow_llm_explanation=True,
     )
+
+
+def recommend_alternatives(
+    catalog: Catalog,
+    request: RecommendationRequest,
+    course_codes: list[str],
+    *,
+    replace_code: str | None = None,
+    fill_credits: int | None = None,
+    count: int = 3,
+    preference_extractor: PreferenceExtractor | None = None,
+    cumulative_gpa4: float | None = None,
+) -> list[RecommendedCourse]:
+    """Môn có thể thay ``replace_code``, hoặc bù ``fill_credits`` tín chỉ, khi giữ nguyên các môn khác.
+
+    Không chạy lại bước tìm tổ hợp và không bao giờ xếp một môn cùng kỳ với tiên quyết của nó.
+    """
+    if (replace_code is None) == (fill_credits is None):
+        raise ValueError("Cần đúng một trong replace_code hoặc fill_credits")
+    course_by_code = {course.code: course for course in catalog.courses}
+    listed = list(dict.fromkeys(course_codes))
+    unknown = set(listed) - course_by_code.keys()
+    if unknown:
+        raise ValueError("Mã môn không thuộc catalog đã chọn: " + ", ".join(sorted(unknown)))
+    if replace_code is not None and replace_code not in listed:
+        raise ValueError("Môn cần đổi không nằm trong danh sách hiện tại")
+
+    # Môn ghim không ảnh hưởng tới gợi ý thay thế.
+    request = request.model_copy(
+        update={"allow_co_enrollment": False, "pinned_course_codes": []}
+    )
+    prepared = _prepare_recommendation_context(
+        catalog,
+        request,
+        preference_extractor=preference_extractor,
+        cumulative_gpa4=cumulative_gpa4,
+        require_ready_intent=False,
+        max_courses_override=max(request.limit, len(listed) + 1),
+    )
+    kept = [code for code in listed if code != replace_code]
+    kept_credits = sum(course_by_code[code].credits for code in kept)
+    group_required = prepared.transcript_ctx.group_required
+    used_by_group = dict(prepared.transcript_ctx.group_earned)
+    for code in kept:
+        # Môn không còn đủ điều kiện (hoặc đã tính trong bảng điểm) không chiếm thêm chỗ trong nhóm.
+        if code in prepared.active_by_code and code not in prepared.improvement:
+            for gid in course_by_code[code].choice_group_ids:
+                if gid in group_required:
+                    used_by_group[gid] = used_by_group.get(gid, 0) + course_by_code[code].credits
+
+    studied = set(request.passed_course_codes) | prepared.in_progress
+
+    def rests_on(course: Course, others: set[str]) -> bool:
+        return any(
+            others.intersection(clause) and not studied.intersection(clause)
+            for clause in course.prerequisites
+        )
+
+    def fits(course: Course) -> bool:
+        code = course.code
+        if code in listed or code in prepared.excluded or code in prepared.in_progress:
+            return False
+        if kept_credits + course.credits > prepared.normal_max_credits:
+            return False
+        if fill_credits is not None and course.credits > fill_credits + 1:
+            return False
+        if code not in prepared.improvement and not _group_allows(
+            course, used_by_group, group_required
+        ):
+            return False
+        if prepared.co_clauses_by_code.get(code) or rests_on(course, set(kept)):
+            return False
+        return not any(rests_on(course_by_code[other], {code}) for other in kept)
+
+    ranking_weights = request.ranking_weights or RankingWeights()
+    evals = [
+        _evaluate_candidate(course, request, prepared, ranking_weights)
+        for course in prepared.active_candidates
+    ]
+    for ev, prob in zip(
+        evals, softmax_probabilities([ev.total_score for ev in evals]), strict=True
+    ):
+        ev.probability = prob
+    wanted = course_by_code[replace_code].credits if replace_code is not None else fill_credits
+    chosen = sorted(
+        (ev for ev in evals if fits(ev.course)),
+        key=lambda ev: (
+            abs(ev.course.credits - wanted),
+            -(ev.total_score + prepared.urgency_boosts.get(ev.course.code, 0.0)),
+            ev.course.code,
+        ),
+    )[:count]
+    selected, _, _ = _finalize_selected_items(
+        catalog, request, prepared, chosen, [], chosen_pinned=set()
+    )
+    return selected

@@ -86,7 +86,7 @@
     }
   };
   let profile = null, job = null, epoch = 0, loadSequence = 0, busy = false, messageKey = '', errorKey = '', expiryTimer;
-  let signedOut = false;
+  let signedOut = false, readState = 'loading';
   let requestedTerm = null, requestedLetter = null, requestedYear = null;
   let accountId = null;
   let reminderTimer;
@@ -106,6 +106,10 @@
     $('reauth-submit').textContent = loading ? text().processing : text().reauthSubmit;
     window.workspaceMotion?.statusFeedback($('status'), error ? 'error' : key === 'waiting' ? 'loading' : 'idle');
   }
+  function announce(state) {
+    readState = state;
+    document.dispatchEvent(new CustomEvent('workspace:portal-status', {detail: state}));
+  }
   function reset() {
     clearTimeout(expiryTimer); clearTimeout(reminderTimer);
     requestedTerm = null; requestedLetter = null; requestedYear = null;
@@ -118,6 +122,8 @@
     $('login').reset(); $('password').type = 'password'; $('show').setAttribute('aria-pressed', 'false');
     $('reauth').reset(); $('reauth').hidden = true;
     render();
+    // Before the null source, so it is not taken for "no transcript".
+    announce('loading');
     document.dispatchEvent(new CustomEvent('workspace:portal-data', {detail: null}));
   }
   async function api(path, method = 'GET', body) {
@@ -126,7 +132,7 @@
       headers: {...(body ? {'Content-Type': 'application/json'} : {}), ...(method !== 'GET' && window.systemAuth?.csrf ? {'X-CSRF-Token': window.systemAuth.csrf} : {})}, body: body ? JSON.stringify(body) : undefined});
     const result = await response.json();
     if (!response.ok) {
-      if (current === epoch && response.status === 401) { reset(); window.systemAuth?.expire(); status('', 'session_expired'); }
+      if (current === epoch && response.status === 401) { reset(); window.systemAuth?.expire(); status('', 'session_expired'); announce('failed'); }
       throw new Error(result.detail);
     }
     return result;
@@ -243,23 +249,27 @@
   async function load() {
     if (window.systemAuth?.account?.role === 'admin') return;
     const current = epoch, sequence = ++loadSequence;
-    let state, result;
-    try {
-      state = await api('/auth/session');
+    announce('loading');
+    try { await readProfile(current, sequence); }
+    catch (err) {
       if (current !== epoch || sequence !== loadSequence) return;
-      if (state.authenticated !== true) {
-        const expired = Boolean(profile);
-        reset(); status('', expired ? 'session_expired' : ''); return;
-      }
-      result = await api('/me/profile');
-    } catch (err) {
-      if (current !== epoch || sequence !== loadSequence) return;
+      announce('failed');
       throw err;
     }
+  }
+  async function readProfile(current, sequence) {
+    const state = await api('/auth/session');
+    if (current !== epoch || sequence !== loadSequence) return;
+    if (state.authenticated !== true) {
+      const expired = Boolean(profile);
+      reset(); status('', expired ? 'session_expired' : ''); announce('failed'); return;
+    }
+    const result = await api('/me/profile');
     if (current !== epoch || sequence !== loadSequence) return;
     if (!result.subject) {
       profile = null; $('login').hidden = false; $('profile').hidden = true; render(); status('empty');
-      document.dispatchEvent(new CustomEvent('workspace:portal-data', {detail: null})); return;
+      document.dispatchEvent(new CustomEvent('workspace:portal-data', {detail: null}));
+      announce('done'); return;
     }
     profile = result; $('login').hidden = true; $('profile').hidden = false; render();
     if (!errorKey && $('reauth').hidden) status(profile.latest_collection?.save_status === 'retained' ? '' : profile.snapshot ? 'saved' : 'empty', profile.latest_collection?.save_status === 'retained' ? 'incomplete_snapshot' : '');
@@ -272,6 +282,7 @@
         earnedCredits: sourceSummaryValue(result.snapshot?.source_summary, 'Tổng tín chỉ tích lũy'),
       },
     }}));
+    announce('done');
     clearTimeout(expiryTimer);
     if (Number.isFinite(result.expires_in)) expiryTimer = setTimeout(() => window.systemAuth?.refresh().catch(() => {}), result.expires_in * 1000);
   }
@@ -336,14 +347,18 @@
       requestedLetter = null; requestedYear = null; $('password').value = ''; $('reauth-password').value = '';
     }
   });
-  document.addEventListener('workspace:portal-refresh', () => openProfile());
+  document.addEventListener('workspace:portal-refresh', () => {
+    // A failed read may have gone through reset(), which would otherwise block the retry.
+    if (!profile && readState === 'failed') { signedOut = false; status(); }
+    openProfile();
+  });
   document.addEventListener('workspace:vnu-login', async event => {
     const current = epoch;
     if (!event.detail?.warning) return;
     try { await load(); if (current === epoch) status('', event.detail.warning); }
     catch (err) { if (current === epoch) status('', err.message); }
   });
-  document.addEventListener('workspace:session-expired', () => { reset(); status('', 'session_expired'); });
+  document.addEventListener('workspace:session-expired', () => { reset(); status('', 'session_expired'); announce('failed'); });
   document.addEventListener('workspace:account-change', event => {
     const id = event.detail?.role === 'student' && !event.detail.must_change_password ? event.detail.account_id + ':' + event.detail.session_id : null;
     if (id !== accountId) { accountId = id; reset(); if (id) { signedOut = false; openProfile(); } }

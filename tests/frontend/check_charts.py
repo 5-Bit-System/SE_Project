@@ -58,6 +58,8 @@ def main():
             route.fulfill(content_type='application/json', body=json.dumps({
                 'status': 'needs_program_binding',
                 'blocking_reasons': ['source_incomplete', 'program_binding_unverified']}))
+        elif url.endswith('/me/beta-feedback/config'):
+            route.fulfill(json={'enabled': False})
         elif not url.startswith('http://127.0.0.1:8000/'):
             route.abort()
         else:

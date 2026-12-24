@@ -192,6 +192,12 @@ class PlanExplanation(BaseModel):
     explanation_source: Literal["deterministic_fallback", "llm_grounded"] = "deterministic_fallback"
 
 
+class CourseRef(BaseModel):
+    code: str
+    name: str
+    name_en: str | None = None
+
+
 class RecommendedCourse(BaseModel):
     code: str
     name: str
@@ -209,6 +215,16 @@ class RecommendedCourse(BaseModel):
     fit_reason: str = "Chưa có dữ liệu đủ để xác định mức độ phù hợp chi tiết."
     source_status: str = "unknown"
     offering_status: str = "unknown"
+    name_en: str | None = None
+    requirement_type: str | None = None
+    # Tên nhóm tự chọn của môn; None với môn không phải tự chọn.
+    group_name: str | None = None
+    # Môn đang học mà tiên quyết của môn này đang dựa vào (chưa đạt thật).
+    needs_in_progress: list[CourseRef] = Field(default_factory=list)
+    # Môn chưa học trong hướng đã chọn mà môn này mở khóa trực tiếp.
+    unlocks: list[CourseRef] = Field(default_factory=list)
+    # Môn có thuộc hướng học đã chọn không; None khi chưa chọn hướng hoặc môn thiếu dữ liệu chủ đề.
+    fits_direction: bool | None = None
 
 
 class PrerequisiteAlertCourse(BaseModel):
