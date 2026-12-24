@@ -71,10 +71,12 @@ from app.services.study_intent_service import WORKLOAD_RANGES, resolve_study_int
 try:
     from app.services.recommendation_service import (
         explain_selected_bundle,
+        recommend_alternatives,
         recommend_variants,
     )
 except ImportError:
     explain_selected_bundle = None  # type: ignore[assignment]
+    recommend_alternatives = None  # type: ignore[assignment]
     recommend_variants = None  # type: ignore[assignment]
 
 RECOMMENDATION_SWITCH = [Depends(require_module("recommendation"))]
@@ -163,6 +165,19 @@ class VariantsOperation(AcademicOperation):
 
 class ExplainOperation(AcademicOperation):
     course_codes: list[str] = Field(min_length=1, max_length=20)
+
+
+class AlternativesOperation(AcademicOperation):
+    course_codes: list[str] = Field(default_factory=list, max_length=20)
+    replace_code: str | None = Field(default=None, min_length=1, max_length=30)
+    fill_credits: int | None = Field(default=None, ge=1, le=30, strict=True)
+    count: int = Field(default=3, ge=1, le=5, strict=True)
+
+    @model_validator(mode="after")
+    def validate_target(self) -> AlternativesOperation:
+        if (self.replace_code is None) == (self.fill_credits is None):
+            raise ValueError("alternatives_target_invalid")
+        return self
 
 
 def parse_query(request: Request) -> AcademicQuery:
@@ -1121,6 +1136,50 @@ async def recommendations_explain(request: Request):
     return {
         "context_revision": context["revision"],
         "plan_explanation": explanation.model_dump(mode="json"),
+    }
+
+
+@router.post("/me/recommendations/alternatives", dependencies=RECOMMENDATION_SWITCH)
+async def recommendations_alternatives(request: Request):
+    query, catalog, context, passed, saved = await _operation_with_saved(
+        request, model_cls=AlternativesOperation
+    )
+    value = await session(request) if query.use_shared_intent else None
+    enhancements = await _resolve_student_enhancements(
+        request, query, catalog, context, passed, saved, value
+    )
+    failed_codes = sorted(
+        outcome["code"] for outcome in context.get("outcomes", [])
+        if outcome.get("state") == "not_completed"
+    )
+    cumulative_gpa4 = _extract_official_gpa4(saved.get("snapshot"))
+    internal = _build_recommendation_request(
+        query, catalog, passed, failed_codes, enhancements
+    )
+    extractor, _ = configured_adapters(catalog)
+    if recommend_alternatives is None:
+        raise HTTPException(503, "recommendation_alternatives_unavailable")
+    replace_code = (
+        query.replace_code.strip().upper() if query.replace_code is not None else None
+    )
+    try:
+        alternatives = await asyncio.to_thread(
+            recommend_alternatives,
+            catalog,
+            internal,
+            _dedupe_codes(query.course_codes),
+            replace_code=replace_code,
+            fill_credits=query.fill_credits,
+            count=query.count,
+            preference_extractor=extractor,
+            cumulative_gpa4=cumulative_gpa4,
+        )
+    except ValueError:
+        raise HTTPException(422, "invalid_academic_request") from None
+    await ensure_current(request, query, context)
+    return {
+        "context_revision": context["revision"],
+        "alternatives": [item.model_dump(mode="json") for item in alternatives],
     }
 
 

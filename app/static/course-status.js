@@ -13,8 +13,12 @@
   let savedPlans = [], activePlan = null, planBusy = false, plansLoading = false;
   let planOwnerEpoch = 0, plansSequence = 0, planMessage = '', planTitle = '', planYear = new Date().getFullYear(), planSemester = 1;
   let planDirty = false;
+  // A page set the inputs through configure(): keep the board's automatic list out, without counting as an edit.
+  let pageConfigured = false;
   let sourceKey = '', sourceOwner = null, restoringDraft = false;
   let recovery = null;
+  // State of portal.js's profile read: a null source is only "no transcript" once it is 'done'.
+  let portalRead = 'loading';
   const draftKey = 'study-workspace-semester-draft-v1';
   const sessionIdentity = () => {
     const account = window.systemAuth?.account;
@@ -27,7 +31,7 @@
     try {
       sessionStorage.setItem(draftKey, JSON.stringify({schema: 1, owner,
         title: planTitle, year: Number(planYear), semester: Number(planSemester), budget,
-        track, path, search, codes: [...chosen], inProgress: studying, dirty: planDirty,
+        track, path, search, codes: [...chosen], inProgress: studying, dirty: planDirty, configured: pageConfigured,
         planId: activePlan?.id || null, version: activePlan?.version || null,
         basis: board?.plan_basis || null}));
     } catch { /* In-memory editing remains available when storage is blocked. */ }
@@ -52,6 +56,7 @@
       studying = Array.isArray(value.inProgress)
         ? value.inProgress.filter(code => typeof code === 'string' && code.length <= 100).slice(0, 30) : [];
       chosen = new Set(value.codes); planDirty = Boolean(value.dirty); restoringDraft = true;
+      pageConfigured = Boolean(value.configured);
       if (typeof value.planId === 'string' && Number.isInteger(value.version) && value.version > 0) {
         activePlan = {id: value.planId, version: value.version, courses: [], program_id: '',
           title: planTitle, academic_year_start: planYear, semester: planSemester,
@@ -70,7 +75,8 @@
   document.addEventListener('workspace:session-expired', clearDraft);
   function planningSnapshot() {
     return {board: board ? structuredClone(board) : null, loading, failed,
-      sourceAvailable: Boolean(source), identity: sessionIdentity(), budget, track, path,
+      sourceAvailable: Boolean(source), sourceLoading: !source && portalRead === 'loading',
+      sourceFailed: !source && portalRead === 'failed', plansLoading, identity: sessionIdentity(), budget, track, path,
       profile: {program: source?.profile?.program || null, cohort: source?.profile?.cohort || null},
       summary: {gpa4: source?.summary?.gpa4 ?? null, earnedCredits: source?.summary?.earnedCredits ?? null},
       savedPlans: savedPlans.map(plan => ({id: plan.id, title: plan.title, semester: plan.semester,
@@ -86,8 +92,8 @@
     semester_plan_limit: copy('Đã đạt giới hạn 100 phương án. Xóa phương án không cần thiết.', 'You have reached 100 plans. Delete unused alternatives.')
   })[code] || copy('Chưa lưu được kế hoạch. Kiểm tra dữ liệu và thử lại.', 'Could not save the plan. Check the data and try again.');
 
-  async function plansRequest(url, method = 'GET', body) {
-    const response = await fetch(url, {method, credentials: 'same-origin', cache: 'no-store',
+  async function plansRequest(url, method = 'GET', body, signal) {
+    const response = await fetch(url, {method, credentials: 'same-origin', cache: 'no-store', signal,
       headers: {'Content-Type': 'application/json', 'X-CSRF-Token': window.systemAuth?.csrf || ''},
       body: body ? JSON.stringify(body) : undefined});
     if (response.status === 401) document.dispatchEvent(new Event('workspace:session-expired'));
@@ -101,7 +107,7 @@
     const current = ++plansSequence;
     plansLoading = true; render();
     try {
-      const result = await plansRequest('/me/semester-plans');
+      const result = await plansRequest('/me/semester-plans', 'GET', undefined, AbortSignal.timeout(LOAD_TIMEOUT_MS));
       if (current !== plansSequence) return;
       savedPlans = result.plans;
       if (activePlan) {
@@ -126,7 +132,7 @@
         if (!activePlan) return;
         await plansRequest(`${url}?expected_version=${activePlan.version}`, 'DELETE');
         if (current !== planOwnerEpoch) return;
-        activePlan = null; planDirty = false; planTitle = '';
+        activePlan = null; planDirty = false; pageConfigured = false; planTitle = '';
       } else {
         const result = await plansRequest(url, activePlan ? 'PUT' : 'POST', {
           title: planTitle.trim(), academic_year_start: Number(planYear), semester: Number(planSemester),
@@ -144,6 +150,38 @@
     finally { if (current === planOwnerEpoch) { planBusy = false; render(); } }
   }
 
+  const selectionName = (kind, id) => board?.selections?.[kind]?.find(item => item.id === id)?.name || id;
+
+  // Typing something and putting it back is not a change worth asking about.
+  function hasUnsavedEdits() {
+    if (!planDirty) return false;
+    if (!activePlan) return Boolean(chosen.size || planTitle.trim());
+    const saved = savedPlans.find(plan => plan.id === activePlan.id);
+    if (!saved || saved.version !== activePlan.version) return true;
+    const key = (title, year, semester, credits, trackId, pathId, codes) =>
+      JSON.stringify([title.trim(), Number(year), Number(semester), credits, trackId || '', pathId || '', [...codes].sort()]);
+    return key(planTitle, planYear, planSemester, budget, track, path, chosen)
+      !== key(saved.title, saved.academic_year_start, saved.semester, saved.max_credits,
+        saved.selected_track_id, saved.selected_graduation_path_id, saved.course_codes);
+  }
+
+  function planOptionLabel(plan) {
+    const year = plan.academic_year_start;
+    const named = new RegExp(`\\b(?:HK|Sem(?:ester)?)\\s*${plan.semester}[\\s,·]+${year}\\s*[–-]\\s*${year + 1}(?!\\d)`, 'i').test(plan.title);
+    const term = named ? '' : ` · HK${plan.semester} ${year}–${year + 1}`;
+    const parts = [`${plan.title}${term}${plan.needs_review ? ' ⚠' : ''}`];
+    if (Number.isFinite(plan.total_credits)) parts.push(credits(plan.total_credits));
+    for (const [kind, id] of [['tracks', plan.selected_track_id], ['paths', plan.selected_graduation_path_id]]) {
+      if (id) parts.push(selectionName(kind, id));
+    }
+    const saved = new Date(plan.updated_at || NaN);
+    if (!Number.isNaN(saved.getTime())) {
+      const two = value => String(value).padStart(2, '0');
+      parts.push(`${copy('lưu', 'saved')} ${two(saved.getHours())}:${two(saved.getMinutes())} ${two(saved.getDate())}/${two(saved.getMonth() + 1)}/${saved.getFullYear()}`);
+    }
+    return parts.join(' · ');
+  }
+
   function renderSavedPlans(ready) {
     const section = el('section', undefined, 'semester-plans workspace-surface');
     section.id = 'semester-plans';
@@ -152,12 +190,12 @@
     const pickerLabel = el('label', copy('Phương án', 'Alternative'));
     const picker = el('select'); picker.id = 'semester-plan-picker';
     picker.append(new Option(copy('Phương án mới', 'New alternative'), ''));
-    savedPlans.forEach(plan => picker.append(new Option(`${plan.title} · HK${plan.semester} ${plan.academic_year_start}–${plan.academic_year_start + 1}${plan.needs_review ? ' ⚠' : ''}`, plan.id)));
+    savedPlans.forEach(plan => picker.append(new Option(planOptionLabel(plan), plan.id)));
     picker.value = activePlan?.id || ''; picker.disabled = planBusy || plansLoading;
     picker.onchange = () => {
-      if (planDirty && !window.confirm(copy('Bỏ thay đổi chưa lưu?', 'Discard unsaved changes?'))) { picker.value = activePlan?.id || ''; return; }
+      if (hasUnsavedEdits() && !window.confirm(copy('Bỏ thay đổi chưa lưu?', 'Discard unsaved changes?'))) { picker.value = activePlan?.id || ''; return; }
       activePlan = savedPlans.find(plan => plan.id === picker.value) || null;
-      planMessage = ''; planDirty = false;
+      planMessage = ''; planDirty = false; pageConfigured = false;
       if (activePlan) {
         planTitle = activePlan.title; planYear = activePlan.academic_year_start; planSemester = activePlan.semester;
         budget = activePlan.max_credits; track = activePlan.selected_track_id || ''; path = activePlan.selected_graduation_path_id || '';
@@ -177,8 +215,10 @@
         warning.setAttribute('role', 'status'); section.append(warning);
       }
       section.append(el('p', `${activePlan.program_id} · ${copy('Đã lưu', 'Saved')}: ${activePlan.total_credits}/${activePlan.max_credits} ${copy('TC', 'credits')}`, 'source-profile-value'));
-      if (activePlan.selected_track_id || activePlan.selected_graduation_path_id) section.append(el('p',
-        `${copy('Hướng/nhánh đã lưu', 'Saved track/path')}: ${activePlan.selected_track_id || '—'} / ${activePlan.selected_graduation_path_id || '—'}`, 'source-profile-value'));
+      const selected = [[copy('Định hướng chuyên ngành', 'Track'), 'tracks', activePlan.selected_track_id],
+        [copy('Hình thức tốt nghiệp', 'Graduation option'), 'paths', activePlan.selected_graduation_path_id]]
+        .filter(([, , id]) => id).map(([label, kind, id]) => `${label}: ${selectionName(kind, id)}`);
+      if (selected.length) section.append(el('p', selected.join(' · '), 'source-profile-value'));
     }
     const form = el('form'); form.id = 'semester-plan-form';
     const fields = el('div', undefined, 'semester-plan-fields');
@@ -535,11 +575,10 @@
     saveDraft();
     root.replaceChildren(); root.setAttribute('aria-busy', String(loading));
     planningRoot.replaceChildren(); planningRoot.setAttribute('aria-busy', String(loading));
-    const heading = el('div', undefined, 'course-status-heading workspace-page-header workspace-hero');
-    const intro = el('div', undefined, 'workspace-page-intro'); intro.append(el('h2', copy('Điều kiện học', 'Eligibility')), el('p', copy('Xem môn đã hoàn thành, có thể học và điều kiện còn thiếu.', 'See completed courses, available courses and remaining requirements.')));
+    root.append(el('h2', copy('Điều kiện học', 'Eligibility'), 'sr-only'));
     const refresh = el('button', copy('Cập nhật', 'Refresh'), 'portal-button'); refresh.type = 'button'; refresh.disabled = !source || loading || planBusy;
     refresh.dataset.courseStatusFocus = 'refresh';
-    refresh.addEventListener('click', () => load('refresh')); heading.append(intro, refresh); root.append(heading);
+    refresh.addEventListener('click', () => load('refresh'));
     const displayable = Boolean(board?.courses);
     recovery = source && board && !loading && !failed && !displayable
       ? el('section', undefined, 'course-status-recovery') : null;
@@ -601,7 +640,10 @@
     budgetLabel.append(budgetInput);
     const apply = el('button', copy('Áp dụng', 'Apply'), 'portal-button'); apply.type = 'submit'; apply.disabled = !ready || loading || planBusy;
     apply.dataset.courseStatusFocus = 'budget';
-    planningToolbar.addEventListener('submit', event => { event.preventDefault(); if (!planningToolbar.reportValidity()) return; budget = Number(budgetInput.value); planDirty = true; load('budget'); });
+    planningToolbar.addEventListener('submit', event => { event.preventDefault(); if (!planningToolbar.reportValidity()) return; const asked = Number(budgetInput.value), edited = asked !== budget; budget = asked; planDirty = true;
+      // An untouched budget is this panel's default, not a choice.
+      document.dispatchEvent(new CustomEvent('workspace:planning-applied', {detail: {credits: edited ? budget : null, trackId: track, pathId: path}}));
+      load('budget'); });
     const searchLabel = el('label', copy('Tìm môn học', 'Find a course'), 'course-status-search');
     const searchInput = el('input'); searchInput.type = 'search'; searchInput.value = search; searchInput.placeholder = copy('Mã hoặc tên môn học', 'Course code or name'); searchInput.disabled = !displayable;
     const searchResults = el('p', '', 'course-status-search-results');
@@ -618,14 +660,15 @@
       root.querySelector('.course-status-columns').replaceWith(renderColumns());
       animateSearch?.();
     });
-    searchLabel.append(searchInput); toolbar.append(searchLabel); root.append(toolbar, searchResults);
+    searchLabel.append(searchInput); toolbar.append(searchLabel, refresh); root.append(toolbar, searchResults);
     planningToolbar.append(budgetLabel, apply); planningRoot.append(planningToolbar);
     if (displayable && !loading) {
       const summary = el('div', undefined, 'course-status-summary');
       const progress = board.progress.total;
       const done = el('div'); done.append(el('p', board.preview_only ? copy('Tín chỉ tạm tính theo dữ liệu chưa xác minh', 'Estimated credits from unverified data') : board.progress_is_lower_bound ? copy('Tín chỉ đạt đã đối chiếu (tối thiểu)', 'Reviewed earned credits (minimum)') : copy('Tín chỉ tích lũy trong chương trình', 'Earned program credits')), el('strong', `${progress.earned_credits} / ${progress.required_credits} ${copy('TC', 'credits')}`));
       const bar = el('progress'); bar.max = progress.required_credits; bar.value = Math.min(progress.earned_credits, bar.max); bar.setAttribute('aria-label', copy('Tiến độ tín chỉ', 'Credit progress')); done.append(bar, el('p', `${copy('Còn thiếu', 'Remaining')}: ${credits(progress.remaining_credits)}`));
-      const plan = el('div'); plan.append(el('p', board.preview_only ? copy('Kế hoạch kỳ tới đang tạm dừng', 'Next-term planning is paused') : copy('Kế hoạch kỳ tới của bạn', 'Your next-term plan')), el('strong', `${planCredits()} / ${credits(budget)}`), el('p', board.preview_only ? copy('Mở lại kế hoạch sau khi khung và thông tin môn học được xác minh.', 'Planning will resume after the curriculum and course details are verified.') : copy('Tự động chọn từ các môn đã đủ tiên quyết: ưu tiên môn học lại (điểm F), môn bắt buộc/nhóm tín chỉ còn thiếu và mức phù hợp mục tiêu quanh ngưỡng tín chỉ đã chọn. Có thể bỏ bớt môn bên dưới.', 'Built from prerequisite-eligible courses: prioritizes F-grade retakes, remaining required or elective-group credits, and goal fit within your credit budget. Remove courses below if needed.')));
+      const unopened = !board.preview_only && !activePlan && !chosen.size;
+      const plan = el('div'); plan.append(el('p', board.preview_only ? copy('Kế hoạch kỳ tới đang tạm dừng', 'Next-term planning is paused') : copy('Kế hoạch kỳ tới của bạn', 'Your next-term plan')), el('strong', unopened ? copy('Chưa mở phương án nào', 'No plan open') : `${planCredits()} / ${credits(budget)}`), el('p', board.preview_only ? copy('Mở lại kế hoạch sau khi khung và thông tin môn học được xác minh.', 'Planning will resume after the curriculum and course details are verified.') : unopened ? (savedPlans.length ? copy('Chọn một phương án đã lưu bên dưới để xem hoặc sửa.', 'Pick a saved plan below to view or edit it.') : copy('Bạn chưa lưu phương án nào.', 'You have no saved plans yet.')) : copy('Tự động chọn từ các môn đã đủ tiên quyết: ưu tiên môn học lại (điểm F), môn bắt buộc/nhóm tín chỉ còn thiếu và mức phù hợp mục tiêu quanh ngưỡng tín chỉ đã chọn. Có thể bỏ bớt môn bên dưới.', 'Built from prerequisite-eligible courses: prioritizes F-grade retakes, remaining required or elective-group credits, and goal fit within your credit budget. Remove courses below if needed.')));
       summary.append(done, plan); planningRoot.append(summary);
       const breakdown = renderProgressBreakdown(board.progress);
       if (breakdown) planningRoot.append(breakdown);
@@ -660,7 +703,7 @@
       const result = await response.json();
       if (current !== sequence) return;
       board = result;
-      if (!activePlan && !planDirty && !restoringDraft) {
+      if (!activePlan && !planDirty && !pageConfigured && !restoringDraft) {
         studying = []; chosen = new Set(result.plan?.course_codes || []);
       }
       restoringDraft = false;
@@ -689,11 +732,12 @@
     if (!next && (source || !sessionIdentity())) clearDraft();
     ++sequence; ++planOwnerEpoch; ++plansSequence;
     controller?.abort(); source = next; sourceKey = nextKey; sourceOwner = next ? sessionIdentity() : null; board = null;
-    savedPlans = []; planBusy = false; plansLoading = false; planError = '';
+    // True from here so no snapshot reads "plans loaded" before fetchPlans() below starts.
+    savedPlans = []; planBusy = false; plansLoading = Boolean(source); planError = '';
     loading = false; failed = false;
     if (!sameSession) {
       activePlan = null; chosen.clear(); studying = []; track = ''; path = ''; search = ''; budget = 20;
-      planTitle = ''; planMessage = ''; planDirty = false; restoringDraft = false;
+      planTitle = ''; planMessage = ''; planDirty = false; pageConfigured = false; restoringDraft = false;
       planYear = new Date().getFullYear(); planSemester = 1;
       if (source) restoreDraft();
     } else {
@@ -703,6 +747,11 @@
     render();
     if (source) fetchPlans();
     if (source && ['tab-rules', 'tab-recommend'].includes(document.documentElement.dataset.view)) load();
+  });
+  document.addEventListener('workspace:portal-status', event => {
+    const changed = !source && portalRead !== event.detail;
+    portalRead = event.detail;
+    if (changed) render();
   });
   document.addEventListener('workspace:navigate', event => {
     placeRecovery();
@@ -717,7 +766,7 @@
     async configure({credits = budget, trackId = track, pathId = path} = {}) {
       if (!source || !Number.isInteger(credits) || credits < 1 || credits > 30) throw new Error('planning_source_required');
       if (budget !== credits || track !== trackId || path !== pathId || !board || failed) {
-        budget = credits; track = trackId || ''; path = pathId || ''; planDirty = true;
+        budget = credits; track = trackId || ''; path = pathId || ''; pageConfigured = true;
         await load();
       }
       return planningSnapshot();

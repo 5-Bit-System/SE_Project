@@ -95,11 +95,17 @@ if (typeof document !== 'undefined') {
     const semester = group.term.match(/K[ỲÌ]\s*(\d+)/i)?.[1];
     return semester && group.year ? `${t('HK', 'S')}${semester} · ${group.year}` : group.term;
   };
+  // Chart axes have little room: "HK1 22–23". Full labels stay in tooltips and tables.
+  const axisLabel = group => termLabel(group).replace(/ · \d{2}(\d{2})\s*[-–]\s*\d{2}(\d{2})$/, ' $1–$2');
   function svgRoot(label, width, height) {
     const root = svgElement('svg', {viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': label});
     return root;
   }
-  function empty(target, message) { target.replaceChildren(element('p', message, 'analytics-empty')); }
+  // No grades may be claimed missing before the transcript has been read.
+  const pending = () => !source && Boolean(window.workspaceProfilePending?.());
+  function empty(target, message) {
+    target.replaceChildren(element('p', pending() ? t('Đang tải…', 'Loading…') : message, 'analytics-empty'));
+  }
   function syncDetailControls() {
     document.querySelectorAll('#dashboard-analytics [aria-controls="analytics-detail"]').forEach(control => {
       const active = detailSelection?.kind === 'term'
@@ -219,7 +225,7 @@ if (typeof document !== 'undefined') {
       const x = xAt(index);
       const label = svgElement('text', {x, y: 226, 'text-anchor': 'middle', class: 'chart-axis chart-term'});
       // Phones stack "HK1" over "22–23", naming each year once, so every semester fits.
-      const lines = phone.matches ? termLabel(group).replace(/\b20(?=\d\d)/g, '').split(' · ') : [termLabel(group)];
+      const lines = phone.matches ? termLabel(group).replace(/\b20(?=\d\d)/g, '').split(' · ') : [axisLabel(group)];
       if (phone.matches && index && group.year === stats.groups[index - 1].year) lines.length = 1;
       lines.forEach((line, row) => {
         const part = svgElement('tspan', {x, dy: row * 15}); part.textContent = line; label.append(part);
@@ -332,11 +338,12 @@ if (typeof document !== 'undefined') {
     if ($('kpi-label-terms')) $('kpi-label-terms').textContent = t('Học kỳ / Tín chỉ ghi nhận', 'Semesters / Recorded credits');
     if ($('kpi-mean10')) $('kpi-mean10').textContent = stats.weightedMean10 === null ? '—' : `${number(stats.weightedMean10)} / 10`;
     if ($('kpi-mean4')) $('kpi-mean4').textContent = stats.weightedMean4 === null ? '—' : `${number(stats.weightedMean4)} / 4`;
-    if ($('kpi-attempts')) $('kpi-attempts').textContent = String(stats.count || 0);
+    if ($('kpi-attempts')) $('kpi-attempts').textContent = pending() ? '—' : String(stats.count || 0);
     if ($('kpi-terms')) $('kpi-terms').textContent = stats.groups.length ? `${stats.groups.length} ${t('kỳ', 'sem')} · ${number(totalCredits)} ${t('TC', 'cr')}` : '—';
     $('status').textContent = source ? t('Nguồn: bảng điểm VNU đã lưu', 'Source: saved VNU transcript')
       + (source.fetched_at ? ` · ${t('Cập nhật', 'Updated')}: ${new Date(source.fetched_at).toLocaleString(window.workspaceI18n.language === 'en' ? 'en-GB' : 'vi-VN')}` : '')
       + (source.snapshot?.completeness !== 'complete' ? t(' · Chưa xác minh độ đầy đủ', ' · Completeness unverified') : '')
+      : pending() ? t('Đang tải bảng điểm…', 'Loading your transcript…')
       : t('Đăng nhập VNU để xem biểu đồ từ bảng điểm đã lưu trong hồ sơ của bạn.', 'Sign in with VNU to view charts from your saved transcript.');
     trend(stats, 10); trend(stats, 4); distribution(stats); credits(stats);
     if (detailSelection?.kind === 'term' && !stats.groups.some(group => group.term === detailSelection.term)) closeDetail();
@@ -363,6 +370,11 @@ if (typeof document !== 'undefined') {
     if (!event.detail || source?.snapshot?.digest !== event.detail.snapshot?.digest) closeDetail();
     source = event.detail; if (!source) $('year').value = ''; render();
   });
+  // Without a source these decide between "loading" and "no transcript".
+  const settle = () => { if (!source) render(); };
+  document.addEventListener('workspace:portal-status', settle);
+  document.addEventListener('workspace:account-change', settle);
+  window.systemAuth?.ready?.finally(settle);
   document.addEventListener('workspace:language-change', render);
   $('year').addEventListener('change', render);
   $('detail-close').addEventListener('click', () => closeDetail(true));

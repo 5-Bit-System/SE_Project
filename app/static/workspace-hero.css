@@ -1,5 +1,5 @@
-/* One visual and layout contract for the six student workspace page headers. */
-:is(#tab-dashboard, #portal-dialog, #tab-gpa, #tab-rules, #tab-recommend, #tab-lookup)
+/* The recommendation page header, plus the control sizing it shares with the Lookup toolbar. */
+#tab-recommend
 .workspace-hero.workspace-page-header {
   box-sizing: border-box;
   display: grid;
@@ -15,7 +15,7 @@
   box-shadow: 0 4px 14px color-mix(in srgb, var(--accent-primary) 7%, transparent);
 }
 
-:is(#tab-dashboard, #portal-dialog, #tab-gpa, #tab-rules, #tab-recommend, #tab-lookup)
+#tab-recommend
 .workspace-hero.workspace-page-header::before { content: none; }
 
 .workspace-hero .workspace-page-intro {
@@ -23,7 +23,7 @@
   min-width: 0;
 }
 
-:is(#tab-dashboard, #portal-dialog, #tab-gpa, #tab-rules, #tab-recommend, #tab-lookup)
+#tab-recommend
 .workspace-hero .workspace-page-intro h2 {
   margin: 0;
   color: var(--text-main);
@@ -34,7 +34,7 @@
   overflow-wrap: anywhere;
 }
 
-:is(#tab-dashboard, #portal-dialog, #tab-gpa, #tab-rules, #tab-recommend, #tab-lookup)
+#tab-recommend
 .workspace-hero .workspace-page-intro h2::after { content: none; }
 
 .workspace-hero .workspace-page-intro p {
@@ -45,14 +45,10 @@
 
 .workspace-hero .workspace-page-intro p:empty { display: none; }
 
-.workspace-hero > :is(.dashboard-actions, .lookup-context) {
-  min-width: 0;
-  justify-content: flex-end;
-  gap: 8px;
-}
+#tab-lookup .lookup-topbar .lookup-context { width: 100%; justify-content: flex-start; gap: 8px; }
+#tab-lookup .lookup-topbar .lookup-toolbar-actions { margin-left: auto; }
 
-:is(#tab-dashboard, #portal-dialog, #tab-gpa, #tab-rules, #tab-recommend, #tab-lookup)
-.workspace-hero :is(.portal-button, .rec-button, .lookup-toolbar-btn, .lookup-new-chat-btn, #lookup-major, .lookup-version-badge) {
+:is(#tab-recommend .workspace-hero, #tab-lookup .lookup-topbar) :is(.portal-button, .rec-button, .lookup-toolbar-btn, .lookup-new-chat-btn, #lookup-major, .lookup-version-badge) {
   box-sizing: border-box;
   max-width: 100%;
   height: auto;
@@ -62,33 +58,17 @@
   font-size: var(--text-sm);
 }
 
-.workspace-hero :is(button.portal-button, button.rec-button, button.lookup-toolbar-btn, button.lookup-new-chat-btn) {
+:is(.workspace-hero, .lookup-topbar) :is(button.portal-button, button.rec-button, button.lookup-toolbar-btn, button.lookup-new-chat-btn) {
   padding: 7px 12px;
   white-space: normal;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
-:is(#tab-dashboard, #portal-dialog, #tab-gpa, #tab-rules, #tab-recommend, #tab-lookup)
-.workspace-hero .lookup-topbar-title {
-  display: block;
-}
-
-.workspace-hero .gpa-title-group {
-  gap: 9px;
-  flex-wrap: wrap;
-}
-
-.workspace-hero .gpa-title-group .gpa-motion-mark { width: 26px; }
-
 #tab-lookup.active { gap: 0; }
 
-@media (min-width: 901px) {
-  #tab-lookup .workspace-hero .lookup-context { width: auto; }
-}
-
 @media (max-width: 900px) {
-  :is(#tab-dashboard, #portal-dialog, #tab-gpa, #tab-rules, #tab-recommend, #tab-lookup)
+  #tab-recommend
   .workspace-hero.workspace-page-header {
     grid-template-columns: minmax(0, 1fr);
     min-height: auto;
@@ -97,18 +77,16 @@
     margin-bottom: 12px;
   }
 
-  .workspace-hero > :is(.dashboard-actions, .lookup-context) { justify-content: flex-start; }
   .workspace-hero > button { justify-self: start; }
-  .workspace-hero .lookup-major-field { flex: 1 1 140px; }
+  .lookup-topbar .lookup-major-field { flex: 1 1 140px; }
 
-  :is(#tab-dashboard, #portal-dialog, #tab-gpa, #tab-rules, #tab-recommend, #tab-lookup)
-  .workspace-hero :is(.portal-button, .rec-button, .lookup-toolbar-btn, .lookup-new-chat-btn, #lookup-major) {
+  :is(#tab-recommend .workspace-hero, #tab-lookup .lookup-topbar) :is(.portal-button, .rec-button, .lookup-toolbar-btn, .lookup-new-chat-btn, #lookup-major) {
     min-height: 44px;
   }
 }
 
 @media (max-width: 520px) {
-  #tab-lookup .workspace-hero .lookup-toolbar-actions { justify-content: flex-start; }
+  #tab-lookup .lookup-topbar .lookup-toolbar-actions { justify-content: flex-start; }
 }
 
 /* Preserve the lookup chat's own scroll area while aligning its outer frame. */
@@ -120,14 +98,15 @@
 }
 
 @media (max-width: 900px) {
-  #tab-lookup .workspace-hero .lookup-context {
+  #tab-lookup .lookup-topbar .lookup-context {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
   }
 
-  #tab-lookup .workspace-hero .lookup-toolbar-actions {
+  #tab-lookup .lookup-topbar .lookup-toolbar-actions {
     grid-column: 1 / -1;
+    margin-left: 0;
     justify-content: flex-start;
   }
 }

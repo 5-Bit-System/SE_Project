@@ -177,10 +177,12 @@ def main():
                     assert page.locator(".tab-panel.active").count() == 1
                     if name in ("courses", "recommend"):
                         assert page.locator(".tab-panel.active .source-notice").is_visible()
-                    heading_selector = ".course-status-heading h2" if name == "courses" else ".tab-panel.active h2"
-                    heading_size = page.locator(heading_selector).first.evaluate(
-                        "n => parseFloat(getComputedStyle(n).fontSize)")
-                    assert 22 <= heading_size <= 26, (theme, width, name, heading_size)
+                    # The active menu item names the page; five pages keep only a screen-reader title.
+                    if name != "recommend":
+                        heading = page.locator(".tab-panel.active h2").first
+                        assert heading.text_content().strip()
+                        assert heading.evaluate("n => n.getBoundingClientRect().height <= 1"), (theme, width, name)
+                        assert page.locator(".tab-panel.active .workspace-page-header").count() == 0
                     selectors = [".tab-btn.active", ".sidebar-profile strong"]
                     if name in ("courses", "recommend"):
                         selectors.append(".tab-panel.active .source-notice p")

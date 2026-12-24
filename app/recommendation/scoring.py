@@ -58,6 +58,8 @@ class TranscriptContext:
     path_prereq_codes: set[str] = field(default_factory=set)
     remaining_total_credits: int | None = None
     target_remaining_terms: int | None = None
+    # Không khai hạn tốt nghiệp nhưng phần còn thiếu học hết được trong kỳ tới.
+    finishes_next_term: bool = False
     unpassed_required_credits: int = 0
     unpassed_required_unlockers: int = 0
     unmet_group_credits: int = 0
@@ -393,8 +395,8 @@ def early_thesis_reason(
         if ctx.remaining_total_credits is not None
         else 0
     )
-    # Sinh viên đã chọn kỳ tới là kỳ cuối và phần còn lại vừa một kỳ: hoãn khóa luận là lỡ hạn.
-    last_term = (
+    # Kỳ tới là kỳ cuối và phần còn lại vừa một kỳ: hoãn khóa luận là lỡ hạn.
+    last_term = ctx.finishes_next_term or (
         ctx.target_remaining_terms == 1
         and ctx.remaining_total_credits is not None
         and ctx.remaining_total_credits <= 30
@@ -657,6 +659,30 @@ def softmax_probabilities(scores: list[float], temperature: float = 0.25) -> lis
     return [round(val / total, 4) for val in exps]
 
 
+def matched_topics(course: Course, preference: StructuredPreference) -> list[str]:
+    searchable = _searchable_text(course, _metadata(course))
+    return [
+        topic
+        for topic in preference.interest_topics
+        if topic in (course.topics or []) or topic.casefold().replace("_", " ") in searchable
+    ]
+
+
+def fits_direction(course: Course, preference: StructuredPreference) -> bool | None:
+    """Môn có thuộc hướng đã chọn không; None khi không đủ dữ liệu để nói."""
+    if not preference.interest_topics and not preference.orientation:
+        return None
+    if matched_topics(course, preference):
+        return True
+    if preference.orientation and course.orientation:
+        if _orientation_similarity(preference.orientation, course.orientation) >= 0.99:
+            return True
+    known = (preference.interest_topics and course.topics) or (
+        preference.orientation and course.orientation
+    )
+    return False if known else None
+
+
 def fit_reason(
     course: Course,
     preference: StructuredPreference,
@@ -666,10 +692,8 @@ def fit_reason(
     is_en = language == "en"
     metadata = _metadata(course)
     matches: list[str] = []
-    searchable = _searchable_text(course, metadata)
-    for topic in preference.interest_topics:
-        if topic in (course.topics or []) or topic.casefold().replace("_", " ") in searchable:
-            matches.append(format_topic_label(topic, lang=language))
+    for topic in matched_topics(course, preference):
+        matches.append(format_topic_label(topic, lang=language))
     if matches:
         if is_en:
             return f"Matches your interest topics: {', '.join(matches)}."

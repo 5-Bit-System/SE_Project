@@ -57,3 +57,12 @@ def test_static_module_cache_control_headers() -> None:
     unversioned = client.get("/static/recommendation-model.mjs")
     assert unversioned.status_code == 200
     assert unversioned.headers.get("cache-control") == "no-cache"
+
+
+def test_planner_script_styles_and_model_are_versioned() -> None:
+    html = TestClient(app).get("/").text
+    for name in ("recommendation-planner.js", "recommendation-planner.css"):
+        assert f'/static/{name}?v={_expected_revision(name)}"' in html
+    payload = json.loads(re.search(r'<script type="importmap">(.*?)</script>', html, re.DOTALL).group(1))
+    model = "recommendation-planner-model.mjs"
+    assert payload["imports"][f"/static/{model}"] == f"/static/{model}?v={_expected_revision(model)}"

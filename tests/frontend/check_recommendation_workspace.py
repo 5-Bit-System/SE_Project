@@ -323,7 +323,7 @@ def main():
         page.clock.set_fixed_time(datetime(2026, 11, 4, 1, tzinfo=timezone.utc))
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.route('**/*', intercept)
-        page.goto('http://127.0.0.1:8000/#recommend')
+        page.goto('http://127.0.0.1:8000/?planner=old#recommend')
         expect(page.locator('[data-rec-direction="track-ai"]')).to_be_visible()
         expect(page.locator('.rec-source-status')).to_have_count(0)
         expect(page.locator('.rec-algorithm-guide')).to_have_count(0)
