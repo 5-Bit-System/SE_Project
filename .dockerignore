@@ -11,6 +11,7 @@ __pycache__
 .env.*
 !.env.example
 !.env.auth.example
+keys.txt
 *.pem
 *.key
 backups/

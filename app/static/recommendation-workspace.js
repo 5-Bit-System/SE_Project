@@ -61,6 +61,8 @@ let pendingSave = false, introShown = false, reviewMode = false, customDirection
 let modalSubView = null, userDismissedWhileBusy = false, closingFromBackdrop = false;
 let advancedOpen = false;
 let planningStateKey = '';
+let trackPathsCache = null;
+let trackPathsLoadingKey = '';
 const DEFAULT_THESIS_MIN_GPA4 = 2.7;
 const isThesisPath = path => /thesis|kltn|khóa luận/i.test(`${path?.id || ''} ${path?.name || ''}`);
 function parseGpa4(raw) {
@@ -264,6 +266,185 @@ function workloadLabel() {
 }
 function courseName(course) {
   return window.workspaceI18n?.language === 'en' && course?.name_en ? course.name_en : course?.name || course?.code || '';
+}
+function normalizePrerequisiteAlerts(raw) {
+  if (!Array.isArray(raw)) return [];
+  const alerts = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || typeof item.root_code !== 'string' || !item.root_code.trim()) continue;
+    const rootCode = item.root_code.trim();
+    const rootName = typeof item.root_name === 'string' && item.root_name.trim() ? item.root_name.trim() : rootCode;
+    const rootNameEn = typeof item.root_name_en === 'string' && item.root_name_en.trim() ? item.root_name_en.trim() : null;
+    const chain = Array.isArray(item.chain)
+      ? item.chain.filter(code => typeof code === 'string' && code.trim()).map(code => code.trim())
+      : [];
+    const affected = Array.isArray(item.affected)
+      ? item.affected
+        .filter(course => course && typeof course === 'object' && typeof course.code === 'string' && course.code.trim())
+        .map(course => ({
+          code: course.code.trim(),
+          name: typeof course.name === 'string' && course.name.trim() ? course.name.trim() : course.code.trim(),
+          name_en: typeof course.name_en === 'string' && course.name_en.trim() ? course.name_en.trim() : null,
+          requirement: course.requirement === 'graduation' ? 'graduation' : 'required',
+        }))
+      : [];
+    const alternativePathIds = Array.isArray(item.alternative_path_ids)
+      ? item.alternative_path_ids.filter(id => typeof id === 'string' && id.trim()).map(id => id.trim())
+      : [];
+    alerts.push({
+      severity: item.severity === 'extra_course' ? 'extra_course' : 'blocked',
+      root_code: rootCode,
+      root_name: rootName,
+      root_name_en: rootNameEn,
+      reason: typeof item.reason === 'string' ? item.reason.trim() : '',
+      chain,
+      affected,
+      alternative_path_ids: alternativePathIds,
+    });
+  }
+  return alerts;
+}
+function formatAlertCourse(code, name, nameEn) {
+  const label = window.workspaceI18n?.language === 'en' && nameEn ? nameEn : name;
+  return label && label !== code ? `${label} (${code})` : code;
+}
+function prerequisiteAlertReasonText(reason) {
+  return ({
+    prerequisite_unknown: copy(
+      'chưa có thông tin điều kiện tiên quyết rõ ràng trong dữ liệu chương trình',
+      'does not have clear prerequisite details in the curriculum data',
+    ),
+    prerequisite_conflict: copy(
+      'có thông tin điều kiện tiên quyết chưa thống nhất giữa các nguồn chương trình',
+      'has conflicting prerequisite records across curriculum sources',
+    ),
+    prerequisite_unverified: copy(
+      'có điều kiện tiên quyết chưa được xác minh đầy đủ',
+      'has prerequisites that have not been fully verified',
+    ),
+    course_source_unverified: copy(
+      'chưa được xác minh đầy đủ từ tài liệu khung chương trình',
+      'has not been fully verified against the official curriculum document',
+    ),
+    prerequisite_not_in_catalog: copy(
+      'không có trong danh mục học phần hiện tại của chương trình',
+      'is not listed in the current curriculum catalog',
+    ),
+    choice_group_full: copy(
+      'thuộc nhóm học phần tự chọn mà bạn đã tích lũy đủ tín chỉ',
+      'belongs to an elective group whose credit requirement you have already completed',
+    ),
+    track_or_path_mismatch: copy(
+      'chỉ thuộc một chuyên ngành hoặc nhánh tốt nghiệp khác với lựa chọn hiện tại',
+      'belongs only to a different track or graduation path than your current selection',
+    ),
+    dependency_cycle: copy(
+      'nằm trong vòng lặp điều kiện tiên quyết của dữ liệu chương trình',
+      'is part of a circular prerequisite dependency in the curriculum data',
+    ),
+  })[reason] || copy(
+    'chưa thể đăng ký theo dữ liệu điều kiện tiên quyết hiện tại',
+    'cannot be taken under the current prerequisite records',
+  );
+}
+function renderPrerequisiteAlertNotice(rawAlerts, availablePaths = null) {
+  const alerts = normalizePrerequisiteAlerts(rawAlerts);
+  if (!alerts.length) return null;
+  const hasBlocked = alerts.some(alert => alert.severity === 'blocked');
+  const box = node('div', undefined, `rec-prereq-notice ${hasBlocked ? 'is-blocked' : 'is-extra'}`);
+  box.setAttribute('role', 'note');
+  box.dataset.recPrereqNotice = 'true';
+  const titleText = hasBlocked
+    ? copy('Lưu ý về điều kiện tiên quyết', 'Prerequisite notice')
+    : copy('Lưu ý về môn tiên quyết cần kiểm tra thêm', 'Note on possible extra prerequisite course');
+  box.append(node('strong', titleText, 'rec-prereq-notice-title'));
+  const pathList = availablePaths || generationBoard?.selections?.paths || live.board?.selections?.paths || [];
+  const pathNameById = new Map(pathList.map(item => [item.id, item.name]));
+  const list = node('ul', undefined, 'rec-prereq-alert-list');
+  alerts.forEach(alert => {
+    const item = node('li', undefined, `rec-prereq-alert-item is-${alert.severity === 'extra_course' ? 'extra' : 'blocked'}`);
+    item.dataset.severity = alert.severity;
+    item.dataset.rootCode = alert.root_code;
+    const rootLabel = formatAlertCourse(alert.root_code, alert.root_name, alert.root_name_en);
+    const affectedText = alert.affected.map(c => formatAlertCourse(c.code, c.name, c.name_en)).join(', ');
+    let message;
+    if (alert.severity === 'extra_course') {
+      message = affectedText
+        ? copy(
+          `Để học ${affectedText}, bạn có thể cần học thêm học phần ${rootLabel} ngoài nhóm tự chọn đã tích lũy đủ tín chỉ. Hãy xác nhận trực tiếp với Khoa về quy định đăng ký trước khi lập kế hoạch.`,
+          `To take ${affectedText}, you may need to take ${rootLabel} in addition to an elective group you have already completed. Please confirm registration rules directly with your Faculty before planning.`,
+        )
+        : copy(
+          `Bạn có thể cần học thêm học phần ${rootLabel} ngoài nhóm tự chọn đã tích lũy đủ tín chỉ. Hãy xác nhận trực tiếp với Khoa về quy định đăng ký trước khi lập kế hoạch.`,
+          `You may need to take ${rootLabel} in addition to an elective group you have already completed. Please confirm registration rules directly with your Faculty before planning.`,
+        );
+    } else {
+      const reasonText = prerequisiteAlertReasonText(alert.reason);
+      message = affectedText
+        ? copy(
+          `Học phần ${rootLabel} ${reasonText}, nên hiện chưa thể đăng ký các môn phụ thuộc: ${affectedText}. Hãy liên hệ và xác nhận trực tiếp với Khoa để được hướng dẫn phương án phù hợp.`,
+          `${rootLabel} ${reasonText}, so the following dependent course(s) cannot currently be taken: ${affectedText}. Please confirm directly with your Faculty for guidance.`,
+        )
+        : copy(
+          `Học phần ${rootLabel} ${reasonText}, nên hiện chưa thể đăng ký theo dữ liệu chương trình. Hãy liên hệ và xác nhận trực tiếp với Khoa để được hướng dẫn phương án phù hợp.`,
+          `${rootLabel} ${reasonText}, so it cannot currently be taken under the curriculum data. Please confirm directly with your Faculty for guidance.`,
+        );
+    }
+    item.append(node('p', message, 'rec-prereq-alert-main'));
+    if (alert.chain.length > 1) {
+      item.append(node('p', copy(
+        `Chuỗi tiên quyết: ${alert.chain.join(' → ')}.`,
+        `Prerequisite chain: ${alert.chain.join(' → ')}.`,
+      ), 'rec-prereq-alert-meta'));
+    }
+    if (alert.alternative_path_ids.length) {
+      const altNames = alert.alternative_path_ids.map(id => pathNameById.get(id) || id);
+      item.append(node('p', copy(
+        `Nhánh tốt nghiệp khác hiện khả dụng: ${altNames.join(', ')}.`,
+        `Other available graduation path(s): ${altNames.join(', ')}.`,
+      ), 'rec-prereq-alert-alt'));
+    }
+    list.append(item);
+  });
+  box.append(list);
+  return box;
+}
+function trackPathsKey(trackId = answers.track) {
+  return `${live.identity || ''}|${live.board?.program_id || ''}|${live.board?.context_revision || ''}|${trackId || ''}`;
+}
+function graduationPathsForTrack() {
+  const key = trackPathsKey();
+  const sourcePaths = trackPathsCache?.key === key ? trackPathsCache.paths : (live.board?.selections?.paths || []);
+  return sourcePaths.filter(path => !answers.track || !path.allowed_track_ids?.length || path.allowed_track_ids.includes(answers.track));
+}
+async function maybeFetchTrackPaths() {
+  const trackId = answers.track;
+  const programId = live.board?.program_id;
+  const revision = live.board?.context_revision || '';
+  if (!live.sourceAvailable || !programId || !trackId || trackId === (live.track || '')) return;
+  const key = trackPathsKey(trackId);
+  if (trackPathsCache?.key === key || trackPathsLoadingKey === key) return;
+  const owner = live.identity;
+  trackPathsLoadingKey = key;
+  try {
+    const query = new URLSearchParams({max_credits: String(answers.credits || 20), selected_track_id: trackId});
+    const response = await fetch(`/me/course-status?${query}`, {
+      method: 'GET', credentials: 'same-origin', cache: 'no-store',
+    });
+    if (!response.ok) return;
+    const data = await response.json();
+    if (owner !== live.identity || live.board?.program_id !== programId || (live.board?.context_revision || '') !== revision) return;
+    const nextPaths = Array.isArray(data?.selections?.paths) ? data.selections.paths : [];
+    const prevPaths = live.board?.selections?.paths || [];
+    trackPathsCache = {key, paths: nextPaths};
+    if (answers.track === trackId && currentStep() === 'graduation'
+      && JSON.stringify(nextPaths) !== JSON.stringify(prevPaths)) {
+      render();
+    }
+  } catch { /* Board selections from initial load remain available. */ }
+  finally {
+    if (trackPathsLoadingKey === key) trackPathsLoadingKey = '';
+  }
 }
 function openTools() {
   if (resultsDialog.open && !pendingSave) resultsDialog.close();
@@ -688,16 +869,20 @@ function renderQuestion() {
       onNext: event => submitDeadline(event.currentTarget),
     });
   } else {
-    const paths = (live.board?.selections?.paths || []).filter(path => !answers.track || !path.allowed_track_ids?.length || path.allowed_track_ids.includes(answers.track));
+    maybeFetchTrackPaths();
+    const paths = graduationPathsForTrack();
     section.append(node('p', copy('Chọn một nhánh tốt nghiệp phù hợp rồi bấm Tiếp tục.', 'Select your graduation path and click Continue.'), 'rec-question-hint'));
     const gpa4 = currentGpa4();
     const threshold = thesisThreshold();
     const gpaStr = gpa4 !== null ? formatGpa4(gpa4) : '';
     const threshStr = formatGpa4(threshold);
     const grid = node('div', undefined, 'rec-choices');
+    let selectedPathAlerts = [];
     paths.forEach(path => {
       const thesis = isThesisPath(path);
       const selectedPath = answers.path === path.id;
+      const pathAlerts = normalizePrerequisiteAlerts(path.prerequisite_alerts);
+      if (selectedPath) selectedPathAlerts = pathAlerts;
       const option = button('', () => {
         clearResults(); answers.path = path.id; answers.confirmedGraduation = false; render();
       }, 'rec-choice');
@@ -705,34 +890,52 @@ function renderQuestion() {
       const mark = node('span', undefined, 'rec-choice-icon'); mark.append(icon('branch'));
       let headerEl = node('strong', path.name);
       let hintText = copy('Xem môn phù hợp với nhánh này', 'Find courses for this path');
+      const ensureHeaderRow = () => {
+        if (!headerEl.classList.contains('rec-choice-title-row')) {
+          const row = node('div', undefined, 'rec-choice-title-row');
+          row.append(headerEl);
+          headerEl = row;
+        }
+        return headerEl;
+      };
       if (gpa4 !== null) {
         if (thesis && gpa4 >= threshold) {
           option.classList.add('is-recommended');
-          headerEl = node('div', undefined, 'rec-choice-title-row');
-          headerEl.append(
-            node('strong', path.name),
+          ensureHeaderRow().append(
             node('span', copy(`Đề xuất · GPA ${gpaStr} ≥ ${threshStr}`, `Recommended · GPA ${gpaStr} ≥ ${threshStr}`), 'rec-choice-badge is-recommended'),
           );
           hintText = copy('Đủ ngưỡng GPA tham khảo — đề xuất chọn làm khóa luận tốt nghiệp.', 'Meets the reference GPA threshold — thesis track is recommended.');
         } else if (thesis && gpa4 < threshold) {
-          headerEl = node('div', undefined, 'rec-choice-title-row');
-          headerEl.append(
-            node('strong', path.name),
+          ensureHeaderRow().append(
             node('span', copy(`GPA ${gpaStr} < ${threshStr} (tham khảo)`, `GPA ${gpaStr} < ${threshStr} (reference)`), 'rec-choice-badge is-muted'),
           );
           hintText = copy('Dưới ngưỡng GPA tham khảo — kiểm tra quy định Khoa hoặc cân nhắc học phần thay thế.', 'Below the reference GPA threshold — check Faculty rules or consider alternative courses.');
         } else if (!thesis && gpa4 < threshold) {
           option.classList.add('is-recommended');
-          headerEl = node('div', undefined, 'rec-choice-title-row');
-          headerEl.append(
-            node('strong', path.name),
+          ensureHeaderRow().append(
             node('span', copy('Phù hợp GPA hiện tại', 'Matches current GPA'), 'rec-choice-badge is-recommended'),
           );
           hintText = copy('Lựa chọn an toàn phù hợp với mức GPA hiện tại của bạn.', 'A solid fit for your current cumulative GPA.');
         }
       }
+      if (pathAlerts.length) {
+        const hasBlocked = pathAlerts.some(alert => alert.severity === 'blocked');
+        const badge = node(
+          'span',
+          hasBlocked
+            ? copy('Đang vướng môn tiên quyết', 'Prerequisite blocked')
+            : copy('Cần kiểm tra môn thêm', 'Extra course check'),
+          `rec-choice-badge ${hasBlocked ? 'is-alert' : 'is-warning'}`,
+        );
+        badge.dataset.recPrereqBadge = hasBlocked ? 'blocked' : 'extra_course';
+        ensureHeaderRow().append(badge);
+      }
       option.append(mark, headerEl, node('span', hintText), icon(selectedPath ? 'check' : 'arrow')); grid.append(option);
     }); section.append(grid);
+    if (selectedPathAlerts.length) {
+      const notice = renderPrerequisiteAlertNotice(selectedPathAlerts, paths);
+      if (notice) section.append(notice);
+    }
     if (!paths.length) section.append(button(copy('Kiểm tra hướng chuyên ngành', 'Review study track'), openTools));
     footer = renderStepFooter({
       showBack: true,
@@ -1481,8 +1684,12 @@ function renderResults() {
       box.append(actions);
     }
     panel.append(box);
+    const prereqNotice = renderPrerequisiteAlertNotice(plan.prerequisite_alerts);
+    if (prereqNotice) panel.append(prereqNotice);
   } else if (!plan.rows.length) {
     if (pinnedCodes.length || excludedCodes.length) panel.append(renderConstraintBar());
+    const prereqNotice = renderPrerequisiteAlertNotice(plan.prerequisite_alerts);
+    if (prereqNotice) panel.append(prereqNotice);
     const explanationCard = renderPlanExplanation(plan);
     if (explanationCard) panel.append(explanationCard);
     else panel.append(node('div', copy('Chưa tìm được môn phù hợp với điều kiện hiện tại. Kiểm tra dữ liệu hoặc điều chỉnh lựa chọn rồi tạo lại.', 'No suitable courses were found under the current requirements. Review your data or preferences and try again.'), 'rec-empty'));
@@ -1493,6 +1700,8 @@ function renderResults() {
       : Math.abs(delta) <= 2 ? ` (${delta > 0 ? '+' : ''}${delta} ${copy('TC · biên ±2 TC', 'cr · ±2 cr band')})`
       : ` (${delta > 0 ? '+' : ''}${delta} ${copy('TC so với mục tiêu', 'cr vs target')})`;
     caption.append(node('p', hintFor(selected)), node('strong', `${plan.credits} / ${answers.credits} ${copy('tín chỉ', 'credits')}${deltaText}`)); panel.append(caption);
+    const prereqNotice = renderPrerequisiteAlertNotice(plan.prerequisite_alerts);
+    if (prereqNotice) panel.append(prereqNotice);
     const explanationCard = renderPlanExplanation(plan);
     if (explanationCard) panel.append(explanationCard);
     if (pinnedCodes.length || excludedCodes.length) panel.append(renderConstraintBar());
@@ -1781,6 +1990,7 @@ async function generate() {
       throw Object.assign(new Error('study_intent_needs_clarification'), {
         clarification: formatClarification(response.intent.questions),
         clarificationConflict: isFormConflictClarification(response.intent.questions),
+        prerequisite_alerts: normalizePrerequisiteAlerts(response.prerequisite_alerts),
       });
     }
     const variantMap = response.variants || response.results || {};
@@ -1805,11 +2015,13 @@ async function generate() {
           status: 'error',
           error: errorMessage({clarification: formatClarification(variantRes.intent.questions)}),
           clarificationConflict: isFormConflictClarification(variantRes.intent.questions),
+          prerequisite_alerts: normalizePrerequisiteAlerts(variantRes.prerequisite_alerts),
         };
         continue;
       }
       results[id] = {
         ...constrainRecommendations(variantRes, board, Number(answers.credits)),
+        prerequisite_alerts: normalizePrerequisiteAlerts(variantRes.prerequisite_alerts),
         status: 'done',
         enhancing: false,
         enhanceNotice: '',
@@ -1821,7 +2033,8 @@ async function generate() {
       if (variantsStarted && failure?.status !== 401 && failure?.status !== 409) {
         const msg = errorMessage(failure);
         const clarificationConflict = Boolean(failure?.clarificationConflict);
-        VARIANTS.forEach(id => { results[id] = {status: 'error', error: msg, clarificationConflict}; });
+        const alerts = normalizePrerequisiteAlerts(failure?.prerequisite_alerts);
+        VARIANTS.forEach(id => { results[id] = {status: 'error', error: msg, clarificationConflict, prerequisite_alerts: alerts}; });
       } else {
         results = {};
         error = errorMessage(failure);
@@ -2018,6 +2231,7 @@ async function loadCatalog(program) {
 }
 function resetSession() {
   clearResults(); resetAdvancedOptions(); cancelMotion(); catalogSequence++; catalogProgram = ''; catalog.clear();
+  trackPathsCache = null; trackPathsLoadingKey = '';
   if (dialog.open) dialog.close(); if (resultsDialog.open) resultsDialog.close();
   pendingSave = false; modalSubView = null; userDismissedWhileBusy = false; closingFromBackdrop = false;
   step = 0; draftText = ''; reviewMode = false; customDirectionOpen = false; deadlineTouched = false; answers = initialAnswers();
@@ -2041,9 +2255,12 @@ document.addEventListener('workspace:planning-state', event => {
   if (!next || typeof next !== 'object') return;
   const stateKey = JSON.stringify([next.identity, next.sourceAvailable, next.loading, next.failed,
     next.budget, next.track, next.path, next.profile, next.summary, next.savedPlans,
-    next.board?.context_revision, next.board?.plan_basis, next.board?.status, next.board?.blocking_reasons]);
+    next.board?.context_revision, next.board?.plan_basis, next.board?.status, next.board?.blocking_reasons,
+    next.board?.prerequisite_alerts, next.board?.selections?.paths?.map(item => [item.id, item.prerequisite_alerts])]);
   if (stateKey === planningStateKey) { live = next; return; }
   planningStateKey = stateKey;
+  trackPathsCache = null;
+  trackPathsLoadingKey = '';
   const changedOwner = identity !== (next.identity || '');
   const changedProgram = next.board?.program_id && catalogProgram && next.board.program_id !== catalogProgram;
   const changedSelection = !busy && (live.track !== next.track || live.path !== next.path);

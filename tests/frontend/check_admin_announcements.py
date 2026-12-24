@@ -29,8 +29,7 @@ def main():
             # 1. Sign in as admin
             page.goto(BASE_URL)
             page.wait_for_function("document.body.dataset.authState !== 'loading'")
-            page.locator("#auth-login-tab").click()
-            page.locator("#auth-login-email").fill("admin")
+            page.locator("#auth-login-username").fill("admin")
             page.locator("#auth-login-password").fill("admin123")
             page.locator("#auth-login-form button[type=submit]").click()
 
@@ -89,8 +88,7 @@ def main():
             page_mobile = browser.new_page(viewport={"width": 390, "height": 844})
             page_mobile.goto(BASE_URL)
             page_mobile.wait_for_function("document.body.dataset.authState !== 'loading'")
-            page_mobile.locator("#auth-login-tab").click()
-            page_mobile.locator("#auth-login-email").fill("admin")
+            page_mobile.locator("#auth-login-username").fill("admin")
             page_mobile.locator("#auth-login-password").fill("admin123")
             page_mobile.locator("#auth-login-form button[type=submit]").click()
             page_mobile.locator('#system-admin').wait_for(state='visible')

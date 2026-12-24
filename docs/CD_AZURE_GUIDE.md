@@ -226,3 +226,18 @@ docker compose -f docker-compose.prod.yml up -d --remove-orphans app caddy
     docker compose -f docker-compose.prod.yml run --rm -T --no-deps app python -X utf8 -m tools.index_hus_pgvector
     ```
 - **Warmup khi khởi động trên Azure VM:** Mã nguồn mặc định `HUS_WARMUP_ON_STARTUP=true` (~1–2s khi boot, không gọi API LLM) để request chat đầu tiên trên VM không bị trễ lạnh (`tests/conftest.py` tự tắt về `false` khi chạy unit test). Nếu cần giảm thời gian boot cục bộ, có thể đặt `HUS_WARMUP_ON_STARTUP=false` trong `.env`.
+
+---
+
+## 8. Bảo mật Origin & Giới hạn bề mặt công khai (Production Hardening)
+
+- **Tắt tài liệu API công khai ở production:** Khi `APP_ENV=production`, `app/main.py` tự động tắt `/docs`, `/redoc` và `/openapi.json` (`docs_url=None`, `redoc_url=None`, `openapi_url=None`; bản demo `app/hus/demo.py` cũng tắt cả 3).
+- **Chặn endpoint nội bộ & chỉ nhận traffic qua Cloudflare tại Caddy (`deploy/Caddyfile`):**
+  - `@non_cloudflare` chỉ chấp nhận `remote_ip` thuộc 15 dải IPv4 + 7 dải IPv6 chính thức của Cloudflare và `abort` mọi kết nối trực tiếp bỏ qua Cloudflare.
+  - `@blocked_public` trả `404` cho `/docs`, `/docs/*`, `/redoc`, `/redoc/*`, `/openapi.json` và `/ready/details` từ bên ngoài (endpoint `http://127.0.0.1:8000/ready/details` vẫn hoạt động nội bộ trên loopback cho healthcheck CD).
+- **Tường lửa `iptables` mức host cho Docker (`DOCKER-USER`):** Chạy 1 lần trên Azure VM để lọc cổng `80/443` ở tầng mạng (chỉ cho phép 15 dải IPv4 Cloudflare qua chuỗi `CF-ORIGIN-GUARD`, không đụng chuỗi `INPUT` hay SSH cổng `22`, và tự kích hoạt lại sau reboot qua `systemd`):
+  ```bash
+  cd ~/se-project
+  sudo bash scripts/apply_cloudflare_firewall.sh --install-systemd
+  ```
+- **Tùy chọn siết thêm Azure NSG:** Có thể giới hạn inbound rule cổng `80/TCP` và `443/TCP` trong Azure Network Security Group về đúng danh sách dải IPv4 của Cloudflare (vẫn giữ rule SSH riêng cho quản trị/CD).

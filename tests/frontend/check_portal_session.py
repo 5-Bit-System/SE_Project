@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 from tests.frontend.auth_fixture import EMPTY_PROFILE, session_payload
+from tests.frontend.presentation_fixture import common_route
 
 
 def main():
@@ -26,7 +27,7 @@ def main():
                 pending.append(route)
             else:
                 route.fulfill(json=session_payload(state['authenticated']))
-        elif path == '/auth/vnu':
+        elif path == '/auth/signin':
             if state['fail_login']:
                 route.fulfill(status=503 if state['login_error'] == 'network_access_denied' else 502,
                               json={'detail':state['login_error']})
@@ -52,6 +53,13 @@ def main():
         elif path == '/me/semester-plans' and route.request.method == 'GET':
             assert state['authenticated'], 'No plan fetch while signed out'
             route.fulfill(json={'plans': []})
+        elif path in ('/auth/config', '/me/sessions', '/me/2fa/status'):
+            if path.startswith('/me/'):
+                assert state['authenticated'], 'No private-data fetch while signed out'
+            assert common_route(route)
+        elif path == '/me/beta-feedback/config':
+            assert state['authenticated'], 'No private-data fetch while signed out'
+            route.fulfill(json={'enabled': False})
         elif path.startswith(('/auth/','/me/')):
             raise AssertionError('Unexpected private API')
         else:
@@ -74,9 +82,9 @@ def main():
             assert page.locator('.main-content').is_hidden()
 
             def system_login(wait=True):
-                page.locator('#auth-vnu-username').fill('synthetic-only')
-                page.locator('#auth-vnu-password').fill('Synthetic password phrase!')
-                page.locator('#auth-student-form button[type=submit]').click()
+                page.locator('#auth-login-username').fill('synthetic-only')
+                page.locator('#auth-login-password').fill('Synthetic password phrase!')
+                page.locator('#auth-login-form button[type=submit]').click()
                 if wait:
                     page.wait_for_function("document.body.dataset.authState === 'workspace'")
                     page.locator('#portal-profile').wait_for(state='visible')
@@ -84,17 +92,17 @@ def main():
             system_login(False)
             page.wait_for_function("document.getElementById('auth-notice').classList.contains('is-error')")
             assert '/me/profile' not in requests
-            assert page.locator('#auth-vnu-password').input_value() == ''
+            assert page.locator('#auth-login-password').input_value() == ''
             assert page.locator('.main-content').is_hidden()
             state['login_error'] = 'network_access_denied'
             system_login(False)
             page.wait_for_function("document.getElementById('auth-notice').textContent.includes('bị chặn')")
-            assert page.locator('#auth-vnu-password').input_value() == ''
+            assert page.locator('#auth-login-password').input_value() == ''
             assert '/me/profile' not in requests
             page.locator('[data-language-choice="en"]').click()
             assert 'blocked' in page.locator('#auth-notice').inner_text()
             page.locator('[data-language-choice="vi"]').click()
-            assert requests.count('/auth/vnu') == 2
+            assert requests.count('/auth/signin') == 2
             state['fail_login'] = False
             system_login()
             for _ in range(3):
@@ -110,7 +118,7 @@ def main():
             before = requests.count('/me/profile')
             state['authenticated'] = False
             page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-            page.locator('#auth-student-form').wait_for(state='visible')
+            page.locator('#auth-login-form').wait_for(state='visible')
             assert requests.count('/me/profile') == before
             assert page.locator('#portal-identity').inner_text() == ''
             assert 'expired' in page.locator('#auth-notice').inner_text()
@@ -120,11 +128,15 @@ def main():
                 page.locator('#portal-profile').wait_for(state='visible')
                 state[hold_key] = True
                 page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-                page.wait_for_timeout(100)
-                assert pending
+                # Wait for the mocked route handler, including the async profile refresh.
+                for _ in range(100):
+                    if pending:
+                        break
+                    page.wait_for_timeout(50)
+                assert pending, hold_key
                 before = requests.count('/me/profile')
                 page.locator('#system-logout').click()
-                page.locator('#auth-student-form').wait_for(state='visible')
+                page.locator('#auth-login-form').wait_for(state='visible')
                 while pending:
                     route = pending.pop()
                     if hold_key == 'hold_session':

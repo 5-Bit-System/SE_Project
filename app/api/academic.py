@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -51,6 +51,7 @@ from app.recommendation.gpa_improvement import (
 )
 from app.recommendation.gpa_improvement import what_if as gpa_what_if
 from app.recommendation.llm import configured_adapters
+from app.recommendation.prerequisite_chains import analyze_prerequisite_chains
 from app.rules import _prepare_selection_context, evaluate_eligibility
 from app.schemas.advisor import AdvisorMessage, AdvisorRequest
 from app.schemas.study_intent import FormInput, FormValues
@@ -326,6 +327,7 @@ async def course_status(request: Request):
         "status": "needs_source_review", "blocking_reasons": [],
         "courses": None, "progress": None, "plan": None,
         "latest_collection": value.latest_collection,
+        "prerequisite_alerts": [],
     }
     snapshot = saved.get("snapshot") or {}
     unavailable["collection_status"] = {
@@ -346,9 +348,11 @@ async def course_status(request: Request):
         request, query, saved, source_session=value,
         preview_unverified_metadata=True,
     )
+    paths = [dict(path.model_dump(), prerequisite_alerts=[])
+             for path in catalog.program.graduation_selection.paths]
     selections = {
         "tracks": [track.model_dump() for track in catalog.program.track_selection.tracks],
-        "paths": [path.model_dump() for path in catalog.program.graduation_selection.paths],
+        "paths": paths,
         "track_required": catalog.program.track_selection.mode == "exactly_one_track",
         "path_required": catalog.program.graduation_selection.mode == "exactly_one_path",
     }
@@ -400,7 +404,24 @@ async def course_status(request: Request):
         await ensure_current(request, query, context)
     prerequisite_codes = {code for course in catalog.courses
                           for clause in course.prerequisites for code in clause}
+    verified_codes = {course.code for course in catalog.courses if course.source_status == "verified"}
+    passed = {outcome["code"] for outcome in context["outcomes"]
+              if outcome["state"] == "completed" and outcome["code"] in verified_codes}
+    prerequisite_alerts = []
+    if passed or board_context["status"] == "ready":
+        track_id = query.selected_track_id
+        prerequisite_alerts = [alert.model_dump(mode="json") for alert in
+                               analyze_prerequisite_chains(catalog, passed, track_id)]
+        for path in paths:
+            if track_id and path["allowed_track_ids"] and track_id not in path["allowed_track_ids"]:
+                continue
+            path["prerequisite_alerts"] = [
+                alert.model_dump(mode="json")
+                for alert in analyze_prerequisite_chains(catalog, passed, track_id, path["id"])
+                if any(course.requirement == "graduation" for course in alert.affected)
+            ]
     return {**course_board_display(result), "selections": selections,
+            "prerequisite_alerts": prerequisite_alerts,
             "prerequisite_courses": {course.code: {"name": course.name, "name_en": course.name_en}
                                      for course in catalog.courses if course.code in prerequisite_codes},
             "plan_basis": digest(plans.basis_for(saved, catalog,
@@ -1225,9 +1246,11 @@ async def semester_plan_delete(plan_id: UUID, request: Request):
 @router.get('/academic/announcements')
 async def list_active_announcements(
     request: Request,
+    response: Response,
     audience: str | None = None,
 ) -> list[dict[str, Any]]:
     """Return active published academic announcements with valid attributable source."""
+    response.headers["Cache-Control"] = "private, no-store"
     principal = await optional_account(request)
 
     if audience is not None and audience not in {'all', 'students', 'faculty'}:

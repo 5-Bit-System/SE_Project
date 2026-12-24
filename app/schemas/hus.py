@@ -5,6 +5,7 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from urllib.parse import urlsplit
+from uuid import UUID
 
 HUSMajor = Literal["mathematics", "mathematics_informatics", "computer_science", "data_science"]
 HUSDataset = Literal["f1", "f2", "f3"]
@@ -178,3 +179,8 @@ class HUSChatHistoryResponse(BaseModel):
     account_id: str | None = Field(default=None, max_length=128)
     major: str = Field(min_length=1, max_length=64)
     messages: list[HUSChatMessage] = Field(default_factory=list)
+
+
+class HUSChatSessionSummary(BaseModel):
+    id: UUID | None
+    title: str = Field(max_length=120)

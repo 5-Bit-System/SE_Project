@@ -96,7 +96,8 @@ def main():
       const original = Element.prototype.animate;
       Element.prototype.animate = function(frames, options) {
         window.motionCalls.push({target: this.id || this.getAttribute('class'),
-          duration: options.duration, delay: options.delay || 0, keys: Object.keys(frames[0])});
+          duration: options.duration, delay: options.delay || 0, keys: Object.keys(frames[0]),
+          startTransform: frames[0].transform});
         return original.call(this, frames, options);
       };
       window.constellationPaint = {dots: 0, links: 0, frames: 0};
@@ -210,8 +211,16 @@ def main():
         page.screenshot(path=str(evidence / "scrolled-background.png"))
         page.evaluate("scrollTo(0,0)")
 
+        profile_start = page.evaluate("motionCalls.length")
         page.locator("#tab-btn-profile").click()
         assert page.locator("#tab-btn-profile").get_attribute("aria-selected") == "true"
+        profile_slides = page.evaluate(
+            "start => motionCalls.slice(start).filter(call => call.duration === 480)", profile_start)
+        assert profile_slides[0]["target"].startswith("portal-top")
+        assert profile_slides[0]["delay"] == 0
+        assert profile_slides[1]["target"] == "profile-identity-strip"
+        assert profile_slides[1]["delay"] == 52
+        assert all(call["startTransform"] == "translate(20px, 9px)" for call in profile_slides)
         page.wait_for_function("animatedNumbers.has('portal-earned-credits')")
         assert page.locator("#portal-gpa4").text_content() == "3,25"
         assert scenery.evaluate("n => getComputedStyle(n, '::before').backgroundImage.includes('repeating-linear-gradient')")
@@ -236,7 +245,11 @@ def main():
         page.mouse.move(0, 0)
         page.mouse.up()
 
+        dashboard_start = page.evaluate("motionCalls.length")
         page.locator("#tab-btn-dashboard").click()
+        assert page.evaluate("""start => motionCalls.slice(start).some(call =>
+          call.target === 'dashboard-content' && call.duration === 480 &&
+          call.startTransform === 'translate(-20px, 9px)')""", dashboard_start)
         page.wait_for_function("document.querySelector('.dashboard-heading').getAnimations().length === 0")
         page.locator("#analytics-year").select_option("2099–2100")
         assert page.locator("#analytics-kpi-attempts").get_attribute("data-motion-number") is not None
@@ -302,6 +315,10 @@ def main():
         page.locator(".dashboard-gpa-action").click()
         assert page.locator("#gpa-heading").is_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        mobile_start = page.evaluate("motionCalls.length")
+        page.locator("#tab-btn-profile").click()
+        assert page.evaluate("""start => motionCalls.slice(start).some(call =>
+          call.duration === 340 && call.startTransform === 'translate(-7px, 6px)')""", mobile_start)
         page.locator("#tab-btn-dashboard").click()
         page.emulate_media(reduced_motion="reduce")
         page.wait_for_timeout(50)
@@ -357,9 +374,9 @@ def main():
         "rendered_text_contrast_minimum": min(row["minimum"] for row in contrast),
         "verified": ["ambient cycle", "glass", "entrance", "navigation indicator", "buttons",
                      "SVG line/bar/donut", "no hover replay", "no filter entrance replay", "accordion",
-                     "scroll continuity", "mobile/themes", "reduced motion", "JS fallback"],
+                     "scroll continuity", "directional staggered slides", "mobile/themes", "reduced motion", "JS fallback"],
     }, indent=2), encoding="utf-8")
-    print("Motion: full 30s cycle observed; glass, interaction, charts, focus, mobile, reduced motion and fallback passed")
+    print("Motion: full 30s cycle, directional slides, charts, focus, mobile, reduced motion and fallback passed")
 
 
 if __name__ == "__main__":

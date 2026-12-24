@@ -228,7 +228,8 @@ describe('husLookupUtils', () => {
     ];
     expect(lastResolvedCourseFromMessages(switchedToF1)).toBeNull();
 
-    expect(isFollowUpCourseQuery('Môn đó mấy tín chỉ?')).toBe(true);
+    expect(isFollowUpCourseQuery('Môn đó mấy tín chỉ?')).toBe(false);
+    expect(isFollowUpCourseQuery('Môn đó học như thế nào?')).toBe(true);
     expect(isFollowUpCourseQuery('MAT3507 mấy tín chỉ?')).toBe(false);
   });
 });
@@ -330,9 +331,9 @@ describe('HusLookupTab component', () => {
       major: 'computer_science',
       dataset: 'auto',
       version: 'QD3568-2023',
-      course_code: 'MAT3507',
       allow_generated_reference: true,
     });
+    expect(firstPayload).not.toHaveProperty('course_code');
     expect(firstPayload).not.toHaveProperty('allow_llm_rewrite');
     expect(firstPayload).not.toHaveProperty('recent_turns');
     expect(firstPayload).not.toHaveProperty('course_context');
@@ -374,6 +375,32 @@ describe('HusLookupTab component', () => {
       expect(chatSpy).toHaveBeenCalledTimes(2);
     });
     expect(chatSpy.mock.calls[1][0].course_code).toBeUndefined();
+  });
+
+  it('renders bold labels and indents nested conditions', async () => {
+    vi.spyOn(husApi, 'getConfig').mockResolvedValue(mockConfig);
+    vi.spyOn(husApi, 'getQuestions').mockResolvedValue({ groups: [] });
+    vi.spyOn(husApi, 'getHistory').mockResolvedValue({
+      account_id: 'acc-1',
+      major: 'computer_science',
+      messages: [
+        {
+          role: 'assistant',
+          reply: '### MAT2407 — Tối ưu hóa\n- **Tiên quyết** (cần đủ 2 điều kiện) [1]\n  - MAT2301\n  - MAT2303',
+          citations: [makeCitation()],
+          generation_mode: 'extractive',
+        },
+      ],
+    });
+    render(
+      <I18nProvider>
+        <HusLookupTab />
+      </I18nProvider>,
+    );
+
+    expect((await screen.findByText('Tiên quyết')).tagName).toBe('STRONG');
+    expect(screen.getByText('MAT2301').closest('li')).toHaveStyle({ marginLeft: '18px' });
+    expect(screen.getByText('Tiên quyết').closest('li')).not.toHaveStyle({ marginLeft: '18px' });
   });
 
   it('switches majors cleanly, ignores stale history responses, and isolates course context', async () => {

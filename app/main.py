@@ -182,9 +182,29 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         await shutdown()
 
 
-app = FastAPI(title="Explainable Course Recommender", version="0.2.0", lifespan=lifespan)
 REPO_ROOT = Path(__file__).resolve().parent.parent
 STATIC_ROOT = Path(__file__).resolve().parent / "static"
+
+
+def _fastapi_docs_kwargs(environment: str | None = None) -> dict[str, str | None]:
+    if environment is None:
+        from dotenv import dotenv_values
+
+        env = {**dotenv_values(REPO_ROOT / ".env.auth"), **os.environ}
+        resolved = (env.get("APP_ENV") or "local").strip().lower()
+    else:
+        resolved = environment.strip().lower()
+    if resolved == "production":
+        return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    return {}
+
+
+app = FastAPI(
+    title="Explainable Course Recommender",
+    version="0.2.0",
+    lifespan=lifespan,
+    **_fastapi_docs_kwargs(),
+)
 
 
 def _react_frontend_dist() -> Path | None:

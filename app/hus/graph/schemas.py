@@ -1,4 +1,4 @@
-"""Structured-output Pydantic schemas for LangGraph LLM Router and Corrective RAG."""
+"""Structured-output Pydantic schema for LangGraph LLM Router."""
 
 from __future__ import annotations
 
@@ -43,26 +43,4 @@ class RouteDecision(BaseModel):
     clarification_reason: str | None = Field(
         default=None,
         description="Concise Vietnamese explanation when route is clarify or out_of_scope.",
-    )
-
-
-class GradeDecision(BaseModel):
-    """Batched relevance grade over retrieved documents."""
-
-    relevant_indices: list[int] = Field(
-        default_factory=list,
-        description="1-based indices of retrieved documents that genuinely support answering the query.",
-    )
-    sufficient: bool = Field(
-        description="True if at least one selected document provides grounded evidence for the query."
-    )
-    reason: str = Field(default="", description="Short reason for keeping or rejecting documents.")
-
-
-class RewrittenQuery(BaseModel):
-    """Focused Vietnamese search query produced by rewrite_query_node."""
-
-    rewritten_query: str = Field(
-        min_length=1,
-        description="Concise Vietnamese search query preserving course codes, course titles, and key terms.",
     )

@@ -117,3 +117,4 @@ data/hus/qa/20261114/** -text
 
 # Shell scripts always check out with LF for Linux CD/container compatibility.
 scripts/*.sh text eol=lf
+deploy/backup/* text eol=lf

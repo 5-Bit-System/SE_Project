@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 from tests.frontend.auth_fixture import session_payload
+from tests.frontend.presentation_fixture import common_route
 
 
 def main():
@@ -51,6 +52,10 @@ def main():
         elif path == "/auth/logout":
             state["authenticated"] = False
             route.fulfill(json={"logged_out": True})
+        elif path in ("/auth/config", "/me/sessions", "/me/2fa/status"):
+            assert common_route(route)
+        elif path == "/me/beta-feedback/config":
+            route.fulfill(json={"enabled": False})
         elif path.startswith(("/auth/", "/me/")):
             raise AssertionError(f"Unexpected API: {path}")
         else:

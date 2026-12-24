@@ -7,10 +7,10 @@
     en: {eyebrow:'Your study workspace',headline:'A home for your academic journey.',description:'Sign in to manage your profile. Connect VNU when you want to retrieve your transcript from the student portal.',login:'Sign in',register:'Create account',loginTitle:'Welcome back',registerTitle:'Create your study account',email:'Email',password:'Study account password',name:'Display name',confirmPassword:'Confirm password',passwordHint:'Use a strong passphrase of 12–128 characters.',resend:'Resend verification email',sendEmail:'Send email',verifyTitle:'Verify your email',verifyDescription:'Confirm to finish registration. On another device, you will be asked to set a password to protect your account.',verify:'Verify email',changePassword:'Change password',changeHint:'Accounts with a temporary password must change it before continuing.',currentPassword:'Current password',newPassword:'New password',savePassword:'Save password',workspace:'Workspace',admin:'Admin',logout:'Sign out',adminTitle:'Account management',searchUsers:'Search email or name',search:'Search',previous:'Previous',next:'Next',adminRole:'Administrator',studentRole:'User',active:'Active',disabled:'Disabled',disable:'Disable',enable:'Enable',role:'Role',status:'Status',actions:'Actions',confirmChange:'Confirm this account change?',pending:'Pending verification',accepted:'If the email is eligible, a verification message will be sent. Check your inbox; the link expires in 30 minutes.',verified:'Email verified. You can now sign in.',changed:'Password changed.',mismatch:'The passwords do not match.',loading:'Processing…',invalid_login:'The email or password is incorrect.',email_not_verified:'Verify your email before signing in.',account_disabled:'This account is disabled or unavailable.',weak_password:'Use 12–128 strong characters and avoid common passwords or your username/email.',invalid_email:'Enter a valid email address.',invalid_display_name:'Display name must contain 1–100 characters.',verification_invalid:'This link is invalid, used or expired. Request another verification email.',verification_password_required:'Set a password to finish verification on this device.',rate_limited:'Too many attempts. Please wait and try again.',session_expired:'Your session expired. Please sign in again.',csrf_rejected:'Your security session changed. Reload and try again.',forbidden:'You do not have permission for this action.',last_admin:'At least one active administrator is required.',cannot_disable_self:'You cannot disable or demote your current account.',storage_unavailable:'Account storage is unavailable. Please try again later.',invalid_auth_request:'The submitted information is invalid.',fallback:'The action could not be completed. Please try again.'}
   };
   let restoringSession = true;
-  let account = null, csrfToken = '', mode = 'student', busy = false, epoch = 0, noticeKey = '', noticeError = false, adminPage = 1, adminTotal = 0, adminRows = [];
+  let account = null, csrfToken = '', mode = 'login', busy = false, epoch = 0, noticeKey = '', noticeError = false, adminPage = 1, adminTotal = 0, adminRows = [];
   let totpChallenge = '', admin2faState = null;
   let activeSessions = [];
-  const turnstileState = {enabled: false, siteKey: '', scriptLoading: false, widgets: {}, tokens: {}};
+  const turnstileState = {enabled: false, siteKey: '', scriptLoading: false, widget: undefined, token: ''};
   let adminCurrentTab = 'overview';
   const adminTabs = ['overview', 'curriculum', 'crawler', 'users', 'audit', 'beta-feedback', 'announcements'];
   Object.assign(copy.vi, {accountMenu: 'Menu tài khoản'});
@@ -41,21 +41,19 @@
   Object.assign(copy.vi, {
     restoringSession:'Đang khôi phục phiên đăng nhập…', eyebrow:'Không gian học tập của sinh viên VNU', headline:'Mỗi học kỳ,\nmột bước tiến rõ ràng.', description:'Bảng điểm và thông tin học tập của bạn, gọn trong một không gian. Theo dõi hành trình và chủ động lên kế hoạch cho kỳ tiếp theo.',
     featureTranscript:'Bảng điểm theo học kỳ', featurePlans:'Kế hoạch học tập cá nhân', featureLookup:'Tra cứu CTĐT & môn học HUS', visualKicker:'KHÁM PHÁ KHÔNG GIAN', visualTitle:'Trọn vẹn lộ trình học tập', visualFoot:'Toán · Toán tin · KHMTTT · Khoa học dữ liệu',
-    authKicker:'ĐĂNG NHẬP AN TOÀN', authWelcome:'Chào mừng bạn', authTypePrompt:'Chọn loại tài khoản để tiếp tục vào không gian học tập.', authFooter:'ĐHKHTN · Đại học Quốc gia Hà Nội', showPassword:'Hiện mật khẩu', hidePassword:'Ẩn mật khẩu',
-    vnuUsernamePlaceholder:'Nhập tài khoản VNU', adminUsernamePlaceholder:'Nhập tài khoản quản trị', passwordPlaceholder:'Nhập mật khẩu',
-    studentTab:'Sinh viên VNU', adminTab:'Quản trị viên', studentTitle:'Đăng nhập bằng VNU',
-    studentHint:'Nhập tài khoản bạn dùng tại cổng đào tạo VNU. Hồ sơ được tạo tự động sau khi xác thực thành công.',
-    vnuUsername:'Tài khoản VNU', vnuPassword:'Mật khẩu VNU', vnuLogin:'Đăng nhập bằng VNU',
-    privacyHint:'Mật khẩu VNU chỉ dùng cho lần xác thực này và không được lưu. Quá trình có thể mất đến 2 phút.',
-    loginTitle:'Đăng nhập quản trị', adminUsername:'Tài khoản quản trị', password:'Mật khẩu quản trị', studentRole:'Sinh viên',
+    authKicker:'ĐĂNG NHẬP AN TOÀN', authWelcome:'Chào mừng bạn', authPrompt:'Đăng nhập để tiếp tục vào không gian học tập.', authFooter:'ĐHKHTN · Đại học Quốc gia Hà Nội', showPassword:'Hiện mật khẩu', hidePassword:'Ẩn mật khẩu',
+    usernamePlaceholder:'Nhập tài khoản', passwordPlaceholder:'Nhập mật khẩu',
+    loginHint:'Sinh viên dùng tài khoản cổng đào tạo VNU. Hồ sơ được tạo tự động sau khi xác thực thành công.',
+    privacyHint:'Mật khẩu VNU chỉ dùng cho lần xác thực này và không được lưu. Xác thực với VNU có thể mất đến 2 phút.',
+    loginTitle:'Đăng nhập', username:'Tài khoản', password:'Mật khẩu', studentRole:'Sinh viên',
     email:'Tài khoản', searchUsers:'Tìm tài khoản VNU, email hoặc tên',
-    identity_unverified:'Tài khoản, mật khẩu VNU chưa đúng hoặc chưa xác minh được danh tính. Vui lòng kiểm tra lại.',
+    signin_failed:'Tài khoản hoặc mật khẩu chưa đúng, hoặc chưa xác minh được danh tính. Vui lòng kiểm tra lại.',
     interaction_required:'VNU yêu cầu CAPTCHA hoặc mã xác thực. Ứng dụng chưa hỗ trợ bước này.',
     network_access_denied:'Máy chủ đang bị chặn truy cập VNU. Vui lòng liên hệ quản trị viên kiểm tra quyền truy cập mạng.',
     portal_unavailable:'Chưa kết nối được VNU. Vui lòng thử lại sau.', timeout:'Kết nối VNU quá thời gian chờ. Vui lòng thử lại.',
     browser_unavailable:'Chưa khởi động được kết nối VNU. Vui lòng thử lại sau.', busy:'Đang có nhiều lượt kết nối. Vui lòng thử lại sau.',
     worker_failed:'Kết nối VNU gặp lỗi xử lý. Vui lòng thử lại.', worker_output_invalid:'Chưa xác minh được phản hồi VNU. Vui lòng thử lại.',
-    invalid_credentials:'Vui lòng nhập tài khoản và mật khẩu VNU hợp lệ.', invalid_login:'Tài khoản hoặc mật khẩu quản trị chưa đúng.',
+    invalid_login:'Tài khoản hoặc mật khẩu quản trị chưa đúng.',
     vnu_already_linked:'Danh tính VNU đang có liên kết khác. Vui lòng liên hệ quản trị viên.',
     admin_credentials_required:'Tài khoản này chưa có thông tin đăng nhập quản trị riêng.', use_vnu_password:'Mật khẩu VNU được quản lý tại VNU.',
     adminConsoleKicker:'QUẢN TRỊ HỆ THỐNG', adminConsoleHeader:'Bảng điều khiển quản trị', adminConsoleDesc:'Giám sát tổng quan, quản lý danh mục đào tạo và phân quyền tài khoản.', adminSystemReady:'Hệ thống sẵn sàng', adminBackToWorkspace:'Về Sổ học tập', adminTabOverview:'Tổng quan', adminTabCurriculum:'Chương trình đào tạo', adminTabCrawler:'Kiểm duyệt tài liệu', adminTabUsers:'Tài khoản', adminOverviewHeading:'Chỉ số và trạng thái hệ thống', adminOverviewSubheading:'Dữ liệu nguồn xác thực, cập nhật theo thời gian thực.', adminCurriculumHeading:'Danh mục chương trình và học phần', adminCurriculumSubheading:'Duyệt chương trình đào tạo, điều kiện tiên quyết và trạng thái kiểm định.', adminCurriculumPlaceholder:'Đang tải danh mục chương trình đào tạo…', adminUsersHeading:'Quản lý tài khoản', adminUsersSubheading:'Danh sách tài khoản sinh viên và quản trị viên trong hệ thống.', searchUsersPlaceholder:'Tìm tài khoản VNU, email hoặc tên…',
@@ -64,21 +62,19 @@
   Object.assign(copy.en, {
     eyebrow:'A study space for VNU students', headline:'Every semester,\na clearer next step.', description:'Your transcript and study information, together in one place. Follow your progress and plan ahead for the next semester.',
     featureTranscript:'Transcript by semester', featurePlans:'Personal study plans', featureLookup:'HUS curriculum lookup', visualKicker:'WORKSPACE OVERVIEW', visualTitle:'Your full academic path', visualFoot:'Math · Math & Info · CS & IT · Data Science',
-    authKicker:'SECURE SIGN IN', authWelcome:'Welcome', authTypePrompt:'Choose an account type to continue to your study space.', authFooter:'VNU University of Science · Vietnam National University', showPassword:'Show password', hidePassword:'Hide password',
-    vnuUsernamePlaceholder:'Enter your VNU account', adminUsernamePlaceholder:'Enter your administrator account', passwordPlaceholder:'Enter your password',
-    studentTab:'VNU student', adminTab:'Administrator', studentTitle:'Sign in with VNU',
-    studentHint:'Use your VNU student portal credentials. Your profile is created after successful verification.',
-    vnuUsername:'VNU account', vnuPassword:'VNU password', vnuLogin:'Sign in with VNU',
-    privacyHint:'Your VNU password is used only for this verification and is never saved. This can take up to 2 minutes.',
-    loginTitle:'Administrator sign-in', adminUsername:'Administrator account', password:'Administrator password', studentRole:'Student',
+    authKicker:'SECURE SIGN IN', authWelcome:'Welcome', authPrompt:'Sign in to continue to your study space.', authFooter:'VNU University of Science · Vietnam National University', showPassword:'Show password', hidePassword:'Hide password',
+    usernamePlaceholder:'Enter your account', passwordPlaceholder:'Enter your password',
+    loginHint:'Students: use your VNU student portal account. Your profile is created after successful verification.',
+    privacyHint:'Your VNU password is used only for this verification and is never saved. VNU verification can take up to 2 minutes.',
+    loginTitle:'Sign in', username:'Account', password:'Password', studentRole:'Student',
     email:'Account', searchUsers:'Search VNU account, email or name',
-    identity_unverified:'The VNU credentials are incorrect or identity could not be verified. Please check and try again.',
+    signin_failed:'The account or password is incorrect, or your identity could not be verified. Please check and try again.',
     interaction_required:'VNU requires a CAPTCHA or verification code. This step is not supported yet.',
     network_access_denied:'The server is blocked from accessing VNU. Contact the administrator to check network permissions.',
     portal_unavailable:'VNU is unavailable. Please try again later.', timeout:'The VNU connection timed out. Please try again.',
     browser_unavailable:'The VNU connection could not start. Please try again later.', busy:'Connections are busy. Please try again later.',
     worker_failed:'The VNU connection could not be processed. Please try again.', worker_output_invalid:'The VNU response could not be verified. Please try again.',
-    invalid_credentials:'Enter valid VNU credentials.', invalid_login:'The administrator account or password is incorrect.',
+    invalid_login:'The administrator account or password is incorrect.',
     vnu_already_linked:'This VNU identity has a conflicting account link. Please contact an administrator.',
     admin_credentials_required:'This account does not have separate administrator credentials.', use_vnu_password:'Your VNU password is managed by VNU.',
     adminConsoleKicker:'SYSTEM ADMINISTRATION', adminConsoleHeader:'Admin Console', adminConsoleDesc:'System overview, curriculum management, and user access control.', adminSystemReady:'System operational', adminBackToWorkspace:'Back to workspace', adminTabOverview:'Overview', adminTabCurriculum:'Curriculum', adminTabUsers:'Accounts', adminOverviewHeading:'System Metrics & Health', adminOverviewSubheading:'Sourced operational data, updated in real time.', adminCurriculumHeading:'Programs & Course Catalog', adminCurriculumSubheading:'Browse curricula, prerequisite conditions, and audit verification states.', adminCurriculumPlaceholder:'Loading curriculum catalog…', adminUsersHeading:'Account Management', adminUsersSubheading:'Manage registered student and administrator accounts.', searchUsersPlaceholder:'Search VNU account, email or name…',
@@ -242,7 +238,7 @@
     });
   }
   function emit() { document.dispatchEvent(new CustomEvent('workspace:account-change', {detail: account})); }
-  function expire(reason = '') { restoringSession = false; epoch++; closeAccountDetail(false); closeCreateAdminModal(false); account = null; csrfToken = ''; totpChallenge = ''; admin2faState = null; activeSessions = []; adminRows = []; adminTotal = 0; mode = 'student'; clearSecrets(); $('admin-users').replaceChildren(); showAdminUsersNotice(''); notice(reason, Boolean(reason)); render(); emit(); }
+  function expire(reason = '') { restoringSession = false; epoch++; closeAccountDetail(false); closeCreateAdminModal(false); account = null; csrfToken = ''; totpChallenge = ''; admin2faState = null; activeSessions = []; adminRows = []; adminTotal = 0; mode = 'login'; clearSecrets(); $('admin-users').replaceChildren(); showAdminUsersNotice(''); notice(reason, Boolean(reason)); render(); emit(); }
   function lock(value) { busy = value; document.querySelectorAll('#system-auth button, #system-logout').forEach(node => { node.disabled = value; }); }
   async function request(path, method = 'GET', body) {
     const current = epoch;
@@ -251,7 +247,7 @@
     if (path.startsWith('/admin/') && (current !== epoch || account?.role !== 'admin')) {
       throw new DOMException('Admin session changed', 'AbortError');
     }
-    if (!response.ok) { if (current === epoch && response.status === 401 && !['/auth/login','/auth/login/2fa','/auth/vnu','/me/password','/me/2fa/setup','/me/2fa/confirm','/me/2fa/backup-codes/regenerate','/me/2fa/disable'].includes(path)) expire('session_expired'); throw new Error(result.detail || 'fallback'); }
+    if (!response.ok) { if (current === epoch && response.status === 401 && !['/auth/signin','/auth/login/2fa','/me/password','/me/2fa/setup','/me/2fa/confirm','/me/2fa/backup-codes/regenerate','/me/2fa/disable'].includes(path)) expire('session_expired'); throw new Error(result.detail || 'fallback'); }
     return result;
   }
   async function refresh() {
@@ -328,12 +324,10 @@
     }
     $('system-home').hidden = account?.role !== 'student' || account.must_change_password || mode === 'workspace';
     $('system-admin').hidden = mode !== 'admin' || !account || account.role !== 'admin';
-    for (const key of ['student','login','totp','password']) {
+    for (const key of ['login','totp','password']) {
       const formEl = $(`auth-${key}-form`);
       if (formEl) formEl.hidden = mode !== key;
     }
-    $('auth-login-tab').hidden = Boolean(account); $('auth-student-tab').hidden = Boolean(account);
-    $('auth-login-tab').setAttribute('aria-pressed', String(mode === 'login' || mode === 'totp')); $('auth-student-tab').setAttribute('aria-pressed', String(mode === 'student'));
     notice(noticeKey, noticeError);
     if (mode === 'admin') {
       const dashboardAnchor = location.hash.startsWith('#admin-dashboard-');
@@ -343,27 +337,24 @@
     } else if (mode === 'workspace' && account?.role === 'student') {
       renderSessions('student');
     } else if (!account) {
-      renderTurnstileWidgets();
+      renderTurnstile();
     }
   }
-  function renderTurnstileWidgets() {
-    const slots = {student: $('auth-vnu-turnstile'), login: $('auth-login-turnstile')};
-    for (const [key, slot] of Object.entries(slots)) {
-      if (!slot) continue;
-      slot.hidden = !turnstileState.enabled || mode !== key;
-      if (!turnstileState.enabled || mode !== key || !window.turnstile || turnstileState.widgets[key] !== undefined) continue;
-      turnstileState.widgets[key] = window.turnstile.render(slot, {
-        sitekey: turnstileState.siteKey,
-        callback: token => { turnstileState.tokens[key] = token; },
-        'expired-callback': () => { turnstileState.tokens[key] = ''; },
-        'error-callback': () => { turnstileState.tokens[key] = ''; }
-      });
-    }
+  function renderTurnstile() {
+    const slot = $('auth-login-turnstile');
+    slot.hidden = !turnstileState.enabled;
+    if (!turnstileState.enabled || mode !== 'login' || !window.turnstile || turnstileState.widget !== undefined) return;
+    turnstileState.widget = window.turnstile.render(slot, {
+      sitekey: turnstileState.siteKey,
+      callback: token => { turnstileState.token = token; },
+      'expired-callback': () => { turnstileState.token = ''; },
+      'error-callback': () => { turnstileState.token = ''; }
+    });
   }
-  function resetTurnstile(key) {
-    turnstileState.tokens[key] = '';
-    if (window.turnstile && turnstileState.widgets[key] !== undefined) {
-      try { window.turnstile.reset(turnstileState.widgets[key]); } catch { /* ignore */ }
+  function resetTurnstile() {
+    turnstileState.token = '';
+    if (window.turnstile && turnstileState.widget !== undefined) {
+      try { window.turnstile.reset(turnstileState.widget); } catch { /* ignore */ }
     }
   }
   async function loadAuthConfig() {
@@ -375,14 +366,14 @@
       turnstileState.enabled = true;
       turnstileState.siteKey = cfg.turnstile_site_key;
       if (window.turnstile) {
-        renderTurnstileWidgets();
+        renderTurnstile();
       } else if (!turnstileState.scriptLoading) {
         turnstileState.scriptLoading = true;
         const script = document.createElement('script');
         script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
         script.async = true;
         script.defer = true;
-        script.onload = () => renderTurnstileWidgets();
+        script.onload = () => renderTurnstile();
         document.head.appendChild(script);
       }
     } catch {
@@ -397,8 +388,6 @@
     catch (error) { if (current === epoch) { notice(error.message, true);  } }
     finally { clearSecrets(); lock(false); }
   }
-  $('auth-login-tab').onclick = () => switchMode('login');
-  $('auth-student-tab').onclick = () => switchMode('student');
   document.querySelectorAll('[data-reveal-target]').forEach(button => { button.onclick = () => {
     const input = $(button.dataset.revealTarget); if (!input || busy) return;
     input.type = input.type === 'password' ? 'text' : 'password';
@@ -406,16 +395,17 @@
     button.title = t(input.type === 'text' ? 'hidePassword' : 'showPassword');
   }; });
   $('auth-login-form').onsubmit = event => { event.preventDefault(); submit(event.target, async current => {
-    const body = {username:$('auth-login-email').value,password:$('auth-login-password').value};
+    // The server decides from the username whether this is an administrator or a VNU student.
+    const body = {username:$('auth-login-username').value,password:$('auth-login-password').value};
     if (turnstileState.enabled) {
-      if (!turnstileState.tokens.login) throw new Error('turnstile_required');
-      body.turnstile_token = turnstileState.tokens.login;
+      if (!turnstileState.token) throw new Error('turnstile_required');
+      body.turnstile_token = turnstileState.token;
     }
     clearSecrets();
     try {
-      const result = await request('/auth/login','POST',body);
+      const result = await request('/auth/signin','POST',body);
       if (current !== epoch) return;
-      if (result?.requires_2fa && result.challenge_token) {
+      if (result.requires_2fa && result.challenge_token) {
         totpChallenge = result.challenge_token;
         mode = 'totp';
         notice();
@@ -424,11 +414,18 @@
         return;
       }
       totpChallenge = '';
-      notice();
-      mode = 'admin';
+      if (result.role === 'admin') {
+        notice();
+        mode = 'admin';
+        await refresh();
+        if (account?.role==='admin' && !account.must_change_password) { switchAdminTab('overview'); }
+        return;
+      }
+      mode = 'workspace';
       await refresh();
-      if (account?.role==='admin' && !account.must_change_password) { switchAdminTab('overview'); }
-    } finally { body.password=''; resetTurnstile('login'); }
+      if (result.warning) window.workspaceNavigate?.('portal-dialog');
+      document.dispatchEvent(new CustomEvent('workspace:vnu-login',{detail:{warning:result.warning}}));
+    } finally { body.password=''; resetTurnstile(); }
   }); };
   if ($('auth-totp-form')) {
     $('auth-totp-form').onsubmit = event => { event.preventDefault(); submit(event.target, async current => {
@@ -453,15 +450,6 @@
   if ($('auth-totp-back')) {
     $('auth-totp-back').onclick = () => switchMode('login');
   }
-  $('auth-student-form').onsubmit = event => { event.preventDefault(); submit(event.target, async current => {
-    const body = {username:$('auth-vnu-username').value,password:$('auth-vnu-password').value};
-    if (turnstileState.enabled) {
-      if (!turnstileState.tokens.student) throw new Error('turnstile_required');
-      body.turnstile_token = turnstileState.tokens.student;
-    }
-    clearSecrets();
-    try { const result=await request('/auth/vnu','POST',body); if (current===epoch) { mode='workspace'; await refresh(); if (result.warning) window.workspaceNavigate?.('portal-dialog'); document.dispatchEvent(new CustomEvent('workspace:vnu-login',{detail:{warning:result.warning}})); } } finally { body.password=''; resetTurnstile('student'); }
-  }); };
   $('auth-password-form').onsubmit = event => { event.preventDefault(); submit(event.target, async current => {
     if($('auth-new-password').value!==$('auth-new-confirm').value) throw new Error('mismatch'); const body={current_password:$('auth-current-password').value,new_password:$('auth-new-password').value}; clearSecrets();
     try { await request('/me/password','POST',body); if(current===epoch) { mode='workspace'; notice('changed'); await refresh(); } } finally { body.current_password=''; body.new_password=''; }

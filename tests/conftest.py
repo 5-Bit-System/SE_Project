@@ -7,6 +7,8 @@ os.environ["STORAGE_BACKEND"] = "json"
 os.environ["DATABASE_MODEL"] = "hus"
 os.environ["DATABASE_URL"] = ""
 os.environ["GEMINI_API_KEY"] = ""
+os.environ["GEMINI_API_KEYS_FILE"] = ""
+os.environ["GEMINI_API_KEYS"] = ""
 os.environ["RECOMMENDATION_LLM_ENABLED"] = "false"
 os.environ["HUS_RAG_LLM_ENABLED"] = "false"
 os.environ["HUS_WARMUP_ON_STARTUP"] = "false"
@@ -88,6 +90,8 @@ def isolated_runtime(monkeypatch, catalog_root, profiles_path):
     monkeypatch.setenv("DATABASE_MODEL", "hus")
     monkeypatch.setenv("DATABASE_URL", "")
     monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("GEMINI_API_KEYS_FILE", "")
+    monkeypatch.setenv("GEMINI_API_KEYS", "")
     monkeypatch.setenv("RECOMMENDATION_LLM_ENABLED", "false")
     monkeypatch.setenv("HUS_RAG_LLM_ENABLED", "false")
     monkeypatch.setenv("HUS_WARMUP_ON_STARTUP", "false")

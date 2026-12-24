@@ -8,6 +8,11 @@ on:
         required: true
         default: 'main'
         type: string
+      diagnose_only:
+        description: 'Only print LLM diagnostics of the running app; do not deploy'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -71,6 +76,7 @@ jobs:
         shell: bash
         env:
           GIT_REF: ${{ github.event.inputs.git_ref }}
+          DIAGNOSE_ONLY: ${{ github.event.inputs.diagnose_only }}
           AZURE_VM_HOST: ${{ secrets.AZURE_VM_HOST }}
           AZURE_VM_USER: ${{ secrets.AZURE_VM_USER }}
           AZURE_VM_SSH_KEY: ${{ secrets.AZURE_VM_SSH_KEY }}
@@ -107,16 +113,17 @@ jobs:
             SSH_OPTS+=(-o StrictHostKeyChecking=accept-new)
           fi
 
-          ssh "${SSH_OPTS[@]}" "${AZURE_VM_USER}@${AZURE_VM_HOST}" bash -s -- "$GIT_REF" "$AZURE_PUBLIC_DOMAIN" << 'REMOTE_EOF'
+          ssh "${SSH_OPTS[@]}" "${AZURE_VM_USER}@${AZURE_VM_HOST}" bash -s -- "$GIT_REF" "$AZURE_PUBLIC_DOMAIN" "${DIAGNOSE_ONLY:-false}" << 'REMOTE_EOF'
           set -euo pipefail
 
           GIT_REF="$1"
           AZURE_PUBLIC_DOMAIN="$2"
+          DIAGNOSE_ONLY="$3"
           APP_DIR="$HOME/se-project"
           CONFIG_DIR="$HOME/se-project-config"
           REPO_URL="https://github.com/5-Bit-System/SE_Project.git"
 
-          for cmd in docker git curl; do
+          for cmd in docker git curl sha256sum; do
             if ! command -v "$cmd" >/dev/null 2>&1; then
               echo "ERROR: Required command '$cmd' is not installed on Azure VM." >&2
               exit 1
@@ -134,6 +141,41 @@ jobs:
               exit 1
             fi
           done
+
+          # Prints whether the running app can reach Gemini with each key; keys are never printed.
+          print_llm_diagnostics() {
+            echo "[llm-diag] ready/details: $(curl -fsS http://127.0.0.1:8000/ready/details | grep -o '"llm":{[^}]*}' || echo unavailable)"
+            local probe
+            probe=$(cat <<'PY'
+          from dataclasses import replace
+          from app.config import get_settings
+          from app.hus.graph.llm import build_chat_model, redact_api_key
+          s = get_settings()
+          keys = s.gemini_api_keys or ((s.gemini_api_key,) if s.gemini_api_key else ())
+          print(f"[llm-diag] key_count={len(keys)} enabled={s.hus_rag_llm_enabled} model={s.hus_rag_llm_model}")
+          for number, key in enumerate(keys, 1):
+              try:
+                  one_key = replace(s, gemini_api_key=key, gemini_api_keys=(key,))
+                  build_chat_model(one_key, temperature=0).invoke("Reply with the single word: ok")
+                  print(f"[llm-diag] key {number}: probe=ok")
+              except Exception as exc:
+                  print(f"[llm-diag] key {number}: probe=failed {type(exc).__name__}: {redact_api_key(str(exc), key)[:400]}")
+          PY
+            )
+            docker compose -f docker-compose.prod.yml exec -T app python -c "$probe" < /dev/null || echo "[llm-diag] probe could not run"
+            local logs
+            logs=$(docker compose -f docker-compose.prod.yml logs --no-log-prefix app < /dev/null 2>&1 | grep -E "LLM router failed|Answer generation failed" | sed -E 's/(AQ\.|AIza)[A-Za-z0-9_.-]*/***/g' || true)
+            echo "[llm-diag] LLM failures in current app log: $(printf '%s' "$logs" | grep -c . || true)"
+            printf '%s\n' "$logs" | tail -n 5 | cut -c1-400 | sed 's/^/[llm-diag]   /'
+          }
+
+          if [[ "$DIAGNOSE_ONLY" == "true" ]]; then
+            export SE_ENV_FILE="$CONFIG_DIR/.env" SE_AUTH_ENV_FILE="$CONFIG_DIR/.env.auth" PUBLIC_DOMAIN="$AZURE_PUBLIC_DOMAIN"
+            cd "$APP_DIR"
+            echo "Diagnose only: app at $(git rev-parse --short HEAD); nothing is deployed."
+            print_llm_diagnostics
+            exit 0
+          fi
 
           PREV_SHA=""
           HAS_ROLLBACK_IMAGE=0
@@ -169,6 +211,79 @@ jobs:
           docker compose -f docker-compose.prod.yml build app < /dev/null
           docker compose -f docker-compose.prod.yml up -d --wait db < /dev/null
 
+          sync_caddy_config() {
+            local phase="${1:-deploy}"
+            local host_caddyfile="deploy/Caddyfile"
+            local container_caddyfile="/etc/caddy/Caddyfile"
+            local host_sha_line=""
+            local host_sha=""
+            local container_sha_line=""
+            local container_sha=""
+            local reloaded=0
+
+            if [[ ! -f "$host_caddyfile" ]]; then
+              echo "ERROR: [$phase] Host Caddyfile '$host_caddyfile' is missing." >&2
+              return 1
+            fi
+
+            echo "[$phase] Validating host Caddyfile ($host_caddyfile)..."
+            if ! docker compose -f docker-compose.prod.yml run --rm -T --no-deps caddy caddy validate --config "$container_caddyfile" --adapter caddyfile < /dev/null; then
+              echo "ERROR: [$phase] Host Caddyfile validation failed." >&2
+              return 1
+            fi
+
+            if ! host_sha_line="$(sha256sum "$host_caddyfile")"; then
+              echo "ERROR: [$phase] Failed to compute sha256 for host '$host_caddyfile'." >&2
+              return 1
+            fi
+            host_sha="${host_sha_line%% *}"
+            if [[ -z "$host_sha" ]]; then
+              echo "ERROR: [$phase] Empty sha256 for host '$host_caddyfile'." >&2
+              return 1
+            fi
+
+            if container_sha_line="$(docker compose -f docker-compose.prod.yml exec -T caddy sha256sum "$container_caddyfile" < /dev/null)"; then
+              container_sha="${container_sha_line%% *}"
+            fi
+
+            if [[ "$container_sha" != "$host_sha" ]]; then
+              echo "[$phase] Caddy bind mount is stale (host=$host_sha, container=${container_sha:-missing}); recreating caddy (--no-deps)..." >&2
+              if ! docker compose -f docker-compose.prod.yml up -d --force-recreate --no-deps caddy < /dev/null; then
+                echo "ERROR: [$phase] Failed to recreate caddy container for stale bind mount." >&2
+                return 1
+              fi
+              container_sha=""
+              if container_sha_line="$(docker compose -f docker-compose.prod.yml exec -T caddy sha256sum "$container_caddyfile" < /dev/null)"; then
+                container_sha="${container_sha_line%% *}"
+              fi
+              if [[ "$container_sha" != "$host_sha" ]]; then
+                echo "ERROR: [$phase] Caddyfile sha256 mismatch after recreate (host=$host_sha, container=${container_sha:-missing})." >&2
+                return 1
+              fi
+            fi
+
+            echo "[$phase] Caddyfile sha256 verified ($host_sha). Validating and reloading caddy..."
+            if ! docker compose -f docker-compose.prod.yml exec -T caddy caddy validate --config "$container_caddyfile" --adapter caddyfile < /dev/null; then
+              echo "ERROR: [$phase] In-container Caddyfile validation failed." >&2
+              return 1
+            fi
+
+            for attempt in $(seq 1 5); do
+              if docker compose -f docker-compose.prod.yml exec -T caddy caddy reload --config "$container_caddyfile" --adapter caddyfile < /dev/null; then
+                reloaded=1
+                break
+              fi
+              sleep 1
+            done
+
+            if [[ "$reloaded" -ne 1 ]]; then
+              echo "ERROR: [$phase] Failed to reload validated Caddy configuration." >&2
+              return 1
+            fi
+
+            echo "[$phase] Caddy configuration validated, sha256-verified, and reloaded."
+          }
+
           rollback_deploy() {
             echo "Last 80 lines of app and caddy logs:" >&2
             docker compose -f docker-compose.prod.yml logs --tail=80 app caddy < /dev/null >&2 || true
@@ -197,12 +312,16 @@ jobs:
 
             echo "Restarting app and caddy with rolled-back release..." >&2
             docker compose -f docker-compose.prod.yml up -d --remove-orphans app caddy < /dev/null || true
+            if ! sync_caddy_config "rollback"; then
+              echo "ERROR: Caddy configuration verification/reload failed after rollback." >&2
+            fi
             exit 1
           }
 
           docker compose -f docker-compose.prod.yml run --rm -T --no-deps app python -m database.tools.migrate upgrade < /dev/null || rollback_deploy
           docker compose -f docker-compose.prod.yml run --rm -T --no-deps app python -m database.tools.publish_catalogs < /dev/null || rollback_deploy
           docker compose -f docker-compose.prod.yml up -d --remove-orphans app caddy < /dev/null || rollback_deploy
+          sync_caddy_config "deploy" || rollback_deploy
 
           LOCAL_HEALTHY=0
           for attempt in $(seq 1 40); do
@@ -235,6 +354,7 @@ jobs:
             rollback_deploy
           fi
 
+          print_llm_diagnostics || true
           echo "Deployment succeeded. Pruning dangling Docker images..."
           docker image prune -f < /dev/null || true
           echo "AZURE_CD_DEPLOY_COMPLETE"

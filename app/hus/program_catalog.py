@@ -5,6 +5,8 @@ from app.hus.citations import citation_line
 from app.hus.text_utils import _tokens, requested_text
 from app.schemas.hus import HUSAnswer
 
+UNVERIFIED_NOTE = 'Dữ liệu chép từ PDF quyết định, chưa được xác minh; hãy đối chiếu nguồn trước khi đăng ký học.'
+
 
 def _catalog_request_text(question, aliases):
     text = ' ' + requested_text(question) + ' '
@@ -95,6 +97,28 @@ def render_program_group(
     return '\n\n'.join(lines)
 
 
+# Boilerplate the chat hides; it must stay on lines of its own (displayReply in hus-lookup.js).
+_AUDIT_NOTES = frozenset({
+    'Chỉ mô tả theo nguồn; không kết luận đủ điều kiện tốt nghiệp hoặc đăng ký học phần.',
+    'Các nhóm cha/con và số liệu khác nhau được giữ riêng; không cộng hoặc tự sửa số liệu.',
+})
+
+
+def render_notes(warnings):
+    """Reply blocks for warnings: notes worth reading as one list, audit lines as plain paragraphs."""
+    audit = [w for w in warnings if w in _AUDIT_NOTES or w.startswith('Trạng thái')]
+    notes = [f'- {w}' for w in warnings if w not in audit]
+    return ['\n'.join(['**Lưu ý**', *notes])] * bool(notes) + audit
+
+
+def program_review_note(program):
+    status = program['catalog_review']['status']
+    if status == 'verified':
+        return (f'Trạng thái review: {status}; chưa xác minh hiệu lực hiện tại '
+                'hoặc áp dụng cho từng sinh viên.')
+    return UNVERIFIED_NOTE
+
+
 def catalog_answer(answerer, request, program, field, aliases):
     if not catalog_request_is_unfiltered(request.question, aliases):
         return answerer._missing(request, 'f2',
@@ -120,13 +144,13 @@ def catalog_answer(answerer, request, program, field, aliases):
     warnings = [
         'Đếm mỗi mã học phần một lần trong danh mục ngành/phiên bản đã chọn; '
         'không có nghĩa mỗi sinh viên phải học toàn bộ số môn này.',
-        f"Trạng thái review: {program['catalog_review']['status']}; chưa xác minh hiệu lực hiện tại "
-        'hoặc áp dụng cho từng sinh viên.']
-    rendered = f"{program['major_name']} ({request.version}): danh mục có {len(codes)} học phần. [1]"
+        program_review_note(program)]
+    rendered = (f"### {program['major_name']} ({request.version})\n"
+                f"Danh mục có **{len(codes)} học phần** [1]")
     if 'courses' in value:
-        rendered += '\n' + '\n'.join(f"- {row['course_code']} — {row['course_name']}" for row in value['courses'])
+        rendered += '\n' + '\n'.join(f"- **{row['course_code']}** — {row['course_name']}" for row in value['courses'])
     return HUSAnswer(status='answered', dataset='f2', major=request.major, version=request.version,
-        reply='\n\n'.join([rendered, *warnings, citation_line(citation)]), warnings=warnings,
+        reply='\n\n'.join([rendered, *render_notes(warnings), citation_line(citation)]), warnings=warnings,
         citations=[citation], facts={'program_id': program['program_id'], 'scope': program['scope'],
             'field': field, 'value': value, 'review_status': program['catalog_review']['status'],
             'catalog_review': program['catalog_review']})

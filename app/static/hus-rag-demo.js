@@ -620,10 +620,13 @@
       badge.textContent = 'Trợ lý AI HUS';
       speaker.appendChild(badge);
     }
-    const text = document.createElement(legacyMarkdown ? 'div' : 'p');
+    // Deterministic F2 answers are Markdown too, but carry no LLM badge.
+    const structured = !legacyMarkdown && answer?.status === 'answered' && answer.dataset === 'f2';
+    const markdown = legacyMarkdown || structured;
+    const text = document.createElement(markdown ? 'div' : 'p');
     text.className = 'rag-message-text';
-    const visibleReply = displayReply(reply, answer, legacyMarkdown);
-    if (legacyMarkdown) renderSafeMarkdown(visibleReply, text);
+    const visibleReply = displayReply(structured ? answer.reply : reply, answer, markdown);
+    if (markdown) renderSafeMarkdown(visibleReply, text);
     else text.textContent = visibleReply;
     body.append(speaker, text);
     if (citations.some(isAI)) {

@@ -1,0 +1,17 @@
+[Unit]
+Description=Back up SE_Project PostgreSQL to Azure Blob
+Wants=network-online.target
+After=network-online.target docker.service
+StartLimitIntervalSec=2h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=azureuser
+Environment=HOME=/home/azureuser
+Environment=BACKUP_CONTAINER_URL=https://seprojectstorage2026.blob.core.windows.net/production
+ExecStart=/usr/local/bin/se-postgres-backup daily
+TimeoutStartSec=30min
+Restart=on-failure
+RestartSec=10min
+Nice=10

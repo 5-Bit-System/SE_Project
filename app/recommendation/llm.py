@@ -8,21 +8,46 @@ ve deterministic ranking.
 
 import json
 import logging
-from collections.abc import Callable
+import random
+from collections.abc import Callable, Collection
 from typing import Any
 
 import httpx
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.models import Course, RankingWeights, StructuredPreference
+from app.services.api_key_manager import get_key_pool, key_status
 
 logger = logging.getLogger(__name__)
+
+MAX_KEYS_PER_MODEL = 3
 
 
 def _redact_key(text: str, key: str) -> str:
     if not key or not isinstance(text, str):
         return text
     return text.replace(key, "[REDACTED_API_KEY]")
+
+
+def redacted_error(exc: Exception, keys: Collection[str]) -> Exception:
+    original = str(exc)
+    text = original
+    for key in keys:
+        text = _redact_key(text, key)
+    return exc if text == original else RuntimeError(text)
+
+
+def next_google_key(
+    settings: Settings, tried: Collection[str], rejected: Collection[str] = ()
+) -> str | None:
+    key = get_key_pool(settings).acquire({*tried, *rejected})
+    if key or tried:
+        return key
+    # Google quotas are per model, so a resting key may still work on this one.
+    resting = [
+        k for k in settings.gemini_api_keys or (settings.gemini_api_key,) if k not in rejected
+    ]
+    return random.choice(resting) if resting else None
 
 
 def _candidate_models(primary: str) -> list[str]:
@@ -117,6 +142,25 @@ def _parse_json_response(text: str) -> Any:
         return json.loads(cleaned[start : max(ends) + 1])
 
 
+def _google_text(model: str, api_key: str, prompt: str) -> str:
+    response = httpx.post(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+        json={
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.1, "maxOutputTokens": 1200},
+        },
+        timeout=20.0,
+    )
+    response.raise_for_status()
+    data = response.json()
+    parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+    content = "".join(part.get("text", "") for part in parts)
+    if not content:
+        raise ValueError("LLM tra ve noi dung rong")
+    return content.strip()
+
+
 def _llm_text(prompt: str) -> str:
     settings = get_settings()
     api_key = settings.gemini_api_key
@@ -126,6 +170,8 @@ def _llm_text(prompt: str) -> str:
         raise RuntimeError("Recommendation LLM chua duoc cau hinh API key")
 
     if base_url and "generativelanguage.googleapis.com" not in base_url:
+        if api_key in settings.gemini_api_keys:
+            raise RuntimeError("GEMINI_API_KEY is required when GEMINI_BASE_URL is a proxy")
         endpoint = base_url.rstrip("/")
         if not endpoint.endswith("/chat/completions"):
             endpoint += "/chat/completions"
@@ -152,47 +198,39 @@ def _llm_text(prompt: str) -> str:
             raise ValueError("LLM tra ve noi dung rong")
         return content.strip()
 
+    pool = get_key_pool(settings)
+    used: set[str] = set()
+    rejected: set[str] = set()
     last_error: Exception | None = None
     for cur_model in _candidate_models(model):
-        endpoint = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/{cur_model}:generateContent"
-        )
-        try:
-            response = httpx.post(
-                endpoint,
-                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                json={
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"temperature": 0.1, "maxOutputTokens": 1200},
-                },
-                timeout=20.0,
-            )
-            if response.status_code in {404, 429, 503}:
-                logger.warning("Recommendation LLM %s HTTP %s; trying fallback model.", cur_model, response.status_code)
-                last_error = httpx.HTTPStatusError(
-                    f"HTTP {response.status_code}",
-                    request=response.request,
-                    response=response,
-                )
-                continue
-            response.raise_for_status()
-            data = response.json()
-            parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-            content = "".join(part.get("text", "") for part in parts)
-            if not content:
-                raise ValueError("LLM tra ve noi dung rong")
-            return content.strip()
-        except (httpx.TimeoutException, httpx.HTTPStatusError) as exc:
-            last_error = exc
-            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in {400, 401, 403}:
+        tried: set[str] = set()
+        while len(tried) < MAX_KEYS_PER_MODEL:
+            key = next_google_key(settings, tried, rejected)
+            if key is None:
                 break
-            logger.warning("Recommendation LLM %s failed (%s); trying fallback model.", cur_model, type(exc).__name__)
-            continue
+            tried.add(key)
+            used.add(key)
+            try:
+                return _google_text(cur_model, key, prompt)
+            except httpx.TimeoutException as exc:
+                last_error = exc
+                logger.warning("Recommendation LLM %s timed out; trying fallback model.", cur_model)
+                break
+            except httpx.HTTPStatusError as exc:
+                last_error = exc
+                status = key_status(exc.response.status_code, exc.response.text)
+                logger.warning("Recommendation LLM %s HTTP %s.", cur_model, status)
+                if status == 400:
+                    raise redacted_error(exc, used) from None
+                if status in {401, 403}:
+                    rejected.add(key)
+                if not pool.report_status(key, status):
+                    break
+            except Exception as exc:
+                raise redacted_error(exc, used) from None
 
     if last_error is not None:
-        if api_key and api_key in str(last_error):
-            raise RuntimeError(_redact_key(str(last_error), api_key)) from None
-        raise last_error
+        raise redacted_error(last_error, used) from None
     raise RuntimeError("Recommendation LLM khong phan hoi")
 
 

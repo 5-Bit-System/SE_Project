@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -14,7 +15,7 @@ from app.hus.course_aliases import DEFAULT_MAJOR_ALIASES, resolve_course_details
 from app.hus.f2_lookup import lookup_f2_course_facts, lookup_f2_program_facts
 from app.hus.graph.nodes import HUSGraphNodes
 from app.hus.graph.retriever import HUSHybridRetriever, HUSRetrievalScope
-from app.hus.graph.state import MAX_REWRITES, HUSRAGState
+from app.hus.graph.state import HUSRAGState
 from app.hus.rag_loader import HUSRAGData
 from app.hus.retrieval import _body
 from app.hus.text_utils import COURSE_FIELD_TERMS, extract_group_keys, requested_text, tokens
@@ -22,6 +23,7 @@ from app.schemas.hus import (
     HUSAnswer,
     HUSChatMessage,
     HUSChatReply,
+    HUSChatSessionSummary,
     HUSCitation,
     HUSDiagnostic,
     HUSQuestion,
@@ -32,27 +34,26 @@ from app.schemas.hus import (
 ALL_MAJORS = ("mathematics", "mathematics_informatics", "computer_science", "data_science")
 
 
-def thread_id_for(account_id: str, major: str) -> str:
-    """Deterministic LangGraph checkpointer thread ID scoped to (account_id, major)."""
+def thread_id_for(account_id: str, major: str, conversation_id: UUID | None = None) -> str:
+    """Scope every checkpoint to the authenticated account and selected major."""
     clean_acc = str(account_id or "").strip()
     clean_major = str(major or "").strip()
     if not clean_acc or not clean_major:
         raise ValueError("account_id and major are required for thread_id")
-    return f"hus:{clean_acc}:{clean_major}"
+    scope = f"hus:{clean_acc}:{clean_major}"
+    return f"{scope}:{conversation_id}" if conversation_id else scope
 
 
 def build_hus_rag_graph(
     nodes: HUSGraphNodes, *, checkpointer: BaseCheckpointSaver
 ) -> CompiledStateGraph:
-    """Compile the Corrective RAG StateGraph bound to the provided checkpointer."""
+    """Compile the simplified linear HUS RAG StateGraph bound to the provided checkpointer."""
     builder = StateGraph(HUSRAGState)
     builder.add_node("input_guard", nodes.input_guard)
     builder.add_node("llm_router", nodes.llm_router)
     builder.add_node("blocked_or_clarify", nodes.blocked_or_clarify)
     builder.add_node("f2_lookup", nodes.f2_lookup)
     builder.add_node("hybrid_retrieve", nodes.hybrid_retrieve)
-    builder.add_node("grade_documents", nodes.grade_documents)
-    builder.add_node("rewrite_query", nodes.rewrite_query)
     builder.add_node("no_information", nodes.no_information)
     builder.add_node("generate_answer", nodes.generate_answer)
     builder.add_node("finalize_citations", nodes.finalize_citations)
@@ -93,19 +94,12 @@ def build_hus_rag_graph(
     builder.add_conditional_edges(
         "f2_lookup", _after_f2, ["generate_answer", "finalize_citations", "blocked_or_clarify"]
     )
-    builder.add_edge("hybrid_retrieve", "grade_documents")
-
-    def _after_grade(state: HUSRAGState) -> str:
-        if state.get("graded_docs"):
-            return "generate_answer"
-        if int(state.get("rewrite_count") or 0) < MAX_REWRITES:
-            return "rewrite_query"
-        return "no_information"
+    def _after_retrieve(state: HUSRAGState) -> str:
+        return "generate_answer" if state.get("retrieved_docs") else "no_information"
 
     builder.add_conditional_edges(
-        "grade_documents", _after_grade, ["generate_answer", "rewrite_query", "no_information"]
+        "hybrid_retrieve", _after_retrieve, ["generate_answer", "no_information"]
     )
-    builder.add_edge("rewrite_query", "hybrid_retrieve")
     builder.add_edge("generate_answer", "finalize_citations")
     builder.add_edge("finalize_citations", END)
     builder.add_edge("blocked_or_clarify", END)
@@ -119,10 +113,16 @@ def invoke_chat(
     request: HUSQuestion,
     *,
     account_id: str,
+    conversation_id: UUID | None = None,
     release_identity: dict[str, Any] | None = None,
 ) -> HUSChatReply:
-    """Invoke the compiled LangGraph on thread (account_id, request.major) and map to HUSChatReply."""
-    config = {"configurable": {"thread_id": thread_id_for(account_id, request.major)}}
+    """Invoke the compiled graph in the selected conversation."""
+    config = {"configurable": {"thread_id": thread_id_for(account_id, request.major, conversation_id)}}
+    if conversation_id is not None and not graph.get_state(config).values:
+        config["metadata"] = {
+            "hus_conversation_scope": thread_id_for(account_id, request.major),
+            "hus_conversation_title": " ".join(request.question.split())[:120],
+        }
     state = graph.invoke({"request": request.model_dump()}, config=config)
 
     if state.get("mode") == "basic_chat":
@@ -163,10 +163,10 @@ def invoke_chat(
 
 
 def get_thread_history(
-    graph: CompiledStateGraph, *, account_id: str, major: str
+    graph: CompiledStateGraph, *, account_id: str, major: str, conversation_id: UUID | None = None
 ) -> list[HUSChatMessage]:
     """Read persisted UI messages directly from the LangGraph checkpointer state."""
-    config = {"configurable": {"thread_id": thread_id_for(account_id, major)}}
+    config = {"configurable": {"thread_id": thread_id_for(account_id, major, conversation_id)}}
     snapshot = graph.get_state(config)
     values = getattr(snapshot, "values", None) or {}
     raw_messages = values.get("messages") or []
@@ -191,13 +191,37 @@ def get_thread_history(
     return result
 
 
+def list_thread_history(
+    graph: CompiledStateGraph, checkpointer: BaseCheckpointSaver, *, account_id: str, major: str
+) -> list[HUSChatSessionSummary]:
+    scope = thread_id_for(account_id, major)
+    sessions = {}
+    for item in checkpointer.list(None, filter={"source": "input", "hus_conversation_scope": scope}, limit=50):
+        thread_id = item.config["configurable"]["thread_id"]
+        if not thread_id.startswith(f"{scope}:"):
+            continue
+        conversation_id = UUID(thread_id.removeprefix(f"{scope}:"))
+        sessions.setdefault(conversation_id, HUSChatSessionSummary(
+            id=conversation_id, title=item.metadata["hus_conversation_title"]
+        ))
+    history = get_thread_history(graph, account_id=account_id, major=major)
+    legacy = next((entry for entry in history if entry.role == "user"), None)
+    result = list(sessions.values())
+    if legacy:
+        result.append(HUSChatSessionSummary(id=None, title=" ".join(legacy.reply.split())[:120]))
+    return result
+
+
 def clear_thread_history(
-    checkpointer: BaseCheckpointSaver, *, account_id: str, major: str | None = None
+    checkpointer: BaseCheckpointSaver, *, account_id: str, major: str | None = None,
+    conversation_id: UUID | None = None,
 ) -> None:
     """Delete one major thread or all four major threads for an account from the checkpointer."""
+    if conversation_id is not None and major is None:
+        raise ValueError("major is required when deleting a conversation")
     targets = [major.strip()] if (isinstance(major, str) and major.strip()) else list(ALL_MAJORS)
     for target_major in targets:
-        checkpointer.delete_thread(thread_id_for(account_id, target_major))
+        checkpointer.delete_thread(thread_id_for(account_id, target_major, conversation_id))
 
 
 def retrieve_hybrid_bundle(

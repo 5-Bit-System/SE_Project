@@ -362,10 +362,23 @@ def _issue_login_challenge(conn, account):
     return raw, ttl
 
 
+ADMIN_IDENTIFIER = "role='admin' AND (email_normalized=:email OR lower(username)=:email)"
+
+
+def normalize_identifier(value):
+    return value.strip().lower()
+
+
+def is_admin_identifier(normalized):
+    """True for any administrator row, active or not, so its password never goes to VNU."""
+    with engine().connect() as conn:
+        return bool(conn.execute(text('SELECT EXISTS(SELECT 1 FROM accounts WHERE ' + ADMIN_IDENTIFIER + ')'),
+                                 {'email': normalized}).scalar_one())
+
+
 def begin_login(normalized, password):
     with engine().connect() as conn:
-        rows = conn.execute(text("SELECT * FROM accounts WHERE role='admin' AND "
-                                 '(email_normalized=:email OR lower(username)=:email)'),
+        rows = conn.execute(text('SELECT * FROM accounts WHERE ' + ADMIN_IDENTIFIER),
                             {'email': normalized}).mappings().all()
         row = rows[0] if len(rows) == 1 else None
     if not password_matches(row['password_hash'] if row else None, password) or row is None:
@@ -770,26 +783,23 @@ def create_admin_account(principal, email: str, display_name: str, username: str
         }).mappings().one()
 
         audit(conn, actor['account_id'], account_id, 'create_admin')
-        try:
-            from app.audit.service import log_admin_action
+        from app.audit.service import log_admin_action
 
-            log_admin_action(
-                conn,
-                actor_id=actor['account_id'],
-                actor_email=actor.get('email'),
-                action='account.create_admin',
-                target_type='account',
-                target_id=account_id,
-                summary=f'Created admin account {normalized_email}',
-                details={
-                    'target_email': normalized_email,
-                    'username': resolved_username,
-                    'display_name': clean_name,
-                    'must_change_password': True,
-                },
-            )
-        except Exception:
-            pass
+        log_admin_action(
+            conn,
+            actor_id=actor['account_id'],
+            actor_email=actor.get('email'),
+            action='account.create_admin',
+            target_type='account',
+            target_id=account_id,
+            summary=f'Created admin account {normalized_email}',
+            details={
+                'target_email': normalized_email,
+                'username': resolved_username,
+                'display_name': clean_name,
+                'must_change_password': True,
+            },
+        )
 
     return {
         'account': {
@@ -880,21 +890,19 @@ def update_user(principal, target, changes):
         conn.execute(text('UPDATE auth_login_challenges SET used_at=now() WHERE account_id=:id AND used_at IS NULL'),
                      {'id': target})
         audit(conn, actor['account_id'], target, 'update_user')
-        try:
-            from app.audit.service import log_admin_action
+        from app.audit.service import log_admin_action
 
-            log_admin_action(
-                conn,
-                actor_id=actor['account_id'],
-                actor_email=actor.get('email'),
-                action="account.update_user",
-                target_type="account",
-                target_id=str(target),
-                summary=f"Updated account {row.get('email') or target} (role={role}, is_active={active})",
-                details={"changes": changes, "target_email": row.get('email')},
-            )
-        except Exception:
-            pass
+        log_admin_action(
+            conn,
+            actor_id=actor['account_id'],
+            actor_email=actor.get('email'),
+            action="account.update_user",
+            target_type="account",
+            target_id=str(target),
+            summary=f"Updated account {row.get('email') or target} (role={role}, is_active={active})",
+            details={"changes": changes, "target_email": row.get('email')},
+        )
+
 
 def count_accounts() -> int:
     with engine().connect() as conn:

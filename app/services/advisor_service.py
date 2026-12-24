@@ -17,11 +17,13 @@ import httpx
 from app.config import get_settings
 from app.models import BlockedCourse, Catalog, Course, EligibilityResult, StructuredPreference
 from app.recommendation.explanation import build_grounded_explanation
+from app.recommendation.llm import MAX_KEYS_PER_MODEL, next_google_key, redacted_error
 from app.recommendation.preference import extract_structured_preference
 from app.recommendation.scoring import score_course
 from app.recommendation.validation import validate_ranking_output
 from app.rules import evaluate_eligibility
 from app.schemas.advisor import AdvisorMessage, AdvisorRequest, AdvisorResponse
+from app.services.api_key_manager import get_key_pool, key_status
 from app.transcript import resolve_program_id
 
 logger = logging.getLogger(__name__)
@@ -357,6 +359,19 @@ HÃY TRẢ LỜI NGẮN GỌN, RÕ RÀNG VÀ ĐÚNG TRỌNG TÂM:"""
     return prompt
 
 
+def _google_reply(client: httpx.Client, url: str, api_key: str, payload: dict[str, Any]) -> str:
+    resp = client.post(url, headers={"x-goog-api-key": api_key}, json=payload)
+    resp.raise_for_status()
+    candidates = resp.json().get("candidates", [])
+    if not candidates:
+        raise ValueError("Gemini API không trả về candidate nào.")
+    parts = candidates[0].get("content", {}).get("parts", [])
+    text = "".join(p.get("text", "") for p in parts)
+    if not text:
+        raise ValueError("Nội dung phản hồi từ Gemini API rỗng.")
+    return text.strip()
+
+
 def call_gemini_api(prompt: str, api_key: str) -> str:
     """Gửi yêu cầu đến LLM API (qua cổng Beeknoee / OpenAI-compatible hoặc Google Gemini trực tiếp)."""
     settings = get_settings()
@@ -374,6 +389,8 @@ def call_gemini_api(prompt: str, api_key: str) -> str:
 
     # Nếu cấu hình GEMINI_BASE_URL (ví dụ cổng Beeknoee: https://platform.beeknoee.com/api/v1)
     if base_url and "generativelanguage.googleapis.com" not in base_url:
+        if api_key in settings.gemini_api_keys:
+            raise RuntimeError("GEMINI_API_KEY is required when GEMINI_BASE_URL is a proxy")
         endpoint = base_url.rstrip("/")
         if not endpoint.endswith("/chat/completions"):
             endpoint = f"{endpoint}/chat/completions"
@@ -404,7 +421,7 @@ def call_gemini_api(prompt: str, api_key: str) -> str:
             return content.strip()
 
     # Mặc định: Gọi trực tiếp Google Generative Language API
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     payload = {
         "contents": [
             {
@@ -417,18 +434,26 @@ def call_gemini_api(prompt: str, api_key: str) -> str:
         },
     }
 
+    rotate = api_key == settings.gemini_api_key
+    key = next_google_key(settings, ()) if rotate else api_key
+    tried: set[str] = set()
     with httpx.Client(timeout=25.0) as client:
-        resp = client.post(url, json=payload)
-        resp.raise_for_status()
-        data = resp.json()
-        candidates = data.get("candidates", [])
-        if not candidates:
-            raise ValueError("Gemini API không trả về candidate nào.")
-        parts = candidates[0].get("content", {}).get("parts", [])
-        text = "".join(p.get("text", "") for p in parts)
-        if not text:
-            raise ValueError("Nội dung phản hồi từ Gemini API rỗng.")
-        return text.strip()
+        while True:
+            tried.add(key)
+            try:
+                return _google_reply(client, url, key, payload)
+            except httpx.HTTPStatusError as exc:
+                status = key_status(exc.response.status_code, exc.response.text)
+                retry = (
+                    rotate
+                    and get_key_pool(settings).report_status(key, status)
+                    and len(tried) < MAX_KEYS_PER_MODEL
+                )
+                key = next_google_key(settings, tried) if retry else None
+                if key is None:
+                    raise redacted_error(exc, tried) from None
+            except Exception as exc:
+                raise redacted_error(exc, tried) from None
 
 
 def chat_advisor(

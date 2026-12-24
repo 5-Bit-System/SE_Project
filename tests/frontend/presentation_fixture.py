@@ -33,6 +33,8 @@ def common_route(route, *, authenticated=True):
         route.fulfill(json=session_payload(authenticated))
     elif path == '/auth/config':
         route.fulfill(json={'turnstile_enabled': False, 'turnstile_site_key': None})
+    elif path == '/academic/announcements':
+        route.fulfill(json=[])
     elif path == '/me/sessions':
         route.fulfill(json={'sessions': [], 'current_session_id': None})
     elif path == '/me/2fa/status':
@@ -59,6 +61,8 @@ def common_route(route, *, authenticated=True):
             'release_sha256': 'synthetic-sha256',
             'groups': [],
         })
+    elif path == '/hus/chat/sessions':
+        route.fulfill(json=[])
     elif path == '/hus/chat/history':
         qs = parse_qs(urlsplit(route.request.url).query)
         major = qs.get('major', ['data_science'])[0]

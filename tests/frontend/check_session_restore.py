@@ -51,7 +51,7 @@ def main():
                     assert not page.locator('.main-content').is_visible()
                     page.wait_for_timeout(200)
                     assert page.locator('body').get_attribute('data-auth-state') == 'loading'
-                    assert not page.locator('#auth-student-form').is_visible()
+                    assert not page.locator('#auth-login-form').is_visible()
                     page.locator('[data-language-choice=en]').click()
                     assert 'Restoring your session' in page.locator('#system-session-loading').inner_text()
                     route = pending.pop()
@@ -64,7 +64,7 @@ def main():
                         assert not page.locator('#system-auth').is_visible()
                     else:
                         page.wait_for_function("document.body.dataset.authState === 'auth'")
-                        assert page.locator('#auth-student-form').is_visible()
+                        assert page.locator('#auth-login-form').is_visible()
                     assert not page.locator('#system-session-loading').is_visible()
                 assert not errors, errors
                 context.close()

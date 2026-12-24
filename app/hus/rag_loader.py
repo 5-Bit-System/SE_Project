@@ -149,10 +149,10 @@ class HUSRAGData:
         return deepcopy(self._manifest)
 
     @classmethod
-    def load_current(cls, root: Path = DEFAULT_RAG_ROOT) -> HUSRAGData:
+    def load_current(cls, root: Path = DEFAULT_RAG_ROOT, *, include_superseded: bool = False) -> HUSRAGData:
         """Strict portable selection; a missing/bad CURRENT never falls back to legacy."""
         from app.hus.portable_adapter import load_current
-        return load_current(root)
+        return load_current(root, include_superseded=include_superseded)
 
     @property
     def release_identity(self) -> Row:
