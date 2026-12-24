@@ -1,19 +1,13 @@
 """Password and purpose-separated random-token primitives."""
 
-import base64
 import hashlib
 import hmac
 import ipaddress
 import re
 import secrets
-import struct
-import time
-from urllib.parse import quote
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from email_validator import EmailNotValidError, validate_email
 
 from app.auth.settings import settings
@@ -155,147 +149,6 @@ def token():
 
 def csrf(value):
     return digest(value, 'csrf')
-
-
-TOTP_PERIOD = 30
-TOTP_DIGITS = 6
-TOTP_WINDOW = 1
-BACKUP_CODE_COUNT = 10
-_BACKUP_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-
-
-def generate_totp_secret() -> str:
-    """Generate a 160-bit RFC 4226/6238 Base32 secret (unpadded)."""
-    return base64.b32encode(secrets.token_bytes(20)).decode('ascii').rstrip('=')
-
-
-def _decode_totp_secret(secret: str) -> bytes:
-    cleaned = ''.join(ch for ch in secret.strip().upper() if ch not in {' ', '-'})
-    if not cleaned:
-        raise AuthFailure('totp_invalid_state', 500)
-    pad = (-len(cleaned)) % 8
-    try:
-        return base64.b32decode(cleaned + '=' * pad, casefold=True)
-    except ValueError:
-        raise AuthFailure('totp_invalid_state', 500) from None
-
-
-def totp_code(secret: str, *, for_time: float | None = None, step: int | None = None) -> str:
-    """Compute a 6-digit RFC 6238 TOTP code (HMAC-SHA1, 30-second period)."""
-    counter = step if step is not None else int((time.time() if for_time is None else for_time) // TOTP_PERIOD)
-    key = _decode_totp_secret(secret)
-    msg = struct.pack('>Q', counter)
-    mac = hmac.new(key, msg, hashlib.sha1).digest()
-    offset = mac[-1] & 0x0F
-    binary = (
-        ((mac[offset] & 0x7F) << 24)
-        | (mac[offset + 1] << 16)
-        | (mac[offset + 2] << 8)
-        | mac[offset + 3]
-    )
-    return str(binary % (10 ** TOTP_DIGITS)).zfill(TOTP_DIGITS)
-
-
-def verify_totp_code(
-    secret: str,
-    code: str,
-    *,
-    for_time: float | None = None,
-    window: int = TOTP_WINDOW,
-    last_used_step: int | None = None,
-) -> int | None:
-    """Verify a 6-digit TOTP code with drift window and anti-replay step check.
-
-    Returns the matched 30s time-step integer on success, or None if invalid or replayed.
-    """
-    if not isinstance(code, str):
-        return None
-    normalized = ''.join(ch for ch in code.strip() if ch not in {' ', '-'})
-    if len(normalized) != TOTP_DIGITS or not normalized.isdigit() or not normalized.isascii():
-        return None
-    current_step = int((time.time() if for_time is None else for_time) // TOTP_PERIOD)
-    matched: int | None = None
-    for delta in range(-window, window + 1):
-        candidate_step = current_step + delta
-        if candidate_step < 0:
-            continue
-        expected = totp_code(secret, step=candidate_step)
-        if hmac.compare_digest(normalized, expected) and matched is None:
-            matched = candidate_step
-    if matched is None:
-        return None
-    if last_used_step is not None and matched <= last_used_step:
-        return None
-    return matched
-
-
-def totp_provisioning_uri(secret: str, account_name: str, *, issuer: str | None = None) -> str:
-    """Build standard otpauth://totp URI compatible with Google/Microsoft Authenticator."""
-    resolved_issuer = (issuer or settings().totp_issuer).strip() or 'So hoc tap HUS'
-    label = f'{quote(resolved_issuer, safe="")}:{quote(account_name.strip(), safe="")}'
-    return (
-        f'otpauth://totp/{label}'
-        f'?secret={secret}&issuer={quote(resolved_issuer, safe="")}'
-        f'&algorithm=SHA1&digits={TOTP_DIGITS}&period={TOTP_PERIOD}'
-    )
-
-
-def _totp_aes_key() -> bytes:
-    config = settings()
-    material = config.totp_encryption_key or config.secret
-    return hmac.new(material.encode('utf-8'), b'totp-secret-aes256gcm-v1', hashlib.sha256).digest()
-
-
-def encrypt_totp_secret(secret: str, *, account_id: str) -> str:
-    """Encrypt a Base32 TOTP secret with AES-256-GCM bound to account_id via AAD."""
-    nonce = secrets.token_bytes(12)
-    aad = f'totp:{account_id}'.encode()
-    ciphertext = AESGCM(_totp_aes_key()).encrypt(nonce, secret.encode('utf-8'), aad)
-    return 'v1:' + base64.urlsafe_b64encode(nonce + ciphertext).decode('ascii')
-
-
-def decrypt_totp_secret(encoded: str, *, account_id: str) -> str:
-    """Decrypt and authenticate an AES-256-GCM TOTP secret bound to account_id."""
-    if not isinstance(encoded, str) or not encoded.startswith('v1:'):
-        raise AuthFailure('totp_invalid_state', 500)
-    try:
-        raw = base64.urlsafe_b64decode(encoded[3:].encode('ascii'))
-        if len(raw) <= 28:
-            raise ValueError('ciphertext too short')
-        nonce, ciphertext = raw[:12], raw[12:]
-        aad = f'totp:{account_id}'.encode()
-        return AESGCM(_totp_aes_key()).decrypt(nonce, ciphertext, aad).decode('utf-8')
-    except (ValueError, InvalidTag, UnicodeError):
-        raise AuthFailure('totp_invalid_state', 500) from None
-
-
-def generate_backup_codes(count: int = BACKUP_CODE_COUNT) -> list[str]:
-    """Generate one-time recovery codes in readable XXXX-XXXX format."""
-    codes: list[str] = []
-    seen: set[str] = set()
-    while len(codes) < count:
-        raw = ''.join(secrets.choice(_BACKUP_ALPHABET) for _ in range(8))
-        if raw in seen:
-            continue
-        seen.add(raw)
-        codes.append(f'{raw[:4]}-{raw[4:]}')
-    return codes
-
-
-def normalize_backup_code(code: str) -> str | None:
-    if not isinstance(code, str):
-        return None
-    cleaned = ''.join(ch for ch in code.strip().upper() if ch not in {' ', '-'})
-    if len(cleaned) != 8 or not cleaned.isalnum() or not cleaned.isascii():
-        return None
-    return cleaned
-
-
-def backup_code_digest(code: str, *, account_id: str) -> str | None:
-    normalized = normalize_backup_code(code)
-    if normalized is None:
-        return None
-    return digest(f'{account_id}:{normalized}', 'backup_code')
 
 
 _SAFE_REASON_RE = re.compile(r'[^a-z0-9_:-]+')

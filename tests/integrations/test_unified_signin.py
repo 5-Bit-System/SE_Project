@@ -126,25 +126,17 @@ def test_old_vnu_route_refuses_admin_usernames(signin):
     assert signin.client.get('/auth/session').json() == {'authenticated': False}
 
 
-def test_admin_2fa_challenge_and_completion(signin, monkeypatch):
-    now = 1_700_000_000.0
-    monkeypatch.setattr(auth_security.time, 'time', lambda: now)
-    secret = auth_security.generate_totp_secret()
-    account_id = signin.account['account_id']
+def test_account_enrolled_in_the_removed_2fa_signs_in_with_password_only(signin):
+    # The database keeps the old enrolment columns; they must no longer affect sign-in.
     with signin.engine.begin() as conn:
-        conn.execute(text('UPDATE accounts SET totp_enabled=true,totp_secret_encrypted=:secret,'
-                          'totp_enrolled_at=now()'),
-                     {'secret': auth_security.encrypt_totp_secret(secret, account_id=account_id)})
-    step = signin('synthetic-admin')
-    assert step.status_code == 200 and 'set-cookie' not in step.headers
-    challenge = step.json()
-    assert challenge['authenticated'] is False and challenge['requires_2fa'] is True
-    assert challenge['role'] == 'admin'
-    done = signin.client.post('/auth/login/2fa', json={
-        'challenge_token': challenge['challenge_token'],
-        'code': auth_security.totp_code(secret, for_time=now)})
+        conn.execute(text("UPDATE accounts SET totp_enabled=true,totp_secret_encrypted='v1:synthetic',"
+                          "totp_enrolled_at=now() WHERE role='admin'"))
+    assert signin('synthetic-admin', 'wrong').status_code == 401
+    done = signin('synthetic-admin')
     assert done.status_code == 200
+    assert done.json() == {'authenticated': True, 'role': 'admin'}
     assert signin.client.get('/auth/session').json()['account']['role'] == 'admin'
+    assert signin.client.get('/me/2fa/status').status_code == 404
     assert signin.submissions == []
 
 

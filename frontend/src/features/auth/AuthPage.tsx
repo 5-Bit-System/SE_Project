@@ -19,10 +19,6 @@ function formatAuthError(err: unknown, lang: 'vi' | 'en'): string {
         vi: 'Tài khoản hoặc mật khẩu chưa đúng, hoặc chưa xác minh được danh tính.',
         en: 'The account or password is incorrect, or your identity could not be verified.',
       },
-      totp_required: {
-        vi: 'Tài khoản này cần mã xác thực 2 bước, giao diện này chưa hỗ trợ.',
-        en: 'This account needs a two-factor code, which this interface does not support yet.',
-      },
       origin_rejected: {
         vi: 'Yêu cầu chưa được cấp phép từ tên miền hiện tại.',
         en: 'Request origin is not permitted.',

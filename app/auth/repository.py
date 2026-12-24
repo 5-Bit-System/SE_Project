@@ -6,16 +6,10 @@ from datetime import datetime, timezone
 
 from sqlalchemy import text
 
-from app.auth.qr import qr_svg_data_url
 from app.auth.security import (
     AuthFailure,
     audit_ip_digest,
-    backup_code_digest,
-    decrypt_totp_secret,
     digest,
-    encrypt_totp_secret,
-    generate_backup_codes,
-    generate_totp_secret,
     lockout_backoff_seconds,
     password_matches,
     sanitize_client_ip,
@@ -23,8 +17,6 @@ from app.auth.security import (
     sanitize_user_agent,
     summarize_user_agent,
     token,
-    totp_provisioning_uri,
-    verify_totp_code,
 )
 from app.auth.settings import settings
 from app.integrations.daotao.store import engine
@@ -32,7 +24,6 @@ from app.integrations.daotao.store import engine
 PRINCIPAL = """
     SELECT a.id::text AS account_id,a.email,a.username,a.display_name,a.role,
            CASE WHEN a.role='admin' THEN a.must_change_password ELSE false END AS must_change_password,
-           CASE WHEN a.role='admin' THEN a.totp_enabled ELSE false END AS totp_enabled,
            a.vnu_subject,s.auth_method,a.auth_version,s.id::text AS session_id,
            EXTRACT(EPOCH FROM LEAST(s.idle_expires_at,s.absolute_expires_at)-now())::integer AS expires_in
     FROM auth_sessions s JOIN accounts a ON a.id=s.account_id
@@ -346,18 +337,6 @@ def _detect_admin_login_anomaly(conn, account) -> dict | None:
     }
 
 
-def _issue_login_challenge(conn, account):
-    raw = token()
-    ttl = settings().totp_challenge_seconds
-    conn.execute(text("DELETE FROM auth_login_challenges WHERE expires_at < now() - interval '1 day'"))
-    conn.execute(text("""INSERT INTO auth_login_challenges
-        (id,account_id,token_digest,auth_version,expires_at)
-        VALUES(:id,:account,:digest,:version,now()+:ttl*interval '1 second')"""),
-                 {'id': str(uuid.uuid4()), 'account': account['id'],
-                  'digest': digest(raw, 'login_2fa'), 'version': account['auth_version'], 'ttl': ttl})
-    return raw, ttl
-
-
 ADMIN_IDENTIFIER = "role='admin' AND (email_normalized=:email OR lower(username)=:email)"
 
 
@@ -390,207 +369,16 @@ def begin_login(normalized, password):
             raise AuthFailure('account_disabled', 403)
         if account['email_verified_at'] is None:
             raise AuthFailure('email_not_verified', 403)
-        if account['totp_enabled'] and account['totp_secret_encrypted']:
-            challenge_raw, ttl = _issue_login_challenge(conn, account)
-            audit(conn, account['id'], account['id'], 'login_2fa_challenge')
-            return {'authenticated': False, 'requires_2fa': True,
-                    'challenge_token': challenge_raw, 'expires_in': ttl}
         alert = _detect_admin_login_anomaly(conn, account)
         raw = _create_session(conn, account)
         audit(conn, account['id'], account['id'], 'login')
         if alert is not None:
             audit(conn, account['id'], account['id'], 'admin_login_alert')
-        return {'authenticated': True, 'requires_2fa': False, 'session_token': raw, 'login_alert': alert}
+        return {'authenticated': True, 'session_token': raw, 'login_alert': alert}
 
 
 def login(normalized, password):
-    result = begin_login(normalized, password)
-    if result.get('requires_2fa'):
-        raise AuthFailure('totp_required', 403)
-    return result['session_token']
-
-
-def _replace_backup_codes(conn, account_id: str) -> list[str]:
-    codes = generate_backup_codes()
-    conn.execute(text('DELETE FROM admin_backup_codes WHERE account_id=:id'), {'id': account_id})
-    for code in codes:
-        code_hash = backup_code_digest(code, account_id=account_id)
-        conn.execute(text("""INSERT INTO admin_backup_codes(id,account_id,code_digest)
-            VALUES(:id,:account,:digest)"""),
-                     {'id': str(uuid.uuid4()), 'account': account_id, 'digest': code_hash})
-    return codes
-
-
-def _count_backup_codes(conn, account_id) -> int:
-    return conn.execute(text("""SELECT count(*) FROM admin_backup_codes
-        WHERE account_id=:id AND used_at IS NULL"""), {'id': account_id}).scalar_one()
-
-
-def _verify_admin_2fa_factor(conn, account, code: str, *, allow_backup: bool) -> str | None:
-    account_id = str(account['id'])
-    secret = decrypt_totp_secret(account['totp_secret_encrypted'], account_id=account_id)
-    matched_step = verify_totp_code(secret, code, last_used_step=account['totp_last_used_step'])
-    if matched_step is not None:
-        conn.execute(text("""UPDATE accounts SET totp_last_used_step=:step,updated_at=now()
-            WHERE id=:id"""), {'step': matched_step, 'id': account['id']})
-        return 'totp'
-    if allow_backup:
-        code_hash = backup_code_digest(code, account_id=account_id)
-        if code_hash is not None:
-            consumed = conn.execute(text("""UPDATE admin_backup_codes SET used_at=now()
-                WHERE account_id=:id AND code_digest=:digest AND used_at IS NULL
-                RETURNING id"""), {'id': account['id'], 'digest': code_hash}).scalar_one_or_none()
-            if consumed is not None:
-                return 'backup_code'
-    return None
-
-
-def complete_login_2fa(challenge_token: str, code: str) -> dict:
-    if not isinstance(challenge_token, str) or not 20 <= len(challenge_token) <= 256:
-        raise AuthFailure('invalid_2fa_challenge', 401)
-    if not isinstance(code, str) or not 1 <= len(code.strip()) <= 32:
-        raise AuthFailure('invalid_2fa_code', 401)
-    token_hash = digest(challenge_token, 'login_2fa')
-    with engine().begin() as conn:
-        # Lock account first to match global lock order.
-        account_id = conn.execute(text("""SELECT a.id FROM auth_login_challenges c
-            JOIN accounts a ON a.id=c.account_id
-            WHERE c.token_digest=:digest FOR UPDATE OF a"""), {'digest': token_hash}).scalar_one_or_none()
-        if account_id is None:
-            raise AuthFailure('invalid_2fa_challenge', 401)
-        account = conn.execute(text('SELECT * FROM accounts WHERE id=:id FOR UPDATE'),
-                               {'id': account_id}).mappings().one()
-        challenge = conn.execute(text("""SELECT * FROM auth_login_challenges
-            WHERE token_digest=:digest AND used_at IS NULL AND expires_at>now() FOR UPDATE"""),
-                                 {'digest': token_hash}).mappings().one_or_none()
-        if challenge is None or challenge['auth_version'] != account['auth_version']:
-            raise AuthFailure('invalid_2fa_challenge', 401)
-        if account['role'] != 'admin' or not account['is_active'] or account['email_verified_at'] is None:
-            raise AuthFailure('invalid_login', 401)
-        if not account['totp_enabled'] or not account['totp_secret_encrypted']:
-            raise AuthFailure('invalid_2fa_challenge', 401)
-        method = _verify_admin_2fa_factor(conn, account, code, allow_backup=True)
-        if method is None:
-            raise AuthFailure('invalid_2fa_code', 401)
-        alert = _detect_admin_login_anomaly(conn, account)
-        conn.execute(text('UPDATE auth_login_challenges SET used_at=now() WHERE id=:id'),
-                     {'id': challenge['id']})
-        raw = _create_session(conn, account)
-        audit(conn, account['id'], account['id'], 'login')
-        audit(conn, account['id'], account['id'],
-              'login_2fa_backup' if method == 'backup_code' else 'login_2fa_totp')
-        if alert is not None:
-            audit(conn, account['id'], account['id'], 'admin_login_alert')
-        remaining = _count_backup_codes(conn, account['id'])
-        return {'session_token': raw, 'method': method, 'backup_codes_remaining': remaining, 'login_alert': alert}
-
-
-def totp_status(principal) -> dict:
-    with engine().connect() as conn:
-        actor = current(conn, principal['session_id'])
-        if actor['role'] != 'admin' or actor['auth_method'] != 'local':
-            raise AuthFailure('forbidden', 403)
-        row = conn.execute(text("""SELECT totp_enabled,totp_pending_secret_encrypted IS NOT NULL AS pending_setup,
-            totp_enrolled_at FROM accounts WHERE id=:id"""), {'id': actor['account_id']}).mappings().one()
-        remaining = _count_backup_codes(conn, actor['account_id']) if row['totp_enabled'] else 0
-        return {
-            'enabled': bool(row['totp_enabled']),
-            'pending_setup': bool(row['pending_setup']),
-            'enrolled_at': row['totp_enrolled_at'].isoformat() if row['totp_enrolled_at'] else None,
-            'backup_codes_remaining': int(remaining),
-        }
-
-
-def start_totp_setup(principal, current_password: str) -> dict:
-    with engine().begin() as conn:
-        actor = current(conn, principal['session_id'], lock=True)
-        if actor['role'] != 'admin' or actor['auth_method'] != 'local':
-            raise AuthFailure('forbidden', 403)
-        account = conn.execute(text('SELECT * FROM accounts WHERE id=:id FOR UPDATE'),
-                               {'id': actor['account_id']}).mappings().one()
-        if not password_matches(account['password_hash'], current_password):
-            raise AuthFailure('invalid_login', 401)
-        secret = generate_totp_secret()
-        encrypted = encrypt_totp_secret(secret, account_id=str(account['id']))
-        conn.execute(text("""UPDATE accounts SET totp_pending_secret_encrypted=:secret,updated_at=now()
-            WHERE id=:id"""), {'secret': encrypted, 'id': account['id']})
-        audit(conn, account['id'], account['id'], 'totp_setup_started')
-        account_name = account['email'] or account['username']
-        uri = totp_provisioning_uri(secret, account_name)
-        return {
-            'secret': secret,
-            'otpauth_uri': uri,
-            'qr_svg_data_url': qr_svg_data_url(uri),
-            'issuer': settings().totp_issuer,
-            'account_name': account_name,
-        }
-
-
-def confirm_totp_setup(principal, code: str) -> dict:
-    with engine().begin() as conn:
-        actor = current(conn, principal['session_id'], lock=True)
-        if actor['role'] != 'admin' or actor['auth_method'] != 'local':
-            raise AuthFailure('forbidden', 403)
-        account = conn.execute(text('SELECT * FROM accounts WHERE id=:id FOR UPDATE'),
-                               {'id': actor['account_id']}).mappings().one()
-        if not account['totp_pending_secret_encrypted']:
-            raise AuthFailure('totp_setup_not_started', 400)
-        account_id = str(account['id'])
-        secret = decrypt_totp_secret(account['totp_pending_secret_encrypted'], account_id=account_id)
-        matched_step = verify_totp_code(secret, code)
-        if matched_step is None:
-            raise AuthFailure('invalid_2fa_code', 400)
-        conn.execute(text("""UPDATE accounts
-            SET totp_enabled=true,totp_secret_encrypted=totp_pending_secret_encrypted,
-                totp_pending_secret_encrypted=NULL,totp_enrolled_at=now(),
-                totp_last_used_step=:step,updated_at=now()
-            WHERE id=:id"""), {'step': matched_step, 'id': account['id']})
-        codes = _replace_backup_codes(conn, account_id)
-        audit(conn, account['id'], account['id'], 'totp_enabled')
-        return {'enabled': True, 'backup_codes': codes, 'backup_codes_remaining': len(codes)}
-
-
-def regenerate_backup_codes(principal, current_password: str, code: str) -> dict:
-    with engine().begin() as conn:
-        actor = current(conn, principal['session_id'], lock=True)
-        if actor['role'] != 'admin' or actor['auth_method'] != 'local':
-            raise AuthFailure('forbidden', 403)
-        account = conn.execute(text('SELECT * FROM accounts WHERE id=:id FOR UPDATE'),
-                               {'id': actor['account_id']}).mappings().one()
-        if not account['totp_enabled'] or not account['totp_secret_encrypted']:
-            raise AuthFailure('totp_not_enabled', 400)
-        if not password_matches(account['password_hash'], current_password):
-            raise AuthFailure('invalid_login', 401)
-        if _verify_admin_2fa_factor(conn, account, code, allow_backup=False) is None:
-            raise AuthFailure('invalid_2fa_code', 401)
-        codes = _replace_backup_codes(conn, str(account['id']))
-        audit(conn, account['id'], account['id'], 'totp_backup_codes_regenerated')
-        return {'backup_codes': codes, 'backup_codes_remaining': len(codes)}
-
-
-def disable_totp(principal, current_password: str, code: str) -> dict:
-    with engine().begin() as conn:
-        actor = current(conn, principal['session_id'], lock=True)
-        if actor['role'] != 'admin' or actor['auth_method'] != 'local':
-            raise AuthFailure('forbidden', 403)
-        account = conn.execute(text('SELECT * FROM accounts WHERE id=:id FOR UPDATE'),
-                               {'id': actor['account_id']}).mappings().one()
-        if not account['totp_enabled'] or not account['totp_secret_encrypted']:
-            raise AuthFailure('totp_not_enabled', 400)
-        if not password_matches(account['password_hash'], current_password):
-            raise AuthFailure('invalid_login', 401)
-        if _verify_admin_2fa_factor(conn, account, code, allow_backup=True) is None:
-            raise AuthFailure('invalid_2fa_code', 401)
-        conn.execute(text("""UPDATE accounts
-            SET totp_enabled=false,totp_secret_encrypted=NULL,
-                totp_pending_secret_encrypted=NULL,totp_enrolled_at=NULL,
-                totp_last_used_step=NULL,updated_at=now()
-            WHERE id=:id"""), {'id': account['id']})
-        conn.execute(text('DELETE FROM admin_backup_codes WHERE account_id=:id'), {'id': account['id']})
-        conn.execute(text('UPDATE auth_login_challenges SET used_at=now() WHERE account_id=:id AND used_at IS NULL'),
-                     {'id': account['id']})
-        audit(conn, account['id'], account['id'], 'totp_disabled')
-        return {'enabled': False}
+    return begin_login(normalized, password)['session_token']
 
 
 def revoke_token(raw):
@@ -690,8 +478,6 @@ def change_password(principal, old_password, new_hash):
             WHERE id=:id RETURNING *"""),
                                {'password': new_hash, 'id': account['id']}).mappings().one()
         conn.execute(text('UPDATE auth_sessions SET revoked_at=now() WHERE account_id=:id'),
-                     {'id': account['id']})
-        conn.execute(text('UPDATE auth_login_challenges SET used_at=now() WHERE account_id=:id AND used_at IS NULL'),
                      {'id': account['id']})
         audit(conn, account['id'], account['id'], 'change_password')
         family = conn.execute(text('SELECT family_id FROM auth_sessions WHERE id=:id'),
@@ -795,8 +581,6 @@ def update_user(principal, target, changes):
             auth_version=auth_version+1,updated_at=now() WHERE id=:id"""),
                      {'role': role, 'active': active, 'id': target})
         conn.execute(text('UPDATE auth_sessions SET revoked_at=now() WHERE account_id=:id'), {'id': target})
-        conn.execute(text('UPDATE auth_login_challenges SET used_at=now() WHERE account_id=:id AND used_at IS NULL'),
-                     {'id': target})
         audit(conn, actor['account_id'], target, 'update_user')
         from app.audit.service import log_admin_action
 

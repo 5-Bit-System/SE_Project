@@ -11,7 +11,7 @@ from starlette.background import BackgroundTask
 
 from app.auth import mail, repository
 from app.auth.dependencies import COOKIE, call, optional_account, require_account
-from app.auth.security import csrf, digest, password_hash
+from app.auth.security import csrf, password_hash
 from app.auth.settings import settings
 from app.auth.turnstile import verify_turnstile
 from app.integrations.daotao import runtime
@@ -220,54 +220,10 @@ async def sign_in_admin(request, value, normalized, *, extra=None):
     finally:
         value.clear()
     await call(repository.clear_auth_failures, 'login', normalized)
-    if result.get('requires_2fa'):
-        return JSONResponse({
-            'authenticated': False,
-            'requires_2fa': True,
-            'challenge_token': result['challenge_token'],
-            'expires_in': result['expires_in'],
-            **extra,
-        })
     previous = await call(repository.revoke_token, request.cookies.get(COOKIE, ''))
     for session_id in previous:
         revoke_connections(session_id=session_id)
     response = JSONResponse({'authenticated': True, **extra})
-    set_session(response, result['session_token'])
-    _alert_after_response(response, result.get('login_alert'))
-    return response
-
-
-@router.post('/auth/login/2fa')
-async def login_2fa(request: Request):
-    value = await body(request, {'challenge_token', 'code'}, {'challenge_token', 'code'})
-    challenge_token = value['challenge_token'].strip()
-    code = value['code'].strip()
-    if not 20 <= len(challenge_token) <= 256 or not 1 <= len(code) <= 32:
-        value.clear()
-        raise HTTPException(400, 'invalid_auth_request')
-    challenge_key = digest(challenge_token, 'challenge_rate')
-    try:
-        try:
-            await throttle(request, 'login_2fa', challenge_key)
-            await call(repository.check_lockout, 'login_2fa', challenge_key)
-            result = await call(repository.complete_login_2fa, challenge_token, code)
-        except HTTPException as exc:
-            reason = str(exc.detail) if exc.detail else f'http_{exc.status_code}'
-            if exc.status_code == 401 and exc.detail == 'invalid_2fa_code':
-                await call(repository.record_auth_failure, 'login_2fa', challenge_key)
-            await _audit_failure_safely(request, 'login_2fa_failed', reason)
-            raise
-    finally:
-        value.clear()
-    await call(repository.clear_auth_failures, 'login_2fa', challenge_key)
-    previous = await call(repository.revoke_token, request.cookies.get(COOKIE, ''))
-    for session_id in previous:
-        revoke_connections(session_id=session_id)
-    response = JSONResponse({
-        'authenticated': True,
-        'method': result['method'],
-        'backup_codes_remaining': result['backup_codes_remaining'],
-    })
     set_session(response, result['session_token'])
     _alert_after_response(response, result.get('login_alert'))
     return response
@@ -360,94 +316,6 @@ async def revoke_my_session(request: Request, session_id: str):
         response.delete_cookie(COOKIE, path='/', samesite=samesite, secure=secure)
         response.delete_cookie('study_portal_session', path='/')
     return response
-
-
-@router.get('/me/2fa/status')
-async def totp_status(request: Request):
-    principal = await require_account(request)
-    if principal['role'] != 'admin':
-        raise HTTPException(403, 'forbidden')
-    return await call(repository.totp_status, principal)
-
-
-@router.post('/me/2fa/setup')
-async def totp_setup(request: Request):
-    principal = await require_account(request)
-    if principal['role'] != 'admin':
-        raise HTTPException(403, 'forbidden')
-    value = await body(request, {'current_password'}, {'current_password'})
-    if not 1 <= len(value['current_password']) <= 128:
-        value.clear()
-        raise HTTPException(400, 'invalid_auth_request')
-    await throttle(request, 'totp_manage', principal['account_id'])
-    try:
-        async with hash_slots:
-            return await call(repository.start_totp_setup, principal, value['current_password'])
-    finally:
-        value.clear()
-
-
-@router.post('/me/2fa/confirm')
-async def totp_confirm(request: Request):
-    principal = await require_account(request)
-    if principal['role'] != 'admin':
-        raise HTTPException(403, 'forbidden')
-    value = await body(request, {'code'}, {'code'})
-    code = value['code'].strip()
-    if not 1 <= len(code) <= 32:
-        value.clear()
-        raise HTTPException(400, 'invalid_auth_request')
-    await throttle(request, 'totp_manage', principal['account_id'])
-    try:
-        return await call(repository.confirm_totp_setup, principal, code)
-    finally:
-        value.clear()
-
-
-@router.post('/me/2fa/backup-codes/regenerate')
-async def totp_regenerate_backup_codes(request: Request):
-    principal = await require_account(request)
-    if principal['role'] != 'admin':
-        raise HTTPException(403, 'forbidden')
-    value = await body(request, {'current_password', 'code'}, {'current_password', 'code'})
-    code = value['code'].strip()
-    if not 1 <= len(value['current_password']) <= 128 or not 1 <= len(code) <= 32:
-        value.clear()
-        raise HTTPException(400, 'invalid_auth_request')
-    await throttle(request, 'totp_manage', principal['account_id'])
-    try:
-        async with hash_slots:
-            return await call(
-                repository.regenerate_backup_codes,
-                principal,
-                value['current_password'],
-                code,
-            )
-    finally:
-        value.clear()
-
-
-@router.post('/me/2fa/disable')
-async def totp_disable(request: Request):
-    principal = await require_account(request)
-    if principal['role'] != 'admin':
-        raise HTTPException(403, 'forbidden')
-    value = await body(request, {'current_password', 'code'}, {'current_password', 'code'})
-    code = value['code'].strip()
-    if not 1 <= len(value['current_password']) <= 128 or not 1 <= len(code) <= 32:
-        value.clear()
-        raise HTTPException(400, 'invalid_auth_request')
-    await throttle(request, 'totp_manage', principal['account_id'])
-    try:
-        async with hash_slots:
-            return await call(
-                repository.disable_totp,
-                principal,
-                value['current_password'],
-                code,
-            )
-    finally:
-        value.clear()
 
 
 @router.get('/admin/users')

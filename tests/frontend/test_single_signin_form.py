@@ -99,18 +99,10 @@ def test_one_form_serves_students_and_administrators(turnstile, width, height):
         expect(form.locator("button[type=submit]")).to_have_text("Sign in")
         page.locator('[data-language-choice="vi"]').click()
 
-        # The second factor is a separate step; going back returns to the same form.
-        sign_in("admin", (200, {"authenticated": False, "requires_2fa": True, "role": "admin",
-                                "challenge_token": "c" * 40, "expires_in": 300}, {}))
-        expect(page.locator("#auth-totp-code")).to_be_focused()
-        expect(form).to_be_hidden()
-        page.locator("#auth-totp-back").click()
-        expect(form).to_be_visible()
-
         sign_in("synthetic-student", (200, {"authenticated": True, "role": "student", "warning": None},
                                       session_payload()))
         page.wait_for_function("document.body.dataset.authState === 'workspace'")
-        assert submitted == [expected("admin", 1), expected("admin", 2), expected("synthetic-student", 3)]
+        assert submitted == [expected("admin", 1), expected("synthetic-student", 2)]
         if turnstile:
             assert page.evaluate("window.turnstileRenders") == 1
         assert not errors

@@ -40,9 +40,6 @@ class AuthSettings:
     trust_cf_connecting_ip: bool = True
     login_rate_limit: int = 8
     vnu_login_rate_limit: int = 8
-    totp_encryption_key: str = ''
-    totp_issuer: str = 'So hoc tap HUS'
-    totp_challenge_seconds: int = 300
     turnstile_site_key: str = ''
     turnstile_secret_key: str = ''
     turnstile_verify_url: str = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
@@ -144,10 +141,6 @@ def settings():
     vnu_login_rate_limit = _parse_positive_int(
         env.get('AUTH_VNU_LOGIN_RATE_LIMIT'), 8, name='AUTH_VNU_LOGIN_RATE_LIMIT'
     )
-    totp_encryption_key = (env.get('AUTH_TOTP_ENCRYPTION_KEY') or '').strip()
-    if totp_encryption_key and len(totp_encryption_key) < 32:
-        raise RuntimeError('AUTH_TOTP_ENCRYPTION_KEY must be at least 32 characters when set')
-    totp_issuer = (env.get('AUTH_TOTP_ISSUER') or 'So hoc tap HUS').strip() or 'So hoc tap HUS'
     turnstile_site_key = (env.get('CLOUDFLARE_TURNSTILE_SITE_KEY') or '').strip()
     turnstile_secret_key = (env.get('CLOUDFLARE_TURNSTILE_SECRET_KEY') or '').strip()
     if bool(turnstile_site_key) != bool(turnstile_secret_key):
@@ -180,8 +173,6 @@ def settings():
                         trust_cf_connecting_ip=trust_cf_connecting_ip,
                         login_rate_limit=login_rate_limit,
                         vnu_login_rate_limit=vnu_login_rate_limit,
-                        totp_encryption_key=totp_encryption_key,
-                        totp_issuer=totp_issuer,
                         turnstile_site_key=turnstile_site_key,
                         turnstile_secret_key=turnstile_secret_key,
                         turnstile_verify_url=turnstile_verify_url,

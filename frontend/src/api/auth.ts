@@ -7,7 +7,6 @@ export const authApi = {
     apiFetch<{
       authenticated: boolean;
       role: 'admin' | 'student';
-      requires_2fa?: boolean;
       warning?: string | null;
     }>('/auth/signin', { method: 'POST', body: payload }),
   logout: () => apiFetch<{ logged_out: boolean }>('/auth/logout', { method: 'POST' }),
