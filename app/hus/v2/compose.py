@@ -17,8 +17,15 @@ TITLES = {
     "course_objectives": "Mục tiêu môn học", "how_to_study": "Cách học",
     "suggested_assessment": "Gợi ý tự kiểm tra", "official_assessment": "Đánh giá chính thức",
 }
-MORE = "Mình mới trả lời hai ý đầu của câu hỏi. Bạn hỏi tiếp phần còn lại nhé."
+MORE = "Câu hỏi còn ý khác, bạn hỏi riêng ý đó nhé."
 _MODES = ("ai_knowledge", "grounded_llm", "extractive")
+
+
+def _more_note(parts: list[tuple[QuestionFlag, PipelineAnswer]]) -> str:
+    """Name what was answered: the request left out may be the middle one, or one of the two may have failed."""
+    done = dict.fromkeys(TITLES[flag.intent].lower() for flag, answer in parts
+                         if answer.status == "answered" and flag.intent in TITLES)
+    return f"Mình mới trả lời phần: {', '.join(done)}. {MORE}" if done else MORE
 
 
 def compose(parts: list[tuple[QuestionFlag, PipelineAnswer]], *, has_more: bool = False) -> PipelineAnswer:
@@ -27,7 +34,7 @@ def compose(parts: list[tuple[QuestionFlag, PipelineAnswer]], *, has_more: bool 
         answer = parts[0][1]
         if has_more:
             body, mark, tail = answer.reply.partition("\n\nNguồn [")
-            answer.reply = f"{body}\n\n{MORE}{mark}{tail}"
+            answer.reply = f"{body}\n\n{_more_note(parts)}{mark}{tail}"
         return answer
 
     sections: list[tuple[str, str]] = []
@@ -62,7 +69,7 @@ def compose(parts: list[tuple[QuestionFlag, PipelineAnswer]], *, has_more: bool 
     if len(codes) == 1:
         merged["course_code"] = codes.pop()
     return PipelineAnswer(
-        reply="\n\n".join([*texts, *([MORE] if has_more else []), *sources]),
+        reply="\n\n".join([*texts, *([_more_note(parts)] if has_more else []), *sources]),
         status=status,
         generation_mode=next((m for m in _MODES if m in modes), None),
         citations=citations,
