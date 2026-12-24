@@ -6,7 +6,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from app.hus.rag_loader import HUSRAGData
 from app.hus.v2.contracts import QuestionFlag
-from app.hus.v2.workflow import KEYWORDS_ONLY
+from app.hus.v2.workflow import KEYWORDS_ONLY, MAYBE_MORE
 from app.schemas.hus import HUSQuestion
 from app.services.hus_service import HUSRAGRuntime
 
@@ -31,7 +31,8 @@ def data():
 def ask(data, out, *questions):
     model = None if out is None else FakeModel(out)
     runtime = HUSRAGRuntime(data, chat_model=model, structured_model=model, checkpointer=MemorySaver(), pipeline="v2")
-    return [runtime.chat(HUSQuestion(question=q, major="computer_science"), account_id="a") for q in questions]
+    return [runtime.chat(HUSQuestion(question=q, major="computer_science", allow_generated_reference=True), account_id="a")
+            for q in questions]
 
 
 KEYWORD_QUESTION = "học máy mấy tín, thầy nào dạy hay"
@@ -72,3 +73,33 @@ def test_missing_data_is_named(data, out, question, missing):
     reply = ask(data, out, question)[0]
     assert reply.reply.startswith(f"Mình chưa có dữ liệu về {missing}.\n\n")
     assert reply.hus_answer.status == "no_information" and KEYWORDS_ONLY not in reply.reply
+
+
+@pytest.mark.parametrize("question, answered, missing", [
+    ("học máy mấy tín, học phí bao nhiêu", "**Số tín chỉ:** 3", "học phí"),
+    ("học phí bao nhiêu, học máy cần học gì trước", "**Tiên quyết:**", "học phí"),
+    ("học bổng thế nào, ngành này ra làm gì", "**Việc làm sau tốt nghiệp", "học bổng"),
+])
+def test_missing_data_does_not_cost_the_rest_of_the_answer(data, question, answered, missing):
+    reply = ask(data, TimeoutError(), question)[0]
+    assert reply.hus_answer.status == "answered" and answered in reply.reply
+    assert f"Mình chưa có dữ liệu về {missing}. {KEYWORDS_ONLY}" in reply.reply
+
+
+@pytest.mark.parametrize("question", [
+    "lịch thi học máy và giải tích 1", "học phí ngành này bao nhiêu", "học phí với học bổng ngành này thế nào",
+])
+def test_a_name_left_over_is_not_a_question(data, question):
+    assert ask(data, TimeoutError(), question)[0].reply.startswith("Mình chưa có dữ liệu về")
+
+
+@pytest.mark.parametrize("question", ["ra trường làm ngân hàng được không", "học máy có dạy mạng nơ-ron không"])
+def test_the_ai_is_mentioned_once(data, question):
+    reply = ask(data, TimeoutError(), question)[0].reply
+    assert reply.count("Trợ lý AI") == 1 and MAYBE_MORE in reply
+
+
+def test_a_failed_careers_question_shows_the_whole_section(data):
+    reply = ask(data, TimeoutError(), "ra trường làm ngân hàng được không")[0].reply
+    section = reply.partition("theo tài liệu của Khoa:**")[2]
+    assert section.count("\n- ") == 4

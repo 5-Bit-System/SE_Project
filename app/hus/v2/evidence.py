@@ -73,6 +73,7 @@ _COMPARE_BUSY = ("Trợ lý AI đang bận nên chưa phân tích được đi�
 # programmes it only tells when the programme began, so "ngành này là gì" needs the other sections too.
 _WHOLE_SECTION_CHARS = 1_200
 _SHOWN_WHOLE = frozenset({"careers", "further_study", "objectives"})
+_SECTION_ONLY = "Trợ lý AI chưa trả lời được đúng câu này; bạn xem tạm toàn bộ phần này trong tài liệu."
 _SECTION_TITLES = {
     "introduction": "Giới thiệu", "careers": "Việc làm sau tốt nghiệp",
     "further_study": "Khả năng học tiếp", "objectives": "Mục tiêu đào tạo",
@@ -398,12 +399,15 @@ def answer_from_evidence(
                               facts=facts, warnings=list(dict.fromkeys(warnings)))
 
     missing_section = f"Dữ liệu của ngành này chưa có phần {_SECTION_TITLES.get(field, '').lower()}."
-    if dataset == "f1" and flag.overview and field in _SHOWN_WHOLE and not _OTHER_PROGRAMME_RE.search(asked):
-        passages = _section(chunks, field, standard_only=question.program_variant is None)
-        if not passages:
+    section: list[RAGChunk] = []  # the asked section when it is short enough to be shown whole
+    if dataset == "f1" and field in _SHOWN_WHOLE and not _OTHER_PROGRAMME_RE.search(asked):
+        section = _section(chunks, field, standard_only=question.program_variant is None)
+        if not section and flag.overview:
             return _stop(missing_section, "retrieval_empty")
-        if sum(len(_readable(c)) for c in passages) <= _WHOLE_SECTION_CHARS:
-            return _answered(_section_body(passages, field, question.major), passages, "extractive")
+        if sum(len(_readable(c)) for c in section) > _WHOLE_SECTION_CHARS:
+            section = []
+        if section and flag.overview:
+            return _answered(_section_body(section, field, question.major), section, "extractive")
 
     blocks = _context(chunks)
     advice_only = flag.intent in _ADVICE and not any(c.metadata.get("field") == flag.intent for c in chunks)
@@ -428,6 +432,9 @@ def answer_from_evidence(
             LOGGER.warning("Evidence answer failed; falling back to extractive: %s", type(exc).__name__)
             if any(compared) or (briefs and flag.intent in _OVERVIEW):
                 return _brief_instead()
+            if section:  # a few passages of it would pass for all of it
+                return _answered(f"{_SECTION_ONLY}\n\n{_section_body(section, field, question.major)}", section,
+                                 "extractive")
             parts, program = [], None
             shown = max(3, len(codes))  # the courses take turns, so each one gets a passage
             usable = chunks[:len(blocks)]

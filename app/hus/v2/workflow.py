@@ -58,9 +58,8 @@ NO_ANSWER_KEY = (
     "mình sẽ trả lời theo phần nội dung môn học.")
 NO_SEMESTER = "Dữ liệu không có kế hoạch học theo từng học kỳ. Bạn xem kế hoạch học tập của Khoa hoặc hỏi cố vấn học tập."
 OUT_OF_SCOPE = f"Câu hỏi nằm ngoài phạm vi tra cứu ngành học và chương trình đào tạo HUS.\n\n{ABILITIES}"
-KEYWORDS_ONLY = (
-    "Trợ lý AI đang bận nên mình mới trả lời được phần trên. Nếu câu hỏi còn ý khác, bạn hỏi riêng ý đó nhé.")
-_AI_BUSY = "Trợ lý AI đang bận"
+MAYBE_MORE = "Nếu câu hỏi còn ý khác, bạn hỏi riêng ý đó nhé."
+KEYWORDS_ONLY = f"Trợ lý AI đang bận nên mình mới trả lời được phần trên. {MAYBE_MORE}"
 _ABOUT_BOT_RE = re.compile(
     r"(?:ban|bot|ad) (?:co the |co )?(?:lam|giup|ho tro|tra loi|biet)(?: duoc| cho| minh| em| toi)*"
     r" (?:nhung )?(?:gi|cau hoi nao|cau nao)(?: vay| the| a| nhi| cho minh| cho em| khong)*"
@@ -102,6 +101,7 @@ class HUSV2State(HUSRAGState, total=False):
     next_course: str | None  # the course of a "còn môn X" follow-up to a table question
     unflagged: str | None  # the reply to a question nothing could flag
     by_keywords: bool  # the AI did not flag this turn, so part of the question may be missed
+    missing: str  # what the question also asks that no table holds, such as "học phí"; only set without the AI
 
 
 class V2Nodes:
@@ -112,7 +112,7 @@ class V2Nodes:
     def guard(self, state: HUSV2State) -> dict[str, Any]:
         """Only greetings and hard scope errors stop here; every other keyword guess is a hint."""
         found = self.base.input_guard(state) | {"flag": {}, "refers_to": [], "next_course": None, "direct": None,
-                                               "unflagged": None, "by_keywords": False}
+                                               "unflagged": None, "by_keywords": False, "missing": ""}
         req = HUSQuestion.model_validate(state["request"])
         if found.get("route") == "basic":
             return found
@@ -174,7 +174,7 @@ class V2Nodes:
         flag = same_question_next_course(
             asked, turns[-1]["flag"] if turns else None, courses, last_course=last_course)
         next_course = flag.course_codes[0] if flag and flag.intent == "table_question" else None
-        source = "same question"
+        source, missing = "same question", ""
         if flag is None and len(refers_to) < 2 and (flag := plain_course_question(
                 asked, list(courses), next(iter(refers_to), None) or req.course_code or _just_discussed(turns),
                 pointed=bool(refers_to))):
@@ -198,15 +198,21 @@ class V2Nodes:
                 LOGGER.warning("Lookup v2 flag step failed (%s); using keywords", type(exc).__name__)
         if flag is None:
             source = "keywords"
-            flag = check_flag(keyword_flag(state, req.question), question=req.question, courses=courses,
+            missing = _missing_data(req.question)
+            # "học máy mấy tín, học phí bao nhiêu": the keywords read only the part some table can answer.
+            text = _rest_of_question(asked) if missing else req.question
+            guard = self.base.input_guard(
+                state | {"request": req.model_copy(update={"question": text}).model_dump()}) if missing and text else state
+            flag = check_flag(keyword_flag(guard, text or req.question), question=text or req.question, courses=courses,
                               groups=groups, history=history, last_course=req.course_code)
         flag = about_referred(flag, refers_to, req.question, courses, pair=last_pair(turns))
-        if source == "keywords" and flag.dataset == "clarify" and _missing_data(req.question):
+        if missing and (not text or flag.dataset == "clarify"):
             flag = QuestionFlag(dataset="out_of_scope", intent="none", standalone_question=req.question)
         unflagged = None
         if source == "keywords" and flag.dataset == "clarify":
             unflagged = _unflagged_reply(req.question, courses)
-        return self._flagged(flag, source, refers_to=refers_to, next_course=next_course, unflagged=unflagged)
+        return self._flagged(
+            flag, source, refers_to=refers_to, next_course=next_course, unflagged=unflagged, missing=missing)
 
     @staticmethod
     def _flagged(flag: QuestionFlag, source: str, **state: Any) -> dict[str, Any]:
@@ -253,8 +259,11 @@ class V2Nodes:
                     part.dataset == "f2" and answer.status == "answered"
                     for part, answer in zip(parts, answers, strict=True)):
                 result.reply = _before_sources(result.reply, OLDER_COHORT)
-            if state.get("by_keywords") and result.status == "answered" and _AI_BUSY not in result.reply:
-                result.reply = _before_sources(result.reply, KEYWORDS_ONLY)
+            if state.get("by_keywords") and result.status == "answered":
+                note = MAYBE_MORE if "Trợ lý AI" in result.reply else KEYWORDS_ONLY
+                if state.get("missing"):
+                    note = f"Mình chưa có dữ liệu về {state['missing']}. {note}"
+                result.reply = _before_sources(result.reply, note)
         diagnostic: dict[str, Any] | None = {"code": result.diagnostic} if result.diagnostic else None
         if result.diagnostic == "scope_conflict" and flag.other_major:
             diagnostic["suggested_major"] = flag.other_major
@@ -321,6 +330,19 @@ def _missing_data(question: str) -> str:
     """What the question asks about that no table holds, such as "học phí"; empty when nothing."""
     found = _NOT_A_PLAN_RE.findall(" ".join(tokens(question)))
     return " và ".join(dict.fromkeys(_MISSING[term] for term in found))
+
+
+_CLAUSE_END = re.compile(r"([,;.?!\n]+|\s(?:và|va|với|voi|rồi|roi|còn|con)\s)", re.IGNORECASE)
+_ASKS_SOMETHING = re.compile(r"\b(?:gi|may|bao nhieu|sao|khong|ko|(?<!khi )(?<!luc )nao)\b")
+
+
+def _rest_of_question(question: str) -> str:
+    """The question without its clauses about data no table holds; empty when no other clause asks anything."""
+    first, *others = _CLAUSE_END.split(question)
+    clauses = [("", first), *zip(others[::2], others[1::2], strict=True)]
+    kept = [(end, clause) for end, clause in clauses if not _missing_data(clause)]
+    text = "".join(end + clause for end, clause in kept).strip(" ,;.?!\n")
+    return text if _ASKS_SOMETHING.search(" ".join(tokens(text))) else ""
 
 
 def _in_other_programmes(by_major: dict[str, list[Any]], req: HUSQuestion, courses: list[Any]) -> str | None:
