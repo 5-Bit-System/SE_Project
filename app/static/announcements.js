@@ -3,7 +3,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const readKey = 'study-workspace-announcements-read';
-  const api = '/academic/announcements';
+  const api = '/academic/announcements?audience=students';
   let announcements = [];
   let readIds = new Set();
   let loading = false;
