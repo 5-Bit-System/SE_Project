@@ -178,7 +178,7 @@ def test_docker_compose_prod_contract() -> None:
         "app service must bind 127.0.0.1:8000:8000"
     )
     assert app_service.get("shm_size"), "app service must configure shm_size for Chromium"
-    assert app_service["environment"]["SERVE_REACT_FRONTEND"] == "false"
+    assert app_service["environment"]["SERVE_REACT_FRONTEND"] == "true"
 
     caddy_service = services["caddy"]
     caddy_ports = caddy_service.get("ports") or []
@@ -267,14 +267,13 @@ def test_caddyfile_contract() -> None:
     # Cloudflare injects its analytics beacon, which reports to same-origin /cdn-cgi/rum.
     assert app_csp_match.group(1).split("; ") == [
         "default-src 'self'",
-        "script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com "
-        "{http.response.header.X-CSP-Import-Map}",
-        "style-src 'self'",
-        "style-src-attr 'unsafe-inline'",
+        "script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com "
+        "https://static.cloudflareinsights.com {http.response.header.X-CSP-Import-Map}",
+        "style-src 'self' 'unsafe-inline'",
         "font-src 'self'",
         "img-src 'self' data: blob:",
         "connect-src 'self' https://challenges.cloudflare.com",
-        "worker-src 'none'",
+        "worker-src 'self'",
         "object-src 'none'",
         "frame-src https://challenges.cloudflare.com",
         "frame-ancestors 'none'",
