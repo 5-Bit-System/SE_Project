@@ -278,7 +278,8 @@ def test_login_lockout_auto_recovers_and_turnstile_enforced_when_enabled(system,
     # 1. /auth/config defaults to Turnstile disabled offline
     cfg = client.get('/auth/config')
     assert cfg.status_code == 200
-    assert cfg.json() == {'turnstile_enabled': False, 'turnstile_site_key': None}
+    assert cfg.json() == {'turnstile_enabled': False, 'turnstile_site_key': None,
+                          'password_reset_enabled': True}
 
     # 2. 3 consecutive wrong passwords trigger exponential backoff (429 account_locked + Retry-After)
     for _ in range(3):
@@ -307,7 +308,8 @@ def test_login_lockout_auto_recovers_and_turnstile_enforced_when_enabled(system,
     monkeypatch.setenv('CLOUDFLARE_TURNSTILE_SECRET_KEY', '1x0000000000000000000000000000000AA')
     settings.cache_clear()
     cfg2 = client.get('/auth/config').json()
-    assert cfg2 == {'turnstile_enabled': True, 'turnstile_site_key': '1x00000000000000000000AA'}
+    assert cfg2 == {'turnstile_enabled': True, 'turnstile_site_key': '1x00000000000000000000AA',
+                    'password_reset_enabled': True}
 
     seen_tokens = []
 

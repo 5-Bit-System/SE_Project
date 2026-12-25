@@ -483,6 +483,10 @@ def change_password(principal, old_password, new_hash):
                                {'password': new_hash, 'id': account['id']}).mappings().one()
         conn.execute(text('UPDATE auth_sessions SET revoked_at=now() WHERE account_id=:id'),
                      {'id': account['id']})
+        # A code mailed before this change must not override the new password.
+        conn.execute(text("""UPDATE email_verification_tokens SET used_at=now()
+            WHERE account_id=:id AND registration_digest='password_reset' AND used_at IS NULL"""),
+                     {'id': account['id']})
         audit(conn, account['id'], account['id'], 'change_password')
         family = conn.execute(text('SELECT family_id FROM auth_sessions WHERE id=:id'),
                               {'id': principal['session_id']}).scalar_one()

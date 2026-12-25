@@ -9,7 +9,9 @@
   let restoringSession = true;
   let account = null, csrfToken = '', mode = 'login', busy = false, epoch = 0, noticeKey = '', noticeError = false, adminPage = 1, adminTotal = 0, adminRows = [];
   let activeSessions = [];
-  const turnstileState = {enabled: false, siteKey: '', scriptLoading: false, widget: undefined, token: ''};
+  const turnstileState = {enabled: false, siteKey: '', scriptLoading: false};
+  // One widget per form that sends a token; each is rendered the first time its mode opens.
+  const turnstileWidgets = {login: {slot: 'auth-login-turnstile', id: undefined, token: ''}, 'reset-request': {slot: 'auth-reset-turnstile', id: undefined, token: ''}};
   let adminCurrentTab = 'overview';
   const adminTabs = ['overview', 'curriculum', 'crawler', 'users', 'audit', 'beta-feedback', 'announcements'];
   Object.assign(copy.vi, {accountMenu: 'Menu tài khoản'});
@@ -111,7 +113,7 @@
   });
   Object.assign(copy.vi, {
     account_locked:'Tài khoản tạm thời bị khóa do đăng nhập sai nhiều lần liên tiếp. Vui lòng thử lại sau ít phút.',
-    turnstile_required:'Vui lòng hoàn thành bước xác minh chống bot (Cloudflare Turnstile) trước khi đăng nhập.',
+    turnstile_required:'Vui lòng hoàn thành bước xác minh chống bot (Cloudflare Turnstile) trước khi tiếp tục.',
     turnstile_failed:'Xác minh chống bot không thành công. Vui lòng thử lại.',
     turnstile_unavailable:'Dịch vụ xác minh chống bot tạm thời không khả dụng. Vui lòng thử lại sau.',
     sessionsTitle:'Phiên đăng nhập & Thiết bị',
@@ -149,7 +151,7 @@
   });
   Object.assign(copy.en, {
     account_locked:'Too many consecutive failed sign-in attempts. This account is temporarily locked—please try again later.',
-    turnstile_required:'Please complete the bot verification challenge before signing in.',
+    turnstile_required:'Please complete the bot verification challenge before continuing.',
     turnstile_failed:'Bot verification failed. Please retry the challenge.',
     turnstile_unavailable:'Bot verification is temporarily unavailable. Please try again shortly.',
     sessionsTitle:'Active Sessions & Devices',
@@ -185,6 +187,28 @@
     invalid_username:'Username must be 3–64 letters, numbers, dots, underscores, or hyphens, with at least one letter.',
     account_not_found:'Account not found.'
   });
+  Object.assign(copy.vi, {
+    forgotPassword:'Quên mật khẩu?', resetTitle:'Cấp lại mật khẩu',
+    resetRequestPrompt:'Nhận mã cấp lại mật khẩu qua email quản trị.', resetConfirmPrompt:'Nhập mã trong email và đặt mật khẩu mới.',
+    resetHint:'Chỉ dành cho quản trị viên. Sinh viên đặt lại mật khẩu tại cổng đào tạo VNU.',
+    resetAccount:'Tên đăng nhập hoặc email quản trị', resetCode:'Mã xác thực', sendCode:'Gửi mã', haveCode:'Tôi đã có mã',
+    sendAgain:'Gửi lại mã', backToSignIn:'Quay lại đăng nhập',
+    reset_sent:'Nếu đúng tài khoản quản trị, mã đã được gửi về email. Mã có hiệu lực 15 phút.',
+    reset_done:'Đã đặt mật khẩu mới. Vui lòng đăng nhập bằng mật khẩu mới.',
+    reset_code_invalid:'Mã không đúng, đã dùng hoặc đã hết hạn. Kiểm tra lại hoặc gửi mã mới.',
+    password_reset_unavailable:'Chức năng cấp lại mật khẩu qua email đang không khả dụng.'
+  });
+  Object.assign(copy.en, {
+    forgotPassword:'Forgot password?', resetTitle:'Reset password',
+    resetRequestPrompt:'Get a reset code by email for the administrator account.', resetConfirmPrompt:'Enter the code from the email and set a new password.',
+    resetHint:'For the administrator only. Students reset their password at the VNU student portal.',
+    resetAccount:'Administrator username or email', resetCode:'Verification code', sendCode:'Send code', haveCode:'I already have a code',
+    sendAgain:'Send a new code', backToSignIn:'Back to sign in',
+    reset_sent:'If this is the administrator account, a code has been sent to its email. The code is valid for 15 minutes.',
+    reset_done:'Your password was reset. Please sign in with the new password.',
+    reset_code_invalid:'The code is wrong, already used or expired. Check it or request a new one.',
+    password_reset_unavailable:'Password reset by email is unavailable.'
+  });
   const t = key => copy[window.workspaceI18n.language === 'en' ? 'en' : 'vi'][key] || copy.vi[key] || copy.vi.fallback;
   function notice(key = '', error = false) { noticeKey = key; noticeError = error; $('auth-notice').textContent = key ? t(key) : ''; $('auth-notice').classList.toggle('is-error', error); }
   function clearSecrets() {
@@ -198,7 +222,7 @@
     });
   }
   function emit() { document.dispatchEvent(new CustomEvent('workspace:account-change', {detail: account})); }
-  function expire(reason = '') { restoringSession = false; epoch++; closeAccountDetail(false); closeCreateAdminModal(false); account = null; csrfToken = ''; activeSessions = []; adminRows = []; adminTotal = 0; mode = 'login'; clearSecrets(); $('admin-users').replaceChildren(); showAdminUsersNotice(''); notice(reason, Boolean(reason)); render(); emit(); }
+  function expire(reason = '') { restoringSession = false; epoch++; closeAccountDetail(false); closeCreateAdminModal(false); account = null; csrfToken = ''; activeSessions = []; adminRows = []; adminTotal = 0; mode = 'login'; clearSecrets(); $('auth-reset-confirm-form').reset(); $('admin-users').replaceChildren(); showAdminUsersNotice(''); notice(reason, Boolean(reason)); render(); emit(); }
   function lock(value) { busy = value; document.querySelectorAll('#system-auth button, #system-logout').forEach(node => { node.disabled = value; }); }
   async function request(path, method = 'GET', body) {
     const current = epoch;
@@ -259,6 +283,9 @@
   }
   function render() {
     if (account?.role === 'admin' && mode === 'workspace') mode = 'admin';
+    const resetPrompt = {'reset-request': 'resetRequestPrompt', 'reset-confirm': 'resetConfirmPrompt'}[mode];
+    $('auth-card-title').dataset.authCopy = resetPrompt ? 'resetTitle' : 'authWelcome';
+    document.querySelector('.auth-card-description').dataset.authCopy = resetPrompt || 'authPrompt';
     document.querySelectorAll('[data-auth-copy]').forEach(node => { node.textContent = t(node.dataset.authCopy); });
     document.querySelectorAll('[data-auth-placeholder]').forEach(node => { node.placeholder = t(node.dataset.authPlaceholder); });
     document.querySelectorAll('[data-reveal-target]').forEach(button => {
@@ -282,7 +309,7 @@
     }
     $('system-home').hidden = account?.role !== 'student' || account.must_change_password || mode === 'workspace';
     $('system-admin').hidden = mode !== 'admin' || !account || account.role !== 'admin';
-    for (const key of ['login','password']) {
+    for (const key of ['login','password','reset-request','reset-confirm']) {
       const formEl = $(`auth-${key}-form`);
       if (formEl) formEl.hidden = mode !== key;
     }
@@ -299,27 +326,36 @@
     }
   }
   function renderTurnstile() {
-    const slot = $('auth-login-turnstile');
-    slot.hidden = !turnstileState.enabled;
-    if (!turnstileState.enabled || mode !== 'login' || !window.turnstile || turnstileState.widget !== undefined) return;
-    turnstileState.widget = window.turnstile.render(slot, {
-      sitekey: turnstileState.siteKey,
-      callback: token => { turnstileState.token = token; },
-      'expired-callback': () => { turnstileState.token = ''; },
-      'error-callback': () => { turnstileState.token = ''; }
-    });
-  }
-  function resetTurnstile() {
-    turnstileState.token = '';
-    if (window.turnstile && turnstileState.widget !== undefined) {
-      try { window.turnstile.reset(turnstileState.widget); } catch { /* ignore */ }
+    for (const [key, widget] of Object.entries(turnstileWidgets)) {
+      const slot = $(widget.slot);
+      slot.hidden = !turnstileState.enabled;
+      if (!turnstileState.enabled || mode !== key || !window.turnstile || widget.id !== undefined) continue;
+      widget.id = window.turnstile.render(slot, {
+        sitekey: turnstileState.siteKey,
+        callback: token => { widget.token = token; },
+        'expired-callback': () => { widget.token = ''; },
+        'error-callback': () => { widget.token = ''; }
+      });
     }
+  }
+  function resetTurnstile(key) {
+    const widget = turnstileWidgets[key];
+    widget.token = '';
+    if (window.turnstile && widget.id !== undefined) {
+      try { window.turnstile.reset(widget.id); } catch { /* ignore */ }
+    }
+  }
+  function addTurnstileToken(body, key) {
+    if (!turnstileState.enabled) return;
+    if (!turnstileWidgets[key].token) throw new Error('turnstile_required');
+    body.turnstile_token = turnstileWidgets[key].token;
   }
   async function loadAuthConfig() {
     try {
       const response = await fetch('/auth/config', {method: 'GET', credentials: 'same-origin', cache: 'no-store'});
       if (!response.ok) return;
       const cfg = await response.json();
+      $('auth-forgot-password').hidden = !cfg?.password_reset_enabled;
       if (!cfg?.turnstile_enabled || !cfg.turnstile_site_key) return;
       turnstileState.enabled = true;
       turnstileState.siteKey = cfg.turnstile_site_key;
@@ -354,10 +390,7 @@
   $('auth-login-form').onsubmit = event => { event.preventDefault(); submit(event.target, async current => {
     // The server decides from the username whether this is an administrator or a VNU student.
     const body = {username:$('auth-login-username').value,password:$('auth-login-password').value};
-    if (turnstileState.enabled) {
-      if (!turnstileState.token) throw new Error('turnstile_required');
-      body.turnstile_token = turnstileState.token;
-    }
+    addTurnstileToken(body, 'login');
     clearSecrets();
     try {
       const result = await request('/auth/signin','POST',body);
@@ -373,11 +406,57 @@
       await refresh();
       if (result.warning) window.workspaceNavigate?.('portal-dialog');
       document.dispatchEvent(new CustomEvent('workspace:vnu-login',{detail:{warning:result.warning}}));
-    } finally { body.password=''; resetTurnstile(); }
+    } finally { body.password=''; resetTurnstile('login'); }
   }); };
   $('auth-password-form').onsubmit = event => { event.preventDefault(); submit(event.target, async current => {
     if($('auth-new-password').value!==$('auth-new-confirm').value) throw new Error('mismatch'); const body={current_password:$('auth-current-password').value,new_password:$('auth-new-password').value}; clearSecrets();
     try { await request('/me/password','POST',body); if(current===epoch) { mode='workspace'; notice('changed'); await refresh(); } } finally { body.current_password=''; body.new_password=''; }
+  }); };
+  function openMode(next, noticeKey = '') {
+    mode = next;
+    notice(noticeKey);
+    render();
+    const fields = {
+      login: ['auth-login-username', 'auth-login-password'],
+      'reset-request': ['auth-reset-username'],
+      'reset-confirm': ['auth-reset-confirm-username', 'auth-reset-code']
+    }[next];
+    $(fields.find(id => !$(id).value) || fields[fields.length - 1]).focus();
+  }
+  const openResetRequest = name => { $('auth-reset-username').value = name; openMode('reset-request'); };
+  const leaveReset = name => {
+    $('auth-reset-confirm-form').reset();
+    clearSecrets();
+    if (name) $('auth-login-username').value = name;
+    openMode('login');
+  };
+  $('auth-forgot-password').onclick = () => { const name = $('auth-login-username').value; clearSecrets(); openResetRequest(name); };
+  $('auth-reset-have-code').onclick = () => { $('auth-reset-confirm-username').value = $('auth-reset-username').value; openMode('reset-confirm'); };
+  $('auth-reset-request-back').onclick = () => leaveReset($('auth-reset-username').value);
+  $('auth-reset-send-again').onclick = () => { const name = $('auth-reset-confirm-username').value; clearSecrets(); openResetRequest(name); };
+  $('auth-reset-confirm-back').onclick = () => leaveReset($('auth-reset-confirm-username').value);
+  $('auth-reset-request-form').onsubmit = event => { event.preventDefault(); submit(event.target, async current => {
+    const body = {username:$('auth-reset-username').value};
+    addTurnstileToken(body, 'reset-request');
+    try {
+      await request('/auth/password-reset/request','POST',body);
+      if (current !== epoch) return;
+      $('auth-reset-confirm-username').value = body.username;
+      openMode('reset-confirm', 'reset_sent');
+    } finally { resetTurnstile('reset-request'); }
+  }); };
+  $('auth-reset-confirm-form').onsubmit = event => { event.preventDefault(); submit(event.target, async current => {
+    if ($('auth-reset-password').value !== $('auth-reset-password-confirm').value) throw new Error('mismatch');
+    const body = {username:$('auth-reset-confirm-username').value,code:$('auth-reset-code').value,new_password:$('auth-reset-password').value};
+    clearSecrets();
+    try {
+      await request('/auth/password-reset/confirm','POST',body);
+      if (current !== epoch) return;
+      $('auth-reset-confirm-form').reset();
+      $('auth-login-username').value = body.username;
+      $('auth-login-password').value = '';
+      openMode('login', 'reset_done');
+    } finally { body.code=''; body.new_password=''; }
   }); };
   $('system-logout').onclick = async () => { if(busy) return; const pending = request('/auth/logout','POST'); expire(); lock(true); try { await pending; } catch(error) { notice(error.message,true); } finally { lock(false); } };
   $('system-home').onclick = () => { if (account?.role !== 'student') return; mode='workspace'; render(); };

@@ -18,13 +18,19 @@ def _is_placeholder_host(host: str) -> bool:
     return not name or name == 'invalid' or name.endswith('.invalid')
 
 
-def _deliver(message: EmailMessage, *, stage: str = 'delivery') -> None:
+def mail_ready() -> bool:
+    config = settings()
+    return config.mail_backend == 'fake' or not _is_placeholder_host(config.mail_host)
+
+
+def _deliver(message: EmailMessage, *, stage: str = 'delivery') -> bool:
+    """True when the message was handed to SMTP, or the backend is fake."""
     config = settings()
     if config.mail_backend == 'fake':
-        return
+        return True
     if _is_placeholder_host(config.mail_host):
         logger.warning('Auth mail stage=%s code=smtp_not_configured', stage)
-        return
+        return False
     try:
         client = smtplib.SMTP_SSL if config.mail_security == 'tls' else smtplib.SMTP
         kwargs = {'context': ssl.create_default_context()} if config.mail_security == 'tls' else {}
@@ -36,6 +42,8 @@ def _deliver(message: EmailMessage, *, stage: str = 'delivery') -> None:
             smtp.send_message(message)
     except (OSError, smtplib.SMTPException):
         logger.warning('Auth mail stage=%s code=smtp_unavailable', stage)
+        return False
+    return True
 
 
 def send_verification(recipient, value):
@@ -137,3 +145,66 @@ def send_admin_login_alert(
         reason=reason,
     )
     _deliver(message, stage='admin_login_alert')
+
+
+def build_password_reset_message(
+    recipient: str,
+    code: str,
+    *,
+    client_ip: str | None = None,
+    device_label: str = '',
+    mail_from: str | None = None,
+) -> EmailMessage:
+    # One line each, so a hostile label cannot fake extra lines of the mail.
+    device = ' '.join((device_label or '').split())
+    ip = ' '.join((client_ip or '').split())
+    details = [(label, value) for label, value in (
+        ('Thiết bị yêu cầu / Requesting device', device),
+        ('Địa chỉ IP / IP address', ip),
+    ) if value]
+
+    message = EmailMessage()
+    message['From'], message['To'] = mail_from or settings().mail_from, recipient
+    message['Subject'] = 'Mã đặt lại mật khẩu quản trị / Administrator password reset code'
+    message.set_content(
+        'Có yêu cầu đặt lại mật khẩu tài khoản quản trị Sổ học tập. Mã của bạn:\n\n'
+        f'{code}\n\n'
+        'Mã có hiệu lực trong 15 phút và chỉ dùng được một lần.\n'
+        + ''.join(f'- {label}: {value}\n' for label, value in details)
+        + '\nNếu bạn không yêu cầu, hãy bỏ qua thư này: không có mã thì không có gì thay đổi. '
+        'Không chia sẻ mã cho bất kỳ ai.\n\n'
+        '---\n'
+        'A password reset was requested for the Sổ học tập administrator account. '
+        'The code above lasts 15 minutes and works once.\n'
+        'If you did not ask for it, ignore this mail: nothing changes without the code. '
+        'Do not share the code with anybody.'
+    )
+    message.add_alternative(
+        '<h2>Mã đặt lại mật khẩu quản trị / Administrator password reset code</h2>'
+        '<p>Có yêu cầu đặt lại mật khẩu tài khoản quản trị Sổ học tập. Mã của bạn / Your code:</p>'
+        f'<p style="font-size:24px;letter-spacing:2px"><strong>{escape(code)}</strong></p>'
+        '<p>Mã có hiệu lực trong 15 phút và chỉ dùng được một lần.<br>'
+        'The code lasts 15 minutes and works once.</p>'
+        + ('<ul>' + ''.join(
+            f'<li><strong>{escape(label)}:</strong> {escape(value)}</li>' for label, value in details
+        ) + '</ul>' if details else '')
+        + '<p>Nếu bạn không yêu cầu, hãy bỏ qua thư này: không có mã thì không có gì thay đổi. '
+        'Không chia sẻ mã cho bất kỳ ai.<br>'
+        'If you did not ask for it, ignore this mail: nothing changes without the code. '
+        'Do not share the code with anybody.</p>',
+        subtype='html',
+    )
+    return message
+
+
+def send_password_reset(
+    recipient: str,
+    code: str,
+    *,
+    client_ip: str | None = None,
+    device_label: str = '',
+) -> bool:
+    message = build_password_reset_message(
+        recipient, code, client_ip=client_ip, device_label=device_label
+    )
+    return _deliver(message, stage='password_reset')
