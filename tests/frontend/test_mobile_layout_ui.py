@@ -12,11 +12,12 @@ from tests.frontend.presentation_fixture import common_route
 pytestmark = pytest.mark.ui
 
 PHONE = (390, 664)
+LANDSCAPE = (844, 390)
 DESKTOP = (1440, 900)
 
 
 @contextmanager
-def open_app(role=None, size=PHONE):
+def open_app(role=None, size=PHONE, *, replies=None, touch=False):
     state = session_payload(role is not None)
     if role == "admin":
         state["account"].update(role="admin", auth_method="local", email="sample@example.test")
@@ -25,6 +26,8 @@ def open_app(role=None, size=PHONE):
         path = urlsplit(route.request.url).path
         if path == "/auth/session":
             route.fulfill(json=state)
+        elif path in (replies or {}):
+            route.fulfill(json=replies[path])
         elif path == "/me/profile":
             route.fulfill(json=EMPTY_PROFILE)
         elif path == "/me/beta-feedback/config":
@@ -37,7 +40,8 @@ def open_app(role=None, size=PHONE):
             browser = p.chromium.launch(headless=True)
         except Error:
             browser = p.chromium.launch(channel="chrome", headless=True)
-        page = browser.new_page(viewport={"width": size[0], "height": size[1]}, reduced_motion="reduce")
+        page = browser.new_page(viewport={"width": size[0], "height": size[1]}, reduced_motion="reduce",
+                                has_touch=touch, is_mobile=touch)
         page.route("**/*", intercept)
         page.goto("http://127.0.0.1:8000/", wait_until="commit")
         ready = {None: "auth", "student": "workspace", "admin": "admin"}[role]
@@ -183,3 +187,157 @@ def test_lookup_conversation_fills_half_the_phone_screen():
         for control in ("#lookup-major", "#lookup-history-toggle", "#lookup-new-chat"):
             expect(page.locator(control)).to_be_visible()
         expect(page.get_by_role("button", name="+ Đoạn chat mới", exact=True)).to_be_visible()
+
+
+def test_lookup_picker_shows_the_longest_program_name():
+    with open_app("student", touch=True) as page:
+        page.locator("#tab-btn-lookup").click()
+        picker = page.locator("#lookup-major")
+        expect(picker).to_be_enabled()
+        picker.select_option("computer_science")
+        # A select reports no overflow, so compare it with its own content width.
+        assert picker.evaluate("""node => {
+          const wanted = node.cloneNode(true);
+          wanted.style.cssText = 'position:absolute;width:max-content;min-width:0;max-width:none';
+          wanted.replaceChildren(node.selectedOptions[0].cloneNode(true));
+          node.after(wanted);
+          const width = wanted.offsetWidth;
+          wanted.remove();
+          return node.offsetWidth >= width;
+        }""")
+
+
+def transcript(terms=7):
+    grades = {"credits": "3", "grade10": "8.7", "letter": "A", "grade4": "3.7"}
+    attempts = [{"code": f"MAT12{term}{row}E", "name": "Phương trình đạo hàm riêng ứng dụng", "row_key": f"{term}-{row}",
+                 "term": f"HỌC KỲ {term % 2 + 1} - {2022 + term // 2}-{2023 + term // 2}", **grades}
+                for term in range(terms) for row in range(3)]
+    return {"/me/profile": {**EMPTY_PROFILE, "subject": "synthetic-only", "expires_in": 7200,
+                            "profile": {"program": "Synthetic program", "cohort": "2022"},
+                            "snapshot": {"completeness": "complete", "attempts": attempts}}}
+
+
+def test_semester_charts_fit_the_phone():
+    with open_app("student", replies=transcript()) as page:
+        for chart in ("#analytics-trend", "#analytics-trend4"):
+            expect(page.locator(f"{chart} .chart-point")).to_have_count(7)
+            assert page.locator(chart).evaluate("node => node.scrollWidth <= node.clientWidth"), chart
+            labels = page.locator(f"{chart} .chart-term").evaluate_all(
+                "nodes => nodes.map(node => node.getBoundingClientRect().toJSON())")
+            assert len(labels) == 7
+            assert all(left["right"] <= right["left"] for left, right in zip(labels, labels[1:])), chart
+        expect(page.locator("#analytics-trend .chart-term").first).to_have_text("HK122–23")
+
+
+@pytest.mark.parametrize("table", ["analytics-detail-table", "portal-table"])
+def test_transcript_grades_show_without_sideways_scrolling(table):
+    with open_app("student", replies=transcript()) as page:
+        if table == "portal-table":
+            page.locator("#tab-btn-profile").click()
+        else:
+            page.locator("#analytics-trend .chart-point").first.click()
+        grade = page.locator(f"#{table} tbody tr:not(.portal-term):not(.analytics-detail-term) td:last-child").first
+        expect(grade).to_have_text("3.7")
+        scroller = page.locator(f"div:has(> #{table})")
+        assert scroller.evaluate("node => node.scrollWidth <= node.clientWidth")
+        name = page.locator(f"#{table} td:nth-child(2)").first.bounding_box()
+        assert name["width"] >= 100
+        expect(page.locator("#analytics-detail-hint")).to_have_count(0)
+
+
+def course_board():
+    def courses(prefix, count, **extra):
+        return [{"code": f"{prefix}{n}", "name": f"Môn {prefix}{n}", "name_en": None, "credits": 3,
+                 "requirement_type": "required", "counted_in_total": True, "groups": [], "reasons": [],
+                 "suggested": False, **extra} for n in range(count)]
+    follow_up = {"eligibility_basis": "available_prerequisites", "prerequisite_clauses": [["DONE39"]]}
+    return {**transcript(1), "/me/course-status": {
+        "status": "ready", "can_plan": True, "context_revision": "synthetic", "blocking_reasons": [],
+        "catalog_status": "verified", "selections": {}, "prerequisite_courses": {},
+        "courses": {"completed": courses("DONE", 40), "eligible": courses("OPEN", 20, **follow_up),
+                    "blocked": courses("WAIT", 20)},
+        "progress": {"total": {"earned_credits": 3, "required_credits": 120, "remaining_credits": 117}},
+        "plan": {"max_credits": 20, "suggested_credits": 0, "course_codes": [], "offering_status": "unknown"}}}
+
+
+def test_course_groups_fold_on_phones():
+    with open_app("student", replies=course_board()) as page:
+        page.locator("#tab-btn-rules").click()
+        cards, groups = page.locator(".course-status-card"), page.locator(".course-status-column summary")
+        expect(groups).to_have_count(3)
+        expect(cards.first).to_be_hidden()
+        assert page.evaluate("document.documentElement.scrollHeight") <= 5 * PHONE[1]
+        groups.nth(1).click()
+        expect(page.locator("[data-course-code=OPEN0]")).to_be_visible()
+        # Tapping a course opens the group that holds its prerequisite.
+        page.locator("[data-course-code=OPEN0]").click()
+        expect(page.locator("[data-course-code=DONE39]")).to_be_in_viewport()
+        # A redraw keeps the opened group; a search shows matches from every group.
+        page.evaluate("window.workspaceI18n.setLanguage?.('en')")
+        expect(page.locator("[data-course-code=OPEN0]")).to_be_visible()
+        page.locator(".course-status-search input").fill("WAIT7")
+        expect(page.locator("[data-course-code=WAIT7]")).to_be_visible()
+
+
+def test_course_groups_stay_open_on_desktop():
+    with open_app("student", DESKTOP, replies=course_board()) as page:
+        page.locator("#tab-btn-rules").click()
+        expect(page.locator("[data-course-code=DONE0]")).to_be_visible()
+        expect(page.locator(".course-status-column summary")).to_have_count(0)
+
+
+def test_course_badges_are_readable_on_phones():
+    with open_app("student", replies=course_board()) as page:
+        page.locator("#tab-btn-rules").click()
+        sizes = page.locator(".course-status-column :is(h3 span, .course-status-badge)").evaluate_all(
+            "nodes => nodes.map(node => parseFloat(getComputedStyle(node).fontSize))")
+        assert len(sizes) > 80 and min(sizes) >= 12
+
+
+@pytest.mark.parametrize("role", [None, "student", "admin"])
+def test_touch_fields_are_large_enough_to_avoid_ios_zoom(role):
+    with open_app(role, touch=True) as page:
+        small = page.locator("input:not([type=checkbox], [type=radio], [type=range], [type=file]), select, textarea").evaluate_all(
+            "nodes => nodes.filter(node => parseFloat(getComputedStyle(node).fontSize) < 16).map(node => node.id || node.name)")
+        assert small == []
+
+
+def test_account_search_text_clears_its_icon():
+    with open_app("admin") as page:
+        page.locator('[data-admin-tab="users"]').evaluate("button => button.click()")
+        text_start = page.locator("#admin-query").evaluate(
+            "node => node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft)")
+        assert text_start >= box(page, "#admin-search-form .admin-search-icon")["right"] + 4
+
+
+def test_announcement_audience_field_is_readable_on_phones():
+    with open_app("admin") as page:
+        open_admin_dialog(page, "announcements", "admin-ann-modal")
+        assert box(page, "#admin-ann-input-audience")["width"] >= 200
+        assert box(page, "#admin-ann-input-effective")["right"] <= box(page, "#admin-ann-form")["right"] + 1
+
+
+def test_admin_tables_say_they_scroll_sideways():
+    with open_app("admin") as page:
+        page.locator('[data-admin-tab="curriculum"]').evaluate("button => button.click()")
+        frame = page.locator(".admin-table-container:has(#admin-programs-table)")
+        hint = "node => getComputedStyle(node, '::before').content"
+        assert "Vuốt ngang" in frame.evaluate(hint)
+        page.set_viewport_size({"width": DESKTOP[0], "height": DESKTOP[1]})
+        assert frame.evaluate(hint) == "none"
+
+
+def test_landscape_phone_uses_the_compact_header():
+    with open_app("student", LANDSCAPE) as page:
+        page.locator("#tab-btn-lookup").click()
+        expect(page.locator("#system-menu-toggle")).to_be_visible()
+        assert box(page, ".app-header")["height"] <= 80
+        assert box(page, ".beta-launch")["bottom"] <= box(page, ".app-header")["bottom"]
+
+
+def test_lookup_conversation_stays_on_a_landscape_phone():
+    with open_app("student", LANDSCAPE) as page:
+        page.locator("#tab-btn-lookup").click()
+        expect(page.locator("#lookup-question")).to_be_enabled()
+        assert box(page, "#lookup-messages")["height"] >= LANDSCAPE[1] / 3
+        assert box(page, "#lookup-send")["bottom"] <= LANDSCAPE[1]

@@ -1569,7 +1569,7 @@
             <label for="admin-ann-input-source" class="admin-label">Đường dẫn văn bản nguồn (URL) *</label>
             <input type="url" id="admin-ann-input-source" class="admin-input" required placeholder="https://hus.vnu.edu.vn/dao-tao/thong-bao-so-..." style="width: 100%;">
           </div>
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 1rem;">
             <div class="admin-form-group">
               <label for="admin-ann-input-audience" class="admin-label">Đối tượng xem</label>
               <select id="admin-ann-input-audience" class="modern-select" style="width: 100%;">
@@ -1684,7 +1684,6 @@
             </div>
             <button type="button" id="analytics-detail-close" class="analytics-detail-close" aria-label="Đóng bảng điểm"><span aria-hidden="true">×</span></button>
           </div>
-          <p id="analytics-detail-hint" class="analytics-detail-hint"></p>
           <div class="table-scroll analytics-detail-scroll" role="region" tabindex="0" aria-labelledby="analytics-detail-title">
             <table id="analytics-detail-table" class="transcript-table"></table>
           </div>

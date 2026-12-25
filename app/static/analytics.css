@@ -52,7 +52,6 @@ html:has(#analytics-detail[open]) { overflow: hidden; padding-right: var(--analy
 .analytics-detail-close:hover { background: var(--hover-surface); }
 .analytics-detail-close:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
 #analytics-detail-meta { margin: 0 0 14px; color: var(--text-muted); font-size: var(--text-sm); line-height: 1.6; }
-.analytics-detail-hint { display: none; margin: 0 0 10px; color: var(--text-muted); font-size: var(--text-xs); }
 .analytics-detail-scroll { min-height: 0; max-height: none; overscroll-behavior: contain; overflow: auto; border: 1px solid var(--border-subtle); border-radius: 10px; }
 #analytics-detail-table { min-width: 620px; font-size: var(--text-sm); }
 #analytics-detail-table thead th { position: sticky; top: 0; z-index: 1; font-size: var(--text-sm); }
@@ -86,6 +85,11 @@ html:has(#analytics-detail[open]) { overflow: hidden; padding-right: var(--analy
   .distribution-layout { grid-template-columns: 140px minmax(0, 1fr); gap: 10px; }
   .credit-chart-row { grid-template-columns: 105px minmax(60px, 1fr) 30px; gap: 10px; font-size: var(--text-xs); }
   .chart-region { min-height: 200px; }
-  .analytics-detail-hint { display: block; }
+  /* All six transcript columns fit, so grades never need a sideways swipe. */
+  :is(#portal-table, #analytics-detail-table) { min-width: 0; font-size: var(--text-xs); }
+  :is(#portal-table, #analytics-detail-table) :is(th, td):nth-child(n) { width: auto; min-width: 0; padding-inline: 5px; white-space: normal; }
+  #portal-table tbody tr:not(.portal-term) td:first-child { width: auto; font-size: inherit; }
+  #portal-table thead th:nth-child(n+3) { width: auto; white-space: normal; }
+  :is(#portal-table, #analytics-detail-table) :is(th, td):nth-child(2) { width: 100%; }
   .analytics-detail { width: calc(100% - 24px); max-height: calc(100dvh - 24px); padding: 18px; border-radius: 16px; }
 }

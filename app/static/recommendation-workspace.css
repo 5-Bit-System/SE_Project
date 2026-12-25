@@ -399,6 +399,8 @@
   .rec-results-dialog { width: calc(100vw - 16px); max-width: calc(100vw - 16px); max-height: 92dvh; border-radius: 16px; }
   .rec-results-modal-header { padding: 12px 14px; gap: 8px 10px; }
   .rec-results-modal-actions { width: 100%; justify-content: flex-end; margin-left: 0; }
+  .rec-results-modal-header .rec-results-heading { padding-right: 52px; }
+  .rec-results-modal-actions > #rec-results-close { position: absolute; top: 12px; right: 14px; }
   .rec-results-modal-body { padding: 14px; }
   .rec-results-dialog .rec-course-grid, .rec-results-dialog .rec-compare-controls { grid-template-columns: minmax(0, 1fr); }
   .rec-error-actions .rec-button { flex: 1 1 100%; width: 100%; white-space: normal; text-align: center; }

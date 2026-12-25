@@ -88,6 +88,8 @@ if (typeof document !== 'undefined') {
     Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, String(value)));
     return node;
   }
+  const phone = matchMedia('(max-width: 520px)');
+  phone.addEventListener('change', render);
   const termLabel = group => {
     if (!group.term) return t('Chưa xếp học kỳ', 'Unassigned semester');
     const semester = group.term.match(/K[ỲÌ]\s*(\d+)/i)?.[1];
@@ -114,7 +116,6 @@ if (typeof document !== 'undefined') {
     $('detail-table').replaceChildren();
     $('detail-title').textContent = '';
     $('detail-meta').textContent = '';
-    $('detail-hint').textContent = '';
     syncDetailControls();
     if (restoreFocus) (trigger?.isConnected ? trigger : $('year')).focus({preventScroll: true});
   }
@@ -129,7 +130,6 @@ if (typeof document !== 'undefined') {
     const title = `${t('Bảng điểm', 'Transcript')} · ${label}`;
     $('detail-title').textContent = title;
     $('detail-close').setAttribute('aria-label', t('Đóng bảng điểm', 'Close transcript'));
-    $('detail-hint').textContent = t('Vuốt ngang trong bảng để xem đầy đủ các cột.', 'Swipe across the table to see all columns.');
     $('detail-meta').textContent = selection.kind === 'term'
       ? `${t('Hệ', 'Scale')} ${selection.scale} · ${rows.length} ${t('lượt học', 'attempts')} · ${t('Gồm cả lượt chưa có điểm', 'Includes ungraded attempts')}`
       : `${year ? `${t('Năm học', 'Academic year')} ${year}` : t('Tất cả năm học', 'All academic years')} · ${rows.length} ${t('lượt học', 'attempts')}`;
@@ -196,12 +196,12 @@ if (typeof document !== 'undefined') {
       empty(container, four ? t('Chưa có điểm hệ 4 hợp lệ để vẽ biểu đồ.', 'No valid 4-point grades to plot.')
         : t('Chưa có điểm hệ 10 hợp lệ để vẽ biểu đồ.', 'No valid 10-point grades to plot.')); return;
     }
-    const manyTerms = stats.groups.length > 5;
-    const width = manyTerms ? Math.max(540, stats.groups.length * 116 + 100) : 440, height = 248, left = 46, right = width - 34;
+    const terms = stats.groups.length, manyTerms = terms > 5;
+    const width = phone.matches ? Math.max(316, terms * 40 + 36) : manyTerms ? Math.max(540, stats.groups.length * 116 + 100) : 440, height = 248, left = 46, right = width - 34;
     const baseline = 192, plotHeight = 156;
     const svg = svgRoot(four ? t('Điểm trung bình gia quyền theo tín chỉ từng học kỳ, thang 0 đến 4', 'Credit-weighted mean by semester, from 0 to 4')
       : t('Điểm trung bình gia quyền theo tín chỉ từng học kỳ, thang 0 đến 10', 'Credit-weighted mean by semester, from 0 to 10'), width, height);
-    svg.style.minWidth = `${width}px`;
+    svg.style.minWidth = `${phone.matches ? terms * 40 : width}px`;
     svg.setAttribute('role', 'group');
     for (const value of four ? [0, 1, 2, 3, 4] : [0, 2, 4, 6, 8, 10]) {
       const y = baseline - value * plotHeight / scale;
@@ -217,8 +217,14 @@ if (typeof document !== 'undefined') {
     }
     stats.groups.forEach((group, index) => {
       const x = xAt(index);
-      const label = svgElement('text', {x, y: 226, 'text-anchor': 'middle', class: 'chart-axis'});
-      label.textContent = termLabel(group); svg.append(label);
+      const label = svgElement('text', {x, y: 226, 'text-anchor': 'middle', class: 'chart-axis chart-term'});
+      // Phones stack "HK1" over "22–23", naming each year once, so every semester fits.
+      const lines = phone.matches ? termLabel(group).replace(/\b20(?=\d\d)/g, '').split(' · ') : [termLabel(group)];
+      if (phone.matches && index && group.year === stats.groups[index - 1].year) lines.length = 1;
+      lines.forEach((line, row) => {
+        const part = svgElement('tspan', {x, dy: row * 15}); part.textContent = line; label.append(part);
+      });
+      svg.append(label);
       // No numeric zero or connecting line is invented for a semester without grades.
       if (group[meanKey] === null) { flush(); return; }
       segment.push(`${x},${baseline - group[meanKey] * plotHeight / scale}`);

@@ -23,7 +23,7 @@ body[data-auth-state="workspace"] #system-auth, body[data-auth-state="admin"] #s
 .auth-card { padding: 30px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--bg-card); }
 .auth-card h3 { font-size: 20px; margin: 22px 0; }
 .auth-card label { display: block; font-size: 13px; font-weight: 600; margin: 18px 0 8px; }
-.auth-card input, #admin-query { display: block; width: 100%; box-sizing: border-box; min-width: 0; border: 1px solid var(--border-medium); border-radius: 8px; background: var(--bg-input); color: var(--text-main); padding: 12px; font: inherit; font-size: 14px; }
+.auth-card input { display: block; width: 100%; box-sizing: border-box; min-width: 0; border: 1px solid var(--border-medium); border-radius: 8px; background: var(--bg-input); color: var(--text-main); padding: 12px; font: inherit; font-size: 14px; }
 .auth-card form > button[type="submit"] { width: 100%; margin-top: 24px; }
 .auth-card p { color: var(--text-muted); font-size: 13px; line-height: 1.8; }
 .auth-hint { margin-top: 12px; }
@@ -345,6 +345,21 @@ body:not([data-auth-state="admin"]) .app-header .admin-header { display: none; }
   border-radius: 10px;
   background: var(--bg-card);
   overflow-x: auto;
+}
+
+/* Wide admin tables keep their columns, so phones are told to swipe. */
+@media (max-width: 768px) {
+  .admin-table-container::before {
+    content: "Vuốt ngang để xem đủ cột →";
+    position: sticky;
+    left: 0;
+    display: block;
+    width: max-content;
+    padding: 8px 14px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  html[lang="en"] .admin-table-container::before { content: "Swipe sideways to see every column →"; }
 }
 
 .admin-data-table {
