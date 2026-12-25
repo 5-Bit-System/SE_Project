@@ -359,7 +359,8 @@ async def import_catalog_revision(
     status = "validated" if val_result["valid"] else "draft"
 
     with engine().begin() as conn:
-        from app.curriculum.runtime_publication import prepare_catalog
+        from app.curriculum.runtime_publication import compare_with_program, prepare_catalog
+        from app.curriculum.validation import validate_payload
         if body.source_bundle is not None:
             try:
                 import json
@@ -369,12 +370,16 @@ async def import_catalog_revision(
                 built = next(c for c in build_catalogs(body.source_bundle) if c.program.program_id == body.program_id)
                 payload['courses'] = [c.model_dump(mode='json') for c in built.courses]
                 payload['import_errors'] = []
-                from app.curriculum.validation import validate_payload
                 val_result = validate_payload(payload)
                 from app.catalog_contracts import digest
                 val_result['digest'] = digest(body.source_bundle)
             except (ValueError, StopIteration) as exc:
                 raise HTTPException(400, 'Invalid HUS source bundle') from exc
+        else:
+            # Kept in the payload, so validating the draft again cannot turn a wrong programme into a valid one.
+            errors, payload['import_warnings'] = compare_with_program(conn, body.program_id, payload['courses'])
+            payload['import_errors'] = payload['import_errors'] + errors
+            val_result = {**val_result, **validate_payload(payload)}
         if val_result['valid']:
             try:
                 payload.update(prepare_catalog(conn, body.program_id, payload['courses'], val_result['digest'], body.source_bundle))

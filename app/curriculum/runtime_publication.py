@@ -64,6 +64,47 @@ def prepare_catalog(conn, program_id, courses, source_digest, source_bundle=None
             'runtime_source_digest': source_digest}
 
 
+def _shown(prerequisites):
+    groups = [[g] if isinstance(g, str) else g for g in prerequisites or []]
+    return '; '.join(' | '.join(group) for group in groups) or 'không có'
+
+
+def compare_with_program(conn, program_id, courses):
+    """Hold a CSV against the running programme: (errors, warnings).
+
+    A CSV can only change courses this programme has, so another code is an error. A changed name, credit count or
+    prerequisite may be intended: it is shown as old → new for the reviewer.
+    """
+    rows = {row['program_id']: row['payload'] for row in conn.execute(
+        text('SELECT program_id,payload FROM hus_catalog_revisions WHERE active')).mappings()}
+    if program_id not in rows:
+        return [], []
+    names = {pid: payload['program']['name'] for pid, payload in rows.items()}
+    known = {course['code']: course for course in rows[program_id]['courses']}
+    errors, warnings = [], []
+    for index, course in enumerate(courses, 2):
+        code, current = course['code'], known.get(course['code'])
+        if not code:
+            continue  # Already reported as an invalid code.
+        if current is None:
+            owners = sorted(names[pid] for pid, payload in rows.items()
+                            if any(other['code'] == code for other in payload['courses']))
+            hint = (f"Môn này thuộc ngành {', '.join(owners)}." if owners
+                    else 'Muốn thêm môn mới, hãy nhập gói nguồn HUS JSON đầy đủ.')
+            errors.append({'row': index, 'column': 'code',
+                           'message': f'Mã {code} không có trong ngành {names[program_id]}. {hint}'})
+            continue
+        for column, label, old, new in (
+                ('name', 'tên', current['name'], course['name']),
+                ('credits', 'số tín chỉ', current['credits'], course['credits']),
+                ('prerequisites', 'môn tiên quyết', _shown(current.get('prerequisites')), _shown(course['prerequisites']))):
+            if old != new:
+                old, new = (f'{value:g}' if isinstance(value, (int, float)) else value for value in (old, new))
+                warnings.append({'row': index, 'column': column, 'code': code,
+                                 'message': f'{code} đổi {label}: {old} → {new}'})
+    return errors, warnings
+
+
 def validate_runtime_payload(payload, program_id):
     raw = payload.get('runtime_catalog')
     if not isinstance(raw, dict):

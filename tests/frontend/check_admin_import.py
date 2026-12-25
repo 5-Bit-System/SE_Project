@@ -104,9 +104,9 @@ MAT1001,<script>window.__xss_probe=true</script>,3,,Khối chung
             # 5. Correct the CSV to valid content
             page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
             valid_csv = """code,name,credits,prerequisites,block,suggested_term
-MAT1001,Giải tích 1,3,,Khối kiến thức chung,1
-MAT1002,Giải tích 2,3,MAT1001,Khối kiến thức chung,2
-DAT2001,Nhập môn Khoa học dữ liệu,3,,Cơ sở ngành,3
+CME1000,Giải tích 1,3,,Khối kiến thức chung,1
+FLF1107,Giải tích 2,3,CME1000,Khối kiến thức chung,2
+FLF1207,Nhập môn Khoa học dữ liệu,3,,Cơ sở ngành,3
 """
             page.locator('#admin-import-version-title').fill('K68 Bản thảo chuẩn 2026')
             page.locator('#admin-import-csv-text').fill(valid_csv)
