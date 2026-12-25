@@ -87,3 +87,28 @@ def test_review_actions_ask_for_a_reason_in_the_page(button, path):
         reason.press("Enter")
         expect(page.locator(".admin-ask")).to_have_count(0)
         assert page.sent == [("POST", path, {"reason": "Synthetic reason"})]
+
+
+def test_course_names_follow_the_language_and_stay_text():
+    program = {"program_id": "khdl_7460108_2022", "name": "Khoa học dữ liệu", "total_credits": 127, "course_count": 1,
+               "catalog_status": "verified", "cohort": "2022", "source_file": "synthetic.pdf", "source_pages": "1", "notes": []}
+    course = {"code": "SYN1000", "name": "Học phần <b>thử</b>", "name_en": "Synthetic course", "credits": 3,
+              "block": "core", "requirement_type": "required", "prerequisites": [], "prerequisite_status": "verified"}
+    compared = {"summary": {}, "changes": {"added": [course], "removed": [], "modified": [
+        {"code": "SYN2000", "field_changes": [{"label": "Tên", "before": "a", "after": "<img src=x>"}]}]}}
+    replies = {**REPLIES, "/admin/programs": [program], "/admin/courses": [course],
+               "/admin/catalog-revisions/rev_synthetic/diff": compared}
+    with open_app("admin", DESKTOP, replies=replies) as page:
+        page.locator('[data-admin-tab="curriculum"]').evaluate("button => button.click()")
+        page.locator("#admin-programs-tbody button").first.click()
+        name = page.locator("#admin-courses-tbody tr td:nth-child(2)")
+        expect(name.locator("strong")).to_have_text("Học phần <b>thử</b>")
+        page.evaluate("document.querySelector('[data-language-choice=en]').click()")
+        expect(name.locator("strong")).to_have_text("Synthetic course")
+        expect(name.locator(".admin-sub-text")).to_have_text("Học phần <b>thử</b>")
+        page.evaluate("document.querySelector('[data-language-choice=vi]').click()")
+        expect(name.locator("strong")).to_have_text("Học phần <b>thử</b>")
+        open_drafts(page)
+        page.locator("#admin-revisions-tbody tr").first.get_by_role("button", name="So sánh").click()
+        expect(page.locator(".diff-item-added")).to_contain_text("[SYN1000] Học phần <b>thử</b>")
+        expect(page.locator(".diff-val-after")).to_have_text('"<img src=x>"')

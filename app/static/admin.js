@@ -100,7 +100,7 @@
     crawledDocuments = []; currentReviewDoc = null; docsTotal = 0; docsOffset = 0; docsLastSuccessTime = null; isDocsLoading = false;
     auditLogs = []; auditTotal = 0; auditOffset = 0;
     announcementsList = []; announcementsTotal = 0;
-    currentPreviewCourses = []; previewProgramsLoaded = false; healthMetricsData = null;
+    currentPreviewCourses = []; previewResults = null; previewProgramsLoaded = false; healthMetricsData = null;
     ['ad-status-cards', 'admin-module-switches', 'admin-health-kpi-grid', 'admin-consultation-health-details', 'admin-health-scope'].forEach(id => $(id)?.replaceChildren());
     document.querySelectorAll('#system-admin dialog').forEach(dialog => dialog.close());
     document.querySelectorAll('#system-admin tbody, #admin-overview-grid, #admin-student-insights, #admin-course-insights, #admin-recommendation-insights, #admin-feedback-insights, .admin-system-highlights strong, #admin-doc-preview-pane, #admin-audit-detail-json, #admin-prov-checksum, #admin-prov-publisher, #admin-prov-reason').forEach(node => node.replaceChildren());
@@ -161,6 +161,12 @@
     const lang = window.workspaceI18n?.language === 'en' ? 'en' : 'vi';
     return copy[lang][key] || copy.vi[key] || key;
   }
+
+  // Course names in the chosen language. The simulator's results carry only the Vietnamese name, so names are kept by code.
+  const courseEnglish = new Map();
+  const inEnglish = () => window.workspaceI18n?.language === 'en';
+  const rememberCourses = courses => courses.forEach(c => { if (c.name_en) courseEnglish.set(c.code, c.name_en); });
+  const courseTitle = c => (inEnglish() && (c.name_en || courseEnglish.get(c.code))) || c.name;
 
   function escapeHtml(text) {
     if (!text) return '';
@@ -737,6 +743,7 @@
     try {
       const data = await adminRequest('/admin/courses?program_id=' + encodeURIComponent(prog.program_id));
       currentProgramCourses = data || [];
+      rememberCourses(currentProgramCourses);
       populateBlockFilter();
       renderCourses();
     } catch (err) {
@@ -798,12 +805,12 @@
       // 2. Name
       const tdName = tr.insertCell();
       const strongName = document.createElement('strong');
-      strongName.textContent = c.name;
+      strongName.textContent = courseTitle(c);
       tdName.appendChild(strongName);
       if (c.name_en) {
         const divEn = document.createElement('div');
         divEn.className = 'admin-sub-text';
-        divEn.textContent = c.name_en;
+        divEn.textContent = inEnglish() ? c.name : c.name_en;
         tdName.appendChild(divEn);
       }
 
@@ -1447,7 +1454,7 @@
           <div>
             <div class="diff-section-title" style="color: #10b981;">Học phần mới thêm (${ch.added.length}):</div>
             <div>
-              ${ch.added.map(c => `<span class="diff-item-added">+ [${c.code}] ${c.name} (${c.credits} tín chỉ)</span>`).join(' ')}
+              ${ch.added.map(c => `<span class="diff-item-added">+ [${escapeHtml(c.code)}] ${escapeHtml(courseTitle(c))} (${escapeHtml(c.credits)} tín chỉ)</span>`).join(' ')}
             </div>
           </div>
         `;
@@ -1458,7 +1465,7 @@
           <div>
             <div class="diff-section-title" style="color: #ef4444;">Học phần lược bỏ (${ch.removed.length}):</div>
             <div>
-              ${ch.removed.map(c => `<span class="diff-item-removed">- [${c.code}] ${c.name} (${c.credits} tín chỉ)</span>`).join(' ')}
+              ${ch.removed.map(c => `<span class="diff-item-removed">- [${escapeHtml(c.code)}] ${escapeHtml(courseTitle(c))} (${escapeHtml(c.credits)} tín chỉ)</span>`).join(' ')}
             </div>
           </div>
         `;
@@ -1481,10 +1488,10 @@
                 ${ch.modified.map(m => `
                   ${m.field_changes.map(fc => `
                     <tr>
-                      <td><code>${m.code}</code></td>
-                      <td>${fc.label}</td>
-                      <td class="diff-val-before">${JSON.stringify(fc.before)}</td>
-                      <td class="diff-val-after">${JSON.stringify(fc.after)}</td>
+                      <td><code>${escapeHtml(m.code)}</code></td>
+                      <td>${escapeHtml(fc.label)}</td>
+                      <td class="diff-val-before">${escapeHtml(JSON.stringify(fc.before))}</td>
+                      <td class="diff-val-after">${escapeHtml(JSON.stringify(fc.after))}</td>
                     </tr>
                   `).join('')}
                 `).join('')}
@@ -1585,7 +1592,7 @@
     select.replaceChildren(...(courses || []).map(item => {
       const option = document.createElement('option');
       option.value = item.code;
-      option.textContent = `${item.code} · ${item.name}`;
+      option.textContent = `${item.code} · ${courseTitle(item)}`;
       return option;
     }));
     select.value = current.code;
@@ -1605,7 +1612,7 @@
     currentEditingCourse = course;
     editingRuleGroups = rulesOf(course);
     $('admin-prereq-course-code').textContent = course.code;
-    $('admin-prereq-course-name').textContent = course.name;
+    $('admin-prereq-course-name').textContent = courseTitle(course);
     const errAlert = $('admin-prereq-error-alert');
     errAlert.hidden = true;
     errAlert.textContent = '';
@@ -2480,6 +2487,7 @@
     try {
       const data = await adminRequest(`/admin/courses?program_id=${encodeURIComponent(programId)}`);
       currentPreviewCourses = Array.isArray(data) ? data : (data.courses || []);
+      rememberCourses(currentPreviewCourses);
       renderPreviewCheckboxes(currentPreviewCourses);
     } catch (err) {
         if (err.name === 'AbortError') return;
@@ -2509,7 +2517,7 @@
       text.style.cssText = 'overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
       const code = document.createElement('strong');
       code.textContent = c.code;
-      text.append(code, `: ${c.name}`);
+      text.append(code, `: ${courseTitle(c)}`);
       label.append(chk, text);
       return label;
     }));
@@ -2582,9 +2590,26 @@
     }
   });
 
+  let previewResults = null;
+  document.addEventListener('workspace:language-change', () => {
+    if (currentProgramCourses.length) renderCourses();
+    if (currentPreviewCourses.length) {
+      const chosen = new Set([...document.querySelectorAll('.admin-preview-chk:checked')].map(box => box.value));
+      renderPreviewCheckboxes(currentPreviewCourses);
+      document.querySelectorAll('.admin-preview-chk').forEach(box => { box.checked = chosen.has(box.value); });
+      updateSelectedPreviewCount();
+    }
+    if (previewResults && !$('admin-preview-results-area')?.hidden) {
+      const open = document.querySelector('#admin-res-tab-eligible.active, #admin-res-tab-blocked.active');
+      renderPreviewResults(previewResults);
+      if (open) switchPreviewResultsTab(open.id.replace('admin-res-tab-', ''));
+    }
+  });
+
   function renderPreviewResults(data) {
     const area = $('admin-preview-results-area');
     if (!area) return;
+    previewResults = data;
     area.hidden = false;
 
     // 1. Banner
@@ -2620,7 +2645,7 @@
           <tr>
             <td style="text-align: center;"><span class="admin-source-tag" style="font-weight: 700;">#${escapeHtml(r.rank)}</span></td>
             <td><strong>${escapeHtml(r.code)}</strong></td>
-            <td>${escapeHtml(r.name)}</td>
+            <td>${escapeHtml(courseTitle(r))}</td>
             <td style="text-align: right; font-variant-numeric: tabular-nums;">${escapeHtml(r.credits)}</td>
             <td>
               <span class="admin-status-badge badge-success" style="font-size: 11px;">Điểm: ${Math.round(r.score * 100)}%</span>
@@ -2641,7 +2666,7 @@
         tbodyEli.innerHTML = elis.map(c => `
           <tr>
             <td><strong>${escapeHtml(c.code)}</strong></td>
-            <td>${escapeHtml(c.name)}</td>
+            <td>${escapeHtml(courseTitle(c))}</td>
             <td style="text-align: right; font-variant-numeric: tabular-nums;">${escapeHtml(c.credits)}</td>
             <td><span class="admin-meta-tag">${escapeHtml(c.block || '-')}</span></td>
             <td>${escapeHtml(c.term || '-')}</td>
@@ -2665,7 +2690,7 @@
           return `
             <tr>
               <td><strong>${escapeHtml(b.code)}</strong></td>
-              <td>${escapeHtml(b.name)}</td>
+              <td>${escapeHtml(courseTitle(b))}</td>
               <td style="text-align: right; font-variant-numeric: tabular-nums;">${escapeHtml(b.credits)}</td>
               <td><span class="admin-meta-tag">${escapeHtml(b.block || '-')}</span></td>
               <td style="font-size: 12px; color: #dc2626;">${reasonsText || 'Bị chặn'}</td>
