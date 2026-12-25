@@ -87,9 +87,27 @@ body[data-auth-state="workspace"]:has(#tab-recommend.active > #recommendation-pl
   @keyframes rc-writing { from { opacity: 1; } to { opacity: .45; } }
 }
 #recommendation-planner .rc-bot:empty { display: none; }
-#recommendation-planner .rc-scope > summary { width: fit-content; max-width: 100%; color: var(--text-muted); font-size: var(--text-sm); cursor: pointer; }
-#recommendation-planner .rc-scope > summary:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
-#recommendation-planner .rc-scope > .rc-bot { margin-top: 10px; }
+#recommendation-planner .rc-scope { flex-shrink: 0; min-width: 0; border-bottom: 1px solid var(--border-subtle); font-size: var(--text-sm); }
+#recommendation-planner .rc-scope[hidden] { display: none; }
+#recommendation-planner .rc-scope > summary { padding: 6px 24px; color: var(--text-muted); line-height: 20px; cursor: pointer; }
+#recommendation-planner .rc-scope > summary:hover { background: var(--hover-surface); }
+#recommendation-planner .rc-scope > summary:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -3px; }
+#recommendation-planner .rc-scope-lead { margin-right: 4px; }
+/* Opened, it scrolls by itself and leaves the message box in place. */
+#recommendation-planner .rc-scope > .rc-bot { max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; padding: 4px 24px 12px; font-size: var(--text-base); }
+@media (max-width: 800px), (pointer: coarse) {
+  #recommendation-planner .rc-scope > summary { padding-block: 10px; }
+}
+@media (max-width: 800px) {
+  #recommendation-planner .rc-scope > summary { padding-inline: 12px; }
+  #recommendation-planner .rc-scope > .rc-bot { padding-inline: 12px; }
+}
+@media (max-width: 520px) {
+  #recommendation-planner .rc-scope-lead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (max-height: 540px) {
+  #recommendation-planner .rc-scope > summary { padding-block: 4px; }
+}
 #recommendation-planner .rc-items { margin: 0; padding-left: 20px; list-style: disc; }
 #recommendation-planner .rc-items li { margin-bottom: 4px; overflow-wrap: anywhere; }
 #recommendation-planner :is(.rc-asked, .rc-hush) { color: var(--text-muted); font-size: var(--text-sm); }

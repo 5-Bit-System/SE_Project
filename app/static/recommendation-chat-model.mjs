@@ -1005,7 +1005,8 @@ export function asksScope(text) {
 
 /* ---------- what cannot be done ---------- */
 
-const CEILING = /toi da|khong qua|khong vuot|nhieu nhat|duoi|\bmax|at most|no more than|up to|within|under/;
+// Keep in step with _CEILINGS in app/recommendation/chat_interpreter.py.
+const CEILING = /toi da|(?:khong|ko) (?:qua|vuot)|nhieu nhat|duoi|\bmax|at most|(?:no|not) more than|up to|within|under/;
 const plainText = text => String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
 
 // A typed number below the lowest target; nothing is changed. '' when there is no list to speak about.

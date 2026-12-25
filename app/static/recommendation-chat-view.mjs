@@ -16,6 +16,7 @@ const TEXT = {
     sideNote: 'Lưu danh sách kỳ tới, không gồm các kỳ sau.', more: count => `Còn ${count} môn khác, gõ để tìm.`, noMatch: 'Không tìm thấy môn khớp. Bấm Gửi để tôi đọc câu này.',
     retry: 'Thử lại', intro: 'Vài câu hỏi trước khi gợi ý',
     introText: 'Câu trả lời giúp chọn môn sát với bạn hơn. Câu nào chưa chắc, bạn cứ bỏ qua. Xong rồi bạn có thể nhắn tôi để đổi môn hay hỏi lý do.',
+    introShort: 'Chưa chắc cứ bỏ qua; xong bạn nhắn tôi để đổi môn được.',
     placeholder: 'Nhắn: đổi môn 3, vì sao…', composer: 'Nhắn tin cho trợ lý', emptyList: 'Danh sách đang trống.',
     footnote: 'Gợi ý dựa trên bảng điểm và chương trình đào tạo của bạn. Chưa biết kỳ tới môn nào mở lớp.',
     dialogTitle: 'Làm mới gợi ý?', dialogText: 'Cuộc trò chuyện này sẽ được xóa và tôi hỏi lại từ đầu. Phương án đã lưu vẫn còn.',
@@ -32,6 +33,7 @@ const TEXT = {
     sideNote: 'Saves the list for next term, not the later terms.', more: count => `${count} more courses, type to search.`, noMatch: 'No matching course. Press Send and I will read it.',
     retry: 'Try again', intro: 'A few questions first',
     introText: 'Your answers help pick courses that suit you. Skip any you are not sure about. Afterwards you can type to me to change courses or ask why.',
+    introShort: 'Skip what you are unsure of; later, message me to change courses.',
     placeholder: 'Type: swap course 3, why…', composer: 'Message the assistant', emptyList: 'The list is empty.',
     footnote: 'Suggestions use your transcript and curriculum. Which courses will open next term is not known yet.',
     dialogTitle: 'Start over?', dialogText: 'This conversation will be deleted and I will ask again from the start. Saved plans are kept.',
@@ -153,6 +155,7 @@ export function createView(host, handlers) {
     if (!text || vm?.busy) return;
     acted = true;
     input.value = '';
+    scope.open = false;   // the answer is read below it
     syncSend();
     handlers.send(text);
   });
@@ -168,7 +171,16 @@ export function createView(host, handlers) {
   const sideNote = el('small');
   sideFoot.append(sideNote);
   side.append(sideScroll, sideFoot);
-  panel.append(log, notice, foot, side);
+  // What the chat is for: one folded line above the conversation, so it is seen wherever that is scrolled to.
+  const scope = el('details', 'rc-scope');
+  scope.dataset.t = 'scope';
+  const scopeHead = el('summary');
+  const scopeLead = el('span', 'rc-scope-lead');
+  const scopeAsk = el('span');
+  scopeHead.append(scopeLead, scopeAsk);
+  const scopeBody = el('div', 'rc-bot');
+  scope.append(scopeHead, scopeBody);
+  panel.append(scope, log, notice, foot, side);
 
   const footnote = el('p', 'rc-footnote');
 
@@ -547,18 +559,14 @@ export function createView(host, handlers) {
   }
 
   /* ---------- what the chat is for ---------- */
-  // One folded line above the conversation, so the list below it is still seen at once.
-  const scope = el('details', 'rc-scope');
-  scope.dataset.t = 'scope';
-  const scopeHead = el('summary');
-  const scopeBody = el('div', 'rc-bot');
-  scope.append(scopeHead, scopeBody);
   let scopeKey = '';
   function renderScope(data) {
     const key = JSON.stringify(data);
     if (key === scopeKey) return;
     scopeKey = key;
-    setText(scopeHead, data.summary);
+    const cut = data.summary.lastIndexOf('. ') + 1;   // phones show only the question
+    setText(scopeLead, data.summary.slice(0, cut));
+    setText(scopeAsk, data.summary.slice(cut));
     const list = el('ul', 'rc-items');
     for (const item of data.items) {
       const row = el('li');
@@ -576,8 +584,9 @@ export function createView(host, handlers) {
   const introBox = el('div', 'rc-intro');
   const introHead = el('div', 'rc-intro-head');
   const introTitle = el('h3');
-  const introText = el('p');
-  introHead.append(introTitle, introText);
+  const introText = el('p', 'rc-intro-long');
+  const introShort = el('p', 'rc-intro-short');   // where the long sentence has no room
+  introHead.append(introTitle, introText, introShort);
   const chips = el('div', 'rc-chips');
   const chipNodes = new Map();
   const busy = el('p', 'rc-wait');
@@ -684,6 +693,9 @@ export function createView(host, handlers) {
     setText(footnote, T.footnote);
     setHidden(footnote, vm.toolsOpen);
 
+    if (vm.scope) renderScope(vm.scope);
+    else scope.open = false;
+    setHidden(scope, !vm.scope || Boolean(vm.notice));
     setHidden(log, Boolean(vm.notice));
     setHidden(notice, !vm.notice);
     if (vm.notice) {
@@ -762,6 +774,7 @@ export function createView(host, handlers) {
     if (intro) {
       setText(introTitle, T.intro);
       setText(introText, T.introText);
+      setText(introShort, T.introShort);
       if (vm.guide) steps.update(vm.guide, vm.lang);
       const first = !vm.guide?.steps.length || vm.guide.steps[0].state === 'now';
       arrange(introBox, [...(vm.guide ? [steps.steps] : []), ...(first ? [introHead] : []), ...(asked ? [asked] : []), ...tail,
@@ -769,8 +782,7 @@ export function createView(host, handlers) {
       arrange(thread, [...records.map(record => record.node), introBox]);
     } else {
       choices.render(vm.choices, {off: Boolean(vm.busy)});
-      if (vm.scope) renderScope(vm.scope);
-      arrange(thread, [choices.node, ...(vm.scope ? [scope] : []), ...records.map(record => record.node), ...(asked ? [asked] : []),
+      arrange(thread, [choices.node, ...records.map(record => record.node), ...(asked ? [asked] : []),
         ...(vm.chips?.length ? [chips] : []), ...tail]);
     }
 
