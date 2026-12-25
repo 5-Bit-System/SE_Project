@@ -614,14 +614,15 @@ console.log('recommendation chat model checks passed');
     assert.equal(chat.belowMinimum(list(7), 8, text),
       'Danh sách đang 7 tín chỉ, không vượt mức 8 bạn đưa ra, nên tôi giữ nguyên.', text);
     assert.equal(chat.belowMinimum(list(16), 8, text),
-      'Mức thấp nhất tôi chọn được cho một kỳ là 10 tín chỉ. Danh sách đang 16 tín chỉ nên tôi giữ nguyên; muốn thấp hơn nữa, bạn bỏ bớt một môn nhé.', text);
+      'Mức thấp nhất tôi chọn được cho một kỳ là 10 tín chỉ. Danh sách đang 16 tín chỉ. Bạn gõ “10 tín chỉ” để tôi xếp lại, hoặc bỏ bớt môn nhé.', text);
   }
   assert.equal(chat.belowMinimum(ctx({...list(7), lang: 'en'}), 8, 'max 8 credits'),
     'The list has 7 credits, within the limit of 8 you gave, so I left it as it is.');
-  assert.match(chat.belowMinimum(ctx({...list(16), lang: 'en'}), 8, 'max 8 credits'), /lowest target.*10 credits.*16 credits.*remove a course/);
+  assert.match(chat.belowMinimum(ctx({...list(16), lang: 'en'}), 8, 'max 8 credits'), /lowest target.*10 credits.*16 credits.*Type “10 credits”.*remove a course/);
+  assert.match(chat.belowMinimum(list(9), 8, 'tối đa 8'), /đang 9 tín chỉ\. Muốn ít hơn, bạn bỏ bớt một môn/);
   assert.equal(chat.belowMinimum(list(7), 8, '8 tín chỉ'),
-    'Mức thấp nhất tôi chọn được cho một kỳ là 10 tín chỉ. Danh sách đang 7 tín chỉ nên tôi giữ nguyên.');
-  assert.match(chat.belowMinimum(list(16), 8, '8 tín chỉ'), /bỏ bớt một môn/);
+    'Mức thấp nhất tôi chọn được cho một kỳ là 10 tín chỉ. Danh sách đang 7 tín chỉ, tôi giữ nguyên.');
+  assert.match(chat.belowMinimum(list(16), 8, '8 tín chỉ'), /bỏ bớt môn/);
   assert.equal(chat.belowMinimum(list(7), 10, 'tối đa 10'), '');
   assert.equal(chat.belowMinimum(list(7), 31, 'tối đa 31'), '');
   assert.equal(chat.belowMinimum(ctx({list: []}), 8, 'tối đa 8'), '');

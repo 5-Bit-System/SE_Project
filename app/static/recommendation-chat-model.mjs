@@ -973,15 +973,17 @@ export function belowMinimum(ctx, value, text) {
   if (!ctx.board || !listOf(ctx).length || !(value >= 1) || !(value < min)) return '';
   const lowest = say(ctx, `Mức thấp nhất tôi chọn được cho một kỳ là ${min} tín chỉ.`,
     `The lowest target I can set for a term is ${min} credits.`);
-  if (CEILING.test(plainText(text))) {
-    return total <= value
-      ? say(ctx, `Danh sách đang ${total} tín chỉ, không vượt mức ${value} bạn đưa ra, nên tôi giữ nguyên.`,
-        `The list has ${creditWord(ctx, total)}, within the limit of ${value} you gave, so I left it as it is.`)
-      : `${lowest} ${say(ctx, `Danh sách đang ${total} tín chỉ nên tôi giữ nguyên; muốn thấp hơn nữa, bạn bỏ bớt một môn nhé.`,
-        `The list has ${creditWord(ctx, total)}, so I left it as it is; remove a course if you want fewer.`)}`;
+  const now = say(ctx, `Danh sách đang ${total} tín chỉ`, `The list has ${creditWord(ctx, total)}`);
+  if (total > value) {
+    return `${lowest} ${total > min
+      ? say(ctx, `${now}. Bạn gõ “${min} tín chỉ” để tôi xếp lại, hoặc bỏ bớt môn nhé.`,
+        `${now}. Type “${min} credits” and I will plan it again, or remove a course.`)
+      : say(ctx, `${now}. Muốn ít hơn, bạn bỏ bớt một môn nhé.`, `${now}. Remove a course if you want fewer.`)}`;
   }
-  return `${lowest} ${say(ctx, `Danh sách đang ${total} tín chỉ nên tôi giữ nguyên${total > value ? '; muốn ít hơn, bạn bỏ bớt một môn nhé' : ''}.`,
-    `The list has ${creditWord(ctx, total)}, so I left it as it is${total > value ? '; remove a course if you want fewer' : ''}.`)}`;
+  return CEILING.test(plainText(text))
+    ? say(ctx, `${now}, không vượt mức ${value} bạn đưa ra, nên tôi giữ nguyên.`,
+      `${now}, within the limit of ${value} you gave, so I left it as it is.`)
+    : `${lowest} ${say(ctx, `${now}, tôi giữ nguyên.`, `${now}, so I left it as it is.`)}`;
 }
 
 // Why "Add a course" has nothing to offer, said only when the board proves it; '' when it cannot.
