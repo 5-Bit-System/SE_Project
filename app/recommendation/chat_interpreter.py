@@ -291,6 +291,14 @@ _ROADMAP = _phrases(
     "later semesters", "roadmap")
 _WHEN = _phrases("bao giờ", "khi nào", "bao lâu nữa")
 _GRADUATE = _phrases("ra trường", "tốt nghiệp")
+# What may stand around such a question. Any other word means a subject this rule does not know
+# ("lộ trình học AI", "các kỳ tới mở môn nào"), so the sentence is left to the other readings.
+_ROADMAP_FILLER = _forms(
+    "tôi mình em tớ anh chị bạn ad cho xem hỏi hiện giúp với đi nhé nha ạ vậy thế à hả xong là và của còn nữa học kỳ tới sau tiếp "
+    "theo các những môn gì nào ra sao như thế nào dự kiến tính lập lên sẽ được phải hết bao nhiêu mấy khoảng "
+    "tổng cộng đến khi lúc trường tốt nghiệp toàn bộ cả muốn biết chi tiết show me my the a are is do does i have "
+    "until till before to of left remaining more study what please can could you see for graduation graduate "
+    "courses course take in later term terms semester semesters full whole will") | {"thì"}  # not "thi": exams
 _WHEN_BETWEEN = _forms("tôi mình em tớ anh chị thì mới được sẽ có thể")
 # "các kỳ sau học gì" is about the roadmap; every other lookup phrase stays a lookup.
 _ROADMAP_LOOKUP = [phrase for phrase in _LOOKUP if phrase not in _phrases("học gì", "học những gì")]
@@ -425,6 +433,9 @@ def _asks_roadmap(tokens: list[str]) -> bool:
             if all(token in _WHEN_BETWEEN for token in between):
                 spans.append((min(start, when_start), max(end, when_end)))
     if not spans or any(_negated_before(tokens, start) for start, _ in spans):
+        return False
+    covered = {index for start, end in spans for index in range(start, end)}
+    if any(token not in _ROADMAP_FILLER for index, token in enumerate(tokens) if index not in covered):
         return False
     # A command, a reason or another subject in the same sentence is read as before.
     others = [*_ROADMAP_LOOKUP, *_WHY, *_RESTART, *_UNDO, *_SAVE, *_LIGHTER, *_HEAVIER, *_CHOOSE_AGAIN]

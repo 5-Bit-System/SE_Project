@@ -41,7 +41,7 @@ def test_lookup_off_leaves_the_rest_running(verified_client, monkeypatch):
 @pytest.mark.parametrize("path", [
     "/recommendations", "/recommendations/what-if", "/advisor/chat", "/me/recommendations",
     "/me/recommendations/variants", "/me/recommendations/explain", "/me/recommendations/what-if",
-    "/me/advisor/chat",
+    "/me/advisor/chat", "/me/recommendation-chat/roadmap",
 ])
 def test_recommendation_off_covers_every_entry_point(verified_client, monkeypatch, path):
     turn_off(monkeypatch, "recommendation")

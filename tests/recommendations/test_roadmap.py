@@ -184,7 +184,7 @@ def service():
 
 
 def _build(service, catalog, first, *, passed=(), in_progress=(), later=6,
-           track="t1", path="p1", **extra):
+           track="t1", path="p1", goal="", **extra):
     request = RecommendationRequest(
         program_id=catalog.program.program_id,
         passed_course_codes=sorted(passed),
@@ -192,6 +192,7 @@ def _build(service, catalog, first, *, passed=(), in_progress=(), later=6,
         selected_track_id=track,
         selected_graduation_path_id=path,
         max_credits=later,
+        goal=goal,
     )
     extra.setdefault("seconds", 120.0)
     roadmap = service.build_roadmap(
@@ -216,6 +217,16 @@ def test_synthetic_roadmap_is_complete(service, first, passed, in_progress):
     assert errors == []
     assert roadmap.status == "complete", roadmap.reason
     assert (roadmap.terms[0].year, roadmap.terms[0].semester) == (2026, 2)
+
+
+@pytest.mark.parametrize("goal", ["tối đa 3 tín chỉ", "tối đa 1 môn", "không học môn B"])
+def test_limits_in_the_goal_are_about_next_term_only(service, goal):
+    plain, _ = _build(service, _catalog(), ["A", "E1"], passed=BASE)
+    limited, errors = _build(service, _catalog(), ["A", "E1"], passed=BASE, goal=goal)
+    assert errors == []
+    codes = [[course.code for course in term.courses] for term in limited.terms]
+    assert codes == [[course.code for course in term.courses] for term in plain.terms]
+    assert limited.status == "complete", limited.reason
 
 
 def test_stuck_required_course_is_named(service):

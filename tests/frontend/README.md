@@ -29,6 +29,9 @@ python -m tests.frontend.check_recommendation_workspace
 python -B -m tests.frontend.check_recommendation_chat desktop
 python -B -m tests.frontend.check_recommendation_chat phone
 python -B -m tests.frontend.check_recommendation_chat_sync
+python -B -m tests.frontend.check_chat_questions
+python -B -m tests.frontend.check_chat_credits
+python -B -m tests.frontend.check_chat_roadmap
 python -m tests.frontend.check_saved_plan_panel
 python -m tests.frontend.check_vnu_only
 python -m tests.frontend.check_session_restore

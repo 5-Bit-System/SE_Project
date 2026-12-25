@@ -264,7 +264,23 @@ TABLE = [
     ("ds", "kỳ sau học gì", LOOKUP),
     ("ds", "lịch học các kỳ sau", LOOKUP),
     ("ds", "không cần lộ trình", None),
+    ("ds", "em muốn xem lộ trình đến lúc tốt nghiệp ạ", ROADMAP),
+    ("ds", "how many semesters do i have left", ROADMAP),
 ]
+# Another subject beside the words of a roadmap question: this rule must not claim the sentence.
+NOT_ROADMAP = [
+    "lộ trình học AI", "lo trinh hoc ai", "lộ trình nghề data scientist", "lộ trình học web", "the roadmap for learning AI",
+    "các kỳ sau mở môn nào", "cac ky toi mo mon nao", "các kỳ tới trường mở những môn gì", "các kỳ sau thi thế nào",
+    "các kỳ sau đăng ký khi nào", "các kỳ tới có môn Python không", "tôi còn mấy kỳ được học cải thiện",
+    "tôi nợ môn thì còn mấy kỳ để trả", "học tối đa bao nhiêu kỳ nữa thì bị đuổi", "how many terms can I defer",
+    "how many semesters of english do I need", "đừng cho tôi xem lộ trình", "ko hoi lo trinh", "các kỳ sau học 15 tín",
+    "kỳ sau nữa có nên học giải tích", "bao giờ tốt nghiệp thì có bằng", "bao giờ ra trường thì phải trả thẻ",
+]
+
+
+@pytest.mark.parametrize("message", NOT_ROADMAP)
+def test_other_subjects_are_not_the_roadmap(message):
+    assert chat.read_by_rules(catalog("ds"), message, list_codes=LISTS["ds"], question=None) != ROADMAP
 
 
 def test_table_is_large_enough():

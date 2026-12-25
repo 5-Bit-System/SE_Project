@@ -96,7 +96,9 @@ def questions_in_order_and_payload(open_chat):
     intro_is_clean(chat)
     assert server.chat_writes and server.chat_writes[0]['expected_version'] is None
     assert chat.options() == ['graduation', 'direction', 'light', 'balanced'], chat.options()
-    expect(chat.question()).to_contain_text(re.compile(r'Câu \d/\d'))
+    steps = chat.t('step').evaluate_all('nodes => nodes.map(n => [n.dataset.v, n.getAttribute("aria-current")])')
+    assert steps == [['studying', None], ['priority', 'step'], ['credits', None], ['topics', None], ['orientation', None]], steps
+    expect(chat.t('steps')).to_contain_text('Câu 2/5')
     shot(chat, 'priority')
     chat.choose('direction')
 
@@ -218,8 +220,9 @@ def skip_light_and_track(open_chat):
     expect(chat.question().locator('[data-t="stop"]')).to_have_count(0)
     assert server.variants == []
     # The number of questions depends on the track, so no total yet.
-    expect(chat.question()).to_contain_text(re.compile(r'Câu \d'))
-    expect(chat.question()).not_to_contain_text(re.compile(r'Câu \d+/\d+'))
+    expect(chat.t('steps')).to_contain_text(re.compile(r'Câu \d'))
+    expect(chat.t('steps')).not_to_contain_text(re.compile(r'Câu \d+/\d+'))
+    assert chat.t('step').evaluate_all('nodes => nodes.at(-1).dataset.v') == 'track'
     server.board_mode = 'hold'
     chat.other('tôi theo toán ứng dụng')
     chat.expect_question('confirm')
@@ -231,7 +234,7 @@ def skip_light_and_track(open_chat):
     chat.settle()
     assert server.choice_requests[-1]['selected_track_id'] == 'track-a', server.choice_requests[-1]
     if chat.stage() == 'intro':
-        expect(chat.question()).to_contain_text(re.compile(r'Câu \d+/\d+'))
+        expect(chat.t('steps')).to_contain_text(re.compile(r'Câu \d+/\d+'))
         chat.expect_question('priority')
         chat.choose('light')
         chat.expect_question('topics')  # light already fixes the credits
@@ -498,14 +501,16 @@ def add_by_chip_and_by_name(open_chat):
     chat.say('thêm pháp luật')
     assert 'M120' in chat.codes() and server.state()['own'] == ['M120'], chat.codes()
     chat.said('6 môn, 18 tín chỉ')
+    # The chosen credits are reached, so the page no longer suggests adding; the student can still ask for it.
+    expect(chat.planner.get_by_role('button', name=CHIP_ADD, exact=True)).to_have_count(0)
     # The programme allows 22 credits a term (3 x 120 / 16): one more course fits, then none does.
-    chat.chip(CHIP_ADD)
+    chat.say('thêm môn')
     chat.expect_question('which')
     extra = chat.options()[0]
     chat.choose(extra)
     chat.said('7 môn, 21 tín chỉ')
     full = chat.codes()
-    chat.chip(CHIP_ADD)
+    chat.say('thêm môn')
     assert chat.asking() is None, chat.options()
     chat.said('chưa tìm được môn nào để thêm')
     chat.say('thêm lập trình song song')
@@ -732,7 +737,9 @@ def double_clicks_act_once(open_chat):
 
     chat.row('H700').locator('[data-t="swap"]').dblclick()
     chat.settle()
-    assert len(server.alternatives) == 1, server.alternatives
+    assert [item.get('replace_code') for item in server.alternatives if 'replace_code' in item] == ['H700'], server.alternatives
+    # The one other request looks for a required course to invite after the first list.
+    assert len(server.alternatives) == 2 and 'fill_credits' in server.alternatives[0], server.alternatives
     chat.expect_question('swap')
     chat.option('L110').dblclick()
     chat.settle()
@@ -907,6 +914,46 @@ def changed_transcript_recomputes(open_chat):
     assert server.state()['revision'] == server.plan_basis(settings['track'], settings['path']) != before
     assert 'L110' in chat.codes() and 'H700' not in chat.codes(), chat.codes()
     expect(chat.t('old').first).to_be_visible()
+
+
+def new_data_recalculates_the_later_terms(open_chat):
+    """The same list can still leave other courses for later once the transcript changes."""
+    server = Server()
+    chat = open_chat(server)
+    chat.begin()
+    codes, asked = chat.codes(), len(server.roads)
+    assert asked == 1, server.roads
+    server.academic, server.revision = 'changed-transcript', 'changed-revision'
+    chat.reload()
+    wait_until(chat.page, lambda: len(server.roads) > asked)
+    chat.settle()
+    assert chat.codes() == codes
+    assert server.roads[-1]['expected_revision'] == 'changed-revision', server.roads[-1]
+
+
+def going_back_asks_what_became_new(open_chat):
+    """A light term leaves the credits out; taking that back asks for them before going on."""
+    server = Server()
+    chat = open_chat(server)
+    chat.settle()
+    chat.answer_studying(())
+    chat.choose('light')
+    chat.expect_question('topics')
+    chat.click(chat.t('step').and_(chat.page.locator('[data-v="priority"]')))
+    chat.expect_question('priority')
+    chat.choose('balanced')
+    chat.expect_question('credits')
+    chat.choose('18')
+    chat.expect_question('topics')
+    chat.skip()
+    chat.expect_question('orientation')
+    # Changing one answer comes straight back when nothing new applies.
+    chat.click(chat.t('step').and_(chat.page.locator('[data-v="studying"]')))
+    chat.expect_question('studying')
+    chat.answer_studying(())
+    chat.expect_question('orientation')
+    chat.skip()
+    assert server.variants[-1]['max_credits'] == 18 and server.variants[-1]['credit_tolerance'] == 0
 
 
 def new_sign_in_keeps_the_conversation(open_chat):
@@ -1254,7 +1301,8 @@ DESKTOP = (
     chip_asks_the_questions_in_the_chat, command_during_a_preference_question, message_failures_keep_the_page_usable,
     double_clicks_act_once, failed_calculation_changes_nothing, save_update_conflict_and_unconfirmed,
     save_from_the_chat_box, resume_after_reload, resume_restores_only_preference_questions,
-    changed_transcript_recomputes, new_sign_in_keeps_the_conversation, start_over, load_failure_never_starts_over, conflict_loads_the_newer_chat,
+    changed_transcript_recomputes, new_data_recalculates_the_later_terms, going_back_asks_what_became_new,
+    new_sign_in_keeps_the_conversation, start_over, load_failure_never_starts_over, conflict_loads_the_newer_chat,
     save_failure_retries_later, account_change_leaves_nothing, session_expiry_clears_the_screen, data_states,
     list_failure_and_empty_list, english, dark_contrast, keyboard_only, old_wizard_switch,
 )

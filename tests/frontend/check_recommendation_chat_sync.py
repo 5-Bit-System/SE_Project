@@ -438,7 +438,11 @@ def report_button_clear_of_the_dock(open_chat):
         page.evaluate('scrollTo(0, document.body.scrollHeight)')
         expect(launch).to_be_visible()
         button = launch.bounding_box()
-        for name in ('save', 'view', 'send'):
+        # From 1200px the list stands beside the chat, so there is nothing to scroll to and no "view" button.
+        wide = width >= 1200
+        expect(chat.t('view')).to_be_visible(visible=not wide)
+        expect(chat.t('side')).to_be_visible(visible=wide)
+        for name in ('save', 'send') if wide else ('save', 'view', 'send'):
             box = chat.t(name).bounding_box()
             if not (box['y'] >= 0 and box['y'] + box['height'] <= 601):
                 failures.append(f'{width}: {name} is off screen {box}')

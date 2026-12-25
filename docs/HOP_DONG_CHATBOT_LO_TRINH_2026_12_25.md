@@ -76,7 +76,7 @@ Thêm thao tác `{"type": "roadmap"}`, không có trường khác: hỏi về c�
 
 - `stepName(kind, lang)`: studying "Đang học", track "Định hướng", path "Tốt nghiệp", priority "Ưu tiên", credits "Tín chỉ", topics "Chủ đề", orientation "Kiểu học".
 - `stepsView({order, step, answered, lang})` → `[{kind, label, state: "done" | "now" | "todo", open: bool}]`. `open` là bấm được: chỉ câu đã trả lời và không phải câu đang mở.
-- `optionHint(kind, id, {lang, credits, topicCounts, orientationCounts})` → một câu ngắn hoặc `""`. Câu về `priority` phải đúng với `WEIGHTS` trong `recommendation-model.mjs`. `credits`: "Khoảng 5–6 môn". `topics`, `orientation`: "4 môn học được kỳ tới".
+- `optionHint(kind, id, {lang, credits, topicCounts, orientationCounts})` → một câu ngắn hoặc `""`. Câu về `priority` phải đúng với `WEIGHTS` trong `recommendation-model.mjs`. `credits`: "Cần khoảng 6 kỳ để đủ tín chỉ" (`remaining` = tín chỉ còn thiếu, đã trừ môn đang học; không đoán số môn vì nhiều môn chỉ 2 tín chỉ). `topics`, `orientation`: "4 môn học được kỳ tới".
 - `knownFacts({board, credits, lang})` → `[{id, label, value, part?}]`: `earned` ("34/127 tín chỉ", `part` 0–1), `required` (số môn bắt buộc còn thiếu), `terms` ("Khoảng 6 kỳ nếu học 16 tín chỉ mỗi kỳ", chỉ là phép chia, chưa phải lộ trình). Thiếu dữ liệu thì bỏ mục đó.
 - `answersView({answered, labelOf, lang})` → `[{kind, label, value}]`, `labelOf(kind)` do trang đưa vào.
 

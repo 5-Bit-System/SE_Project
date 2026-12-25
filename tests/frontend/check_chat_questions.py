@@ -105,7 +105,9 @@ def steps(open_chat):
 
 
 def press_earlier(chat, kind):
-    """The step itself, else "Sửa" beside the answer, else "Quay lại" until the question is open."""
+    """The step itself, else "Sửa" beside the answer, else "Quay lại" until the question is open.
+
+    Returns whether it jumped there. Below 520px there is only "Quay lại", which walks."""
     edit = chat.t('answers').locator(f'[data-t="answer"][data-v="{kind}"] button')
     if step(chat, kind).is_visible():
         chat.click(step(chat, kind))
@@ -117,6 +119,8 @@ def press_earlier(chat, kind):
             if chat.asking() == kind:
                 break
             chat.click(chat.question().locator('[data-t="back"]'))
+        return False
+    return True
 
 
 def go_back_by_step(open_chat):
@@ -125,12 +129,16 @@ def go_back_by_step(open_chat):
     chat.choose('balanced')
     chat.choose('16')
     chat.expect_question('topics')
-    press_earlier(chat, 'priority')
+    jumped = press_earlier(chat, 'priority')
     chat.expect_question('priority')
     assert checked(chat.option('balanced')), 'the earlier answer is marked'
     assert not checked(chat.option('direction'))
     chat.choose('direction')
-    chat.expect_question('topics')  # where the student was, not credits again
+    if not jumped:  # walking back is walked forward again, with the answer still marked
+        chat.expect_question('credits')
+        assert checked(chat.option('16'))
+        chat.choose('16')
+    chat.expect_question('topics')  # after a jump: where the student was, not credits again
     chat.stop()
     payload = server.variants[-1]
     assert list(payload['variants']) == ['direction'] and payload['primary_variant'] == 'direction', payload
@@ -304,7 +312,7 @@ def keyboard(open_chat):
     target = step(chat, 'priority')
     if not target.is_visible():
         assert chat.size == 'phone', 'the step buttons are hidden on a wide screen'
-        target = chat.t('answers').locator('[data-t="answer"][data-v="priority"] button')
+        target = chat.question().locator('[data-t="back"]')  # the only way back below 520px
     expect(target).to_be_visible()
     for _ in range(80):
         chat.page.keyboard.press('Shift+Tab')

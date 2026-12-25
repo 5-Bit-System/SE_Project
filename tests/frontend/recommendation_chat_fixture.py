@@ -115,6 +115,7 @@ SENTENCES = {
     'giữ giải tích số': act('keep', codes=['I800']),
     'giữ học máy': act('keep', codes=['C300']),
     'thôi giữ giải tích số': act('unkeep', codes=['I800']),
+    'thêm môn': act('add'),
     'thêm pháp luật': act('add', codes=['M120']),
     'thêm lập trình song song': act('add', codes=['P140']),
     'thêm khai thác dữ liệu': act('add', codes=['K100']),

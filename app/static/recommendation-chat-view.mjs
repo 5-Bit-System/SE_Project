@@ -359,7 +359,6 @@ export function createView(host, handlers) {
     const intro = vm.stage === 'intro';
     const q = {root, intro, key: spec.key, kind: spec.kind, find: Boolean(spec.find), sig: {}, rows: [], notice: ''};
     q.alert = el('p', 'rc-intro-notice');
-    q.step = el('span', 'rc-step');
     q.title = el('p', 'rc-q-title');
     q.hint = el('p', 'rc-hint');
     q.more = el('p', 'rc-hint rc-intro-more');
@@ -388,7 +387,7 @@ export function createView(host, handlers) {
     q.buttons = el('div', 'rc-q-buttons');
     q.buttons.append(q.done, q.none);
     q.links = el('div', 'rc-q-links');
-    root.append(q.step, q.title, q.hint);
+    root.append(q.title, q.hint);
     q.count = el('span', 'rc-intro-count');
     // Before the chat the buttons stay in a row of their own at the bottom of the screen.
     if (intro) {
@@ -480,7 +479,7 @@ export function createView(host, handlers) {
     if (isNew) question = buildQuestion(spec);
     const q = question;
     setAttr(q.root, 'aria-label', spec.title);
-    for (const [node, text] of [[q.alert, spec.notice], [q.step, q.intro ? '' : spec.step], [q.title, spec.title], [q.hint, spec.hint]]) {
+    for (const [node, text] of [[q.alert, spec.notice], [q.title, spec.title], [q.hint, spec.hint]]) {
       setText(node, text || '');
       setHidden(node, !text);
     }
@@ -568,7 +567,11 @@ export function createView(host, handlers) {
     pendingScroll = null;
     if (type === 'top') log.scrollTop = 0;
     else if (type === 'end') log.scrollTop = log.scrollHeight;
-    else if (node?.isConnected) {
+    else if (type === 'after' && node?.isConnected) {
+      // A remark that came later: show it if there is room, but never push away the message it belongs to.
+      const before = node.previousElementSibling || node;
+      log.scrollTop = Math.max(log.scrollTop, Math.min(log.scrollHeight - log.clientHeight, offsetIn(before) - 10));
+    } else if (node?.isConnected) {
       let top = offsetIn(node);
       if (type === 'nearest') {
         if (top >= log.scrollTop && top + node.offsetHeight <= log.scrollTop + log.clientHeight) return;
@@ -735,6 +738,7 @@ export function createView(host, handlers) {
       if (listed) scroll('message', listed.node);
       else scroll('end');
     } else if (alerted) scroll('message', asked);
+    else if (bot && vm.calm) scroll('after', bot);
     else if (bot) scroll('message', bot);
     else if (newQuestion || returned) scroll('message', asked);
     else if (vm.error && vm.error.text !== previous?.error?.text) scroll('end');

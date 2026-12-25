@@ -141,9 +141,11 @@ export function createStepsView({onStep, press}) {
     // Removed, not hidden: the phone style sets `display` on it.
     if (current < 0) progress.remove();
     else {
-      const text = `${T.question} ${current + 1}/${stepItems.length} · ${stepItems[current].label}`;
+      // Which questions follow may depend on this answer; then there is no total to state.
+      const total = model.more ? '' : `/${stepItems.length}`;
+      const text = `${T.question} ${current + 1}${total} · ${stepItems[current].label}`;
       if (progressText.data !== text) progressText.data = text;
-      setWidth(progressBar.fill, (current + 1) / stepItems.length);
+      setWidth(progressBar.fill, (current + 1) / (stepItems.length + (model.more ? 3 : 0)));
       if (progress.parentNode !== steps) steps.append(progress);
     }
 

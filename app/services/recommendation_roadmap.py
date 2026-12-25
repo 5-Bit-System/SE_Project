@@ -101,7 +101,7 @@ def _missing(
 def _later_request(
     request: RecommendationRequest, passed: set[str], credits: int
 ) -> RecommendationRequest:
-    """Copy the request for a later term, keeping goal, topics, orientation and weights."""
+    """Copy the request for a later term, keeping topics, orientation and weights."""
     form = request.form_input
     if form:
         values = form.values.model_copy(update={"target_credits": credits, "workload": None})
@@ -121,6 +121,8 @@ def _later_request(
         "pinned_course_codes": [],
         "excluded_course_codes": [],
         "target_remaining_terms": None,
+        # Exclusions and limits written in the goal are about next term.
+        "goal": "",
         "include_narrative": False,
         "max_credits": credits,
         "credit_tolerance": 0,

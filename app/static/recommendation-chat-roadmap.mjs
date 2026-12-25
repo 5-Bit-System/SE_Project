@@ -106,7 +106,7 @@ function termView(term, lang) {
     size: say(lang, `${term.courses.length} môn · ${term.credits} tín chỉ`,
       `${plural(term.courses.length, 'course')} · ${plural(term.credits, 'credit')}`),
     rows: term.courses.map(course => ({code: course.code, name: nameOf(course, lang),
-      meta: [say(lang, `${course.credits} tín chỉ`, plural(course.credits, 'credit')),
+      meta: [course.code, say(lang, `${course.credits} tín chỉ`, plural(course.credits, 'credit')),
         kind[course.requirement_type]].filter(Boolean).join(' · ')}))};
 }
 

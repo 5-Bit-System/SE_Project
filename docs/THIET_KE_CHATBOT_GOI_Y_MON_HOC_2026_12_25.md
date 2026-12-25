@@ -101,7 +101,7 @@ MESSAGE  = {who:"bot"|"user", text?, items?:[{head?, text}], quiet?:[str], line?
 
 ## Mô-đun giao diện
 
-Ba tệp trong `app/static/`, mỗi tệp một việc:
+Ba tệp chính trong `app/static/`, mỗi tệp một việc (các phần thêm sau ở mục "Màn câu hỏi, lộ trình, trần tín chỉ"):
 
 1. **`recommendation-chat-model.mjs`**: logic thuần và câu chữ, không DOM, không mạng. Dùng lại `recommendation-planner-model.mjs` và `recommendation-model.mjs`. `ctx = {board, settings, studying, list, own, removed, options, lang}` (`options`: kết quả `/options` hoặc `null`; `lang`: `"vi"|"en"`). Hàm xuất:
    - `KINDS`, `defaultSettings()`, `freshState()`, `packState(state)` (chỉ giữ trường được lưu, cắt còn 200 tin, 10 bước hoàn tác, dưới 120 KB), `readState(raw)` (đối tượng đã kiểm tra hoặc `null`, không ném lỗi)
@@ -111,16 +111,30 @@ Ba tệp trong `app/static/`, mỗi tệp một việc:
    - `whyLine(course, ctx)`, `whyDetails(course, ctx)` → `[str]`, `notListedWhy(code, ctx)` → str (đã học, đang học, thiếu môn tiên quyết nào, không thuộc chương trình…)
    - câu trả lời, trả về `MESSAGE` không có `card`: `firstMessage(ctx, {answered, warnings, alerts, empty})`, `recomputedMessage(ctx, {before, reason, warnings, alerts, empty, notKept})`, `swapped(ctx, a, b)`, `dropped(ctx, a)`, `added(ctx, a)`, `kept(ctx, a, on)`, `undone(ctx, label)`, `explainAll(ctx)`, `explainOne(code, ctx)`, `resumed(ctx)`, `assumptionLine(ctx)`
    - `cardView(ctx, blockerOf)` → `{title, total, empty, rows:[{code,name,meta,why,kept,warn}]}`; `dockSummary(ctx)`
-2. **`recommendation-chat-view.mjs`**: chỉ DOM. `createView(host, handlers)` → `{render(vm), scrollToCard(), focusComposer(), closeDialog()}`. Không gọi mạng, không biết quy tắc môn học. `render` gọi được nhiều lần liên tiếp và giữ nguyên phần tử cũ khi nội dung không đổi (vùng `role="log"` không đọc lại tin cũ, ô đang gõ không mất chữ và con trỏ).
+2. **`recommendation-chat-view.mjs`**: chỉ DOM. `createView(host, handlers)` → `{render(vm), scrollToCard(), focusComposer(), revealRoad(), closeDialog()}`. Không gọi mạng, không biết quy tắc môn học. `render` gọi được nhiều lần liên tiếp và giữ nguyên phần tử cũ khi nội dung không đổi (vùng `role="log"` không đọc lại tin cũ, ô đang gõ không mất chữ và con trỏ).
    ```
    vm = {lang, stage, term, notice:null|{title,text,action?:{id,label}},
          messages:[MESSAGE], undoable:bool, card:null|cardView,
-         question:null|{...questionSpec, key, step?, checked?:[id], pressed?:id, notice?, skip:bool, stop:bool, back:bool},
+         guide:null|{steps, facts, answers, more:bool}, road:null|roadmapView,
+         question:null|{...questionSpec, key, checked?:[id], pressed?:id, notice?, skip:bool, stop:bool, back:bool},
          chips:[{id,label}], busy:null|str, error:null|{text}, dock:{summary, saveLabel, saveOff}, toolsOpen:bool}
    handlers = {option(id), done(ids), none(), other(text, checkedIds), skip(), stop(), back(), chip(id), send(text), swap(code), drop(code),
-               undo(), edit(kind), save(), reset(), retry(), link(id), notice(id), tools()}
+               undo(), edit(kind), save(), reset(), retry(), link(id), notice(id), tools(), step(kind), road()}
    ```
    `question.key` đổi nghĩa là câu hỏi mới (dựng lại ô nhập). `notice` thay toàn bộ khung chat (đang tải, chưa có bảng điểm…). Hộp hỏi "Làm mới gợi ý?" nằm trong view, chỉ gọi `reset()` sau khi bấm "Làm mới".
 3. **`recommendation-chat.js`**: điều khiển: tải và lưu cuộc trò chuyện, gọi API, luồng hỏi đáp, đồng bộ với `workspacePlanning`.
 
 Khung `#recommendation-planner` cao hết màn hình như tab Tra cứu. `#academic-plan-tools` (phương án đã lưu) mở bằng nút trên thanh công cụ, khi mở thì thay chỗ khung chat và có đường quay lại.
+
+## Màn câu hỏi, lộ trình, trần tín chỉ (bổ sung 2026-12-25)
+
+Chi tiết từng hàm: `HOP_DONG_CHATBOT_LO_TRINH_2026_12_25.md`.
+
+- **Đổi câu đã trả lời.** Bấm một bước trên thanh rồi trả lời lại thì về đúng câu đang dở. Câu nào mới phát sinh do câu trả lời mới (bỏ "Học nhẹ" thì cần số tín chỉ; đổi định hướng thì hình thức tốt nghiệp cũ không còn) được hỏi trước. Trên điện thoại chỉ có nút "Quay lại", đi lần lượt từng câu.
+- **Lời mời thêm môn đến sau.** Danh sách và lộ trình hiện ngay, lời mời hiện khi máy chủ trả lời; sinh viên đã làm việc khác thì bỏ lời mời.
+- **Lộ trình tính lại** khi danh sách, lựa chọn hoặc dữ liệu học vụ (`plan_basis`) đổi. Câu gõ có chủ đề khác ("lộ trình học AI", "các kỳ tới mở môn nào") không phải câu hỏi lộ trình.
+- **Trần tín chỉ.** Số sinh viên chọn là mức cao nhất: mọi lần tính danh sách gửi `credit_tolerance: 0`. Nếu còn môn bắt buộc vừa trần của chương trình, chatbot mời thêm một môn (nút "Thêm môn này"), không tự thêm. "Học nhẹ" thì không mời. Khi danh sách đã đủ số đã chọn, nút "Thêm môn" không hiện; gõ câu thêm môn vẫn được.
+- **Lộ trình các kỳ sau.** `POST /me/recommendation-chat/roadmap` lặp lại đúng thuật toán của kỳ tới, coi như qua hết các môn, không tính kỳ hè, tối đa 14 kỳ hoặc 20 giây. Trang gọi sau khi danh sách đã hiện, không chặn cuộc trò chuyện, không lưu kết quả. Câu trả lời của một danh sách cũ bị bỏ qua (`roadmapKey`). Chưa xếp được hết thì nói còn thiếu gì, không hứa số kỳ.
+- **Màn câu hỏi.** Mỗi lần một câu; thanh bước ở trên, hàng nút cố định ở dưới, bên phải là số liệu lấy từ bảng điểm và các câu đã trả lời. Bấm một bước đã trả lời để sửa, trả lời xong thì quay về câu đang dở. Số kỳ ước tính đã trừ các môn đang học. Chưa chọn định hướng thì không ghi tổng số câu.
+- **Khung chat.** Từ 1200px: hội thoại bên trái, danh sách và lộ trình bên phải, nút lưu ở chân cột phải. Dưới 1200px: danh sách và lộ trình nằm trong hội thoại, lộ trình đóng sẵn. Mọi kỳ đóng sẵn, chỉ mở khi sinh viên bấm hoặc hỏi "bao giờ tôi ra trường".
+- Tệp thêm: `recommendation-chat-credits.mjs`, `-guide.mjs`, `-roadmap.mjs` (logic thuần), `-steps-view.mjs`, `-roadmap-view.mjs` (DOM), `-intro.css`, `-side.css`; máy chủ: `app/services/recommendation_roadmap.py`, `app/api/recommendation_roadmap.py`.

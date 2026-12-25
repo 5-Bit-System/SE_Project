@@ -38,8 +38,9 @@ const blank = account => ({
   preparing: false, again: false, boardKey: '', ensured: '', failedRevision: '', take: null,
   // What is on screen besides the messages.
   open: null, notice: '', chips: 'default', gap: 0, offer: '', busy: '', error: null, together: new Set(), studyingChanged: false,
-  // The question to return to after an earlier answer was changed, and the terms after the next one.
-  resume: '', road: {key: '', state: 'none', data: null, done: null},
+  // The question to return to after an earlier answer was changed, the ones already put to the student,
+  // and the terms after the next one.
+  resume: '', seen: new Set(), calm: false, road: {key: '', state: 'none', data: null, done: null},
   // Writing the chat, and saving the plan.
   dirty: false, writing: false, writeFailed: false, uncertain: false, overwrite: false, savedSeen: false, savedGone: false,
 });
@@ -310,6 +311,7 @@ function begin() {
     return;
   }
   const order = chat.questionOrder(ctx());
+  state.seen = new Set(now.answered);
   if (!order.length) { finishIntro(); return; }
   ask(order.includes(now.step) ? now.step : order[0]);
   if (state.take) { const detail = state.take; state.take = null; takeOver(detail); }
@@ -366,6 +368,7 @@ async function work(label, run, chips) {
   if (started !== epoch) return;
   state.busy = '';
   settled({chips: next?.chips || chips});
+  next?.after?.();
 }
 
 async function retry() {
@@ -433,7 +436,8 @@ function recompute(patch, {reason = ''} = {}) {
     if (now.draft) now.draft = {...now.draft, ...patch.settings};
     const message = chat.recomputedMessage(ctx(), {before, reason, warnings: got.warnings, alerts: got.alerts, empty: got.empty, notKept});
     if (added.length || removed.length) sayWithList(message, trace); else say(message);
-    if (patch.settings && 'credits' in patch.settings && now.settings.credits !== creditsBefore) return invite(current);
+    if (patch.settings && 'credits' in patch.settings && now.settings.credits !== creditsBefore) return {after: invite};
+    return undefined;
   });
 }
 
@@ -451,24 +455,28 @@ function finishIntro() {
       say({who: 'user', text: chat.answerLabel(kind, valueOf(kind), ctx()), edit: kind});
     }
     say({...chat.firstMessage(ctx(), {answered: now.answered, warnings: got.warnings, alerts: got.alerts, empty: got.empty}), card: true});
-    return invite(current);
+    return {after: invite};
   });
 }
 
 // The chosen number is a maximum, so a required course may stay out. Say which one a few credits more would allow.
-async function invite(current) {
-  const {list, settings} = data(), total = plan.totalCredits(list), {max} = range();
+// The list is on screen already; if the student has gone on meanwhile, the invitation is dropped.
+async function invite() {
+  const run = epoch, mine = state, now = data(), last = now.messages.at(-1);
+  const current = () => run === epoch && mine === state && data() === now && now.messages.at(-1) === last && !mine.busy && !mine.open && !mine.error;
+  const {list, settings} = now, total = plan.totalCredits(list), {max} = range();
   const fill = inviteFill({total, max, light: settings.light});
-  if (!fill) return undefined;
+  if (!fill || !current()) return;
   let found;
-  try { found = await alternatives({fill}, Math.min(max, total + fill)); } catch { return undefined; }
-  if (!current()) return undefined;
+  try { found = await alternatives({fill}, Math.min(max, total + fill)); } catch { return; }
+  if (!current()) return;
   const codes = list.map(course => course.code);
   const course = pickInvite(found.filter(item => allowed(item.code, codes)), {total, max, listed: codes});
-  if (!course) return undefined;
+  if (!course) return;
   state.offer = course.code;
   say({who: 'bot', text: inviteText(nameOf(course), course.credits, {total, lang: lang()})});
-  return {chips: 'possible'};
+  state.calm = true;
+  settled({chips: 'invited'});
 }
 
 /* ---------- the terms after the next one ---------- */
@@ -480,7 +488,8 @@ function lookAhead({again = false} = {}) {
   if (now.stage === 'chat' && mine.board?.courses && now.list.length) {
     try { body = ahead.roadmapPayload(chat.listPayload(ctx(), student()), {list: now.list, term: mine.term, settings: now.settings}); } catch { /* No estimate for this state. */ }
   }
-  const key = body ? ahead.roadmapKey(body) : '';
+  // New academic data can change the later terms even when the list stays the same.
+  const key = body ? `${basisOf(mine.board)}|${ahead.roadmapKey(body)}` : '';
   if (key === mine.road.key && !again) return mine.road.done;
   const next = mine.road = {key, state: body ? 'loading' : 'none', data: null, conflict: false, done: null};
   if (!body) return null;
@@ -584,6 +593,7 @@ function answer(kind, value, shown) {
   const known = both ? ['priority', 'topics', 'orientation'].filter(item => item === 'priority' || value[item]?.length) : [kind];
   if (both) known.slice(1).forEach(item => state.together.add(item));
   now.answered = [...now.answered.filter(item => !known.includes(item)), ...known];
+  known.forEach(item => state.seen.add(item));
   state.notice = '';
   if (kind === 'studying') {
     now.studying = [...value];
@@ -609,7 +619,13 @@ async function trackChosen() {
     const board = await configuredBoard(data().settings);
     if (run !== epoch) return;
     state.board = board;
+    const {path} = data().settings;
     data().settings = settle(data().settings, board);
+    // The chosen graduation option does not exist under this track, so ask for it again.
+    if (path && data().settings.path !== path) {
+      data().answered = data().answered.filter(kind => kind !== 'path');
+      state.seen.delete('path');
+    }
     await loadOptions(board);
   } catch (failure) {
     if (run !== epoch) return;
@@ -628,10 +644,13 @@ function onward(step) {
   const all = chat.KINDS.filter(kind => order.includes(kind) || kind === now.step);
   let next = all[all.indexOf(now.step) + step];
   while (step > 0 && next && state.together.has(next)) next = all[all.indexOf(next) + step];
-  // After changing an earlier answer, go on where the student was.
-  const {resume} = state;
-  if (step > 0) state.resume = '';
-  if (step > 0 && next && order.indexOf(resume) > order.indexOf(next)) next = resume;
+  if (!order.includes('credits')) state.seen.delete('credits');
+  // After changing an earlier answer: a question that only now applies, or else the one the student came from.
+  if (step > 0 && state.resume) {
+    const rest = all.slice(all.indexOf(now.step) + 1).filter(kind => !state.together.has(kind));
+    next = rest.find(kind => kind === state.resume || !state.seen.has(kind));
+    if (next === state.resume || !rest.includes(state.resume)) state.resume = '';
+  }
   if (next) { ask(next); render(); persist(); prepare(); }
   else if (step > 0) { persist(); finishIntro(); }
 }
@@ -684,6 +703,7 @@ function skip({said = false} = {}) {
   const now = data(), kind = state.open?.kind || now.step;
   if (intro()) {
     now.answered = now.answered.filter(item => item !== now.step);
+    state.seen.add(now.step);
     if (now.step === 'studying') now.studying = [];
     else if (now.step === 'priority') now.settings = {...now.settings, priority: 'balanced', light: false};
     else if (['topics', 'orientation', 'credits'].includes(now.step)) {
@@ -1262,17 +1282,15 @@ function questionView() {
   const spec = open.spec(), now = data(), shown = {...spec, options: spec.options.map(option => ({...option, id: String(option.id)})), key: open.key, notice: open.notice || (intro() ? state.notice : ''),
     checked: open.checked, pressed: open.pressed, skip: true, stop: false, back: false};
   if (!intro()) return {...shown, stop: Boolean(now.step) && (PREFERENCES.has(open.kind) || open.kind === 'confirm')};
-  const order = chat.questionOrder(ctx()), at = order.indexOf(now.step), needed = now.step === 'track';
-  return {...shown, step: at < 0 ? '' : trackMissing() ? copy(`Câu ${at + 1}`, `Question ${at + 1}`)
-      : copy(`Câu ${at + 1}/${order.length}`, `Question ${at + 1} of ${order.length}`),
-    skip: !needed, stop: !needed, back: at > 0 || open.kind === 'confirm'};
+  const at = chat.questionOrder(ctx()).indexOf(now.step), needed = now.step === 'track';
+  return {...shown, skip: !needed, stop: !needed, back: at > 0 || open.kind === 'confirm'};
 }
 
 // What stands around the question before the chat: the steps, what the transcript says, the answers so far.
 function guideView() {
   const now = data(), order = chat.questionOrder(ctx());
   const labelOf = kind => now.answered.includes(kind) ? chat.answerLabel(kind, valueOf(kind), ctx()) : '';
-  return {steps: stepsView({order: trackMissing() ? order.slice(0, order.indexOf('track') + 1) : order, step: now.step, answered: now.answered, lang: lang()}),
+  return {more: trackMissing(), steps: stepsView({order: trackMissing() ? order.slice(0, order.indexOf('track') + 1) : order, step: now.step, answered: now.answered, lang: lang()}),
     facts: knownFacts({board: state.board, credits: now.settings.credits, studying: now.answered.includes('studying') ? now.studying : [], lang: lang()}),
     answers: answersView({answered: order.filter(kind => now.answered.includes(kind)), labelOf, lang: lang()})};
 }
@@ -1283,7 +1301,8 @@ const CHIPS = {
   fill: ['Tìm môn khác bù vào', 'Find another course instead', () => offerAdd(state.gap)],
   this: ['Thêm môn này', 'Add this course', () => add(state.offer)],
 };
-const CHIP_SETS = {default: ['ask', 'lighter', 'add', 'why'], dropped: ['fill', 'why'], possible: ['this', 'ask', 'why']};
+const CHIP_SETS = {default: ['ask', 'lighter', 'add', 'why'], dropped: ['fill', 'why'], possible: ['this', 'ask', 'why'],
+  invited: ['this', 'ask', 'lighter', 'add', 'why']};
 
 function render() {
   if (!view) return;
@@ -1304,8 +1323,9 @@ function render() {
     busy: notice ? null : state.busy || null, error: notice ? null : state.error && {text: state.error.text},
     dock: {summary: chatting ? chat.dockSummary(ctx()) : '', saveLabel: chatting && isSaved() ? copy('Đã lưu', 'Saved') : copy('Lưu phương án', 'Save plan'),
       saveOff: !chatting || Boolean(state.busy) || !now.list.length || blocked.size > 0 || isSaved()},
-    toolsOpen: tools.open,
+    toolsOpen: tools.open, calm: state.calm,
   });
+  state.calm = false;
 }
 
 // A button on the list or a chip: a new request, so an open step question gives way to it.
