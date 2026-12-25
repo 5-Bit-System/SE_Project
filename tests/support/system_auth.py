@@ -49,7 +49,7 @@ class SyntheticAccounts:
                 runtime.install_portal(value, cookies, value.portal_version)
         return account
 
-    def resolve(self, raw):
+    def resolve(self, raw, background=False):
         account = self.sessions.get(raw)
         return account if account and account['expires_in'] > 0 else None
 

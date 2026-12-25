@@ -25,7 +25,7 @@ def env(rag_data: HUSRAGData, monkeypatch):
     monkeypatch.setattr(hus_router_mod, "get_hus_runtime", lambda: runtime)
     monkeypatch.setattr("app.auth.dependencies.csrf", lambda raw: "test-csrf")
 
-    def session(raw):
+    def session(raw, background=False):
         if raw == "broken":
             raise AuthFailure("storage_unavailable", 503)
         if raw not in {"alice", "bob", "password-change"}:

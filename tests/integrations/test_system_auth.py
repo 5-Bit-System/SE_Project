@@ -596,3 +596,80 @@ def test_list_users_admin_credentials_flag_and_create_admin_flow(system):
     assert state2['account']['must_change_password'] is False
     client.headers['x-csrf-token'] = state2['csrf_token']
     assert client.get('/admin/users').status_code == 200
+
+
+def age(db, minutes, *, signed_in=None):
+    """Pretend the last request was `minutes` ago, with the expiry it stored then."""
+    with db.begin() as conn:
+        conn.execute(text("""UPDATE auth_sessions SET last_seen_at=now()-:m*interval '1 minute',
+            idle_expires_at=LEAST(absolute_expires_at,now()+(30-:m)*interval '1 minute')"""), {'m': minutes})
+        if signed_in is not None:
+            conn.execute(text("""UPDATE auth_sessions
+                SET absolute_expires_at=created_at+interval '12 hours'-:m*interval '1 minute',
+                    idle_expires_at=LEAST(idle_expires_at,created_at+interval '12 hours'-:m*interval '1 minute')"""),
+                         {'m': signed_in})
+
+
+def stored(db):
+    with db.connect() as conn:
+        return tuple(conn.execute(text(
+            'SELECT last_seen_at,idle_expires_at FROM auth_sessions WHERE revoked_at IS NULL')).one())
+
+
+BACKGROUND = {'x-background-refresh': '1'}
+
+
+def test_session_ends_after_thirty_idle_minutes(system):
+    client, db, messages = system
+    verified_login(client, messages)
+    assert settings().idle_seconds == 1800 and settings().absolute_seconds == 43200
+    assert 1790 <= client.get('/auth/me').json()['expires_in'] <= 1800
+
+    age(db, 29)
+    before = stored(db)
+    assert client.get('/auth/me').status_code == 200
+    renewed = stored(db)
+    assert renewed[0] > before[0] and renewed[1] > before[1]
+
+    age(db, 31)
+    assert client.get('/auth/me', headers=BACKGROUND).status_code == 401
+    assert client.get('/auth/me').status_code == 401
+    assert client.get('/auth/session').json() == {'authenticated': False}
+
+
+def test_background_reads_are_checked_but_do_not_renew(system):
+    client, db, messages = system
+    verified_login(client, messages)
+    age(db, 20)
+    before = stored(db)
+    for method, path in (('GET', '/auth/me'), ('GET', '/auth/session'), ('GET', '/me/sessions'),
+                         ('GET', '/academic/announcements?audience=students'), ('HEAD', '/auth/me')):
+        assert client.request(method, path, headers=BACKGROUND).status_code in {200, 405}, path
+        assert stored(db) == before, path
+    assert client.get('/auth/me', headers=BACKGROUND).json()['expires_in'] <= 600
+    # The header is ignored on writes, which still need the CSRF token.
+    assert client.post('/me/sessions/revoke-others', headers=BACKGROUND).status_code == 200
+    assert stored(db)[0] > before[0]
+    age(db, 20)
+    before = stored(db)
+    assert client.get('/auth/me', headers={'x-background-refresh': '0'}).status_code == 200
+    assert stored(db)[0] > before[0]
+
+
+def test_old_long_expiry_and_twelve_hour_ceiling(system):
+    client, db, messages = system
+    verified_login(client, messages)
+    # Stored under the former two hour limit, idle for 31 minutes: refused at once.
+    with db.begin() as conn:
+        conn.execute(text("""UPDATE auth_sessions SET last_seen_at=now()-interval '31 minutes',
+            idle_expires_at=now()+interval '89 minutes'"""))
+    assert client.get('/auth/me', headers=BACKGROUND).status_code == 401
+    assert client.get('/auth/me').status_code == 401
+
+    age(db, 1, signed_in=715)  # Five minutes left of the twelve hours.
+    assert client.get('/auth/me').json()['expires_in'] <= 300
+    with db.connect() as conn:
+        assert conn.execute(text('SELECT bool_and(idle_expires_at<=absolute_expires_at) FROM auth_sessions')).scalar_one()
+    age(db, 1, signed_in=721)
+    assert client.get('/auth/me').status_code == 401
+    assert client.get('/auth/me', headers=BACKGROUND).status_code == 401
