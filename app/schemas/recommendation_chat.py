@@ -186,3 +186,31 @@ class InterpretRequest(CatalogRequest):
         if not self.message.strip():
             raise ValueError("blank_message")
         return self
+
+
+ReplyCodes = Annotated[list[Code], Field(max_length=20)]
+
+
+class ReplyCourse(Strict):
+    code: Code
+    kind: Literal["required", "elective", "graduation", "retake", "improvement", "other"]
+    group: Id = ""
+    topics: Annotated[list[TopicId], Field(max_length=2)] = []
+    orientation: bool = False
+    needs: ReplyCodes = []
+    opens: Annotated[list[Code], Field(max_length=100)] = []
+
+
+class ReplyRequest(CatalogRequest):
+    """Facts of the list on screen, as codes and ids only: no free text is accepted."""
+
+    language: Literal["vi", "en"]
+    event: Literal["first", "recomputed", "swapped", "dropped", "added"]
+    priority: Literal["", "graduation", "direction", "light", "balanced"] = ""
+    topics: Annotated[list[TopicId], Field(max_length=2)] = []
+    orientation: Literal["", "theory", "practice", "research"] = ""
+    courses: Annotated[list[ReplyCourse], Field(max_length=20)]
+    added: ReplyCodes = []
+    removed: ReplyCodes = []
+    later: ReplyCodes = []
+    thesis: Literal["", "now", "later"] = ""

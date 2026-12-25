@@ -15,13 +15,14 @@ from app.auth.dependencies import call as auth_call
 from app.auth.dependencies import require_account
 from app.catalog import load_catalog
 from app.config import get_settings
-from app.recommendation import chat_interpreter
+from app.recommendation import chat_interpreter, chat_writer
 from app.rules import _prepare_selection_context
 from app.schemas.recommendation_chat import (
     MAX_STATE_BYTES,
     CatalogRequest,
     InterpretRequest,
     OptionsRequest,
+    ReplyRequest,
     SaveChat,
     TermQuery,
 )
@@ -148,3 +149,34 @@ async def chat_interpret(request: Request):
     if not isinstance(action, dict):
         return {"action": {"type": "unknown"}, "source": "none"}
     return {"action": action, "source": source}
+
+
+NO_REPLY = {"text": None, "source": "none"}
+
+
+@router.post("/me/recommendation-chat/reply")
+async def chat_reply(request: Request):
+    """Words for a list that is already chosen. The page has its own text, so failure is not an error."""
+    principal = await require_account(request)
+    body = await read_body(request, ReplyRequest, MAX_REQUEST_BYTES)
+    try:
+        await auth_call(auth_repository.rate, "recommendation_chat_reply", principal["account_id"],
+                        MESSAGES_PER_MINUTE, 60)
+    except HTTPException as exc:
+        if exc.status_code != 429:
+            raise
+        return NO_REPLY
+    catalog = await read_catalog(body)
+    try:
+        facts = chat_writer.build_facts(catalog, body)
+    except ValueError:
+        raise HTTPException(422, INVALID) from None
+    settings = get_settings()
+    if not settings.recommendation_llm_enabled or not (settings.gemini_api_key or settings.gemini_api_keys):
+        return NO_REPLY
+    try:
+        text = await asyncio.wait_for(llm_gate.run(chat_writer.write_reply, facts), LLM_SECONDS)
+    except Exception as exc:  # Busy, too slow or broken.
+        logger.warning("Recommendation chat reply was not written (%s)", type(exc).__name__)
+        return NO_REPLY
+    return {"text": text, "source": "llm"} if text else NO_REPLY

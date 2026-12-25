@@ -259,3 +259,65 @@ def test_rate_limit(verified_client, stubs, monkeypatch):
     assert answer(response) == (429, "recommendation_chat_rate_limited")
     assert seen == [("recommendation_chat", "synthetic-account:synthetic-a", 20, 60)]
     assert stubs == []
+
+
+REPLY = {"program_id": "khdl", "language": "vi", "event": "first",
+         "courses": [{"code": "MAT2505", "kind": "required"}]}
+NO_REPLY = {"text": None, "source": "none"}
+
+
+def test_reply_returns_the_checked_text(verified_client, monkeypatch):
+    use_ai(monkeypatch)
+    sentence = "Tôi xếp môn bắt buộc Synthetic MAT2505 vào kỳ tới."
+    answer_text = json.dumps({"paragraphs": [[{"text": sentence, "courses": ["MAT2505"],
+                                               "claims": ["required"]}]]})
+    monkeypatch.setattr(api.chat_writer.chat_interpreter, "_ask_model", lambda prompt: answer_text)
+    response = verified_client.post(BASE + "/reply", json=REPLY)
+    assert response.json() == {"text": sentence, "source": "llm"}
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+@pytest.mark.parametrize("failure", ["off", "busy", "slow", "raising", "nothing", "rejected"])
+def test_reply_failures_give_no_text(verified_client, monkeypatch, caplog, failure):
+    use_ai(monkeypatch, enabled=failure != "off")
+
+    def model(prompt):
+        if failure == "raising":
+            raise RuntimeError("secret model words")
+        if failure == "slow":
+            time.sleep(0.3)
+        return None if failure == "nothing" else "secret model words"
+
+    monkeypatch.setattr(api.chat_writer.chat_interpreter, "_ask_model", model)
+    if failure == "busy":
+        gate = TurnGate(running=1, waiting=0, wait_seconds=0.01)
+        gate._free = 0
+        monkeypatch.setattr(api, "llm_gate", gate)
+    if failure == "slow":
+        monkeypatch.setattr(api, "LLM_SECONDS", 0.05)
+    with caplog.at_level(logging.DEBUG):
+        response = verified_client.post(BASE + "/reply", json=REPLY)
+    assert response.status_code == 200 and response.json() == NO_REPLY
+    assert "secret model words" not in caplog.text and "MAT2505" not in caplog.text
+
+
+def test_reply_refuses_free_text(verified_client):
+    path = BASE + "/reply"
+    for change in ({"message": "secret"}, {"language": "fr"}, {"added": ["ZZZ0000"]},
+                   {"topics": ["free words"]}, {"courses": [{"code": "ZZZ0000", "kind": "required"}]},
+                   {"courses": [{"code": "MAT2505", "kind": "required", "name": "x"}]}):
+        assert answer(verified_client.post(path, json={**REPLY, **change})) == (422, INVALID), change
+    assert answer(verified_client.post(path, json={**REPLY, "program_id": "nothing"})) == (
+        422, "academic_program_invalid")
+
+
+def test_reply_rate_limit_is_quiet(verified_client, monkeypatch):
+    seen = []
+
+    def rate(*args):
+        seen.append(args)
+        raise AuthFailure("rate_limited", 429)
+
+    monkeypatch.setattr(api.auth_repository, "rate", rate)
+    assert verified_client.post(BASE + "/reply", json=REPLY).json() == NO_REPLY
+    assert seen == [("recommendation_chat_reply", "synthetic-account:synthetic-a", 20, 60)]
