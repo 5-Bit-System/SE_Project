@@ -1318,8 +1318,9 @@ function render() {
     guide: !notice && state.board && now.stage === 'intro' ? guideView() : null,
     road: chatting && now.list.length ? ahead.roadmapView({state: state.road.state, data: state.road.data, lang: lang()}) : null,
     chips: chatting && !state.open && !state.busy && !state.error ? (CHIP_SETS[state.chips] || CHIP_SETS.default)
-      // A full list does not invite the student past the number they chose; typing a course still works.
-      .filter(id => id !== 'add' || plan.totalCredits(now.list) < now.settings.credits).map(id => ({id, label: copy(...CHIPS[id])})) : [],
+      // A full list does not invite the student past the number they chose, nor a light term to become lighter;
+      // typing it still works.
+      .filter(id => id === 'add' ? plan.totalCredits(now.list) < now.settings.credits : id !== 'lighter' || !now.settings.light).map(id => ({id, label: copy(...CHIPS[id])})) : [],
     busy: notice ? null : state.busy || null, error: notice ? null : state.error && {text: state.error.text},
     dock: {summary: chatting ? chat.dockSummary(ctx()) : '', saveLabel: chatting && isSaved() ? copy('Đã lưu', 'Saved') : copy('Lưu phương án', 'Save plan'),
       saveOff: !chatting || Boolean(state.busy) || !now.list.length || blocked.size > 0 || isSaved()},

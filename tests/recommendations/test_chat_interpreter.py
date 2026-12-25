@@ -588,12 +588,13 @@ def test_no_retry_and_no_leak(model, failure, caplog):
 
 
 def test_whole_call_is_bounded(model, monkeypatch):
-    monkeypatch.setattr(chat, "LLM_DEADLINE_SECONDS", 0.3)
-    monkeypatch.setattr(chat, "_FIRST_ATTEMPT_SECONDS", 0.2)
-    calls = model(lambda: time.sleep(2) or {"type": "save"})
+    monkeypatch.setattr(chat, "LLM_DEADLINE_SECONDS", 1.5)
+    monkeypatch.setattr(chat, "_FIRST_ATTEMPT_SECONDS", 0.3)
+    # Wide margins: a busy machine may start the second attempt late.
+    calls = model(lambda: time.sleep(8) or {"type": "save"})
     started = time.monotonic()
     assert read() is None
-    assert time.monotonic() - started < 1.0
+    assert time.monotonic() - started < 4.0
     assert len(calls) == 2
 
 

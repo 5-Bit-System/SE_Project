@@ -777,6 +777,9 @@ def failed_calculation_changes_nothing(open_chat):
     chat.click(retry)
     assert len(chat.codes()) == 4 and server.state()['settings']['light'] is True
     expect(retry).to_have_count(0)
+    # Nothing lighter is left to offer, while the other suggestions stay.
+    expect(chat.planner.get_by_role('button', name=CHIP_LIGHTER, exact=True)).to_have_count(0)
+    expect(chat.planner.get_by_role('button', name=CHIP_WHY, exact=True)).to_be_visible()
 
 
 def save_update_conflict_and_unconfirmed(open_chat):
