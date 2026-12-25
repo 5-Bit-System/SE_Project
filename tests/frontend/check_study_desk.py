@@ -161,9 +161,10 @@ def main():
         page.set_viewport_size({"width": 1440, "height": 900})
         click_header_control(page, '[data-theme-choice="light"]')
         page.locator("#tab-btn-recommend").click()
-        # The one-page planner has its own list, so the panel stays empty until a saved plan is opened.
+        # The chat has its own list, so the panel stays empty until a saved plan is opened.
         open_plan_tools(page)
-        assert page.locator('#recommendation-planner').is_visible()
+        assert page.locator('#recommendation-planner').get_attribute('hidden') is None
+        assert page.locator('#recommendation-workspace').is_hidden()
         assert page.locator('[data-plan-course]').count() == 0
         for old_wizard in (False, True):
             if old_wizard:

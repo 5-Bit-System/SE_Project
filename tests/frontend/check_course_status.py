@@ -9,7 +9,11 @@ from urllib.parse import parse_qs, urlparse
 from playwright.sync_api import sync_playwright
 
 from tests.frontend.auth_fixture import session_payload
-from tests.frontend.presentation_fixture import click_header_control, open_plan_tools
+from tests.frontend.presentation_fixture import (
+    click_header_control,
+    empty_chat_route,
+    open_plan_tools,
+)
 
 
 def course(code, name, credits=3, **changes):
@@ -109,6 +113,8 @@ def main(old_wizard):
             route.fulfill(content_type='application/json', body=json.dumps(result))
         elif path == '/me/semester-plans':
             route.fulfill(json={'plans': []})
+        elif empty_chat_route(route):
+            return
         elif path == '/auth/session':
             route.fulfill(json=session_payload())
         elif path == '/me/profile':
@@ -173,7 +179,7 @@ def main(old_wizard):
         assert 'chưa xác định yêu cầu' in progress_detail.inner_text()
         assert 'Nhóm tự chọn' in progress_detail.inner_text()
         assert 'khối/nhóm có thể chồng lấp' in progress_detail.inner_text()
-        assert page.locator('#course-credit-budget').input_value() == ('20' if old_wizard else '18')
+        assert page.locator('#course-credit-budget').input_value() == ('20' if old_wizard else '16')
         page.locator('#tab-btn-rules').click()
         assert '(TEST-B: Synthetic required hoặc TEST-OR) và (TEST-AND: Synthetic prerequisite outside columns)' in root.inner_text()
         assert 'Thông tin mã môn, tên, tín chỉ hoặc khối chưa được xác minh.' in root.locator('[data-course-code="TEST-D"]').inner_text()
@@ -189,7 +195,7 @@ def main(old_wizard):
         page.locator('#course-credit-budget').fill('6')
         planner.get_by_role('button', name='Áp dụng', exact=True).click()
         if not old_wizard:
-            # The planner accepts 14 credits or more, and leaves the panel empty until asked.
+            # The chat accepts 14 credits or more, and leaves the panel empty until asked.
             page.wait_for_function("document.querySelector('#course-credit-budget').value === '14'")
             assert page.evaluate("document.activeElement?.dataset.courseStatusFocus") == 'budget'
             assert planner.locator('[data-plan-course]').count() == 0
@@ -304,7 +310,7 @@ def main(old_wizard):
         assert not set(requests) & {'/eligibility', '/recommendations', '/transcript/summary', '/programs'}
         assert page.evaluate("Object.keys(localStorage).every(key => key.startsWith('study-workspace-'))")
         browser.close()
-    print(f"Course board ({'previous wizard' if old_wizard else 'one-page planner'}): states, reasons, quotas, budget, search, VI/EN, themes/mobile and logout race passed")
+    print(f"Course board ({'previous wizard' if old_wizard else 'suggestion chat'}): states, reasons, quotas, budget, search, VI/EN, themes/mobile and logout race passed")
 
 
 if __name__ == '__main__':

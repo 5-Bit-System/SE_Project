@@ -1,18 +1,9 @@
-/* Pure logic of the one-page next-term planner. The server picks courses; nothing here ranks them. */
+/* Next-term course rules shared by the suggestion chat. The server picks courses; nothing here ranks them. */
 import {recommendationPayload, variantsPayload} from './recommendation-model.mjs';
 
 export const PRIORITIES = ['balanced', 'graduation', 'direction'];
-export const DEFAULT_CREDITS = 18;
 const MIN_CREDITS = 14;
 const SELECTION_BLOCKERS = new Set(['track_selection_required', 'graduation_selection_required']);
-
-export function foldText(value) {
-  return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
-}
-export const matches = (course, query) => {
-  const needle = foldText(query).trim();
-  return !needle || foldText(`${course.name} ${course.name_en || ''} ${course.code}`).includes(needle);
-};
 
 // The term being studied now is the one just before the term being planned.
 export function previousTerm({year, semester}) {
@@ -25,8 +16,6 @@ export function creditRange(requiredCredits) {
   return {min: MIN_CREDITS, max: Math.max(MIN_CREDITS, Math.min(30, max))};
 }
 export const workloadFor = credits => credits <= 17 ? 'light' : credits <= 20 ? 'moderate' : 'heavy';
-export const directionIds = programId => String(programId || '').startsWith('toan_hoc')
-  ? ['applied', 'research', 'data'] : ['ai', 'software', 'data'];
 
 export function pathsFor(board, track) {
   return (board?.selections?.paths || [])
@@ -139,21 +128,6 @@ export function addBlocker(board, code, {studying = [], others = []} = {}) {
     return 'unavailable';
   }
   return fullGroupCode(board, [...others, code]) === code ? 'group_full' : null;
-}
-
-export function addPanel(board, {studying = [], list = [], query = ''} = {}) {
-  const ready = [], locked = [];
-  const others = list.map(course => course.code);
-  for (const course of boardRows(board).values()) {
-    if (course.counted_in_total === false || !matches(course, query)) continue;
-    const blocker = addBlocker(board, course.code, {studying, others});
-    if (!blocker) ready.push(course);
-    else if (blocker === 'prerequisite') {
-      locked.push({course, missing: missingClauses(course)
-        .filter(clause => !clause.some(code => studying.includes(code)))});
-    }
-  }
-  return {ready, locked};
 }
 
 // In-progress courses a course rests on.
@@ -294,39 +268,3 @@ export const planSignature = payload => JSON.stringify([payload.max_credits, pay
 export const samePlan = (plan, payload) => plan.title === payload.title && plan.semester === payload.semester
   && plan.academic_year_start === payload.academic_year_start
   && [...(plan.course_codes || [])].sort().join() === [...payload.course_codes].sort().join();
-
-export const storageKey = (accountId, term) => `rec-planner:v1:${accountId}:${term.year}-${term.semester}`;
-
-export function serializeState(accountId, term, state) {
-  const {answered, studying, settings, list, own, removed, revision, saved} = state;
-  return JSON.stringify({version: 1, account: accountId, term: `${term.year}-${term.semester}`,
-    answered, studying, settings, list, own, removed, revision, saved});
-}
-
-const codeList = (value, limit) => Array.isArray(value) && value.length <= limit
-  && value.every(code => typeof code === 'string' && code.length > 0 && code.length <= 40);
-
-// Anything unexpected, or another account's record, is ignored as a whole.
-export function parseState(raw, accountId, term) {
-  try {
-    if (!raw || raw.length > 200000) return null;
-    const value = JSON.parse(raw);
-    const settings = value?.settings;
-    if (value.version !== 1 || value.account !== accountId || value.term !== `${term.year}-${term.semester}`) return null;
-    if (typeof value.answered !== 'boolean' || !codeList(value.studying, 30) || !codeList(value.own, 20)
-        || !codeList(value.removed, 50) || typeof value.revision !== 'string') return null;
-    if (!settings || !['direction', 'track', 'path'].every(key => typeof settings[key] === 'string' && settings[key].length <= 100)
-        || !Number.isInteger(settings.credits) || settings.credits < MIN_CREDITS || settings.credits > 30
-        || !PRIORITIES.includes(settings.priority)) return null;
-    if (!Array.isArray(value.list) || value.list.length > 40) return null;
-    const list = value.list.map(row => toCourse(row));
-    if (list.some(row => !row)) return null;
-    const saved = value.saved && typeof value.saved.id === 'string' && value.saved.id.length <= 100
-      && Number.isInteger(value.saved.version) && value.saved.version > 0
-      ? {id: value.saved.id, version: value.saved.version, signature: text(value.saved.signature, 5000)} : null;
-    return {answered: value.answered, studying: value.studying, list, own: value.own, removed: value.removed,
-      revision: value.revision, saved,
-      settings: {direction: settings.direction, track: settings.track, path: settings.path,
-        credits: settings.credits, creditsTouched: Boolean(settings.creditsTouched), priority: settings.priority}};
-  } catch { return null; }
-}

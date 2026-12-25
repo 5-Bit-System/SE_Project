@@ -6,6 +6,11 @@ Python của cùng môi trường đã cài dependency. Các fixture chặn
 request và cung cấp tài khoản, bảng điểm, API và tài nguyên tĩnh ngay trong test;
 không cần khởi động app hoặc đăng nhập VNU.
 
+`check_recommendation_chat` và `check_recommendation_chat_sync` kiểm tra chatbot
+gợi ý môn (mặc định ở mục Gợi ý kỳ tới); dùng chung máy chủ giả trong
+`recommendation_chat_fixture.py`. Có thể thêm tên kịch bản để chạy riêng một phần.
+`?planner=old` vẫn do `check_recommendation_workspace` kiểm tra.
+
 Demo RAG dùng Chromium, còn các kiểm tra giao diện sản phẩm dùng Chrome.
 `check_recommendation_workspace` quay video nên cần FFmpeg. Sau khi cài hoặc
 đổi phiên bản Playwright, chạy `python -m playwright install chromium ffmpeg`
@@ -21,6 +26,10 @@ python -m tests.frontend.check_course_status
 python -m tests.frontend.check_program_binding
 python -m tests.frontend.check_semester_plans
 python -m tests.frontend.check_recommendation_workspace
+python -B -m tests.frontend.check_recommendation_chat desktop
+python -B -m tests.frontend.check_recommendation_chat phone
+python -B -m tests.frontend.check_recommendation_chat_sync
+python -m tests.frontend.check_saved_plan_panel
 python -m tests.frontend.check_vnu_only
 python -m tests.frontend.check_session_restore
 python -m tests.frontend.check_portal_session

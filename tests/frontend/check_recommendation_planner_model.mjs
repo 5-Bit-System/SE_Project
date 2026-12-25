@@ -29,8 +29,6 @@ assert.equal(blocker('G2', {others: ['G1']}), 'group_full');
 assert.equal(model.fullGroupCode(board, ['G1', 'G2']), 'G2');
 assert.equal(model.addBlocker({...board, can_plan: false}, 'A'), 'unavailable');
 assert.deepEqual(model.studyingCandidates(board).map(course => course.code), ['A', 'G1', 'G2', 'REVIEW']);
-const panel = model.addPanel(board, {studying: [], list: [], query: 'mon next'});
-assert.deepEqual(panel.locked.map(item => [item.course.code, item.missing]), [['NEXT', [['A', 'X']]]]);
 assert.deepEqual(model.assumedInProgress(board, ['CHAIN'], ['NEXT', 'A']).sort(), ['A', 'NEXT']);
 assert.deepEqual(model.unlockedBy(board, 'A').map(course => course.code).sort(), ['LATER', 'NEXT']);
 
@@ -139,14 +137,4 @@ const save = model.savePayload(board, {settings, list: [model.toCourse({code: 'N
 assert.deepEqual([save.course_codes, save.in_progress_course_codes, save.max_credits, save.expected_basis], [['NEXT'], ['A'], 18, 'b']);
 assert.notEqual(model.planSignature(save), model.planSignature({...save, course_codes: ['A']}));
 
-// Stored data is validated and never crosses accounts or terms.
-const state = {answered: true, studying: ['A'], settings, list, own: [], removed: [], revision: 'r',
-  saved: {id: 'x', version: 2, signature: 's'}};
-const raw = model.serializeState('me', term, state);
-assert.equal(model.parseState(raw, 'me', term).saved.version, 2);
-assert.equal(model.parseState(raw, 'someone-else', term), null);
-assert.equal(model.parseState(raw, 'me', {year: 2027, semester: 1}), null);
-for (const broken of ['{', 'null', raw.replace('"credits":18', '"credits":99'), raw.replace('"studying":["A"]', '"studying":[1]')]) {
-  assert.equal(model.parseState(broken, 'me', term), null);
-}
 console.log('recommendation planner model checks passed');
