@@ -260,7 +260,7 @@ import {defaultTerm} from './recommendation-model.mjs';
       const assumed = valid && missingClauses(course || {}).flat().filter(item => studying.includes(item));
       const unmet = unmetClauses(course || {}, taking);
       const internship = !valid && course?.strict_prerequisites && unmet.length;
-      const label = el('span', `${code} · ${course?.name || ''} · ${credits(course?.credits || 0)}${valid || internship ? '' : copy(' — Cần kiểm tra', ' — Needs review')}${assumed?.length ? copy(` — giả định đạt môn đang học ${assumed.join(', ')}`, ` — assumes you pass in-progress ${assumed.join(', ')}`) : ''}`);
+      const label = el('span', `${code} · ${courseTitle(course, '')} · ${credits(course?.credits || 0)}${valid || internship ? '' : copy(' — Cần kiểm tra', ' — Needs review')}${assumed?.length ? copy(` — giả định đạt môn đang học ${assumed.join(', ')}`, ` — assumes you pass in-progress ${assumed.join(', ')}`) : ''}`);
       if (internship) label.append(copy(' — Cần qua trước: ', ' — Pass these first: '), prerequisiteNames(unmet, lookup));
       else if (valid && unmet.length) label.append(copy(' — Học vượt, thường học sau ', ' — Study ahead, usually after '), prerequisiteNames(unmet, lookup));
       row.append(label);
@@ -466,7 +466,7 @@ import {defaultTerm} from './recommendation-model.mjs';
       if (course.result_pending) reasons.append(el('li', copy('Kết quả môn này còn chờ đối chiếu; chưa tính là đã hoàn thành.', 'This result still needs review; the course is not counted as completed.')));
       course.groups.filter(group => group.remaining_credits > 0).forEach(group => {
         const item = el('li');
-        item.append(el('span', group.name, 'source-profile-value'), document.createTextNode(`: ${copy('còn thiếu', 'remaining')} ${credits(group.remaining_credits)}`));
+        item.append(el('span', window.workspaceI18n.translate(group.name), 'source-profile-value'), document.createTextNode(`: ${copy('còn thiếu', 'remaining')} ${credits(group.remaining_credits)}`));
         reasons.append(item);
       });
       node.append(reasons);
@@ -858,7 +858,8 @@ import {defaultTerm} from './recommendation-model.mjs';
     }
     render();
     if (source) fetchPlans();
-    if (source && ['tab-rules', 'tab-recommend'].includes(document.documentElement.dataset.view)) load();
+    // In English the transcript also needs the board, for the course names.
+    if (source && (window.workspaceI18n.language === 'en' || ['tab-rules', 'tab-recommend'].includes(document.documentElement.dataset.view))) load();
   });
   document.addEventListener('workspace:portal-status', event => {
     const changed = !source && portalRead !== event.detail;
@@ -871,7 +872,10 @@ import {defaultTerm} from './recommendation-model.mjs';
     if (['tab-rules', 'tab-recommend'].includes(event.detail) && source && !board && !loading) load();
   });
   document.addEventListener('workspace:course-mode', event => { if (event.detail === 'personal' && source && !board && !loading) load(); });
-  document.addEventListener('workspace:language-change', render);
+  document.addEventListener('workspace:language-change', () => {
+    render();
+    if (window.workspaceI18n.language === 'en' && source && !board && !loading) load();
+  });
   document.addEventListener('workspace:plans-changed', () => { if (source) fetchPlans(); });
   window.workspacePlanning = {
     snapshot: planningSnapshot,

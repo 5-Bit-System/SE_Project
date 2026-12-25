@@ -318,7 +318,8 @@
       const dashboardAnchor = location.hash.startsWith('#admin-dashboard-');
       const routeTab = location.hash.startsWith('#admin/') ? location.hash.slice(7) : '';
       switchAdminTab(dashboardAnchor ? 'overview' : adminTabs.includes(routeTab) ? routeTab : 'overview', false, dashboardAnchor ? 'preserve' : 'replace');
-      if (adminCurrentTab === 'users') { renderAdmin(); renderSessions('admin'); }
+      if (adminCurrentTab === 'users' || adminRows.length) renderAdmin();
+      if (adminCurrentTab === 'users') renderSessions('admin');
     } else if (mode === 'workspace' && account?.role === 'student') {
       renderSessions('student');
     } else if (!account) {
