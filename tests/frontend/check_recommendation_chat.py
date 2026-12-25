@@ -1048,6 +1048,9 @@ def resume_restores_only_preference_questions(open_chat):
     chat.reload()
     assert chat.asking() is None, chat.asking()
     chat.click(chat.planner.get_by_role('button', name=CHIP_ASK, exact=True).last)
+    chat.expect_question('path')
+    chat.choose('thesis')
+    chat.expect_question('priority')
     chat.choose('balanced')
     chat.expect_question('credits')
     chat.reload()
@@ -1312,6 +1315,8 @@ def english(open_chat):
     expect(chat.question()).to_contain_text(re.compile('taking', re.I))
     expect(chat.option('H700')).to_contain_text('English H700')
     chat.not_taking()
+    chat.expect_question('path')
+    chat.choose('thesis')
     chat.expect_question('priority')
     expect(chat.question().locator('[data-t="skip"]')).to_contain_text('Skip')
     chat.stop()
@@ -1383,6 +1388,8 @@ def studying_with_prerequisite_together(open_chat):
                 chat.option(code).click()
         assert checked(chat.option('B200')) and checked(chat.option('G600')), way
         chat.done()
+        chat.expect_question('path')
+        chat.choose('thesis')
         chat.expect_question('priority')
         chat.stop()
         assert server.variants[-1]['in_progress_course_codes'] == ['B200', 'G600'], server.variants[-1]
@@ -1623,6 +1630,8 @@ def keyboard_only(open_chat):
         chat.settle()
 
     press(chat.question().get_by_role('button', name=re.compile('Tôi không học môn nào')))
+    chat.expect_question('path')
+    press(chat.option('thesis'))
     chat.expect_question('priority')
     press(chat.option('balanced'))
     chat.expect_question('credits')
