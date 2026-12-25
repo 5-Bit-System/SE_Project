@@ -33,6 +33,7 @@
   <link rel="stylesheet" href="/static/recommendation-chat-choices.css">
   <script src="/static/recommendation-chat.js" type="module"></script>
   <link rel="stylesheet" href="/static/workspace.css">
+  <link rel="stylesheet" href="/static/announcements.css">
   <link rel="stylesheet" href="/static/analytics.css">
   <script src="/static/analytics.js" type="module"></script>
   <link rel="stylesheet" href="/static/gpa-planner.css">
@@ -49,6 +50,7 @@
   <link rel="stylesheet" href="/static/workspace-hero.css">
   <script src="/static/ambient-flight.js" defer></script>
   <script src="/static/hus-lookup.js" defer></script>
+  <script src="/static/announcements.js" defer></script>
 </head>
 <body data-auth-state="loading">
   <div class="ambient-background" aria-hidden="true" inert>
@@ -164,6 +166,20 @@
         </div>
       </div>
       <div class="header-right-actions">
+        <div class="announcement-bell" id="announcement-bell" hidden>
+          <button type="button" id="announcement-bell-btn" class="announcement-bell-btn" aria-expanded="false" aria-controls="announcement-panel" aria-label="Thông báo học vụ">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3a5.5 5.5 0 0 0-5.5 5.5v3.2L5 15.5h14l-1.5-3.8V8.5A5.5 5.5 0 0 0 12 3Zm-2 15a2 2 0 0 0 4 0" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span id="announcement-bell-count" class="announcement-bell-count" hidden></span>
+          </button>
+          <div id="announcement-panel" class="announcement-panel" role="region" aria-label="Danh sách thông báo học vụ" hidden>
+            <div class="announcement-panel-head">
+              <strong id="announcement-panel-title">Thông báo học vụ</strong>
+              <button type="button" id="announcement-mark-read" class="announcement-mark-read">Đánh dấu đã đọc</button>
+            </div>
+            <ul id="announcement-list" class="announcement-list" aria-live="polite"></ul>
+            <p id="announcement-empty" class="announcement-empty" hidden>Chưa có thông báo mới.</p>
+          </div>
+        </div>
         <button type="button" id="system-menu-toggle" class="system-menu-toggle" popovertarget="system-header-controls" aria-controls="system-header-controls" aria-expanded="false" aria-label="Menu tài khoản" hidden><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
         <div id="system-header-controls" class="system-header-controls">
         <div id="system-account" hidden><span id="system-account-name"></span><div class="system-account-actions"><button type="button" id="system-home" data-auth-copy="workspace"></button><button type="button" id="system-logout" data-auth-copy="logout"></button></div></div>

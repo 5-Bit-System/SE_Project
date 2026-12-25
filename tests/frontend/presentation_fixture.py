@@ -70,6 +70,8 @@ def common_route(route, *, authenticated=True):
         route.fulfill(json={'sessions': [], 'current_session_id': None})
     elif path == '/me/semester-plans':
         route.fulfill(json={'plans': []})
+    elif path == '/academic/announcements':
+        route.fulfill(json=[])
     elif path == '/hus/config':
         route.fulfill(json={
             'release_sha256': 'synthetic-sha256',
