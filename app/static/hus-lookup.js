@@ -588,10 +588,40 @@
   let initialized = false;
   let initializing = false;
   let activeAccountId = null;
+  let activeSessionId = null; // one value per sign-in
   let activeCsrfToken = '';
   let currentConversation = [];
   let historyController = null;
   let lastResolvedCourseCode = null;
+  let removal = null; // the history row asking to be deleted: {key, busy, error}
+  const removedChats = new Set();
+
+  // Which chat this tab had open, per programme, in this sign-in. Ids only, never message text.
+  const OPEN_CHAT_KEY = 'hus-lookup-open-chat';
+
+  function openChats() {
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem(OPEN_CHAT_KEY));
+      if (activeSessionId && saved?.signIn === activeSessionId && saved.chats) return saved.chats;
+    } catch { /* Blocked or damaged storage: start blank. */ }
+    return {};
+  }
+
+  function rememberOpenChat(majorId) {
+    if (!activeSessionId) return;
+    try {
+      window.sessionStorage.setItem(OPEN_CHAT_KEY, JSON.stringify(
+        {signIn: activeSessionId, chats: {...openChats(), [majorId]: conversationId}}));
+    } catch { /* Optional. */ }
+  }
+
+  function forgetOpenChats() {
+    try { window.sessionStorage.removeItem(OPEN_CHAT_KEY); } catch { /* Optional. */ }
+  }
+
+  function chatKey(sessionId) {
+    return activeAccountId + '/' + major.value + '/' + sessionId;
+  }
 
   function getCsrfToken() {
     return (typeof window !== 'undefined' && window.systemAuth?.csrf) || activeCsrfToken || '';
@@ -626,7 +656,8 @@
 
   function updateControls() {
     const noMajor = !currentMajor();
-    const locked = noMajor || !activeAccountId || busy || openingBlankChat;
+    const deletingOpenChat = Boolean(removal?.busy) && removal.key === chatKey(conversationId);
+    const locked = noMajor || !activeAccountId || busy || openingBlankChat || deletingOpenChat;
     if (major) major.disabled = noMajor;
     if (question) question.disabled = locked;
     if (generated) {
@@ -648,10 +679,105 @@
     historyPanel.hidden = !open;
     historyToggle.setAttribute('aria-expanded', String(open));
     drawerBackdrop.hidden = !open || !narrowLayout?.matches;
+    if (!open && removal && !removal.busy) {
+      removal = null;
+      renderSessions();
+    }
+  }
+
+  function historyButton(className, focusKey, text, onClick) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = className;
+    button.dataset.focus = focusKey;
+    button.textContent = text;
+    button.addEventListener('click', onClick);
+    return button;
+  }
+
+  function focusHistory(focusKey) {
+    [...historyList.querySelectorAll('[data-focus]')].find(node => node.dataset.focus === focusKey)?.focus();
+  }
+
+  function askDelete(session) {
+    if (removal?.busy) return;
+    removal = {key: chatKey(session.id), busy: false, error: ''};
+    renderSessions();
+    focusHistory('keep:' + session.id);
+  }
+
+  function keepChat(session) {
+    if (removal?.busy) return;
+    removal = null;
+    renderSessions();
+    focusHistory('delete:' + session.id);
+  }
+
+  async function deleteChat(session) {
+    const job = removal;
+    const selected = currentMajor();
+    if (!job || job.busy || !selected || busy || openingBlankChat) return;
+    const accountId = activeAccountId;
+    job.busy = true;
+    job.error = '';
+    renderSessions();
+    updateControls();
+    let failure = '';
+    try {
+      const params = new URLSearchParams({major: selected.id});
+      // Without an id the server deletes the default thread: only the legacy row (id null) is that thread.
+      if (session.id !== null) params.set('conversation_id', session.id);
+      const response = await fetch('/hus/chat/history?' + params, {method: 'DELETE',
+        headers: {'X-CSRF-Token': getCsrfToken()}, credentials: 'same-origin', cache: 'no-store'});
+      if (response.status === 401) failure = 'Vui lòng đăng nhập lại để sử dụng trợ lý tra cứu HUS.';
+      else if (!response.ok) throw new Error('http_' + response.status);
+    } catch {
+      failure = 'Không xóa được đoạn chat. Bạn thử lại sau.';
+    }
+    job.busy = false;
+    if (failure) {
+      job.error = failure;
+      renderSessions();
+      updateControls();
+      return;
+    }
+    if (removal === job) removal = null;
+    removedChats.add(job.key);
+    const sameScope = activeAccountId === accountId && currentMajor()?.id === selected.id;
+    const index = sessions.findIndex(item => chatKey(item.id) === job.key);
+    sessions = sessions.filter(item => !removedChats.has(chatKey(item.id)));
+    const neighbour = sessions[Math.min(Math.max(index, 0), sessions.length - 1)];
+    renderSessions();
+    updateControls();
+    if (!sameScope) return;
+    if (session.id === conversationId) await restoreScopeHistory(crypto.randomUUID(), false);
+    // Only move focus if the person has not gone somewhere else meanwhile.
+    if (historyPanel.hidden || !(historyPanel.contains(document.activeElement)
+        || document.activeElement === document.body)) return;
+    if (neighbour) focusHistory('open:' + neighbour.id);
+    else document.getElementById('lookup-history-new')?.focus();
+  }
+
+  function deleteConfirmation(session) {
+    const box = document.createElement('div');
+    box.className = 'lookup-session-confirm';
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', 'Xóa đoạn chat: ' + session.title);
+    const prompt = document.createElement('p');
+    prompt.textContent = removal.busy ? 'Đang xóa…' : removal.error || 'Xóa đoạn chat này?';
+    if (removal.error) prompt.setAttribute('role', 'alert');
+    const remove = historyButton('lookup-session-remove', 'remove:' + session.id, 'Xóa', () => deleteChat(session));
+    const keep = historyButton('lookup-session-keep', 'keep:' + session.id, 'Giữ lại', () => keepChat(session));
+    // aria-disabled, not disabled: a disabled button would drop keyboard focus mid-request.
+    remove.setAttribute('aria-disabled', String(removal.busy));
+    keep.setAttribute('aria-disabled', String(removal.busy));
+    box.append(prompt, remove, keep);
+    return box;
   }
 
   function renderSessions() {
     if (!historyList) return;
+    const focused = historyList.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
     historyList.replaceChildren();
     historyCount.hidden = sessions.length === 0;
     historyCount.textContent = String(sessions.length);
@@ -661,20 +787,36 @@
       const row = document.createElement('li');
       row.className = 'lookup-session-item';
       row.classList.toggle('is-active', session.id === conversationId);
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'lookup-session-select';
+      const asking = removal?.key === chatKey(session.id);
+      const button = historyButton('lookup-session-select', 'open:' + session.id, '', () => {
+        if (removal?.busy && asking) return;
+        if (!removal?.busy) removal = null;
+        if (narrowLayout?.matches) setHistoryOpen(false);
+        restoreScopeHistory(session.id).then(() => question?.focus());
+      });
       const title = document.createElement('span');
       title.className = 'lookup-session-title';
       title.textContent = session.title;
       button.append(title);
-      button.addEventListener('click', () => {
-        if (narrowLayout?.matches) setHistoryOpen(false);
-        restoreScopeHistory(session.id).then(() => question?.focus());
-      });
       row.append(button);
+      if (asking) {
+        row.classList.add('is-confirming');
+        row.append(deleteConfirmation(session));
+        row.addEventListener('keydown', event => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation(); // Escape again closes the drawer
+          keepChat(session);
+        });
+      } else {
+        const remove = historyButton('lookup-session-delete', 'delete:' + session.id, '×', () => askDelete(session));
+        remove.setAttribute('aria-label', 'Xóa đoạn chat: ' + session.title);
+        remove.title = 'Xóa đoạn chat';
+        row.append(remove);
+      }
       historyList.append(row);
     }
+    if (focused) focusHistory(focused);
   }
 
   async function loadSessions(majorId, epoch) {
@@ -686,7 +828,7 @@
       if (!response.ok) return;
       const data = await response.json();
       if (epoch === scopeGeneration && Array.isArray(data)) {
-        sessions = data;
+        sessions = data.filter(item => !removedChats.has(chatKey(item.id)));
         renderSessions();
       }
     } catch {
@@ -834,6 +976,7 @@
         lastResolvedCourseCode = null;
         return null;
       }
+      if (window.systemAuth.account?.session_id) activeSessionId = String(window.systemAuth.account.session_id);
       const currentAuthId = window.systemAuth.account?.account_id
         ? String(window.systemAuth.account.account_id)
         : null;
@@ -854,6 +997,7 @@
           const nextId = String(data.account.account_id);
           if (activeAccountId && activeAccountId !== nextId) lastResolvedCourseCode = null;
           activeAccountId = nextId;
+          activeSessionId = data.account.session_id ? String(data.account.session_id) : null;
           return activeAccountId;
         }
       }
@@ -922,6 +1066,7 @@
     if (question) question.value = '';
     if (resetSessions) {
       sessions = [];
+      removal = null;
       setHistoryOpen(false);
     }
     conversationId = selectedId;
@@ -943,9 +1088,15 @@
       if (resetSessions) {
         await loadSessions(selected.id, epoch);
         if (epoch !== scopeGeneration) return;
-        conversationId = sessions[0]?.id ?? null;
+        // Reload in the same sign-in: the chat that was open. Anything else: a blank one.
+        // A blank chat has an id of its own and is not listed until its first question.
+        const saved = openChats()[selected.id];
+        const usable = typeof saved === 'string'
+          || (saved === null && sessions.some(session => session.id === null));
+        conversationId = usable ? saved : crypto.randomUUID();
         renderSessions();
       }
+      rememberOpenChat(selected.id);
       setStatus('Đoạn chat mới · ngành ' + selected.label + '.');
       if (readExisting) await syncHistoryWithServer(selected.id);
     } finally {
@@ -1136,8 +1287,13 @@
       : (typeof window !== 'undefined' && window.systemAuth?.account?.account_id
         ? String(window.systemAuth.account.account_id)
         : null);
-    if (newAccountId !== activeAccountId) {
+    const newSessionId = newAccountId
+      ? String(event.detail?.session_id || window.systemAuth?.account?.session_id || '') || null
+      : null;
+    if (!newAccountId) forgetOpenChats();
+    if (newAccountId !== activeAccountId || (newSessionId && newSessionId !== activeSessionId)) {
       activeAccountId = newAccountId;
+      activeSessionId = newSessionId;
       activeCsrfToken = '';
       lastResolvedCourseCode = null;
       if (config) resetScope();
