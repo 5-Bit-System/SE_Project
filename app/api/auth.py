@@ -3,20 +3,22 @@
 import asyncio
 import hmac
 import ipaddress
+import logging
 import uuid
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.background import BackgroundTask
 
-from app.auth import mail, repository
+from app.auth import mail, password_reset, repository
 from app.auth.dependencies import COOKIE, call, optional_account, require_account
-from app.auth.security import csrf, password_hash
+from app.auth.security import csrf, password_hash, summarize_user_agent
 from app.auth.settings import settings
 from app.auth.turnstile import verify_turnstile
 from app.integrations.daotao import runtime
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 hash_slots = asyncio.Semaphore(4)
 
 
@@ -180,7 +182,84 @@ async def auth_config():
     return {
         'turnstile_enabled': config.turnstile_enabled,
         'turnstile_site_key': config.turnstile_site_key if config.turnstile_enabled else None,
+        'password_reset_enabled': mail.mail_ready(),
     }
+
+
+async def _send_reset_code_safely(normalized: str, client_ip: str, user_agent: str | None) -> None:
+    """Runs after the response, so neither its timing nor its outcome tells whether the account exists."""
+    try:
+        context = repository.set_audit_context(client_ip, user_agent)
+        try:
+            issued = await asyncio.to_thread(password_reset.issue_code, normalized)
+            if not issued:
+                return
+            try:
+                delivered = await asyncio.to_thread(
+                    mail.send_password_reset,
+                    issued['recipient'],
+                    password_reset.format_code(issued['code']),
+                    client_ip=client_ip,
+                    device_label=summarize_user_agent(user_agent),
+                )
+            except Exception:
+                delivered = False
+            await asyncio.to_thread(password_reset.record_delivery, issued['account_id'], delivered)
+        finally:
+            repository.reset_audit_context(context)
+    except Exception:
+        logger.warning('Password reset stage=request code=background_failed')
+
+
+@router.post('/auth/password-reset/request')
+async def request_password_reset(request: Request):
+    value = await body(request, {'username', 'turnstile_token'}, {'username'})
+    try:
+        normalized = repository.normalize_identifier(value['username'])
+        if not 1 <= len(normalized) <= 254:
+            raise HTTPException(400, 'invalid_auth_request')
+        if not mail.mail_ready():
+            raise HTTPException(503, 'password_reset_unavailable')
+        # Per address only: issue_code caps mails per account, and a visible per-account cap here
+        # would let a stranger block the owner.
+        await throttle(request, 'password_reset', limit=5)
+        client_ip = getattr(getattr(request, 'state', None), 'client_ip', None) or resolve_client_ip(request)
+        await verify_turnstile(value.get('turnstile_token'), remote_ip=client_ip)
+    finally:
+        value.clear()
+    task = BackgroundTask(_send_reset_code_safely, normalized, client_ip, request.headers.get('user-agent'))
+    return JSONResponse({'accepted': True}, status_code=202, background=task)
+
+
+@router.post('/auth/password-reset/confirm')
+async def confirm_password_reset(request: Request):
+    value = await body(request, {'username', 'code', 'new_password'}, {'username', 'code', 'new_password'})
+    try:
+        normalized = repository.normalize_identifier(value['username'])
+        if (not 1 <= len(normalized) <= 254 or not 1 <= len(value['code']) <= 32
+                or not 1 <= len(value['new_password']) <= 128):
+            raise HTTPException(400, 'invalid_auth_request')
+        try:
+            await throttle(request, 'password_reset_confirm', limit=4)
+            # High on purpose: a low cap would let a stranger block the owner, and codes have 40 bits.
+            await call(repository.rate, 'password_reset_confirm:account', normalized, 100, 900)
+            # Hashed before any lookup, so a weak password answers the same for every account.
+            encoded = await encode(value['new_password'], identifiers=(normalized,))
+            account_id = await call(
+                password_reset.confirm,
+                normalized,
+                password_reset.normalize_code(value['code']),
+                value['new_password'],
+                encoded,
+            )
+        except HTTPException as exc:
+            if exc.status_code != 429:  # Otherwise throttled requests would keep filling the audit table.
+                await _audit_failure_safely(request, 'password_reset_failed', str(exc.detail))
+            raise
+    finally:
+        value.clear()
+    revoke_connections(account_id=account_id)
+    return {'reset': True}
 
 
 @router.post('/auth/login')
