@@ -32,7 +32,8 @@
 #portal-table .portal-term td { background: var(--soft-surface); text-align: left; font-weight: 600; }
 .portal-actions { margin-top: 24px; }
 .portal-delete { color: var(--text-main); border-color: var(--border-focus); margin-left: auto; }
-#portal-confirm { margin-top: 16px; padding: 16px; background: var(--warning-bg); }
+#portal-confirm, #portal-disconnect-confirm { margin-top: 16px; padding: 16px; background: var(--warning-bg); }
+#portal-confirm p, #portal-disconnect-confirm p { margin-bottom: 12px; }
 
 /* Keep the pending portal request visible while its browser runs in the background. */
 #portal-status.is-loading {

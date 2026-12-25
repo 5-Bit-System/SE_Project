@@ -19,12 +19,11 @@
   <script src="/static/admin.js" defer></script>
   <script src="/static/admin-dashboard.js" defer></script>
   <script src="/static/workspace.js" defer></script>
-  <script src="/static/student-announcements.js" defer></script>
   <script src="/static/announcements.js" defer></script>
   <link rel="stylesheet" href="/static/portal.css">
   <script src="/static/portal.js" defer></script>
   <link rel="stylesheet" href="/static/course-status.css">
-  <script src="/static/course-status.js" defer></script>
+  <script src="/static/course-status.js" type="module"></script>
   <link rel="stylesheet" href="/static/recommendation-workspace.css">
   <script src="/static/recommendation-workspace.js" type="module"></script>
   <link rel="stylesheet" href="/static/recommendation-chat.css">
@@ -176,7 +175,7 @@
               <strong id="announcement-panel-title">Thông báo học vụ</strong>
               <button type="button" id="announcement-mark-read" class="announcement-mark-read">Đánh dấu đã đọc</button>
             </div>
-            <ul id="announcement-list" class="announcement-list" aria-live="polite"></ul>
+            <ul id="announcement-list" class="announcement-list"></ul>
             <p id="announcement-empty" class="announcement-empty" hidden>Chưa có thông báo mới.</p>
           </div>
         </div>
@@ -201,6 +200,20 @@
       </div>
     </div>
   </header>
+
+  <dialog id="announcement-reader" class="announcement-reader" aria-labelledby="announcement-reader-title">
+    <div class="announcement-reader-head">
+      <div>
+        <h2 id="announcement-reader-title"></h2>
+        <p id="announcement-reader-date" class="announcement-item-date"></p>
+      </div>
+      <button type="button" id="announcement-reader-close" class="announcement-reader-close" aria-label="Đóng thông báo"><span aria-hidden="true">×</span></button>
+    </div>
+    <div class="announcement-reader-body" tabindex="0" role="region" aria-labelledby="announcement-reader-title">
+      <p id="announcement-reader-text"></p>
+      <a id="announcement-reader-source" target="_blank" rel="noopener noreferrer" hidden></a>
+    </div>
+  </dialog>
 
   <div id="system-session-loading" role="status" aria-live="polite" aria-busy="true">
     <span class="session-spinner" aria-hidden="true"></span>
@@ -1649,13 +1662,6 @@
       </section>
     <section id="tab-dashboard" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-dashboard">
       <h2 class="sr-only">Dashboard học tập</h2>
-      <section id="student-announcements" class="workspace-surface student-announcements"
-               aria-labelledby="student-announcements-title" hidden>
-        <div class="section-title"><h3 id="student-announcements-title">Thông báo học vụ</h3></div>
-        <p id="student-announcements-status" class="muted-copy" role="status" hidden></p>
-        <button id="student-announcements-retry" class="portal-button" type="button" hidden>Thử lại</button>
-        <ul id="student-announcements-list"></ul>
-      </section>
       <section id="dashboard-analytics" aria-label="Thống kê bảng điểm VNU">
         <div class="analytics-topbar">
           <div class="analytics-topbar-meta">
@@ -1742,6 +1748,11 @@
       <p data-portal-copy="confirm"></p>
       <button type="submit" class="portal-button portal-delete" data-portal-copy="delete"></button>
       <button type="button" id="portal-keep" class="portal-button" data-portal-copy="keep"></button>
+    </form>
+    <form id="portal-disconnect-confirm" hidden>
+      <p id="portal-disconnect-question" data-portal-copy="disconnectConfirm"></p>
+      <button type="submit" id="portal-disconnect-submit" class="portal-button" data-portal-copy="disconnect"></button>
+      <button type="button" id="portal-disconnect-keep" class="portal-button" aria-describedby="portal-disconnect-question" data-portal-copy="stayConnected"></button>
     </form>
     <div id="student-sessions-card" class="sessions-card" hidden>
       <div class="sessions-header">

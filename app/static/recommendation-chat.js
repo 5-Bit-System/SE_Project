@@ -49,7 +49,7 @@ let state = blank(''), live = {}, view, epoch = 0, keys = 0, writeTimer;
 
 const data = () => state.data;
 const ctx = (over = {}) => ({board: state.board, settings: data().settings, studying: data().studying,
-  list: data().list, own: data().own, removed: data().removed, answered: data().answered, options: state.options, lang: lang(), ...over});
+  list: data().list, own: data().own, removed: data().removed, answered: data().answered, options: state.options, messages: data().messages, lang: lang(), ...over});
 const range = () => plan.creditRange(state.board?.progress?.total?.required_credits);
 const listed = code => data().list.find(course => course.code === code);
 const courseByCode = code => listed(code) || plan.toCourse(plan.boardRows(state.board).get(code), state.board)
@@ -799,6 +799,8 @@ async function typed(text, checked = []) {
   text = text.trim();
   if (!text || state.busy || !state.started) return;
   const {open} = state, started = epoch, chatting = !intro();
+  // Answered here, and an open question stays as it is.
+  if (chatting && chat.asksScope(text)) { showScope(text); return; }
   let shut = null;
   if (chatting) {
     state.error = null;
@@ -827,11 +829,11 @@ async function typed(text, checked = []) {
     settled({store: chatting});
   };
   if (failed) { refuse(failed); return; }
-  if (open?.typed?.(action, text, checked, refuse)) return;
+  if (open?.typed?.({...action, text}, text, checked, refuse)) return;
   if (!chatting) { refuse(NOT_LINKED()); return; }
   if (open && (PREFERENCES.has(open.kind) || open.kind === 'confirm') && ['unknown', 'choose', 'yes', 'no'].includes(action.type)) { refuse(NOT_LINKED()); return; }
   if (open && ['skip', 'stop', 'no'].includes(action.type)) { say({who: 'bot', text: copy('Được, tôi giữ nguyên danh sách.', 'Fine, I will leave the list as it is.')}); settled(); return; }
-  act(action);
+  act({...action, text});
 }
 
 // A typed answer to a preference question. True when it was dealt with.
@@ -862,6 +864,8 @@ function readAnswer(kind, action, checked = []) {
     if (action.type === 'lighter') value = LIGHT_TERM_CREDITS;
     else if (action.type === 'heavier') value = Number(spec.options.at(-1)?.id) || max;
     else if (action.type === 'credits') {
+      const low = !intro() && chat.belowMinimum(ctx(), action.value, action.text);
+      if (low) return again(low);
       if (action.value < min || action.value > max) return again(copy(`Mỗi kỳ chọn được từ ${min} đến ${max} tín chỉ. Bạn chọn trong khoảng đó nhé.`, `You can choose ${min} to ${max} credits a term. Please pick within that.`));
       answer(kind, action.value);
       return true;
@@ -904,11 +908,19 @@ function confirmAnswer(kind, value) {
   settled({store: false});
 }
 
+// Kept out of the stored chat: both lines belong to this visit only.
+function showScope(asked) {
+  state.error = null;
+  say({who: 'user', text: asked, local: true});
+  say(chat.scopeMessage(lang()));
+  render();
+}
+
 /* ---------- actions ---------- */
 
 const plain = text => { say({who: 'bot', text}); settled(); };
 
-function act({type, codes = [], value, topics, orientation}) {
+function act({type, codes = [], value, topics, orientation, text = ''}) {
   const now = data(), {min, max} = range();
   switch (type) {
     case 'swap': onCourse(codes, copy('đổi', 'swap'), swap); return;
@@ -928,7 +940,8 @@ function act({type, codes = [], value, topics, orientation}) {
       return;
     }
     case 'credits':
-      if (value < min || value > max) plain(copy(`Mỗi kỳ chọn được từ ${min} đến ${max} tín chỉ, nên tôi giữ nguyên danh sách.`, `You can choose ${min} to ${max} credits a term, so I left the list as it is.`));
+      if (chat.belowMinimum(ctx(), value, text)) plain(chat.belowMinimum(ctx(), value, text));
+      else if (value < min || value > max) plain(copy(`Mỗi kỳ chọn được từ ${min} đến ${max} tín chỉ, nên tôi giữ nguyên danh sách.`, `You can choose ${min} to ${max} credits a term, so I left the list as it is.`));
       else recompute({settings: chat.applyAnswer(now.settings, 'credits', value, ctx())});
       return;
     case 'lighter':
@@ -1107,7 +1120,7 @@ function offerAdd(size = 0) {
     if (!current()) return;
     const others = data().list.map(item => item.code);
     const rows = found.filter(course => allowed(course.code, others) && total + course.credits <= max).slice(0, 3);
-    if (!rows.length) { say({who: 'bot', text: copy('Tôi chưa tìm được môn nào để thêm.', 'I found no course to add.')}); return; }
+    if (!rows.length) { say({who: 'bot', text: chat.noAddReason(ctx()) || copy('Tôi chưa tìm được môn nào để thêm.', 'I found no course to add.')}); return; }
     choose('which', () => copy('Bạn muốn thêm môn nào?', 'Which course do you want to add?'), [
       ...rows.map(course => ({id: course.code, label: () => nameOf(course), sub: optionText(course, total + course.credits), run: () => doAdd(course)})),
       {id: 'none', label: () => copy('Không thêm', 'Do not add any'), run: () => plain(copy('Được, tôi giữ nguyên danh sách.', 'Fine, I will leave the list as it is.'))},
@@ -1341,9 +1354,10 @@ const CHIPS = {
   add: ['Thêm môn', 'Add a course', () => offerAdd()], why: ['Vì sao chọn các môn này?', 'Why these courses?', () => act({type: 'why'})],
   fill: ['Tìm môn khác bù vào', 'Find another course instead', () => offerAdd(state.gap)],
   this: ['Thêm môn này', 'Add this course', () => add(state.offer)],
+  help: ['Trợ lý làm được gì?', 'What can this do?', null],
 };
-const CHIP_SETS = {default: ['ask', 'lighter', 'add', 'why'], dropped: ['fill', 'why'], possible: ['this', 'ask', 'why'],
-  invited: ['this', 'ask', 'lighter', 'add', 'why']};
+const CHIP_SETS = {default: ['ask', 'lighter', 'add', 'why', 'help'], dropped: ['fill', 'why'], possible: ['this', 'ask', 'why'],
+  invited: ['this', 'ask', 'lighter', 'add', 'why', 'help']};
 
 function render() {
   if (!view) return;
@@ -1354,6 +1368,7 @@ function render() {
   view.render({
     lang: lang(), stage: now.stage, term: termName(state.term), notice, messages: chatting ? messagesView() : [],
     choices: chatting ? choicesView({rows: chat.choiceRows(ctx()), lang: lang()}) : null,
+    scope: chatting ? {summary: chat.scopeSummary(lang()), ...chat.scopeMessage(lang())} : null,
     undoable: chatting && !state.busy && now.history.length > 0,
     card: chatting ? chat.cardView(ctx(), course => blocked.has(course.code)) : null,
     question: notice ? null : questionView(),
@@ -1389,7 +1404,10 @@ const handlers = {
   other: (text, checked) => typed(text, checked),
   send: text => typed(text),
   skip: () => skip(), stop: () => stop(), back, step: goTo, road: () => { retryAhead(); }, undo: () => command(copy('Hoàn tác', 'Undo'), undo), edit,
-  chip: id => { if (CHIPS[id]) command(copy(...CHIPS[id]), CHIPS[id][2]); },
+  chip: id => {
+    if (id === 'help') { if (!state.busy && !intro()) showScope(copy(...CHIPS.help)); }
+    else if (CHIPS[id]) command(copy(...CHIPS[id]), CHIPS[id][2]);
+  },
   swap: code => { const course = listed(code); if (course) command(`${copy('Đổi', 'Swap')} ${nameOf(course)}`, () => swap(course)); },
   drop: code => { const course = listed(code); if (course) command(`${copy('Bỏ', 'Remove')} ${nameOf(course)}`, () => drop(course)); },
   credits: value => command(copy(`Đổi sang ${value} tín chỉ mỗi kỳ`, `Switch to ${value} credits a term`),

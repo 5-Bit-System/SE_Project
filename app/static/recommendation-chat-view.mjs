@@ -15,7 +15,7 @@ const TEXT = {
     picked: (kind, count, max) => kind === 'studying' ? `Đã chọn ${count} môn` : max ? `Đã chọn ${count}/${max}` : '',
     sideNote: 'Lưu danh sách kỳ tới, không gồm các kỳ sau.', more: count => `Còn ${count} môn khác, gõ để tìm.`, noMatch: 'Không tìm thấy môn khớp. Bấm Gửi để tôi đọc câu này.',
     retry: 'Thử lại', intro: 'Vài câu hỏi trước khi gợi ý',
-    introText: 'Câu trả lời giúp chọn môn sát với bạn hơn. Câu nào chưa chắc, bạn cứ bỏ qua.',
+    introText: 'Câu trả lời giúp chọn môn sát với bạn hơn. Câu nào chưa chắc, bạn cứ bỏ qua. Xong rồi bạn có thể nhắn tôi để đổi môn hay hỏi lý do.',
     placeholder: 'Nhắn: đổi môn 3, vì sao…', composer: 'Nhắn tin cho trợ lý', emptyList: 'Danh sách đang trống.',
     footnote: 'Gợi ý dựa trên bảng điểm và chương trình đào tạo của bạn. Chưa biết kỳ tới môn nào mở lớp.',
     dialogTitle: 'Làm mới gợi ý?', dialogText: 'Cuộc trò chuyện này sẽ được xóa và tôi hỏi lại từ đầu. Phương án đã lưu vẫn còn.',
@@ -31,7 +31,7 @@ const TEXT = {
     picked: (kind, count, max) => kind === 'studying' ? `${count} selected` : max ? `${count} of ${max} selected` : '',
     sideNote: 'Saves the list for next term, not the later terms.', more: count => `${count} more courses, type to search.`, noMatch: 'No matching course. Press Send and I will read it.',
     retry: 'Try again', intro: 'A few questions first',
-    introText: 'Your answers help pick courses that suit you. Skip any you are not sure about.',
+    introText: 'Your answers help pick courses that suit you. Skip any you are not sure about. Afterwards you can type to me to change courses or ask why.',
     placeholder: 'Type: swap course 3, why…', composer: 'Message the assistant', emptyList: 'The list is empty.',
     footnote: 'Suggestions use your transcript and curriculum. Which courses will open next term is not known yet.',
     dialogTitle: 'Start over?', dialogText: 'This conversation will be deleted and I will ask again from the start. Saved plans are kept.',
@@ -546,6 +546,32 @@ export function createView(host, handlers) {
     return isNew;
   }
 
+  /* ---------- what the chat is for ---------- */
+  // One folded line above the conversation, so the list below it is still seen at once.
+  const scope = el('details', 'rc-scope');
+  scope.dataset.t = 'scope';
+  const scopeHead = el('summary');
+  const scopeBody = el('div', 'rc-bot');
+  scope.append(scopeHead, scopeBody);
+  let scopeKey = '';
+  function renderScope(data) {
+    const key = JSON.stringify(data);
+    if (key === scopeKey) return;
+    scopeKey = key;
+    setText(scopeHead, data.summary);
+    const list = el('ul', 'rc-items');
+    for (const item of data.items) {
+      const row = el('li');
+      row.append(el('strong', '', item.head), ' ', item.text);
+      list.append(row);
+    }
+    const link = button('rc-quiet-btn', null, () => handlers.link(data.link));
+    link.textContent = T.link[data.link];
+    const wrap = el('span', 'rc-linkwrap');
+    wrap.append(link);
+    scopeBody.replaceChildren(el('p', '', data.text), list, ...data.quiet.map(line => el('p', 'rc-hush', line)), wrap);
+  }
+
   /* ---------- the rest of the thread ---------- */
   const introBox = el('div', 'rc-intro');
   const introHead = el('div', 'rc-intro-head');
@@ -743,7 +769,8 @@ export function createView(host, handlers) {
       arrange(thread, [...records.map(record => record.node), introBox]);
     } else {
       choices.render(vm.choices, {off: Boolean(vm.busy)});
-      arrange(thread, [choices.node, ...records.map(record => record.node), ...(asked ? [asked] : []),
+      if (vm.scope) renderScope(vm.scope);
+      arrange(thread, [choices.node, ...(vm.scope ? [scope] : []), ...records.map(record => record.node), ...(asked ? [asked] : []),
         ...(vm.chips?.length ? [chips] : []), ...tail]);
     }
 

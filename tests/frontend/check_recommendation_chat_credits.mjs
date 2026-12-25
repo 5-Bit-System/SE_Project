@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {capCredits, creditFrameNote, creditNote, inviteFill, LIGHT_TERM_CREDITS, pickInvite, proposalMax} from '../../app/static/recommendation-chat-credits.mjs';
+import {breakdownSaid, breakdownSentence, placeableSentence, capCredits, creditFrameNote, creditNote, inviteFill, LIGHT_TERM_CREDITS, pickInvite, proposalMax} from '../../app/static/recommendation-chat-credits.mjs';
 
 /* capCredits */
 const payload = Object.freeze({credits: 18, credit_tolerance: 2, topics: ['a']});
@@ -82,3 +82,30 @@ assert.match(creditNote({total: 16, credits: 30, touched: true, lang: 'vi', left
 assert.equal(creditNote({total: 15, credits: 15, touched: true, lang: 'vi', left: 22, thesis}), '');
 assert.match(creditNote({total: 9, credits: 10, touched: true, lang: 'vi', left: 22, thesis}), /không ghép được đúng 10/);
 console.log('recommendation chat credits: OK');
+
+/* Courses being studied now: the sentences show how the total comes down to what is left to plan. */
+{
+  assert.equal(breakdownSentence({left: 7, taking: 15}, 'vi'), 'Còn 22 tín chỉ, trong đó 15 đang học kỳ này, nên còn 7 để xếp.');
+  assert.equal(breakdownSentence({left: 1, taking: 1}, 'en'), '2 credits left, 1 of them being taken this term, so 1 to plan.');
+  assert.equal(breakdownSentence({left: 7, taking: 0}, 'vi'), '');
+  assert.equal(breakdownSentence({left: 0, taking: 15}, 'vi'), '');
+  const done = extra => creditNote({total: 6, credits: 16, touched: true, left: 7, lang: 'vi', ...extra});
+  assert.equal(creditNote({total: 7, credits: 16, touched: true, left: 7, taking: 15, lang: 'vi'}),
+    'Bạn còn 22 tín chỉ, trong đó 15 đang học kỳ này, nên chỉ cần xếp thêm 7 là đủ chương trình, kỳ tới không cần học tới 16.');
+  assert.equal(creditNote({total: 7, credits: 16, touched: true, left: 7, taking: 15, lang: 'en'}),
+    'You have 22 credits left, 15 of them being taken this term, so you only need to plan 7 more to complete the programme, and next term does not have to reach 16.');
+  // Nothing in progress, or explained a moment ago: the old sentence.
+  const old = 'Bạn chỉ còn 7 tín chỉ nữa là đủ chương trình, nên kỳ tới không cần học tới 16.';
+  assert.equal(done({total: 7, taking: 0}), old);
+  assert.equal(done({total: 7, taking: 15, told: true}), old);
+  const waiting = {held: true, rest: 2, credits: 5};
+  assert.equal(placeableSentence({left: 7, taking: 15, thesis: waiting}, 'vi'),
+    'Bạn còn 22 tín chỉ, trong đó 15 đang học kỳ này, nên còn 7 để xếp; khóa luận 5 để riêng kỳ cuối, nên kỳ tới chỉ xếp khoảng 2.');
+  assert.equal(placeableSentence({left: 7, taking: 15}, 'en'),
+    'You have 22 credits left, 15 of them being taken this term, so only 7 remain to plan and next term holds about 7.');
+  const reply = {who: 'bot', quiet: [done({total: 7, taking: 15})]};
+  assert.ok(breakdownSaid([reply, {who: 'user', text: 'x'}], {left: 7, taking: 15}, 'vi'));
+  assert.ok(!breakdownSaid([reply, {who: 'bot'}, {who: 'bot'}], {left: 7, taking: 15}, 'vi'));
+  assert.ok(!breakdownSaid(undefined, {left: 7, taking: 15}, 'vi'));
+}
+console.log('recommendation chat breakdown: OK');

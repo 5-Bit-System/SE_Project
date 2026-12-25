@@ -447,3 +447,16 @@ def test_more_earned_than_program_credits_asks_to_check_both_fields():
 
         page.locator("#gpa-earned").fill("129")
         expect(label).to_have_text("Đã tích lũy 129/129 tín chỉ · còn 0")
+
+
+def test_remaining_credits_say_courses_in_progress_are_not_counted():
+    with open_app("student", DESKTOP) as page:
+        page.locator("#tab-btn-gpa").click()
+        label = page.locator("#gpa-progress-label")
+        page.locator("#gpa-current").fill("3,00")
+        page.locator("#gpa-total").fill("129")
+
+        page.locator("#gpa-earned").fill("107")
+        expect(label).to_have_text("Đã tích lũy 107/129 tín chỉ · còn 22 (chưa tính môn đang học)")
+        click_header_control(page, 'button[data-language-choice="en"]')
+        expect(label).to_have_text("107/129 credits earned · 22 remaining (courses in progress not counted)")

@@ -3,9 +3,9 @@
    Message functions take the state as it is after the change they report. */
 import {constrainRecommendations, splitWarnings} from './recommendation-model.mjs';
 import * as planner from './recommendation-planner-model.mjs';
-import {capCredits, creditNote as creditLine, LIGHT_TERM_CREDITS,
+import {breakdownSaid, breakdownSentence, capCredits, creditNote as creditLine, LIGHT_TERM_CREDITS,
   shortReason} from './recommendation-chat-credits.mjs';
-import {creditsLeft, optionHint, requiredLeft, stepName, thesisPlan} from './recommendation-chat-guide.mjs';
+import {creditBreakdown, creditsLeft, optionHint, requiredLeft, stepName, thesisPlan} from './recommendation-chat-guide.mjs';
 import {inviteSentence, reasonText} from './recommendation-chat-reasons.mjs';
 
 export const KINDS = ['studying', 'track', 'path', 'priority', 'credits', 'topics', 'orientation'];
@@ -362,8 +362,11 @@ export function questionSpec(kind, ctx) {
       ['graduation', 'direction', 'light', 'balanced'].map(id => ({id, label: pick(ctx, PRIORITY_LABELS[id])})));
   }
   if (kind === 'credits') {
+    const {plan: left, taking} = creditBreakdown(ctx.board, studyingOf(ctx));
+    const why = breakdownSentence({left, taking}, lang);
     return spec(say(ctx, 'Bạn muốn học khoảng bao nhiêu tín chỉ?', 'About how many credits do you want to take?'),
-      creditChoices(ctx).map(n => ({id: String(n), label: creditWord(ctx, n)})), {slider: creditSlider(ctx, hint)});
+      creditChoices(ctx).map(n => ({id: String(n), label: creditWord(ctx, n)})),
+      {slider: creditSlider(ctx, hint), ...(why ? {hint: why} : {})});
   }
   if (kind === 'topics') {
     return spec(say(ctx, 'Bạn thích chủ đề nào? Chọn tối đa 2.', 'Which topics do you like? Choose up to 2.'),
@@ -783,7 +786,9 @@ function hasOpenCourse(ctx, thesis) {
 // The number the student chose is a maximum. `edited`: they changed the list themselves.
 function creditFacts(ctx) {
   const {credits} = settingsOf(ctx), thesis = thesisLeft(ctx), studying = studyingOf(ctx);
-  return {total: planner.totalCredits(listOf(ctx)), credits, left: creditsLeft(ctx.board, studying), thesis,
+  const {plan: left, taking} = creditBreakdown(ctx.board, studying);
+  return {total: planner.totalCredits(listOf(ctx)), credits, left, taking, thesis,
+    told: breakdownSaid(ctx.messages, {left, taking}, langOf(ctx)),
     open: hasOpenCourse(ctx, thesis),
     required: requiredLeft(ctx.board, [...studying, ...listOf(ctx).map(course => course.code)]) || 0};
 }
@@ -955,6 +960,142 @@ export function explainOne(code, ctx) {
 export function resumed(ctx) {
   return {who: 'bot', quiet: [say(ctx, `Tiếp tục cuộc trò chuyện trước. Danh sách đang có ${sizeText(ctx)}.`,
     `Picking up our last conversation. The list has ${sizeText(ctx)}.`)], resumed: true, local: true};
+}
+
+/* ---------- what the chat is for ---------- */
+
+// Every phrase in quotes is one the server's rules read by themselves (tests/api/test_chat_scope_phrases.py).
+const SCOPE = {
+  vi: {summary: 'Tôi giúp bạn chọn và chỉnh môn cho kỳ tới. Bạn hỏi tôi được gì?',
+    text: 'Tôi gợi ý danh sách môn cho kỳ tới. Bạn có thể nhắn:',
+    items: [['Đổi danh sách', '“đổi môn”, “thêm môn” hoặc “bỏ môn”.'],
+      ['Chỉnh khối lượng', '“học nhẹ hơn” hoặc “tối đa 16 tín chỉ”.'],
+      ['Hỏi lý do', '“vì sao chọn các môn này”, hoặc “vì sao không có” kèm tên môn.'],
+      ['Xem về sau', '“các kỳ sau”.']],
+    quiet: ['Tôi không đăng ký môn thay bạn, cũng không thay được cố vấn học tập. Hỏi về quy chế hay nội dung môn học, bạn sang Tra cứu thông tin nhé.',
+      'Gợi ý dựa trên bảng điểm VNU đã lưu và chương trình đào tạo; tôi chưa biết kỳ tới trường mở môn nào.']},
+  en: {summary: 'I help you choose and adjust next term’s courses. What can you ask me?',
+    text: 'I suggest a course list for next term. You can type:',
+    items: [['Change the list', '“swap a course”, “add a course” or “remove a course”.'],
+      ['Set the load', '“a lighter term” or “at most 16 credits”.'],
+      ['Ask why', '“explain the list”, or “why is … not there” with the course name.'],
+      ['Look ahead', '“later terms”.']],
+    quiet: ['I do not register courses for you or replace your academic adviser. For regulations or what a course teaches, go to Lookup.',
+      'Suggestions come from your saved VNU transcript and your curriculum; I do not know which courses will be offered next term.']},
+};
+
+// Shown by the page only: never stored, so it cannot appear twice or reach the server.
+export function scopeMessage(lang) {
+  const words = SCOPE[lang] || SCOPE.vi;
+  return {who: 'bot', local: true, text: words.text, items: words.items.map(([head, text]) => ({head: `${head}:`, text})),
+    quiet: [...words.quiet], link: 'lookup'};
+}
+export const scopeSummary = lang => (SCOPE[lang] || SCOPE.vi).summary;
+
+const ASKS_SCOPE = [
+  /^(ban |bot |tro ly )?(co the )?(lam (duoc )?(nhung )?gi( duoc)?|giup (duoc )?(nhung )?gi( duoc)?)( (cho (toi|minh|em)|vay|the|a|nhi))*$/,
+  /^(toi |minh |em )?(hoi|nhan) (duoc )?(nhung )?gi( duoc)?$/,
+  /^(help|help me|what can (you|this) do( for me)?|what do you do|how can you help( me)?|what can i ask( you)?)$/,
+];
+// "What can you do?" is answered by the page itself.
+export function asksScope(text) {
+  const words = plainText(text).replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return ASKS_SCOPE.some(pattern => pattern.test(words));
+}
+
+/* ---------- what cannot be done ---------- */
+
+const CEILING = /toi da|khong qua|khong vuot|nhieu nhat|duoi|\bmax|at most|no more than|up to|within|under/;
+const plainText = text => String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+
+// A typed number below the lowest target; nothing is changed. '' when there is no list to speak about.
+export function belowMinimum(ctx, value, text) {
+  const {min} = rangeOf(ctx), total = planner.totalCredits(listOf(ctx));
+  if (!ctx.board || !listOf(ctx).length || !(value >= 1) || !(value < min)) return '';
+  const lowest = say(ctx, `Mức thấp nhất tôi chọn được cho một kỳ là ${min} tín chỉ.`,
+    `The lowest target I can set for a term is ${min} credits.`);
+  const now = say(ctx, `Danh sách đang ${total} tín chỉ`, `The list has ${creditWord(ctx, total)}`);
+  if (total > value) {
+    return `${lowest} ${total > min
+      ? say(ctx, `${now}. Bạn gõ “${min} tín chỉ” để tôi xếp lại, hoặc bỏ bớt môn nhé.`,
+        `${now}. Type “${min} credits” and I will plan it again, or remove a course.`)
+      : say(ctx, `${now}. Muốn ít hơn, bạn bỏ bớt một môn nhé.`, `${now}. Remove a course if you want fewer.`)}`;
+  }
+  return CEILING.test(plainText(text))
+    ? say(ctx, `${now}, không vượt mức ${value} bạn đưa ra, nên tôi giữ nguyên.`,
+      `${now}, within the limit of ${value} you gave, so I left it as it is.`)
+    : `${lowest} ${say(ctx, `${now}, tôi giữ nguyên.`, `${now}, so I left it as it is.`)}`;
+}
+
+// Why "Add a course" has nothing to offer, said only when the board proves it; '' when it cannot.
+export function noAddReason(ctx) {
+  const {board} = ctx, studying = studyingOf(ctx), list = listOf(ctx);
+  if (!Array.isArray(board?.courses?.eligible) || !Array.isArray(board.courses.blocked) || board.can_plan === false) return '';
+  const left = creditsLeft(board, studying);
+  if (!Number.isFinite(left) || requiredLeft(board, studying) === null) return '';
+  const rows = rowsOf(ctx), listed = new Set(list.map(course => course.code));
+  const counted = row => row.counted_in_total !== false
+    && !array(row.reasons).some(reason => ['track_mismatch', 'graduation_path_mismatch'].includes(reason?.kind));
+  const chosen = settingsOf(ctx).path || board.progress?.selected_graduation_path_id;
+  const paths = array(board.selections?.paths);
+  if (!chosen && paths.length && [...rows.values()].some(row => row.requirement_type === 'graduation')) return '';
+  const pathCodes = new Set(array(paths.find(path => path?.id === chosen)?.course_codes));
+  const taken = [...studying, ...listed];
+  const shortGroup = group => Number.isFinite(group?.required_credits) && group.required_credits - group.earned_credits
+    - planner.listedInGroup(board, group.id, taken.filter(code => rows.has(code)).map(code => ({code}))) > 0;
+  const open = [...rows.values()].filter(row => counted(row) && !studying.includes(row.code) && !listed.has(row.code));
+  const needed = open.filter(row => row.requirement_type === 'required' || pathCodes.has(row.code)
+    || (row.requirement_type === 'elective' && array(row.groups).some(shortGroup)));
+  // What is still to plan beyond the list.
+  const beyond = left - list.reduce((sum, course) => sum + (rows.get(course.code)?.counted_in_total === false ? 0 : course.credits), 0);
+  const thesis = thesisPlan(board, studying, chosen);
+  const waiting = thesis?.held && !listed.has(thesis.code) && left - beyond >= thesis.rest ? thesis : null;
+  const others = needed.filter(row => row.code !== waiting?.code);
+
+  if (!others.length) {
+    if (waiting && beyond <= waiting.credits) {
+      return say(ctx, `Ngoài những môn đã có, bạn chỉ còn khóa luận ${waiting.credits} tín chỉ, để riêng một kỳ cuối, nên tôi không còn môn nào để thêm.`,
+        `Apart from what you already have, only the thesis of ${creditWord(ctx, waiting.credits)} is left, and it takes a last term of its own, so I have no course to add.`);
+    }
+    if (beyond > 0) return '';
+    const onlyThesis = list.length === 1 && list[0].code === thesis?.code && left <= list[0].credits;
+    if (onlyThesis) {
+      return say(ctx, 'Bạn chỉ còn khóa luận, môn này đã có trong danh sách và chiếm riêng kỳ tới, nên không còn gì để thêm.',
+        'Only the thesis is left; it is already in the list and takes next term by itself, so there is nothing to add.');
+    }
+    return studying.length
+      ? say(ctx, 'Tính cả môn đã học, môn đang học và danh sách này, bạn đã đủ môn bắt buộc, nhóm tự chọn và tín chỉ, nên không cần thêm môn nào.',
+        'Counting what you have completed, what you are taking now and this list, your required courses, elective groups and credits are covered, so there is nothing to add.')
+      : say(ctx, 'Tính cả môn đã học và danh sách này, bạn đã đủ môn bắt buộc, nhóm tự chọn và tín chỉ, nên không cần thêm môn nào.',
+        'Counting what you have completed and this list, your required courses, elective groups and credits are covered, so there is nothing to add.');
+  }
+
+  const {max} = rangeOf(ctx), total = planner.totalCredits(list);
+  const state = row => ({row, blocker: planner.addBlocker(board, row.code, {studying, others: [...listed]}),
+    unmet: planner.unmetClauses(board, row.code, studying).length > 0});
+  const states = others.map(state);
+  // A course outside the needed ones that could still be proposed leaves the reason unproven.
+  const spare = open.some(row => !others.includes(row) && row.code !== waiting?.code && !array(row.groups).length
+    && !state(row).unmet && !state(row).blocker);
+  if (spare || states.some(item => item.blocker === 'group_full' || item.blocker === 'done')) return '';
+  const free = states.filter(item => !item.blocker && !item.unmet);
+  if (free.length) {
+    if (free.some(item => total + item.row.credits <= max)) return '';
+    return say(ctx, `Các môn còn học được đều làm danh sách vượt ${max} tín chỉ. Bạn bỏ bớt một môn rồi thêm lại nhé.`,
+      `Every course still open to you would take the list over ${max} credits. Remove a course first, then add again.`);
+  }
+  const needsFirst = states.some(item => item.unmet || item.blocker === 'prerequisite');
+  const closed = states.some(item => !item.unmet && item.blocker === 'unavailable');
+  const which = someNames(ctx, states.map(item => item.row));
+  const why = needsFirst && closed
+    ? say(ctx, 'cần học môn tiên quyết trước hoặc hiện chưa đăng ký được', 'need prerequisites first or cannot be registered now')
+    : needsFirst ? say(ctx, 'cần học môn tiên quyết trước', 'need prerequisites first')
+      : say(ctx, 'hiện chưa đăng ký được theo dữ liệu chương trình', 'cannot be registered now according to the curriculum data');
+  // Only an internship insists on its prerequisites, so a course that merely comes early can be added by name.
+  const early = states.some(item => !item.blocker && item.unmet && total + item.row.credits <= max)
+    ? say(ctx, ' Nếu vẫn muốn học trước, bạn gõ “thêm” cùng tên môn nhé.', ' If you still want one early, type “add” and its name.') : '';
+  return say(ctx, `Các môn bạn còn thiếu (${which}) ${why}, nên tôi chưa thêm được.`,
+    `The courses you still need (${which}) ${why}, so I cannot add them.`) + early;
 }
 
 /* ---------- live list ---------- */

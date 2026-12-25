@@ -7,6 +7,7 @@
       heading: 'Hồ sơ học tập', open: 'Đăng nhập VNU', profile: 'Hồ sơ của tôi', intro: 'Đăng nhập bằng tài khoản VNU để xem bảng điểm đã lưu. Mật khẩu chỉ dùng cho lần kết nối này.',
       username: 'Tài khoản VNU', password: 'Mật khẩu VNU', show: 'Hiện mật khẩu', hide: 'Ẩn mật khẩu', login: 'Kết nối VNU', processing: 'Đang lấy dữ liệu…',
       sync: 'Cập nhật bảng điểm', logout: 'Ngắt phiên VNU', delete: 'Xóa bảng điểm VNU', cancel: 'Hủy cập nhật', keep: 'Giữ dữ liệu',
+      disconnectConfirm: 'Ngắt phiên VNU? Bảng điểm đã lưu vẫn được giữ, nhưng bạn phải kết nối lại VNU để cập nhật.', disconnect: 'Ngắt phiên', stayConnected: 'Giữ kết nối',
       disconnected: 'Đã ngắt phiên VNU. Bạn vẫn xem được bảng điểm đã lưu.',
       refreshTitle: 'Bảng điểm VNU', refreshDue: 'Đến lúc cập nhật bảng điểm',
       refreshSignedOut: 'Đăng nhập để cập nhật bảng điểm. Bạn sẽ được nhắc cập nhật sau mỗi 7 ngày.',
@@ -50,6 +51,7 @@
       heading: 'Academic profile', open: 'Sign in with VNU', profile: 'My profile', intro: 'Sign in with your VNU account to view saved grades. Your password is used for this connection only.',
       username: 'VNU account', password: 'VNU password', show: 'Show password', hide: 'Hide password', login: 'Connect VNU', processing: 'Retrieving your data…',
       sync: 'Update transcript', logout: 'Disconnect VNU session', delete: 'Delete VNU data', cancel: 'Cancel update', keep: 'Keep data',
+      disconnectConfirm: 'Disconnect the VNU session? Your saved transcript stays, but you must connect to VNU again to update it.', disconnect: 'Disconnect', stayConnected: 'Stay connected',
       disconnected: 'VNU session disconnected. Your saved transcript remains available.',
       refreshTitle: 'VNU transcript', refreshDue: 'Time to update your transcript',
       refreshSignedOut: 'Sign in to update your transcript. You will be reminded every 7 days.',
@@ -94,6 +96,7 @@
   let requestedTerm = null, requestedLetter = null, requestedYear = null;
   let accountId = null;
   let reminderTimer;
+  let disconnecting = false;
   const reminderInterval = 7 * 24 * 60 * 60 * 1000;
   const text = () => copy[window.workspaceI18n.language === 'en' ? 'en' : 'vi'];
   function status(key = '', error = '') {
@@ -123,6 +126,7 @@
     ['name', 'program', 'cohort', 'earned-credits', 'gpa4'].forEach(key => { $(key).textContent = ''; });
     $('search').value = ''; $('term').replaceChildren(); $('row-count').textContent = '';
     $('profile').hidden = true; $('login').hidden = false; $('confirm').hidden = true; $('cancel').hidden = true;
+    closeDisconnect(); lockDisconnect(false);
     $('login').reset(); $('password').type = 'password'; $('show').setAttribute('aria-pressed', 'false');
     $('reauth').reset(); $('reauth').hidden = true;
     render();
@@ -429,13 +433,36 @@
   };
   $('reauth-dismiss').onclick = () => { $('reauth').hidden = true; $('reauth').reset(); status(); };
   $('cancel').onclick = async () => { try { if (job) await api(`/me/portal-sync/${encodeURIComponent(job)}`, 'DELETE'); } catch (err) { status('', err.message); } };
-  $('logout').onclick = async () => {
-    lock(true); status();
-    try { await api('/me/portal-connection', 'DELETE'); status('disconnected'); }
-    catch (err) { status('', err.message); }
-    finally { lock(false); }
+  function closeDisconnect() { $('disconnect-confirm').hidden = true; }
+  // Not `busy`: disconnecting stays possible while a transcript update is running.
+  function lockDisconnect(value) {
+    disconnecting = value; $('disconnect-submit').disabled = value; $('disconnect-keep').disabled = value;
+  }
+  function keepConnection() { closeDisconnect(); $('logout').focus(); }
+  $('logout').onclick = () => {
+    $('confirm').hidden = true; $('disconnect-confirm').hidden = false;
+    $('disconnect-keep').focus();
+    $('disconnect-confirm').scrollIntoView({block: 'center'});
   };
-  $('delete').onclick = () => { $('confirm').hidden = false; $('confirm').querySelector('button').focus(); };
+  $('disconnect-keep').onclick = keepConnection;
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || disconnecting || document.querySelector('dialog[open]')) return;
+    if ($('disconnect-confirm').getClientRects().length) keepConnection();
+  });
+  $('disconnect-confirm').onsubmit = async event => {
+    event.preventDefault(); if (disconnecting) return;
+    const current = epoch;
+    lockDisconnect(true); lock(true); status();
+    try { await api('/me/portal-connection', 'DELETE'); if (current === epoch) status('disconnected'); }
+    catch (err) { if (current === epoch || err.message === 'session_expired') status('', err.message); }
+    finally {
+      if (current === epoch) {
+        lock(false); lockDisconnect(false);
+        if (!$('disconnect-confirm').hidden) keepConnection();
+      }
+    }
+  };
+  $('delete').onclick = () => { closeDisconnect(); $('confirm').hidden = false; $('confirm').querySelector('button').focus(); };
   $('keep').onclick = () => { $('confirm').hidden = true; };
   $('confirm').onsubmit = async event => { event.preventDefault(); try { await api('/me/portal-data', 'DELETE'); reset(); signedOut = false; await load(); } catch (err) { status('', err.message); } };
   document.addEventListener('workspace:language-change', render);
