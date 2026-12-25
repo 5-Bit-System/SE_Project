@@ -654,7 +654,9 @@ SCHOOL_SITE = "Bạn xem thông báo chính thức trên trang của trường: 
 
 
 _BARE_PLACEHOLDER = re.compile(r"(?m)^[ \t]*[\[{(*]*KQ(\d+)[\]})*]*[ \t]*$")
-_SPLIT_WORD = re.compile(r"(?<=[\s(][BCDĐGHKLMNPQRSTVX])\n(?=[a-zà-ỹ])")  # "Mác - L" / "ênin", seen from Gemini
+_LETTERED = r"[a-zđ]\d?[.)]\s"  # "a) ...", "b. ...": an item of a list, not the rest of a sentence
+# "Mác - L" / "ênin", seen from Gemini. Only after a dash: in "A, B, C" / "và D" the letter is a word of its own.
+_SPLIT_WORD = re.compile(rf"(?<=[-–] [BCDĐGHKLMNPQRSTVX])\n[ \t\xa0]*(?=[a-zà-ỹ])(?!{_LETTERED})")
 
 
 def with_slips_mended(text: str) -> str:
@@ -662,8 +664,10 @@ def with_slips_mended(text: str) -> str:
     text = _SPLIT_WORD.sub("", _BARE_PLACEHOLDER.sub(r"{{KQ\1}}", text))
     lines: list[str] = []
     for line in text.split("\n"):
-        if lines and line[:1].islower() and re.search(r"[\w,)]$", lines[-1].rstrip()):
-            lines[-1] = f"{lines[-1].rstrip()} {line}"
+        rest = line.lstrip()  # Gemini may indent the rest: "véc tơ" / " ngẫu nhiên"
+        if (lines and rest[:1].islower() and not re.match(_LETTERED, rest)
+                and re.search(r"[\w,)]$", lines[-1].rstrip())):
+            lines[-1] = f"{lines[-1].rstrip()} {rest}"
         else:
             lines.append(line)
     return "\n".join(lines)

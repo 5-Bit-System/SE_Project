@@ -56,6 +56,21 @@ def test_only_broken_lines_are_joined():
         assert with_slips_mended(text) == text
 
 
+@pytest.mark.parametrize("text, expected", [
+    ("học về véc tơ\n ngẫu nhiên, phân phối", "học về véc tơ ngẫu nhiên, phân phối"),
+    ("học về véc tơ\n\xa0ngẫu nhiên, phân phối", "học về véc tơ ngẫu nhiên, phân phối"),
+    ("Triết học Mác - L\n ênin", "Triết học Mác - Lênin"),
+    ("Bạn được điểm D\nthì học lại", "Bạn được điểm D thì học lại"),
+    ("Gồm\na) Đại số\nb) Giải tích", "Gồm\na) Đại số\nb) Giải tích"),
+    ("Gồm:\n- a\n  - b\n  - c", "Gồm:\n- a\n  - b\n  - c"),
+    ("- Nội dung về véc tơ\n  ngẫu nhiên", "- Nội dung về véc tơ ngẫu nhiên"),
+    ("Điểm chữ gồm A, B, C\nvà D.", "Điểm chữ gồm A, B, C và D."),
+    ("Nếu bạn bị D\nthì có thể học cải thiện.", "Nếu bạn bị D thì có thể học cải thiện."),
+])
+def test_indented_rest_is_joined_and_lists_stay(text, expected):
+    assert with_slips_mended(text) == expected
+
+
 @pytest.fixture(scope="module")
 def overview():
     data = HUSRAGData.load_current()
