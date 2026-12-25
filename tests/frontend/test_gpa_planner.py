@@ -210,6 +210,19 @@ def test_gpa_draft_gate_banner_thresholds():
         expect(thesis).to_contain_text("3,00")
         expect(thesis).to_have_attribute("data-status", "below")
 
+        # A bad threshold gives no verdict; it says what to type instead.
+        for bad in ("9", "0", "abc", "3,555"):
+            thesis_input.fill(bad)
+            expect(thesis).to_have_text("Khóa luận: nhập ngưỡng từ 0,01 đến 4,00, tối đa 2 chữ số lẻ")
+            expect(thesis).to_have_attribute("data-status", "invalid")
+            expect(thesis_input).to_have_accessible_description(thesis.inner_text())
+        click_header_control(page, 'button[data-language-choice="en"]')
+        expect(thesis).to_have_text("Thesis: enter a threshold from 0.01 to 4.00, up to 2 decimals")
+        click_header_control(page, 'button[data-language-choice="vi"]')
+        thesis_input.fill("2,50")
+        expect(thesis).to_have_text("Khóa luận ≥ 2,50 · Đạt ngưỡng")
+        expect(thesis).to_have_attribute("data-status", "ok")
+
         page.locator("#gpa-form button[type=reset]").click()
         expect(gates).to_be_hidden()
         expect(thesis_input).to_have_value("2,70")

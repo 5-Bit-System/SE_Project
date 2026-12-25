@@ -658,12 +658,15 @@ function initPlanner() {
         : copy(`Tốt nghiệp ≥ ${format(2)} · Dưới ngưỡng`, `Graduation ≥ ${format(2)} · Below threshold`);
     }
     if (thesisChip) {
-      const status = thesisOk ? 'ok' : 'below';
+      const status = !parsedThesis.valid ? 'invalid' : thesisOk ? 'ok' : 'below';
       if (thesisChip.dataset.status && thesisChip.dataset.status !== status) {
         window.workspaceMotion?.animate(thesisChip, [{scale: '1.04'}, {scale: '1'}], {duration: 250});
       }
       thesisChip.dataset.status = status;
-      thesisChip.textContent = thesisOk
+      thesisChip.textContent = !parsedThesis.valid
+        ? copy(`Khóa luận: nhập ngưỡng từ ${format(0.01)} đến ${format(4)}, tối đa 2 chữ số lẻ`,
+          `Thesis: enter a threshold from ${format(0.01)} to ${format(4)}, up to 2 decimals`)
+        : thesisOk
         ? copy(`Khóa luận ≥ ${thesisLabel} · Đạt ngưỡng`, `Thesis ≥ ${thesisLabel} · Meets threshold`)
         : copy(`Khóa luận ≥ ${thesisLabel} · Dưới ngưỡng`, `Thesis ≥ ${thesisLabel} · Below threshold`);
     }
