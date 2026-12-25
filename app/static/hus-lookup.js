@@ -778,6 +778,7 @@
     } else {
       text.textContent = reply;
     }
+    if (reply === lookupIntro) text.setAttribute('data-ui-copy', ''); // the page's own words; replies keep theirs
     body.append(text);
     if (Array.isArray(citations) && citations.length) {
       const sources = document.createElement('div');
