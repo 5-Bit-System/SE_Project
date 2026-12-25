@@ -247,6 +247,23 @@ def test_word_cut_by_a_line_break_is_joined(ask):
     assert "Mác - Lênin**" in reply
 
 
+DATABASE = ("thong_tin_mon", {"mon": ["MAT3507"]})
+LATER = "Môn này là điều kiện học trước của:\n- Khai phá dữ liệu (MAT3534), cần học trước: MAT3507 và MAT2323 [KQ1.1]"
+
+
+@pytest.mark.parametrize("question, text, added", [
+    ("Cơ sở dữ liệu cần học trước môn nào và mấy tín", LATER, True),
+    ("co so du lieu phai hoc mon gi truoc", LATER, True),
+    ("môn tiên quyết của cơ sở dữ liệu", LATER, True),
+    ("Cơ sở dữ liệu cần học trước môn nào", "Bạn cần học trước Lập trình cơ bản. [KQ1.1]", False),
+    ("Cơ sở dữ liệu là môn tiên quyết của môn nào", LATER, False),
+    ("học xong cơ sở dữ liệu thì học được môn nào", LATER, False)])
+def test_what_to_take_before_is_said_when_the_model_only_tells_the_later_courses(ask, question, text, added):
+    reply = ask(question, call(DATABASE), AIMessage(text)).reply
+    told = "Để học Cơ sở dữ liệu (MAT3507), bạn cần học trước: MAT2505 (Lập trình cơ bản). [1]"
+    assert reply.startswith(told) == added and (told in reply) == added
+
+
 @pytest.mark.parametrize("question, syllabus", [
     ("môn đó tính điểm ra sao?", True), ("học máy dùng giáo trình nào", True), ("học máy mấy tín chỉ, tính điểm thế nào", False),
     ("nếu rớt thì học máy có phải học lại không", False)])
