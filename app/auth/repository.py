@@ -29,10 +29,13 @@ PRINCIPAL = """
     SELECT a.id::text AS account_id,a.email,a.username,a.display_name,a.role,
            CASE WHEN a.role='admin' THEN a.must_change_password ELSE false END AS must_change_password,
            a.vnu_subject,s.auth_method,a.auth_version,s.id::text AS session_id,
-           EXTRACT(EPOCH FROM LEAST(s.idle_expires_at,s.absolute_expires_at)-now())::integer AS expires_in
+           EXTRACT(EPOCH FROM LEAST(s.idle_expires_at,s.last_seen_at+:idle*interval '1 second',
+                                    s.absolute_expires_at)-now())::integer AS expires_in
     FROM auth_sessions s JOIN accounts a ON a.id=s.account_id
     WHERE s.id=:session_id AND s.revoked_at IS NULL AND s.idle_expires_at>now()
       AND s.absolute_expires_at>now() AND s.auth_version=a.auth_version
+      -- Also ends sessions whose stored expiry was set under a longer idle limit.
+      AND s.last_seen_at+:idle*interval '1 second'>now()
       AND a.is_active AND (
         (a.role='admin' AND s.auth_method='local' AND a.email_verified_at IS NOT NULL)
         OR (a.role='student' AND s.auth_method='vnu' AND a.vnu_subject IS NOT NULL))
@@ -183,7 +186,7 @@ def current(conn, session_id, *, allow_password_change=False, lock=False):
         conn.execute(text('SELECT a.id FROM accounts a JOIN auth_sessions s ON s.account_id=a.id '
                           'WHERE s.id=:session_id FOR UPDATE OF a'), {'session_id': session_id})
     row = conn.execute(text(PRINCIPAL + (' FOR UPDATE OF s' if lock else '')),
-                       {'session_id': session_id}).mappings().one_or_none()
+                       {'session_id': session_id, 'idle': settings().idle_seconds}).mappings().one_or_none()
     if row is None:
         raise AuthFailure('session_expired', 401)
     result = dict(row)
@@ -192,7 +195,8 @@ def current(conn, session_id, *, allow_password_change=False, lock=False):
     return result
 
 
-def session_from_token(raw):
+def session_from_token(raw, *, background=False):
+    """Check the session; a background request is checked the same way but does not renew it."""
     if not raw or len(raw) > 256:
         return None
     with engine().begin() as conn:
@@ -201,9 +205,11 @@ def session_from_token(raw):
         if session_id is None:
             return None
         try:
-            current(conn, str(session_id), allow_password_change=True)
+            principal = current(conn, str(session_id), allow_password_change=True)
         except AuthFailure:
             return None
+        if background:
+            return principal
         conn.execute(text("""UPDATE auth_sessions SET last_seen_at=now(),
             idle_expires_at=LEAST(absolute_expires_at,now()+:idle*interval '1 second')
             WHERE id=:id"""), {'id': session_id, 'idle': settings().idle_seconds})
@@ -238,12 +244,14 @@ def list_sessions(principal) -> dict:
             FROM auth_sessions
             WHERE account_id=:account_id AND revoked_at IS NULL
               AND idle_expires_at > now() AND absolute_expires_at > now()
+              AND last_seen_at + :idle * interval '1 second' > now()
               AND auth_version=:auth_version
             ORDER BY (id::text = :current_id) DESC, last_seen_at DESC, created_at DESC
         """), {
             'account_id': actor['account_id'],
             'auth_version': actor['auth_version'],
             'current_id': actor['session_id'],
+            'idle': settings().idle_seconds,
         }).mappings().all()
     sessions = []
     for row in rows:

@@ -60,7 +60,7 @@ quy trình cấp tài khoản riêng được nhóm cho phép; không bỏ kiể
 ## Session và dữ liệu nguồn
 
 - Cookie ứng dụng `study_app_session`: HttpOnly/SameSite=Lax, Secure khi chạy
-  HTTPS. Database lưu digest token; idle 2 giờ, tối đa 12 giờ.
+  HTTPS. Database lưu digest token; hết phiên sau 30 phút không thao tác (chuông thông báo tự làm mới không tính), tối đa 12 giờ.
 - Cookie VNU được giữ riêng trong RAM backend, không lưu DB/localStorage/log;
   có thể hết hạn sớm hoặc mất khi restart. Có cookie hợp lệ thì thử resume;
   hết hiệu lực thì yêu cầu xác thực VNU lại.

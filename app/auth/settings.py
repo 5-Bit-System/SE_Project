@@ -32,7 +32,7 @@ class AuthSettings:
     mail_password: str
     mail_security: str
     mail_from: str
-    idle_seconds: int = 7200
+    idle_seconds: int = 1800
     absolute_seconds: int = 43200
     verification_seconds: int = 1800
     cookie_samesite: str = 'lax'

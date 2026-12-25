@@ -9,6 +9,8 @@ from app.auth import repository
 from app.auth.security import AuthFailure, csrf
 
 COOKIE = 'study_app_session'
+# The page marks what it sends by itself, so that an idle open tab still expires.
+BACKGROUND_HEADER = 'x-background-refresh'
 
 
 async def call(fn, *args, **kwargs):
@@ -25,7 +27,8 @@ async def optional_account(request):
     raw = request.cookies.get(COOKIE, '')
     if not raw:
         return None
-    return await call(repository.session_from_token, raw)
+    background = request.method in {'GET', 'HEAD'} and request.headers.get(BACKGROUND_HEADER) == '1'
+    return await call(repository.session_from_token, raw, background=background)
 
 
 async def require_account(request, *, allow_password_change=False):

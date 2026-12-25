@@ -9,6 +9,16 @@
   let restoringSession = true;
   let account = null, csrfToken = '', mode = 'login', busy = false, epoch = 0, noticeKey = '', noticeError = false, adminPage = 1, adminTotal = 0, adminRows = [];
   let activeSessions = [];
+  // A request the page sends by itself renews the sign-in only if the user did something since the
+  // previous such request. Loading the page counts. Scripted scrolling and clicks do not.
+  let userActed = true;
+  for (const type of ['keydown','pointerdown','click','wheel','touchstart','input']) {
+    document.addEventListener(type, event => { if (event.isTrusted) userActed = true; }, {capture: true, passive: true});
+  }
+  function autoHeaders() {
+    const acted = userActed; userActed = false;
+    return acted ? {} : {'X-Background-Refresh': '1'};
+  }
   const turnstileState = {enabled: false, siteKey: '', scriptLoading: false};
   // One widget per form that sends a token; each is rendered the first time its mode opens.
   const turnstileWidgets = {login: {slot: 'auth-login-turnstile', id: undefined, token: ''}, 'reset-request': {slot: 'auth-reset-turnstile', id: undefined, token: ''}};
@@ -226,7 +236,7 @@
   function lock(value) { busy = value; document.querySelectorAll('#system-auth button, #system-logout').forEach(node => { node.disabled = value; }); }
   async function request(path, method = 'GET', body) {
     const current = epoch;
-    const response = await fetch(path, {method, credentials:'same-origin', cache:'no-store', headers:{...(body ? {'Content-Type':'application/json'} : {}), ...(method !== 'GET' && csrfToken ? {'X-CSRF-Token':csrfToken} : {})}, body:body ? JSON.stringify(body) : undefined});
+    const response = await fetch(path, {method, credentials:'same-origin', cache:'no-store', headers:{...(path === '/auth/session' ? autoHeaders() : {}), ...(body ? {'Content-Type':'application/json'} : {}), ...(method !== 'GET' && csrfToken ? {'X-CSRF-Token':csrfToken} : {})}, body:body ? JSON.stringify(body) : undefined});
     const result = await response.json();
     if (path.startsWith('/admin/') && (current !== epoch || account?.role !== 'admin')) {
       throw new DOMException('Admin session changed', 'AbortError');
@@ -757,7 +767,7 @@
     if (!account || !$(`${prefix}-sessions-card`)) return;
     const current = epoch;
     try {
-      const response = await fetch('/me/sessions', {method: 'GET', credentials: 'same-origin', cache: 'no-store'});
+      const response = await fetch('/me/sessions', {method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: autoHeaders()});
       if (!response.ok || current !== epoch || !account) return;
       const data = await response.json();
       activeSessions = Array.isArray(data.sessions) ? data.sessions : [];
@@ -824,6 +834,6 @@
 
   document.addEventListener('workspace:language-change',render);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden && account && !busy) refresh().catch(error=>notice(error.message,true));});
-  window.systemAuth={get account(){return account;},get csrf(){return csrfToken;},request,refresh,expire,switchAdminTab};
+  window.systemAuth={get account(){return account;},get csrf(){return csrfToken;},request,refresh,expire,switchAdminTab,autoHeaders};
   render(); loadAuthConfig(); window.systemAuth.ready=refresh().catch(error=>{restoringSession=false;notice(error.message,true);render();});
 })();

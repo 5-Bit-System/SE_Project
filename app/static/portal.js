@@ -137,7 +137,7 @@
   async function api(path, method = 'GET', body) {
     const current = epoch;
     const response = await fetch(path, {method, credentials: 'same-origin', cache: 'no-store',
-      headers: {...(body ? {'Content-Type': 'application/json'} : {}), ...(method !== 'GET' && window.systemAuth?.csrf ? {'X-CSRF-Token': window.systemAuth.csrf} : {})}, body: body ? JSON.stringify(body) : undefined});
+      headers: {...(path === '/me/profile' && method === 'GET' ? window.systemAuth?.autoHeaders?.() : {}), ...(body ? {'Content-Type': 'application/json'} : {}), ...(method !== 'GET' && window.systemAuth?.csrf ? {'X-CSRF-Token': window.systemAuth.csrf} : {})}, body: body ? JSON.stringify(body) : undefined});
     const result = await response.json();
     if (!response.ok) {
       if (current === epoch && response.status === 401) { reset(); window.systemAuth?.expire(); status('', 'session_expired'); announce('failed'); }
