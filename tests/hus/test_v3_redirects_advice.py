@@ -133,3 +133,12 @@ def test_a_missing_programme_is_said_first_then_the_standard_one(ask, question):
     answer = ask(question)
     assert answer.reply.startswith("Mình chưa có dữ liệu của chương trình")
     assert "chuyên gia" in answer.reply and "Nguồn [1]" in answer.reply
+
+
+def test_english_question_gets_an_english_answer(ask):
+    answer = ask("I want to become an AI engineer, which electives should I choose?",
+                 pick(("MAT3561E", ""), ("MAT3562E", "thị giác máy tính"), ("MAT3534", "phân cụm dữ liệu"), ("MAT3538", "")))
+    body = answer.reply.split("Nguồn [")[0]
+    assert "at least 12 credits" in body and "Prerequisites: MAT3533 (Học máy) and MAT2400" in body
+    assert "Thị giác máy tính" in body and "Học trước" not in body and "Khối" not in body
+    assert body.rstrip().endswith("AI-generated reference.")

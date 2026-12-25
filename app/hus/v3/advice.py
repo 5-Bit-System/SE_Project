@@ -23,6 +23,7 @@ LOGGER = logging.getLogger(__name__)
 PICK_SECONDS = 12.0
 _SPECIALISED_CREDITS = 6  # a smaller elective block (software skills) is not where a career is chosen
 AI_LABEL = "Việc chọn môn theo mục tiêu là kiến thức tham khảo từ AI."
+AI_LABEL_EN = "The choice of courses for your goal is an AI-generated reference."
 # Tested on the question without accents.
 _GOAL = re.compile(
     r"\b(?:muon (?:lam|tro thanh|theo)|dinh huong|theo (?:huong|nghe|nganh nghe)|lam nghe|muc tieu (?:lam|tro thanh|nghe)"
@@ -30,6 +31,11 @@ _GOAL = re.compile(
 _CHOOSE = re.compile(
     r"\btu chon\b|\b(?:nen|chon) (?:\w+ ){0,3}?(?:mon|hoc phan)\b|\b(?:mon|hoc phan) (?:nao|gi) (?:\w+ )?(?:nen|phu hop)\b"
     r"|\bhoc (?:mon|hoc phan) (?:gi|nao)\b|\belectives?\b|\b(?:which|what) (?:courses?|subjects?)\b")
+
+_ENGLISH = re.compile(r"\b(?:i|which|what|should|electives?|courses?|want)\b", re.IGNORECASE)
+# Only the joining words of a prerequisite line; course names stay as the data has them.
+_JOINING = ((r" và (?=\(|[A-Z]{3}\d)", " and "), (r" hoặc (?=\(|[A-Z]{3}\d)", " or "),
+            (r"không có trong danh mục ngành", "not in this programme"), (r"^không ghi$", "none listed"))
 
 _PROMPT = """Bạn chọn môn tự chọn hợp với mục tiêu của sinh viên. Chỉ chọn trong MỘT khối dưới đây, \
 đúng {counts}, môn sát mục tiêu nhất xếp trước. Với mỗi môn, "trich" là một cụm từ ngắn (2-12 từ) chép NGUYÊN VĂN \
@@ -110,17 +116,29 @@ def _picked(model: Any, scope: Scope, keys: list[str]) -> tuple[str, dict[str, s
     return key, picks
 
 
-def _reason(scope: Scope, code: str, quote: str) -> str:
+def _english(question: str) -> bool:
+    """Vietnamese typed without accents is ASCII too, so an English word is needed."""
+    return question.isascii() and bool(_ENGLISH.search(question))
+
+
+def _before_in_english(before: str) -> str:
+    for pattern, english in _JOINING:
+        before = re.sub(pattern, english, before)
+    return before
+
+
+def _reason(scope: Scope, code: str, quote: str, english: bool) -> str:
     """The model's quote only when the course content really holds it, else the first chapters or sentence."""
     content = _content(scope, code)
     quote = " ".join(quote.split()).strip(" .;:,\"'“”")
     if 2 <= len(quote.split()) <= 15 and f" {title_norm(quote)} " in f" {title_norm(content)} ":
-        return f"Nội dung môn có “{quote}”."
+        return f"Course content: “{quote}”." if english else f"Nội dung môn có “{quote}”."
     source = source_for(code, scope.major)
     if source and (chapters := source.chapters()):
-        return f"Các chương đầu: {'; '.join(chapters[:3])}."
+        return f"{'First chapters' if english else 'Các chương đầu'}: {'; '.join(chapters[:3])}."
     first = re.split(r"(?<=[.!?])\s|\n", content.strip())[0][:200]
-    return first.replace("[", "(").replace("]", ")") or "Chưa có mô tả nội dung trong dữ liệu."
+    missing = "No course description in the data." if english else "Chưa có mô tả nội dung trong dữ liệu."
+    return first.replace("[", "(").replace("]", ")") or missing
 
 
 def elective_advice(model: Any, scope: Scope) -> tuple[PipelineAnswer, ToolResult] | None:
@@ -132,27 +150,40 @@ def elective_advice(model: Any, scope: Scope) -> tuple[PipelineAnswer, ToolResul
     table = scope.table
     listing = program({"kieu": "danh_sach", "khoi": [key]}, scope)
     citations = list(listing.citations)
+    english = _english(scope.question)
     rows = []
     for code, quote in picks.items():
         course = table.courses[code]
-        reason = _reason(scope, code, quote)
+        reason = _reason(scope, code, quote, english)
         if source := source_for(code, scope.major):
             citations.append(source.citation(len(citations) + 1))
             reason += f" [{len(citations)}]"
-        rows.append(f"- **{course.course['course_name']}** ({code}, {course.course['credits']} tín chỉ): {reason} "
-                    f"Học trước: {table.before(course)}.")
+        credit, before = course.course["credits"], table.before(course)
+        unit = "credits" if english else "tín chỉ"
+        then = f"Prerequisites: {_before_in_english(before)}" if english else f"Học trước: {before}"
+        rows.append(f"- **{course.course['course_name']}** ({code}, {credit} {unit}): {reason} {then}.")
     credits = sum(table.courses[c].course["credits"] for c in picks)
-    lead = (f"Khối {key} ({table.title(key)}) cần tối thiểu {table.rules[key]['min_credits_if_selected']} tín chỉ. "
-            f"Với mục tiêu của bạn, mình gợi ý {len(picks)} môn ({credits} tín chỉ): [1]")
+    minimum = table.rules[key]["min_credits_if_selected"]
     others = [k for k in table.rules if k.startswith("V.2.") and k != key]
     tracks = next((t for t in _tracks(scope) if key in t), [])
     note = []
-    if tracks:
-        note = [f"Chương trình chỉ yêu cầu học một trong các khối {', '.join(tracks)}."]
-    elif others:
-        need = ", ".join(f"{k} (tối thiểu {table.rules[k]['min_credits_if_selected']} tín chỉ)" for k in others)
-        note = [f"Ngoài khối này còn phải học đủ tín chỉ ở khối {need}."]
-    body = "\n\n".join([lead, "\n".join(rows), *note, AI_LABEL])
+    if english:
+        lead = (f"Block {key} ({table.title(key)}) requires at least {minimum} credits. "
+                f"For your goal I suggest {len(picks)} courses ({credits} credits): [1]")
+        if tracks:
+            note = [f"The programme requires only one of the blocks {', '.join(tracks)}."]
+        elif others:
+            need = ", ".join(f"{k} (at least {table.rules[k]['min_credits_if_selected']} credits)" for k in others)
+            note = [f"Besides this block you also need enough credits in block {need}."]
+    else:
+        lead = (f"Khối {key} ({table.title(key)}) cần tối thiểu {minimum} tín chỉ. "
+                f"Với mục tiêu của bạn, mình gợi ý {len(picks)} môn ({credits} tín chỉ): [1]")
+        if tracks:
+            note = [f"Chương trình chỉ yêu cầu học một trong các khối {', '.join(tracks)}."]
+        elif others:
+            need = ", ".join(f"{k} (tối thiểu {table.rules[k]['min_credits_if_selected']} tín chỉ)" for k in others)
+            note = [f"Ngoài khối này còn phải học đủ tín chỉ ở khối {need}."]
+    body = "\n\n".join([lead, "\n".join(rows), *note, AI_LABEL_EN if english else AI_LABEL])
     reply = "\n\n".join([body, *(citation_line(c) for c in citations)])
     codes = list(picks)
     result = ToolResult(PROGRAM, "", course_codes=codes, citations=citations)
