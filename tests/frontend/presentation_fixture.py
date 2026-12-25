@@ -1,6 +1,7 @@
 """Shared static-only fixture for UI checks; no HTTP request reaches a server."""
 
 import mimetypes
+import re
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -11,8 +12,9 @@ def open_plan_tools(page):
     """Open the retained academic/saved-plan tools through their visible control."""
     tools = page.locator('#academic-plan-tools')
     if tools.get_attribute('open') is None:
-        # The one-page planner and the previous wizard each have their own button for it.
-        trigger = page.locator('[data-rec-open-tools]:visible, #recommendation-planner [data-key^="tools"]:visible')
+        # The chat page and the previous wizard each have their own button for it.
+        trigger = page.locator('[data-rec-open-tools]:visible, #recommendation-planner [data-t="tools"]:visible').or_(
+            page.locator('#recommendation-planner').get_by_role('button', name=re.compile('Phương án đã lưu|Saved plans')))
         summary = page.locator('#academic-plan-tools > summary:visible')
         trigger.or_(summary).first.wait_for(state='visible')
         if trigger.count() > 0:
@@ -39,8 +41,25 @@ def click_header_control(page, selector):
         page.keyboard.press('Escape')
 
 
+def empty_chat_route(route):
+    """The suggestion chat of a student who has none yet, for checks that are about something else."""
+    path = urlsplit(route.request.url).path
+    if path == '/me/recommendation-chat':
+        route.fulfill(json={'GET': {'chat': None}, 'DELETE': {'deleted': True}}.get(
+            route.request.method, {'version': 1, 'updated_at': '2026-11-04T01:00:00+00:00'}))
+    elif path == '/me/recommendation-chat/options':
+        route.fulfill(json={'topics': [], 'orientations': []})
+    elif path == '/me/recommendation-chat/interpret':
+        route.fulfill(json={'action': {'type': 'unknown'}, 'source': 'none'})
+    else:
+        return False
+    return True
+
+
 def common_route(route, *, authenticated=True):
     path = urlsplit(route.request.url).path
+    if authenticated and empty_chat_route(route):
+        return True
     if path == '/auth/session':
         route.fulfill(json=session_payload(authenticated))
     elif path == '/auth/config':

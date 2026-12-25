@@ -93,6 +93,18 @@ def main():
                 page.set_viewport_size({"width": width, "height": 1000})
                 page.screenshot(path=str(evidence / f"profile-{theme}-{width}.png"))
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        # The transcript stays clear of the card's edges and never needs a sideways swipe.
+        for width in (1440, 820, 390):
+            page.set_viewport_size({"width": width, "height": 1000})
+            left, right, overflow, framed = page.evaluate("""() => {
+                const card = document.querySelector('.profile-transcript-card').getBoundingClientRect();
+                const table = document.querySelector('#portal-table').getBoundingClientRect();
+                const scroll = document.querySelector('#portal-dialog .portal-table-scroll');
+                const frame = getComputedStyle(scroll);
+                return [table.left - card.left, card.right - table.right, scroll.scrollWidth - scroll.clientWidth,
+                    ['Top', 'Right', 'Bottom', 'Left'].every(side => parseFloat(frame[`border${side}Width`]) >= 1)];
+            }""")
+            assert left >= 12 and right >= 12 and overflow <= 0 and framed, (width, left, right, overflow, framed)
         click_header_control(page, '[data-language-choice="en"]')
         assert page.locator("#portal-heading").inner_text() == "Academic profile"
         page.locator('#portal-source-details > summary').click()

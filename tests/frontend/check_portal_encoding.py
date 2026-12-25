@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 from tests.frontend.auth_fixture import session_payload
-from tests.frontend.presentation_fixture import common_route
+from tests.frontend.presentation_fixture import click_header_control, common_route
 
 DISPLAY_NAMES = [
     "Khai phá dữ liệu",
@@ -137,7 +137,7 @@ def main():
         raw_fallback = DISPLAY_NAMES[0].encode("utf-8").decode("latin1")
         assert page.locator('#portal-name').inner_text() == profile['profile']['name']
         assert raw_fallback in page.locator("#portal-table").inner_text()
-        page.locator('[data-language-choice="vi"]').click()
+        click_header_control(page, '[data-language-choice="vi"]')
         assert DISPLAY_NAMES[6].encode("utf-8").decode("latin1") in page.locator("#portal-table").inner_text()
         scenario['omit_display_names'] = False
         profile['display_profile']['name'] = '<img src=x onerror="window.syntheticXss=true">'

@@ -189,7 +189,8 @@ def main():
                     if name == "courses":
                         assert page.locator(".tab-panel.active .source-notice").is_visible()
                     if name == "recommend":
-                        page.wait_for_selector("#recommendation-workspace .rec-question")
+                        # A first visit: the chat opens on its first question; see check_recommendation_chat.
+                        page.wait_for_selector('#recommendation-planner [data-t="question"]')
                     # The active menu item names the page; five pages keep only a screen-reader title.
                     if name != "recommend":
                         heading = page.locator(".tab-panel.active h2").first
@@ -200,7 +201,7 @@ def main():
                     if name == "courses":
                         selectors.append(".tab-panel.active .source-notice p")
                     if name == "recommend":
-                        selectors += ["#recommendation-workspace .rec-question h3", "#recommendation-workspace .rec-question p"]
+                        selectors += ["#recommendation-planner :is(h2, h3)", "#recommendation-planner p"]
                     for selector in selectors:
                         value = contrast(page, selector)
                         assert value >= 4.5, (theme, selector, value)
