@@ -1,12 +1,14 @@
 """Issue 284: personal questions point to the page that answers them. Issue 283: electives for a goal. Offline."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.hus.rag_loader import HUSRAGData
+from app.hus.v3 import advice
 from app.hus.v3.advice import asks_for_goal
 from app.hus.v3.redirects import page_reply
 from app.schemas.hus import HUSQuestion
@@ -144,3 +146,10 @@ def test_english_question_gets_an_english_answer(ask):
     assert "at least 12 credits" in body and "Prerequisites: MAT3533 (Học máy) and MAT2400" in body
     assert "Thị giác máy tính" in body and "Học trước" not in body and "Khối" not in body
     assert body.rstrip().endswith("AI-generated reference.")
+
+
+def test_a_long_reason_ends_at_a_whole_word(monkeypatch):
+    monkeypatch.setattr(advice, "_content", lambda *_: "đồng dư, " * 40)
+    monkeypatch.setattr(advice, "source_for", lambda *_: None)
+    reason = advice._reason(SimpleNamespace(major="mathematics"), "MAT3313", "", False)
+    assert len(reason) <= 201 and reason.endswith(("đồng dư…", "đồng…"))

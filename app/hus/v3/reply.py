@@ -29,6 +29,7 @@ from app.hus.v3.contracts import (
     Scope,
     ToolResult,
 )
+from app.hus.v3.english import checkable
 from app.hus.v3.tools_text import HARDNESS_NOTE
 
 _PLACEHOLDER = re.compile(r"\{\{KQ(\d+)\}\}")
@@ -268,7 +269,8 @@ def _with_total(parts: list[_Part], results: list[ToolResult], scope: Scope) -> 
                         _NUMBER_MARKER.sub("", _TIED["credits"].sub("", _SLOT.sub("", line))), sentence, scope, _LINE_WORDS):
                     continue
                 said = _SENTENCE_END.split(line)
-                kept = [s for s in said if total not in _TIED["credits"].findall(s.replace("**", ""))]
+                kept = [s for s in said
+                        if total not in _TIED["credits"].findall(checkable(s.replace("**", ""), scope.question))]
                 if len(kept) == len(said):
                     lines.append(line)
                 elif rest := re.sub(rf"^(?:{_SLOT.pattern}\s*)+", "", " ".join(kept)).strip():

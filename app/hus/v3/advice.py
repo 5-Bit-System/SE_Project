@@ -131,7 +131,9 @@ def _reason(scope: Scope, code: str, quote: str, english: bool) -> str:
     source = source_for(code, scope.major)
     if source and (chapters := source.chapters()):
         return f"{'First chapters' if english else 'Các chương đầu'}: {'; '.join(chapters[:3])}."
-    first = re.split(r"(?<=[.!?])\s|\n", content.strip())[0][:200]
+    first = re.split(r"(?<=[.!?])\s|\n", content.strip())[0]
+    if len(first) > 200:  # whole words only, and say that it goes on
+        first = first[:200].rpartition(" ")[0].rstrip(" ,;:") + "…"
     missing = "No course description in the data." if english else "Chưa có mô tả nội dung trong dữ liệu."
     return first.replace("[", "(").replace("]", ")") or missing
 

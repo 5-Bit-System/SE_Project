@@ -127,9 +127,10 @@ def test_total_is_not_followed_by_the_same_courses_again(ask):
 
 def test_total_in_english(ask):
     answer = ask("How many credits in total are Giải tích 1 and Giải tích 2?", look_up("MAT2501", "MAT2502"),
-                 AIMessage("They are 8 credits together."))
+                 AIMessage("Giải tích 1 has 4 credits and Giải tích 2 has 4 credits, so they have 8 credits in total."))
     assert answer.reply.startswith("The 2 courses add up to **8 credits**: Giải tích 1 (MAT2501) 4 credits")
     assert "Nguồn [2]" in answer.reply
+    assert answer.reply.count("8 credits") == 1  # the model's sentence would only say it again
 
 
 def test_wrong_total_in_english_is_not_shown(ask):
