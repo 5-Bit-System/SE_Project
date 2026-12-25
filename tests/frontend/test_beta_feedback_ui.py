@@ -12,6 +12,7 @@ from playwright.sync_api import Error, expect, sync_playwright
 from tests.api.test_beta_feedback import attachment
 from tests.frontend.auth_fixture import EMPTY_PROFILE, session_payload
 from tests.frontend.presentation_fixture import common_route
+from tests.frontend.test_mobile_layout_ui import DESKTOP, open_app
 
 pytestmark = pytest.mark.ui
 
@@ -106,3 +107,18 @@ def test_student_and_admin_beta_layout(width):
         assert report["status"] == "working"
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         browser.close()
+
+
+@pytest.mark.parametrize("lang,message", [("vi", "Hãy nhập mô tả lỗi."), ("en", "Please describe the problem.")])
+def test_blank_description_asks_for_text_and_sends_nothing(lang, message):
+    with open_app("student", DESKTOP) as page:
+        sent = []
+        page.on("request", lambda request: sent.append(request.url) if request.method == "POST" else None)
+        page.evaluate("lang => window.workspaceI18n.setLanguage(lang)", lang)
+        page.get_by_role("button", name={"vi": "Báo lỗi beta", "en": "Beta feedback"}[lang]).click()
+        modal = page.locator(".beta-dialog")
+        modal.locator("textarea").fill("   \n ")
+        modal.locator("button[type=submit]").click()
+        expect(modal.get_by_role("status")).to_have_text(message)
+        expect(modal.locator("textarea")).to_be_focused()
+        assert not [url for url in sent if url.endswith("/me/beta-feedback")]
