@@ -46,8 +46,6 @@ Trên máy cài môi trường dev đầy đủ (Windows PowerShell):
 | `AUTH_TRUST_CF_CONNECTING_IP` | `true` | Có đọc `CF-Connecting-IP` khi request đi qua trusted proxy hay không |
 | `AUTH_LOGIN_RATE_LIMIT` | `8` | Số lần `/auth/login` tối đa theo tài khoản / 15 phút (IP gấp 3 = `24`) |
 | `AUTH_VNU_LOGIN_RATE_LIMIT` | `8` | Số lần `/auth/vnu` tối đa theo tài khoản / 15 phút (IP gấp 3 = `24`) |
-| `AUTH_TOTP_ENCRYPTION_KEY` | *(rỗng → dẫn xuất từ `AUTH_TOKEN_PEPPER`)* | Khóa mã hóa AES-256-GCM riêng cho bí mật TOTP (`≥ 32` ký tự nếu đặt) |
-| `AUTH_TOTP_ISSUER` | `So hoc tap HUS` | Tên dịch vụ hiển thị trong ứng dụng Authenticator |
 | `AUTH_LOCKOUT_THRESHOLD` | `5` | Số lần đăng nhập sai liên tiếp để kích hoạt khóa tạm |
 | `AUTH_LOCKOUT_SECONDS` | `900` | Thời gian khóa tạm (giây, mặc định `15 phút`) |
 | `CLOUDFLARE_TURNSTILE_SITE_KEY` | *(rỗng — tắt offline)* | Site key Cloudflare Turnstile (phải đặt cùng `SECRET_KEY`) |
@@ -75,7 +73,6 @@ node --check app/static/auth.js
 - **P0 — VĐ4:** `test_caddyfile_contract`, `test_index_returns_no_store_and_injects_importmap_before_module_scripts`
 - **P0 — VĐ3:** `test_admin_password_strength_policy_vd3`
 - **P0 — VĐ2:** `test_resolve_client_ip_and_throttle_trusted_proxy_vd2`, `test_auth_settings_validates_trusted_proxies_and_rate_limits`
-- **P1 — VĐ1:** `test_admin_totp_rfc6238_vectors_encryption_backup_codes_and_qr_vd1` (5 vector chuẩn RFC 6238 Appendix B, chống replay, AES-256-GCM AAD, 10 backup codes, QR SVG)
 - **P1 — VĐ5:** `test_lockout_backoff_schedule_and_turnstile_verification_vd5`
 - **P1 — VĐ6:** `test_audit_event_sanitizers_and_ip_digest_vd6`
 - **P2 #7:** `test_summarize_user_agent_for_session_devices_vd6`
@@ -94,7 +91,6 @@ node --check app/static/auth.js
 **Các kịch bản end-to-end được xác minh tự động:**
 - `test_admin_username_login_and_password_boundary` (VĐ3: chặn `< 12` ký tự & chứa username, chấp nhận mật khẩu mạnh 12 ký tự)
 - `test_vnu_login_rate_limit_is_database_backed` (VĐ2: rate limit theo `AUTH_VNU_LOGIN_RATE_LIMIT`)
-- `test_admin_totp_2fa_enrollment_login_replay_backup_codes_and_disable` (VĐ1: enroll QR → confirm → login 2 bước → chặn replay 30s → dùng backup code 1 lần → chặn dùng lại → regenerate → tắt 2FA)
 - `test_login_lockout_auto_recovers_and_turnstile_enforced_when_enabled` (VĐ5: sai 3 lần bị backoff `429 + Retry-After` → hết hạn tự mở khóa → đăng nhập đúng xóa bộ đếm → verify mock Turnstile trên `/auth/login` và `/auth/vnu`)
 - `test_auth_audit_events_capture_client_ip_user_agent_and_failure_reason` (VĐ6-P1: ghi nhận IP, `ip_digest`, UA đã lọc, `failure_reason` và giữ sạch timeline `account_detail`)
 - `test_multi_device_session_list_and_remote_revocation` (VĐ6-P2 #7: 2–3 thiết bị song song, thu hồi 1 phiên, thu hồi tất cả phiên khác, cách ly tài khoản khác trả `404`)
@@ -144,25 +140,8 @@ node --check app/static/auth.js
 4. **Fail-fast khi cấu hình sai:**
    - Đặt `AUTH_TRUSTED_PROXIES=invalid-cidr` và khởi động app → ứng dụng phải từ chối khởi động ngay kèm thông báo lỗi rõ ràng.
 
-### Mục 4 — P1 (VĐ1): TOTP 2FA (RFC 6238) + Backup Codes cho Admin
-1. Đăng nhập Admin → vào tab **Tài khoản (`#admin/users`)** → kéo xuống thẻ **Bảo mật 2FA cho tài khoản quản trị**.
-2. Nhập mật khẩu hiện tại → bấm **Thiết lập 2FA**:
-   - Kiểm tra ảnh QR SVG hiển thị sắc nét (Inspect DOM thấy `<img src="data:image/svg+xml;base64,...">`, không gọi domain ngoài).
-   - Mở Google Authenticator / Microsoft Authenticator trên điện thoại quét QR (hoặc nhập khóa Base32 thủ công).
-3. Nhập sai mã OTP (`000000`) → báo lỗi `Mã OTP hoặc mã dự phòng không đúng...`, 2FA chưa bật.
-4. Nhập đúng mã OTP 6 số đang hiển thị trên điện thoại → bấm **Kích hoạt 2FA**:
-   - Trạng thái đổi thành **Đã bật 2FA · 10 mã dự phòng còn lại**.
-   - Xuất hiện đúng **10 mã dự phòng** dạng `XXXX-XXXX`; bấm **Sao chép tất cả** để lưu.
-5. **Đăng xuất → Đăng nhập lại Admin:**
-   - Bước 1 (Username + Mật khẩu): giao diện chuyển sang form **Xác thực hai lớp (2FA)** (`#auth-totp-form`), chưa vào Admin Console và chưa có cookie `study_app_session`.
-   - Thử nhập lại **chính mã OTP vừa dùng lúc kích hoạt** (trong cùng chu kỳ 30s) → phải bị từ chối (`401 invalid_2fa_code`, chống replay).
-   - Chờ sang chu kỳ 30s tiếp theo → nhập mã OTP mới → vào Admin Console thành công.
-6. **Test Backup Code dùng 1 lần:**
-   - Đăng xuất → đăng nhập bước 2 bằng mã dự phòng số 1 (`XXXX-XXXX`) → đăng nhập thành công, số mã dự phòng còn lại giảm xuống `9`.
-   - Đăng xuất → thử dùng lại chính mã dự phòng số 1 đó → phải bị từ chối (`401 invalid_2fa_code`).
-7. **Tạo lại mã dự phòng & Tắt 2FA:**
-   - Trong thẻ 2FA, nhập mật khẩu hiện tại + mã OTP hiện tại → bấm **Tạo lại mã dự phòng** → nhận 10 mã mới (các mã cũ bị vô hiệu).
-   - Nhập mật khẩu hiện tại + mã OTP (hoặc 1 mã dự phòng mới) → bấm **Tắt 2FA** → đăng xuất và kiểm tra lần đăng nhập kế tiếp chỉ còn 1 bước.
+### Mục 4 — P1 (VĐ1): đã gỡ
+Xác thực hai bước (2FA) cho Admin đã được gỡ ngày 2026-12-24 theo quyết định của chủ dự án. Các cột và bảng 2FA vẫn còn trong database nhưng không còn được dùng.
 
 ### Mục 5 — P1 (VĐ5): Cloudflare Turnstile & Exponential Backoff / Lockout
 1. **Exponential Backoff & Khóa tạm thời:**
@@ -232,7 +211,7 @@ node --check app/static/auth.js
 | 1 | P0 | VĐ4 — HSTS & CSP (`deploy/Caddyfile`) | `test_caddyfile_contract`, `test_static_module_versioning` | Header HTTPS + 0 lỗi CSP + xem PDF inline | ☐ |
 | 2 | P0 | VĐ3 — Mật khẩu Admin ≥ 12 ký tự + độ mạnh | `test_admin_password_strength_policy_vd3` | `test_admin_username_login_and_password_boundary` + UI | ☐ |
 | 3 | P0 | VĐ2 — IP thật (`CF-Connecting-IP`) & `throttle()` | `test_resolve_client_ip_and_throttle_trusted_proxy_vd2` | `test_vnu_login_rate_limit_is_database_backed` + proxy header | ☐ |
-| 4 | P1 | VĐ1 — TOTP 2FA RFC 6238 + Backup Codes | `test_admin_totp_rfc6238_vectors_..._vd1` | `test_admin_totp_2fa_...` + quét QR Authenticator | ☐ |
+| 4 | P1 | VĐ1 — 2FA cho Admin | Đã gỡ 2026-12-24 | Đã gỡ 2026-12-24 | — |
 | 5 | P1 | VĐ5 — Turnstile & Exponential Backoff / Lockout | `test_lockout_backoff_schedule_and_turnstile_..._vd5` | `test_login_lockout_...` + Cloudflare test keys | ☐ |
 | 6 | P1 | VĐ6 — IP thật, UA, `failure_reason` trong `auth_audit_events` | `test_audit_event_sanitizers_and_ip_digest_vd6` | `test_auth_audit_events_capture_...` + SQL check | ☐ |
 | 7 | P2 | VĐ6 — Quản lý & thu hồi phiên đa thiết bị | `test_summarize_user_agent_for_session_devices_vd6` | `test_multi_device_session_list_...` + 2 trình duyệt | ☐ |

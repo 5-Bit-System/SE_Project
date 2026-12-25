@@ -53,7 +53,7 @@ def main():
         elif path == '/me/semester-plans' and route.request.method == 'GET':
             assert state['authenticated'], 'No plan fetch while signed out'
             route.fulfill(json={'plans': []})
-        elif path in ('/auth/config', '/me/sessions', '/me/2fa/status'):
+        elif path in ('/auth/config', '/me/sessions'):
             if path.startswith('/me/'):
                 assert state['authenticated'], 'No private-data fetch while signed out'
             assert common_route(route)

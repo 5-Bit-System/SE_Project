@@ -32,8 +32,7 @@ ALERT = {
 }
 LOGIN = ('/auth/login', {'email': RECIPIENT, 'password': 'synthetic password'})
 SIGNIN = ('/auth/signin', {'username': RECIPIENT, 'password': 'synthetic password'})
-LOGIN_2FA = ('/auth/login/2fa', {'challenge_token': 'c' * 40, 'code': '123456'})
-both_logins = pytest.mark.parametrize('path, payload', [LOGIN, SIGNIN, LOGIN_2FA], ids=['login', 'signin', '2fa'])
+both_logins = pytest.mark.parametrize('path, payload', [LOGIN, SIGNIN], ids=['login', 'signin'])
 
 
 @pytest.fixture
@@ -48,10 +47,6 @@ def stub_repository(monkeypatch):
     monkeypatch.setattr(repository, 'revoke_token', lambda raw: [])
     monkeypatch.setattr(repository, 'is_admin_identifier', lambda normalized: True)
     monkeypatch.setattr(repository, 'begin_login', lambda *a: dict(result))
-    monkeypatch.setattr(
-        repository, 'complete_login_2fa',
-        lambda *a: {**result, 'method': 'totp', 'backup_codes_remaining': 8},
-    )
     return result
 
 

@@ -52,7 +52,7 @@ def main():
         elif path == "/auth/logout":
             state["authenticated"] = False
             route.fulfill(json={"logged_out": True})
-        elif path in ("/auth/config", "/me/sessions", "/me/2fa/status"):
+        elif path in ("/auth/config", "/me/sessions"):
             assert common_route(route)
         elif path == "/me/beta-feedback/config":
             route.fulfill(json={"enabled": False})

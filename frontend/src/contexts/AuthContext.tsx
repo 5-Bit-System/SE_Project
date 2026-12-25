@@ -53,8 +53,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signIn = useCallback(
     async (username: string, password: string) => {
       const res = await authApi.signIn({ username: username.trim(), password });
-      // This UI has no second-factor step; say so instead of silently staying signed out.
-      if (res.requires_2fa) throw new ApiError(403, 'totp_required');
       await refreshSession();
       return { warning: res.warning };
     },

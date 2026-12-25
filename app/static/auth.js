@@ -8,7 +8,6 @@
   };
   let restoringSession = true;
   let account = null, csrfToken = '', mode = 'login', busy = false, epoch = 0, noticeKey = '', noticeError = false, adminPage = 1, adminTotal = 0, adminRows = [];
-  let totpChallenge = '', admin2faState = null;
   let activeSessions = [];
   const turnstileState = {enabled: false, siteKey: '', scriptLoading: false, widget: undefined, token: ''};
   let adminCurrentTab = 'overview';
@@ -111,29 +110,6 @@
     accountAdvisor:'Advisor question', accountRecommendation:'Course recommendation'
   });
   Object.assign(copy.vi, {
-    totpTitle:'Xác thực hai lớp (2FA)', totpHint:'Nhập mã OTP 6 chữ số từ ứng dụng Authenticator hoặc mã dự phòng (XXXX-XXXX).',
-    totpCodeLabel:'Mã OTP hoặc mã dự phòng', totpCodePlaceholder:'123456 hoặc XXXX-XXXX',
-    totpVerify:'Xác minh & đăng nhập', totpBack:'Quay lại đăng nhập',
-    invalid_2fa_code:'Mã OTP hoặc mã dự phòng không đúng, đã hết hạn hoặc đã được sử dụng.',
-    invalid_2fa_challenge:'Phiên xác thực 2FA đã hết hạn. Vui lòng đăng nhập lại từ đầu.',
-    totp_setup_not_started:'Hãy khởi tạo mã QR 2FA trước khi xác nhận.',
-    totp_not_enabled:'Tài khoản chưa bật 2FA.',
-    totp_required:'Tài khoản quản trị yêu cầu xác thực 2FA.',
-    admin2faTitle:'Bảo mật 2FA cho tài khoản quản trị',
-    admin2faDesc:'Bật xác thực TOTP (Google/Microsoft Authenticator) và lưu mã dự phòng một lần.',
-    admin2faStart:'Thiết lập 2FA', admin2faScanHint:'Quét mã QR bằng ứng dụng Authenticator hoặc nhập khóa thủ công bên dưới:',
-    admin2faCopy:'Sao chép', admin2faCopied:'Đã sao chép vào bộ nhớ tạm.',
-    admin2faConfirmLabel:'Nhập mã OTP 6 chữ số để kích hoạt', admin2faActivate:'Kích hoạt 2FA',
-    admin2faBackupTitle:'Mã dự phòng một lần (chỉ hiển thị một lần)',
-    admin2faCopyAll:'Sao chép tất cả',
-    admin2faBackupWarning:'Hãy lưu các mã này ở nơi an toàn. Mỗi mã chỉ dùng được một lần khi mất thiết bị Authenticator.',
-    admin2faRegen:'Tạo lại mã dự phòng', admin2faDisable:'Tắt 2FA',
-    admin2faEnabledBadge:'Đã bật 2FA', admin2faDisabledBadge:'Chưa bật 2FA',
-    admin2faRemaining:'mã dự phòng còn lại', admin2faEnabledMsg:'Đã bật 2FA thành công. Hãy lưu ngay bộ mã dự phòng bên dưới.',
-    admin2faRegenMsg:'Đã tạo mới bộ mã dự phòng. Các mã cũ không còn hiệu lực.',
-    admin2faDisabledMsg:'Đã tắt 2FA cho tài khoản quản trị.',
-    admin2faDisableConfirm:'Bạn có chắc chắn muốn tắt xác thực 2FA cho tài khoản quản trị này?',
-    admin2faRegenConfirm:'Tạo lại mã dự phòng sẽ vô hiệu hóa toàn bộ mã dự phòng cũ. Tiếp tục?',
     account_locked:'Tài khoản tạm thời bị khóa do đăng nhập sai nhiều lần liên tiếp. Vui lòng thử lại sau ít phút.',
     turnstile_required:'Vui lòng hoàn thành bước xác minh chống bot (Cloudflare Turnstile) trước khi đăng nhập.',
     turnstile_failed:'Xác minh chống bot không thành công. Vui lòng thử lại.',
@@ -161,8 +137,9 @@
     createAdminCancel:'Hủy',
     createAdminSuccess:'Đã tạo tài khoản quản trị mới thành công.',
     createAdminTempPassword:'Mật khẩu tạm (chỉ hiển thị một lần):',
-    createAdminOneTimeWarning:'Hãy bàn giao an toàn cho quản trị viên mới. Lần đăng nhập đầu tiên sẽ yêu cầu đổi mật khẩu mới (≥ 12 ký tự) và khuyến nghị bật 2FA ngay.',
+    createAdminOneTimeWarning:'Hãy bàn giao an toàn cho quản trị viên mới. Lần đăng nhập đầu tiên sẽ yêu cầu đổi mật khẩu mới (≥ 12 ký tự) ngay.',
     createAdminDone:'Đã lưu mật khẩu tạm',
+    createAdminCopy:'Sao chép',
     createAdminClose:'Đóng hộp thoại tạo quản trị viên',
     createAdminCopied:'Đã sao chép thông tin đăng nhập tạm vào bộ nhớ tạm.',
     email_already_exists:'Email này đã tồn tại trong hệ thống.',
@@ -171,29 +148,6 @@
     account_not_found:'Không tìm thấy tài khoản.'
   });
   Object.assign(copy.en, {
-    totpTitle:'Two-factor authentication (2FA)', totpHint:'Enter the 6-digit code from your authenticator app or a one-time backup code (XXXX-XXXX).',
-    totpCodeLabel:'OTP or backup code', totpCodePlaceholder:'123456 or XXXX-XXXX',
-    totpVerify:'Verify & sign in', totpBack:'Back to sign-in',
-    invalid_2fa_code:'The OTP or backup code is invalid, expired, or already used.',
-    invalid_2fa_challenge:'Your 2FA challenge expired. Please sign in again.',
-    totp_setup_not_started:'Start 2FA setup before confirming.',
-    totp_not_enabled:'2FA is not enabled on this account.',
-    totp_required:'Administrator sign-in requires 2FA verification.',
-    admin2faTitle:'Administrator 2FA Security',
-    admin2faDesc:'Protect your admin account with RFC 6238 TOTP (Authenticator app) and one-time backup codes.',
-    admin2faStart:'Set up 2FA', admin2faScanHint:'Scan this QR code with your authenticator app or enter the secret key manually:',
-    admin2faCopy:'Copy', admin2faCopied:'Copied to clipboard.',
-    admin2faConfirmLabel:'Enter the 6-digit OTP to activate', admin2faActivate:'Activate 2FA',
-    admin2faBackupTitle:'One-time backup codes (shown once)',
-    admin2faCopyAll:'Copy all',
-    admin2faBackupWarning:'Store these codes safely. Each code can be used once if you lose access to your authenticator.',
-    admin2faRegen:'Regenerate backup codes', admin2faDisable:'Disable 2FA',
-    admin2faEnabledBadge:'2FA enabled', admin2faDisabledBadge:'2FA disabled',
-    admin2faRemaining:'backup codes remaining', admin2faEnabledMsg:'2FA is now active. Save your backup codes below immediately.',
-    admin2faRegenMsg:'New backup codes generated. Previous backup codes are no longer valid.',
-    admin2faDisabledMsg:'2FA has been disabled for your admin account.',
-    admin2faDisableConfirm:'Are you sure you want to disable 2FA on this administrator account?',
-    admin2faRegenConfirm:'Regenerating backup codes invalidates all existing backup codes. Continue?',
     account_locked:'Too many consecutive failed sign-in attempts. This account is temporarily locked—please try again later.',
     turnstile_required:'Please complete the bot verification challenge before signing in.',
     turnstile_failed:'Bot verification failed. Please retry the challenge.',
@@ -221,8 +175,9 @@
     createAdminCancel:'Cancel',
     createAdminSuccess:'Administrator account created successfully.',
     createAdminTempPassword:'Temporary password (shown once):',
-    createAdminOneTimeWarning:'Share this securely with the new administrator. First sign-in requires setting a new password (≥ 12 chars) and enabling 2FA is recommended.',
+    createAdminOneTimeWarning:'Share this securely with the new administrator. First sign-in requires setting a new password (≥ 12 chars).',
     createAdminDone:'I have saved the temporary password',
+    createAdminCopy:'Copy',
     createAdminClose:'Close create administrator dialog',
     createAdminCopied:'Temporary credentials copied to clipboard.',
     email_already_exists:'This email address is already registered.',
@@ -243,7 +198,7 @@
     });
   }
   function emit() { document.dispatchEvent(new CustomEvent('workspace:account-change', {detail: account})); }
-  function expire(reason = '') { restoringSession = false; epoch++; closeAccountDetail(false); closeCreateAdminModal(false); account = null; csrfToken = ''; totpChallenge = ''; admin2faState = null; activeSessions = []; adminRows = []; adminTotal = 0; mode = 'login'; clearSecrets(); $('admin-users').replaceChildren(); showAdminUsersNotice(''); notice(reason, Boolean(reason)); render(); emit(); }
+  function expire(reason = '') { restoringSession = false; epoch++; closeAccountDetail(false); closeCreateAdminModal(false); account = null; csrfToken = ''; activeSessions = []; adminRows = []; adminTotal = 0; mode = 'login'; clearSecrets(); $('admin-users').replaceChildren(); showAdminUsersNotice(''); notice(reason, Boolean(reason)); render(); emit(); }
   function lock(value) { busy = value; document.querySelectorAll('#system-auth button, #system-logout').forEach(node => { node.disabled = value; }); }
   async function request(path, method = 'GET', body) {
     const current = epoch;
@@ -252,7 +207,7 @@
     if (path.startsWith('/admin/') && (current !== epoch || account?.role !== 'admin')) {
       throw new DOMException('Admin session changed', 'AbortError');
     }
-    if (!response.ok) { if (current === epoch && response.status === 401 && !['/auth/signin','/auth/login/2fa','/me/password','/me/2fa/setup','/me/2fa/confirm','/me/2fa/backup-codes/regenerate','/me/2fa/disable'].includes(path)) expire('session_expired'); throw new Error(result.detail || 'fallback'); }
+    if (!response.ok) { if (current === epoch && response.status === 401 && !['/auth/signin','/me/password'].includes(path)) expire('session_expired'); throw new Error(result.detail || 'fallback'); }
     return result;
   }
   async function refresh() {
@@ -289,7 +244,6 @@
     });
     if (tabName === 'users') {
       loadAdmin();
-      loadAdmin2FA();
       loadSessions('admin');
     } else if (tabName === 'overview') {
       if (window.adminOverview?.load) window.adminOverview.load();
@@ -328,7 +282,7 @@
     }
     $('system-home').hidden = account?.role !== 'student' || account.must_change_password || mode === 'workspace';
     $('system-admin').hidden = mode !== 'admin' || !account || account.role !== 'admin';
-    for (const key of ['login','totp','password']) {
+    for (const key of ['login','password']) {
       const formEl = $(`auth-${key}-form`);
       if (formEl) formEl.hidden = mode !== key;
     }
@@ -337,7 +291,7 @@
       const dashboardAnchor = location.hash.startsWith('#admin-dashboard-');
       const routeTab = location.hash.startsWith('#admin/') ? location.hash.slice(7) : '';
       switchAdminTab(dashboardAnchor ? 'overview' : adminTabs.includes(routeTab) ? routeTab : 'overview', false, dashboardAnchor ? 'preserve' : 'replace');
-      if (adminCurrentTab === 'users') { renderAdmin(); renderAdmin2FA(); renderSessions('admin'); }
+      if (adminCurrentTab === 'users') { renderAdmin(); renderSessions('admin'); }
     } else if (mode === 'workspace' && account?.role === 'student') {
       renderSessions('student');
     } else if (!account) {
@@ -384,7 +338,6 @@
       // Optional endpoint; ignore when unavailable in offline UI tests.
     }
   }
-  function switchMode(value) { if (value !== 'totp') totpChallenge = ''; mode = value; clearSecrets(); notice(); render(); }
   async function submit(form, action) {
     if (busy) return;
     const current = epoch; lock(true); notice('loading');
@@ -409,15 +362,6 @@
     try {
       const result = await request('/auth/signin','POST',body);
       if (current !== epoch) return;
-      if (result.requires_2fa && result.challenge_token) {
-        totpChallenge = result.challenge_token;
-        mode = 'totp';
-        notice();
-        render();
-        $('auth-totp-code')?.focus();
-        return;
-      }
-      totpChallenge = '';
       if (result.role === 'admin') {
         notice();
         mode = 'admin';
@@ -431,29 +375,6 @@
       document.dispatchEvent(new CustomEvent('workspace:vnu-login',{detail:{warning:result.warning}}));
     } finally { body.password=''; resetTurnstile(); }
   }); };
-  if ($('auth-totp-form')) {
-    $('auth-totp-form').onsubmit = event => { event.preventDefault(); submit(event.target, async current => {
-      if (!totpChallenge) throw new Error('invalid_2fa_challenge');
-      const body = {challenge_token: totpChallenge, code: $('auth-totp-code').value.trim()};
-      $('auth-totp-code').value = '';
-      try {
-        await request('/auth/login/2fa', 'POST', body);
-        if (current === epoch) {
-          totpChallenge = '';
-          notice();
-          mode = 'admin';
-          await refresh();
-          if (account?.role === 'admin' && !account.must_change_password) { switchAdminTab('overview'); }
-        }
-      } catch (err) {
-        if (err.message === 'invalid_2fa_challenge') { totpChallenge = ''; mode = 'login'; render(); }
-        throw err;
-      } finally { body.code = ''; }
-    }); };
-  }
-  if ($('auth-totp-back')) {
-    $('auth-totp-back').onclick = () => switchMode('login');
-  }
   $('auth-password-form').onsubmit = event => { event.preventDefault(); submit(event.target, async current => {
     if($('auth-new-password').value!==$('auth-new-confirm').value) throw new Error('mismatch'); const body={current_password:$('auth-current-password').value,new_password:$('auth-new-password').value}; clearSecrets();
     try { await request('/me/password','POST',body); if(current===epoch) { mode='workspace'; notice('changed'); await refresh(); } } finally { body.current_password=''; body.new_password=''; }
@@ -686,148 +607,6 @@
   $('admin-search-form').onsubmit=event=>{event.preventDefault();adminPage=1;loadAdmin();};
   $('admin-prev').onclick=()=>{adminPage--;loadAdmin();};
   $('admin-next').onclick=()=>{adminPage++;loadAdmin();};
-
-  function setAdmin2faNotice(text = '', isError = false) {
-    const el = $('admin-2fa-notice');
-    if (!el) return;
-    el.textContent = text;
-    el.classList.toggle('is-error', isError);
-  }
-  function showAdmin2faBackupCodes(codes) {
-    const box = $('admin-2fa-backup-box');
-    const list = $('admin-2fa-backup-list');
-    if (!box || !list) return;
-    list.replaceChildren();
-    for (const code of codes || []) {
-      const li = document.createElement('li');
-      const el = document.createElement('code');
-      el.textContent = code;
-      li.append(el);
-      list.append(li);
-    }
-    box.hidden = !(codes && codes.length);
-  }
-  function renderAdmin2FA() {
-    const card = $('admin-2fa-card');
-    if (!card || account?.role !== 'admin') return;
-    if (!admin2faState) { card.hidden = true; return; }
-    card.hidden = false;
-    const badge = $('admin-2fa-status-badge');
-    if (badge) {
-      badge.className = 'admin-status-badge ' + (admin2faState.enabled ? 'badge-success' : 'badge-warning');
-      badge.textContent = admin2faState.enabled
-        ? `${t('admin2faEnabledBadge')} · ${admin2faState.backup_codes_remaining} ${t('admin2faRemaining')}`
-        : t('admin2faDisabledBadge');
-    }
-    if ($('admin-2fa-setup-form')) $('admin-2fa-setup-form').hidden = admin2faState.enabled;
-    if ($('admin-2fa-manage-form')) $('admin-2fa-manage-form').hidden = !admin2faState.enabled;
-    if (admin2faState.enabled && $('admin-2fa-confirm-box')) $('admin-2fa-confirm-box').hidden = true;
-  }
-  async function loadAdmin2FA() {
-    if (!$('admin-2fa-card') || account?.role !== 'admin') return;
-    const current = epoch;
-    try {
-      const response = await fetch('/me/2fa/status', {method: 'GET', credentials: 'same-origin', cache: 'no-store'});
-      if (!response.ok || current !== epoch || account?.role !== 'admin') return;
-      admin2faState = await response.json();
-      renderAdmin2FA();
-    } catch {
-      // Endpoint may not be mocked in unrelated frontend tests.
-    }
-  }
-  if ($('admin-2fa-setup-form')) {
-    $('admin-2fa-setup-form').onsubmit = async event => {
-      event.preventDefault();
-      const input = $('admin-2fa-setup-password');
-      const pwd = input.value;
-      input.value = '';
-      setAdmin2faNotice(t('loading'));
-      try {
-        const data = await request('/me/2fa/setup', 'POST', {current_password: pwd});
-        if ($('admin-2fa-qr')) $('admin-2fa-qr').src = data.qr_svg_data_url || '';
-        if ($('admin-2fa-secret')) $('admin-2fa-secret').textContent = data.secret || '';
-        if ($('admin-2fa-confirm-box')) $('admin-2fa-confirm-box').hidden = false;
-        showAdmin2faBackupCodes([]);
-        setAdmin2faNotice('');
-        $('admin-2fa-confirm-code')?.focus();
-      } catch (err) {
-        setAdmin2faNotice(t(err.message), true);
-      }
-    };
-  }
-  if ($('admin-2fa-confirm-form')) {
-    $('admin-2fa-confirm-form').onsubmit = async event => {
-      event.preventDefault();
-      const input = $('admin-2fa-confirm-code');
-      const code = input.value.trim();
-      input.value = '';
-      setAdmin2faNotice(t('loading'));
-      try {
-        const data = await request('/me/2fa/confirm', 'POST', {code});
-        admin2faState = {enabled: true, pending_setup: false, backup_codes_remaining: data.backup_codes_remaining};
-        if ($('admin-2fa-confirm-box')) $('admin-2fa-confirm-box').hidden = true;
-        showAdmin2faBackupCodes(data.backup_codes || []);
-        setAdmin2faNotice(t('admin2faEnabledMsg'));
-        renderAdmin2FA();
-      } catch (err) {
-        setAdmin2faNotice(t(err.message), true);
-      }
-    };
-  }
-  if ($('admin-2fa-regen-btn')) {
-    $('admin-2fa-regen-btn').onclick = async () => {
-      const pwdEl = $('admin-2fa-manage-password'), codeEl = $('admin-2fa-manage-code');
-      if (!pwdEl.value || !codeEl.value.trim()) { $('admin-2fa-manage-form')?.reportValidity(); return; }
-      if (!confirm(t('admin2faRegenConfirm'))) return;
-      const payload = {current_password: pwdEl.value, code: codeEl.value.trim()};
-      pwdEl.value = ''; codeEl.value = '';
-      setAdmin2faNotice(t('loading'));
-      try {
-        const data = await request('/me/2fa/backup-codes/regenerate', 'POST', payload);
-        admin2faState = {...admin2faState, backup_codes_remaining: data.backup_codes_remaining};
-        showAdmin2faBackupCodes(data.backup_codes || []);
-        setAdmin2faNotice(t('admin2faRegenMsg'));
-        renderAdmin2FA();
-      } catch (err) {
-        setAdmin2faNotice(t(err.message), true);
-      }
-    };
-  }
-  if ($('admin-2fa-disable-btn')) {
-    $('admin-2fa-disable-btn').onclick = async () => {
-      const pwdEl = $('admin-2fa-manage-password'), codeEl = $('admin-2fa-manage-code');
-      if (!pwdEl.value || !codeEl.value.trim()) { $('admin-2fa-manage-form')?.reportValidity(); return; }
-      if (!confirm(t('admin2faDisableConfirm'))) return;
-      const payload = {current_password: pwdEl.value, code: codeEl.value.trim()};
-      pwdEl.value = ''; codeEl.value = '';
-      setAdmin2faNotice(t('loading'));
-      try {
-        await request('/me/2fa/disable', 'POST', payload);
-        admin2faState = {enabled: false, pending_setup: false, backup_codes_remaining: 0};
-        showAdmin2faBackupCodes([]);
-        setAdmin2faNotice(t('admin2faDisabledMsg'));
-        renderAdmin2FA();
-      } catch (err) {
-        setAdmin2faNotice(t(err.message), true);
-      }
-    };
-  }
-  if ($('admin-2fa-copy-secret')) {
-    $('admin-2fa-copy-secret').onclick = async () => {
-      const secret = $('admin-2fa-secret')?.textContent || '';
-      if (!secret || !navigator.clipboard) return;
-      await navigator.clipboard.writeText(secret);
-      setAdmin2faNotice(t('admin2faCopied'));
-    };
-  }
-  if ($('admin-2fa-copy-codes')) {
-    $('admin-2fa-copy-codes').onclick = async () => {
-      const codes = Array.from(document.querySelectorAll('#admin-2fa-backup-list code')).map(n => n.textContent).join('\n');
-      if (!codes || !navigator.clipboard) return;
-      await navigator.clipboard.writeText(codes);
-      setAdmin2faNotice(t('admin2faCopied'));
-    };
-  }
 
   function setSessionsNotice(prefix, text = '', isError = false) {
     const el = $(`${prefix}-sessions-notice`);

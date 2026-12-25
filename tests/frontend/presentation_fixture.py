@@ -68,8 +68,6 @@ def common_route(route, *, authenticated=True):
         route.fulfill(json=[])
     elif path == '/me/sessions':
         route.fulfill(json={'sessions': [], 'current_session_id': None})
-    elif path == '/me/2fa/status':
-        route.fulfill(json={'enabled': False, 'pending_setup': False, 'enrolled_at': None, 'backup_codes_remaining': 0})
     elif path == '/me/semester-plans':
         route.fulfill(json={'plans': []})
     elif path == '/hus/config':
