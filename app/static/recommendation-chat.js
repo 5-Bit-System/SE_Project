@@ -82,8 +82,14 @@ async function request(url, {method = 'GET', body, timeout = SLOW, keepalive = f
   return result;
 }
 
+// An administrator can turn this module off; checking the network would not help then.
+const switchedOff = failure => failure?.message === 'recommendation_disabled';
+const offText = () => copy('Gợi ý môn học đang tạm tắt để bảo trì. Các chức năng khác vẫn dùng bình thường.',
+  'Course suggestions are paused for maintenance. Other features still work.');
+
 function errorText(failure) {
   if (failure?.clarification) return failure.clarification;
+  if (switchedOff(failure)) return offText();
   if (failure?.status === 401) return copy('Phiên đăng nhập đã hết. Đăng nhập lại để tiếp tục.', 'Your session expired. Sign in again.');
   if (failure?.message === 'academic_context_not_ready') return copy('Dữ liệu học vụ chưa đủ xác minh để gợi ý. Mở Phương án đã lưu để xem phần cần kiểm tra.', 'Your academic data needs review before suggestions can be made.');
   if (failure?.status === 409) return copy('Bảng điểm hoặc chương trình vừa thay đổi.', 'Your transcript or curriculum just changed.');
@@ -175,8 +181,8 @@ async function loadChat() {
     state.data = stored || chat.freshState();
     state.hidden = chat.leadingAnswers(state.data.messages);
     state.loaded = 'ready';
-  } catch {
-    if (run === epoch) state.loaded = 'failed';
+  } catch (failure) {
+    if (run === epoch) Object.assign(state, {loaded: 'failed', off: switchedOff(failure)});
   }
 }
 
@@ -1297,6 +1303,9 @@ function pageNotice() {
   if (live.failed && !state.busy) return unreadable(copy('Chưa đọc được dữ liệu học vụ', 'Academic data could not be loaded'), 'retry');
   if (live.board && (!live.board.courses || plan.planningBlocked(live.board))) {
     return {title: copy('Chưa lập kế hoạch được', 'Planning is paused'), text: blockedReason(live.board.blocking_reasons || []), action: profile};
+  }
+  if (state.loaded === 'failed' && state.off) {
+    return {title: copy('Gợi ý môn học đang tạm tắt', 'Course suggestions are paused'), text: offText(), action: {id: 'retry', label: copy('Thử lại', 'Retry')}};
   }
   if (state.loaded === 'failed') return unreadable(copy('Chưa mở được cuộc trò chuyện trước', 'Your previous conversation could not be opened'), 'retry');
   return state.started && state.board ? null : loading;

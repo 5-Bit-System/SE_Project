@@ -51,7 +51,7 @@ Cách chạy bằng chứng (từ thư mục gốc):
 | Câu trả lời thiếu nguồn | Hỏi điều tài liệu không có; test cho AI trích nguồn không tồn tại | Nói rõ chưa có thông tin; bỏ dấu trích dẫn không có nguồn; không tự bịa | `tests/hus/test_v3_workflow.py` (`test_marker_without_a_source_is_removed`), `tests/hus/test_v3_absent_claims.py` |
 | Module bị tắt | Quản trị viên tắt `recommendation`, `lookup` hoặc `vnu_portal` | API trả 503 `<module>_disabled`; phần khác vẫn chạy. `vnu_portal` tắt thì giữ bảng điểm đã lưu | `tests/api/test_module_switches.py` |
 
-Câu báo "tạm tắt để bảo trì" đã có cho `vnu_portal` và trang gợi ý cũ. Với chatbot gợi ý và Tra cứu, chữ hiện trên màn hình khi module bị tắt **chưa kiểm chứng**: hãy xem tận mắt khi nghiệm thu.
+Khi một module bị tắt, đăng nhập VNU, trang gợi ý và Tra cứu đều nói rõ là đang tạm tắt hoặc tạm dừng, không báo lỗi mạng (`tests/frontend/check_recommendation_chat.py`, `switched_off_module_is_named`).
 
 ## 5. Chưa được bằng chứng tự động bao phủ
 
