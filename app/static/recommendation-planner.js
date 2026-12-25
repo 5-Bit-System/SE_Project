@@ -1,18 +1,18 @@
-/* One-page "next term" planner. The previous wizard stays available with ?planner=old. */
+/* One-page "next term" planner, shown only with ?planner=new. */
 import {constrainRecommendations, defaultTerm, splitWarnings} from './recommendation-model.mjs';
 import * as model from './recommendation-planner-model.mjs';
 
 const host = document.getElementById('recommendation-planner');
 const tools = document.getElementById('academic-plan-tools');
 
-// The one-page planner is the default. ?planner=old keeps the previous wizard for this browser tab.
+// The step-by-step wizard is the default. ?planner=new opens this page for the browser tab, ?planner=old leaves it.
 function optedIn() {
   const choice = new URLSearchParams(location.search).get('planner');
   try {
-    if (choice === 'old') sessionStorage.setItem('rec-planner', 'old');
-    if (choice === 'new') sessionStorage.removeItem('rec-planner');
-    return choice === 'new' || (choice !== 'old' && sessionStorage.getItem('rec-planner') !== 'old');
-  } catch { return choice !== 'old'; }
+    if (choice === 'new') sessionStorage.setItem('rec-planner', 'new');
+    if (choice === 'old') sessionStorage.removeItem('rec-planner');
+    return choice === 'new' || (choice !== 'old' && sessionStorage.getItem('rec-planner') === 'new');
+  } catch { return choice === 'new'; }
 }
 
 const english = () => window.workspaceI18n?.language === 'en';

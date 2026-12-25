@@ -71,7 +71,7 @@ def main(old_wizard):
             page = browser.new_page(viewport={'width': 1440, 'height': 1000})
             page.route('**/*', intercept)
             page.on('pageerror', lambda error: errors.append(str(error)))
-            page.goto(f"http://127.0.0.1:8000/{'?planner=old' if old_wizard else ''}#recommend")
+            page.goto(f"http://127.0.0.1:8000/{'?planner=old' if old_wizard else '?planner=new'}#recommend")
             open_plan_tools(page)
             page.wait_for_selector('#semester-plan-form')
             page.locator('#semester-plan-title').fill('HK1 — Phương án A')

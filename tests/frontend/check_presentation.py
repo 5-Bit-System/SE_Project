@@ -16,7 +16,8 @@ VIETNAMESE = "Đường đến học phần tiếp theo: điều kiện, tín ch
 def contrast(page, selector, property_name="color", pseudo=None):
     """WCAG text contrast including ancestor surface fills, rather than token guesses."""
     return page.locator(selector).first.evaluate(r"""(node, {property, pseudo}) => {
-      const rgba = value => (value.match(/[\d.]+/g) || []).map(Number);
+      // color-mix() is reported as "color(srgb 0.98 0.97 1 / 0.8)": channels from 0 to 1.
+      const rgba = value => (value.match(/[\d.]+/g) || []).map((n, i) => value.startsWith('color(srgb') && i < 3 ? n*255 : +n);
       const ancestors = []; for (let n = node; n; n = n.parentElement) ancestors.unshift(n);
       let background = [255, 255, 255];
       for (const n of ancestors) {
@@ -188,8 +189,7 @@ def main():
                     if name == "courses":
                         assert page.locator(".tab-panel.active .source-notice").is_visible()
                     if name == "recommend":
-                        # Its caution about course offerings stands below the list; see check_recommendation_planner.
-                        page.wait_for_selector("#recommendation-planner h3")
+                        page.wait_for_selector("#recommendation-workspace .rec-question")
                     # The active menu item names the page; five pages keep only a screen-reader title.
                     if name != "recommend":
                         heading = page.locator(".tab-panel.active h2").first
@@ -200,7 +200,7 @@ def main():
                     if name == "courses":
                         selectors.append(".tab-panel.active .source-notice p")
                     if name == "recommend":
-                        selectors += ["#recommendation-planner h3", "#recommendation-planner p.rp-muted"]
+                        selectors += ["#recommendation-workspace .rec-question h3", "#recommendation-workspace .rec-question p"]
                     for selector in selectors:
                         value = contrast(page, selector)
                         assert value >= 4.5, (theme, selector, value)

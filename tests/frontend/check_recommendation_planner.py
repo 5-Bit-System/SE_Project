@@ -465,12 +465,9 @@ def main():
             assert server.variants == []
             context.close()
 
-        # This page is the default; ?planner=old opens the previous wizard.
+        # The wizard is the default; ?planner=new opens this page.
         server = Server()
         context, page = open_page(server, url='http://127.0.0.1:8000/#recommend')
-        expect(page.locator('#recommendation-planner .rp-ask')).to_be_visible()
-        expect(page.locator('#recommendation-workspace')).to_be_hidden()
-        page.goto('http://127.0.0.1:8000/?planner=old#recommend')
         expect(page.locator('#recommendation-workspace .rec-question')).to_be_visible()
         expect(page.locator('#recommendation-planner')).to_be_hidden()
         page.goto(URL)

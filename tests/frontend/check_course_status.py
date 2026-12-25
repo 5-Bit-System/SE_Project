@@ -128,7 +128,7 @@ def main(old_wizard):
         page = browser.new_page(viewport={"width": 1600, "height": 1050})
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.route('**/*', intercept)
-        page.goto(f"http://127.0.0.1:8000/{'?planner=old' if old_wizard else ''}#rules")
+        page.goto(f"http://127.0.0.1:8000/{'?planner=old' if old_wizard else '?planner=new'}#rules")
         root = page.locator('#course-status-board')
         planner = page.locator('#course-planning-panel')
         total = '3 / 6 TC' if old_wizard else '3 / 14 TC'
