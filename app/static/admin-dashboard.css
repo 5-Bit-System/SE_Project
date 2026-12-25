@@ -546,6 +546,9 @@ body:is([data-auth-state="admin"], [data-auth-state="workspace"]) #system-header
 #system-header-controls:is([popover], body[data-auth-state="admin"] *) .system-account-actions{ order: 1; margin: 0; padding-top: 16px; border-top: 1px solid var(--border-subtle); }
 #system-header-controls:is([popover], body[data-auth-state="admin"] *) #system-logout{ width: 100%; min-height: 42px; text-align: left; font-size: 12px; padding: 10px 12px; }
 #system-header-controls:is([popover], body[data-auth-state="admin"] *) #system-logout:hover{ border-color: var(--border-focus); background: var(--selected-surface); }
+/* In the desktop header these sit in one row: the lines that separate them in the pop-up menu are not needed. */
+body[data-auth-state="admin"] #system-header-controls:not([popover]){ align-items: center; }
+body[data-auth-state="admin"] #system-header-controls:not([popover]) :is(#system-account-name, .system-account-actions){ padding-block: 0; border-block: 0; }
 
 /* The switch button must stay visible without sideways scrolling. */
 #admin-module-switches table{ min-width: 0; }
