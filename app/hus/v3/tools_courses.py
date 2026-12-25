@@ -23,6 +23,7 @@ from app.hus.v2.table_answer import (
     path_answer,
     table_reply,
 )
+from app.hus.v3 import eligibility
 from app.hus.v3.contracts import COURSE_INFO, PREREQUISITES, Scope, ToolResult
 from app.schemas.hus import HUSCitation, HUSQuestion
 
@@ -238,7 +239,11 @@ def prerequisites(args: dict, scope: Scope) -> ToolResult:
     if targets or not unknown_targets:
         a = TableAnswer(kind="eligibility", targets=targets[:6], learned=learned[:20], not_learned=not_learned[:20])
         chain = str(args.get("ca_chuoi")).strip().lower() in {"true", "1"}
-        found = _verdict(a, table, scope.question, chain=chain)
+        asked = scope.question
+        if eligibility.asks_to_take(scope):
+            # "Trượt X thì học Y được không, X có cần Z không": "có cần" is not about Y, so the verdict is no "Có.".
+            asked = re.sub(r"\bco (?=(?:can|phai)\b)", "", title_norm(asked))
+        found = _verdict(a, table, asked, chain=chain)
     if found is None:
         need = ("Chưa đủ thông tin để kiểm tra: cần mon_muon_hoc (môn muốn học), hoặc da_hoc / chua_hoc "
                 "(môn đã qua, chưa học hoặc trượt).")

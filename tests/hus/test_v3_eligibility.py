@@ -205,3 +205,11 @@ def test_a_long_question_is_read_quickly(data):
     started = perf_counter()
     assert asked(scope) == {"mon_muon_hoc": ["MAT3534"], "da_hoc": ["MAT2323", "MAT2505"], "chua_hoc": ["MAT3507"]}
     assert perf_counter() - started < 5  # it took over ten seconds
+
+
+def test_a_second_question_with_co_can_does_not_turn_the_verdict_into_yes(ask):
+    reply = ask("mình trượt csdl thì học khai phá dữ liệu được không, csdl có cần xstk không?",
+                call(check(["MAT3534"], chua_hoc=["MAT3507"])), AIMessage("{{KQ1}}"))
+    assert reply.startswith("Chưa được. Khai phá dữ liệu cần học trước")
+    needs = ask("học máy có cần học xstk trước không", call(check(["MAT3533"], chua_hoc=["MAT2323"])), AIMessage("{{KQ1}}"))
+    assert needs.startswith("Có. Học máy cần học trước Xác suất - Thống kê")
