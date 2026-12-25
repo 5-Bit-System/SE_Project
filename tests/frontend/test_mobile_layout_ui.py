@@ -318,7 +318,8 @@ def test_announcement_audience_field_is_readable_on_phones():
 
 
 def test_admin_tables_say_they_scroll_sideways():
-    with open_app("admin") as page:
+    # Phones show cards instead; the hint is for tablets, where the table still scrolls.
+    with open_app("admin", (900, 700)) as page:
         page.locator('[data-admin-tab="curriculum"]').evaluate("button => button.click()")
         frame = page.locator(".admin-table-container:has(#admin-programs-table)")
         hint = "node => getComputedStyle(node, '::before').content"

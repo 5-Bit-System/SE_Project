@@ -360,7 +360,7 @@ body:not([data-auth-state="admin"]) .app-header .admin-header { display: none; }
 }
 
 /* Wide admin tables keep their columns, so phones are told to swipe. */
-@media (max-width: 768px) {
+@media (min-width: 761px) and (max-width: 1024px) {
   .admin-table-container::before {
     content: "Vuốt ngang để xem đủ cột →";
     position: sticky;
@@ -1716,6 +1716,14 @@ body[data-auth-state="loading"] #system-session-loading {
 .admin-create-form input {
   width: 100%;
   box-sizing: border-box;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font: inherit;
+  font-size: 0.9rem;
 }
 
 .admin-create-actions {

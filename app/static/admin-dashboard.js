@@ -153,6 +153,32 @@
     readiness();
   });
   document.addEventListener('workspace:language-change',()=>{render();queueMicrotask(renderStudentChart);});
+  // Phones show each table row as a card. The column names are read from the header cells, so they follow the
+  // language; the roles keep table semantics when CSS changes the display.
+  const role = (node, name) => { if (node.getAttribute('role') !== name) node.setAttribute('role', name); };
+  function labelTables() {
+    $('system-admin').querySelectorAll('table').forEach(table => {
+      const heads = [...(table.tHead?.rows[0]?.cells || [])];
+      if (!heads.length) return;
+      table.dataset.cards = '';
+      role(table, 'table'); role(table.tHead, 'rowgroup'); role(table.tHead.rows[0], 'row');
+      heads.forEach(head => role(head, 'columnheader'));
+      [...table.tBodies].forEach(body => {
+        role(body, 'rowgroup');
+        [...body.rows].forEach(row => {
+          role(row, 'row');
+          [...row.cells].forEach((cell, i) => {
+            role(cell, 'cell');
+            cell.dataset.label = cell.colSpan > 1 ? '' : heads[i]?.textContent.trim() || '';
+            cell.toggleAttribute('data-wide', cell.colSpan > 1 || cell.textContent.trim().length > 22 || Boolean(cell.querySelector('strong')));
+          });
+        });
+      });
+    });
+  }
+  // Attribute changes are not observed, so labelling does not trigger itself.
+  new MutationObserver(labelTables).observe($('system-admin'), { childList: true, subtree: true, characterData: true });
+  labelTables();
   setSidebar(false);
   window.adminDashboard = { update };
 })();

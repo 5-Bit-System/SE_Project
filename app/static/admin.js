@@ -594,11 +594,12 @@
   let curriculumPrograms = [];
   let currentProgramCourses = [];
   let activeProgram = null;
+  // Our own verified copies: the faculty site does not answer over https.
   const curriculumSourcePdfUrls = {
-    khdl_7460108_2022: 'https://mim.hus.vnu.edu.vn/sites/default/files/105.-Khoa-h%E1%BB%8Dc-d%E1%BB%AF-li%E1%BB%87u-chu%E1%BA%A9n%20final%20Q%C4%90%203569%20Scan.pdf',
-    khmtt_7480113qtd_2022: 'https://mim.hus.vnu.edu.vn/sites/default/files/104.-KHMTTT-chu%E1%BA%A9n%20final%20QD%203568%20Scan%20final.pdf',
-    toan_hoc_7460101_2022: 'https://mim.hus.vnu.edu.vn/sites/default/files/101.%20To%C3%A1n%20h%E1%BB%8Dc-chu%E1%BA%A9n%20final%20QD%203565%20Scan.pdf',
-    toan_tin_7460117_2022: 'https://mim.hus.vnu.edu.vn/sites/default/files/103.%20To%C3%A1n%20tin-chu%E1%BA%A9n%20final%20QD%203567%20Scan.pdf',
+    khdl_7460108_2022: '/hus/sources/b4b0289701a6c1e2b7d288ea880970a2a9f49d680dc6c3986d9b840d93083ab2',
+    khmtt_7480113qtd_2022: '/hus/sources/bc070d7ae3713f77c36817d960b73dec53dcdeacda5e25e557c37a732abe09ab',
+    toan_hoc_7460101_2022: '/hus/sources/e6e33a8a489f7ab77f3db0c727cc4c837ba86f8f17a7eae17c9da08d3c066bd0',
+    toan_tin_7460117_2022: '/hus/sources/6c19e390ba61c1766e2826b055fe39b3987db25ef707263f60ce337347d87df8',
   };
 
   async function loadCurriculum() {
@@ -713,6 +714,9 @@
       if (sourcePdfUrl) sourceFile.href = sourcePdfUrl;
       else sourceFile.removeAttribute('href');
     }
+
+    const disclaimer = document.querySelector('.provenance-disclaimer');
+    if (disclaimer) disclaimer.hidden = prog.catalog_status !== 'draft_unverified';
 
     const badge = $('admin-detail-status-badge');
     if (badge) {
@@ -1235,7 +1239,7 @@
 
       // 8. Actions
       const tdAction = tr.insertCell();
-      tdAction.style.whiteSpace = 'nowrap';
+      tdAction.className = 'admin-row-actions';
 
       // Diff button
       const diffBtn = document.createElement('button');
@@ -1816,7 +1820,6 @@
   let docsLastSuccessTime = null;
   let isDocsLoading = false;
 
-  $('admin-crawler-refresh-btn')?.addEventListener('click', () => { docsOffset = 0; loadDocuments(); });
   $('admin-docs-search')?.addEventListener('input', () => { docsOffset = 0; loadDocuments(); });
   $('admin-docs-major-filter')?.addEventListener('change', () => { docsOffset = 0; loadDocuments(); });
   $('admin-docs-status-filter')?.addEventListener('change', () => { docsOffset = 0; loadDocuments(); });
