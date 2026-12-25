@@ -498,8 +498,8 @@ def scope_is_introduced_once_and_comes_back(open_chat):
     expect(scope).to_have_count(1)
     expect(scope.locator('li').first).to_be_hidden()  # folded, so the list keeps its place
     expect(chat.row(chat.codes()[0])).to_be_in_viewport()
-    if chat.size == 'desktop':  # a phone opens on the list message; the line is just above it
-        expect(scope.locator('summary')).to_be_in_viewport()
+    expect(scope.locator('summary')).to_be_in_viewport()
+    if chat.size == 'desktop':
         expect(chat.planner.locator('.rc-said').first).to_be_in_viewport()
     scope.locator('summary').click()
     expect(scope.locator('li')).to_have_count(4)
@@ -531,7 +531,23 @@ def scope_is_introduced_once_and_comes_back(open_chat):
     expect(chat.planner.locator('.rc-msg.rc-bot').filter(has_text='I suggest a course list')).not_to_have_count(0)
 
 
-BOTH = [scope_is_introduced_once_and_comes_back, words_arrive_in_the_same_bubble, one_request_per_change, a_second_change_ends_the_first_wait,
+def scope_entry_is_on_screen_when_the_chat_opens(open_chat):
+    for width, height in ((360, 740), (390, 664), (1024, 768), (1440, 900)):
+        chat = open_chat(Server())
+        chat.page.set_viewport_size({'width': width, 'height': height})
+        chat.begin()
+        head = chat.t('scope').locator('summary')
+        expect(head).to_be_in_viewport(ratio=1)
+        expect(chat.row(chat.codes()[0])).to_be_in_viewport()
+        assert head.bounding_box()['height'] <= 44, (width, height, head.bounding_box())
+        chat.reload()  # a stored chat opens at its end
+        expect(head).to_be_in_viewport(ratio=1)
+    head.press('Enter')  # keyboard
+    expect(chat.t('scope').get_by_role('button', name='Mở Tra cứu thông tin')).to_be_visible()
+    expect(chat.planner.locator('#composer')).to_be_in_viewport(ratio=1)
+
+
+BOTH = [scope_is_introduced_once_and_comes_back, scope_entry_is_on_screen_when_the_chat_opens, words_arrive_in_the_same_bubble, one_request_per_change, a_second_change_ends_the_first_wait,
         block_follows_every_change, every_row_opens_its_question, block_stays_or_scrolls_away,
         old_stored_chat_opens]
 DESKTOP = [*BOTH, no_words_leaves_the_prepared_ones, request_holds_only_codes_and_ids,
