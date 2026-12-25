@@ -2,8 +2,10 @@
 
 Project rule stated by the user on 2026-12-25: HUS lets students study ahead, so a course may be
 taken before its prerequisites or in the same term. Internship courses are the exception. This is a
-project-level rule, not a quotation from a regulation. Automatic suggestions still follow the
-curriculum order; the rule only says what a student may choose or already be taking.
+project-level rule, not a quotation from a regulation. Automatic suggestions follow the curriculum
+order, with one exception approved on 2026-12-26 (app.services.study_ahead, chat only): a short
+next-term list may gain a needed course whose unmet prerequisites are all in that list, one level
+deep, when that shortens the plan or leaves the thesis its own term. Never an internship or thesis.
 """
 
 import unicodedata

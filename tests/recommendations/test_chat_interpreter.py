@@ -640,3 +640,68 @@ def test_studying_offers_every_course_of_the_programme(message, expected):
     InterpretRequest(program_id=program.program.program_id, message=message, question=question)
     action = chat.read_by_rules(program, message, list_codes=[], question=question)
     assert action == choose(*expected)
+
+
+# The production case: the computer science list and MAT1207, a course named like a topic.
+CS_LIST = ["MAT3374", "MAT3563", "MAT3148", "MAT3377", "MAT3373E"]
+
+
+def opened(kind, options):
+    return {"question": {"kind": kind, "options": [{"id": code, "label": label} for code, label in options]}}
+
+
+def rules(message, **context):
+    context.setdefault("list_codes", CS_LIST)
+    context.setdefault("question", None)
+    return chat.read_by_rules(catalog("cs"), message, **context)
+
+
+@pytest.mark.parametrize("message", ["công nghệ phần mềm", "Công nghệ phần mềm", "cong nghe phan mem",
+                                     "MAT1207", "công nghệ phần mềm đi"])
+@pytest.mark.parametrize("kind, extra", [("swap", "keep"), ("which", "none")])
+def test_a_bare_course_name_is_the_course_while_a_course_is_asked_for(message, kind, extra):
+    question = opened(kind, [("MAT3563", "Thị giác máy tính"), (extra, "Giữ môn cũ")])
+    assert rules(message, **question) == {"type": "choose", "ids": ["MAT1207"]}
+
+
+def test_a_bare_topic_name_outside_a_course_question_is_still_the_topic():
+    assert rules("công nghệ phần mềm") == prefer("software_engineering")
+    listed_only = opened("which", [("MAT3563", "Thị giác máy tính")])  # "which one to drop" asks about the list
+    assert rules("công nghệ phần mềm", **listed_only) == prefer("software_engineering")
+
+
+@pytest.mark.parametrize("message, old, new", [
+    ("đổi Một số vấn đề chọn lọc về thị giác máy tính bằng Công nghệ phần mềm", "MAT3563", "MAT1207"),
+    ("doi MAT3563 sang cong nghe phan mem", "MAT3563", "MAT1207"),
+    ("đổi MAT3563 sang MAT1207", "MAT3563", "MAT1207"),
+    ("đổi môn 2 bằng công nghệ phần mềm", "MAT3563", "MAT1207"),
+    ("swap MAT3563 for MAT1207", "MAT3563", "MAT1207"),
+    ("swap course 1 for MAT1207", "MAT3374", "MAT1207"),
+])
+def test_swapping_one_named_course_for_another(message, old, new):
+    action = {"type": "swap", "codes": [old], "with": new}
+    assert rules(message) == action
+    assert rules(message, **opened("swap", [("MAT3148", "Môn khác"), ("keep", "Giữ môn cũ")])) == action
+
+
+@pytest.mark.parametrize("message", [
+    "tôi muốn làm khóa luận", "toi muon lam khoa luan", "chọn khóa luận", "đổi sang khóa luận",
+    "không làm khóa luận nữa", "học môn thay thế khóa luận", "hoc mon thay the khoa luan",
+    "i want to write a thesis", "switch to the replacement courses", "i don't want to do a thesis",
+])
+def test_words_about_the_thesis_open_the_graduation_option(message):
+    assert rules(message) == act("path")
+
+
+def test_adding_the_thesis_stays_an_add():
+    assert rules("thêm khóa luận")["type"] == "add"
+    assert rules("vì sao không có khóa luận")["type"] == "why"
+
+
+@pytest.mark.parametrize("message, chosen", [
+    ("tôi muốn làm khóa luận", "V.3.1"), ("không làm khóa luận nữa", "V.3.2"),
+    ("học môn thay thế khóa luận", "V.3.2"), ("i want to write a thesis", "V.3.1"),
+])
+def test_the_open_graduation_question_is_answered(message, chosen):
+    question = opened("path", [("V.3.1", "Khóa luận tốt nghiệp"), ("V.3.2", "Các học phần thay thế khóa luận")])
+    assert rules(message, **question) == {"type": "choose", "ids": [chosen]}

@@ -230,6 +230,8 @@ class RecommendedCourse(BaseModel):
     unlocks: list[CourseRef] = Field(default_factory=list)
     # Môn có thuộc hướng học đã chọn không; None khi chưa chọn hướng hoặc môn thiếu dữ liệu chủ đề.
     fits_direction: bool | None = None
+    # Môn tiên quyết học cùng kỳ (chỉ chatbot); vắng mặt khi rỗng để trang khác nhận đúng dữ liệu cũ.
+    studied_with: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 class PrerequisiteAlertCourse(BaseModel):

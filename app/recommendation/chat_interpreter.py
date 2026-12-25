@@ -282,6 +282,14 @@ _CHOICES = {
 }
 _CHOOSE_AGAIN = _phrases("đổi sang", "chuyển sang", "đổi", "thay đổi", "thay", "chuyển", "chọn lại", "chọn", "sửa", "change", "switch", "choose",
                          "edit")
+# The graduation option said in plain words: write the thesis, or take the courses that replace it.
+_REPLACEMENT = _phrases(
+    "thay thế khóa luận", "thay thế khoá luận", "instead of a thesis", "instead of the thesis", "instead of thesis")
+_REPLACEMENT_ALONE = _phrases("môn thay thế", "học phần thay thế", "replacement courses")
+_THESIS = _phrases("khóa luận", "khoá luận", "kltn", "thesis")
+_THESIS_WISH = _forms("làm chọn học viết đổi chuyển sang thay không ko chẳng do write choose pick switch take not no")
+_THESIS_AROUND = _THESIS_WISH | _forms(
+    "nữa thôi qua bằng khác tốt nghiệp theo hình thức change instead with courses course replacement")
 # Questions about the terms after the next one, the terms left and the time of graduation.
 _ROADMAP = _phrases(
     "kỳ sau nữa", "các kỳ sau", "những kỳ sau", "các kỳ tiếp theo", "những kỳ tiếp theo", "các kỳ tới",
@@ -389,6 +397,36 @@ def _take_topics(tokens: list[str], raw: str, used: set[int]) -> list[tuple[int,
 
 # --- free actions ---------------------------------------------------------
 
+def _thesis_wish(tokens: list[str]) -> str | None:
+    """"thesis" or "replacement" when the sentence only says how to graduate; None otherwise."""
+    used: set[int] = set()
+    replaced = bool(_take(tokens, _REPLACEMENT, used))
+    alone = bool(_take(tokens, _REPLACEMENT_ALONE, used))
+    thesis = bool(_take(tokens, _THESIS, used))
+    if not (replaced or alone or thesis) or _find(tokens, [*_WHY, *_DOUBT], set()):
+        return None
+    if len(tokens) > 1 and tokens[-1] in _forms("không ko") and any(
+            _same(token, "nên") or _same(token, "có") for token in tokens):
+        return None
+    rest = [token for at, token in enumerate(tokens) if at not in used]
+    if any(token not in _FILLERS and token not in _THESIS_AROUND for token in rest):
+        return None
+    if not (replaced or alone or any(token in _THESIS_WISH for token in rest)):
+        return None
+    refused = any(token in _NEGATORS for token in rest)
+    return "replacement" if (replaced or alone) != refused else "thesis"
+
+
+def _thesis_option(wish: str, options: list[dict]) -> list[str]:
+    def kind(label: str) -> str | None:
+        words = _words(label)
+        if _find(words, [*_REPLACEMENT, *_phrases("thay thế", "replacement")], set()):
+            return "replacement"
+        return "thesis" if _find(words, _THESIS, set()) else None
+    found = [option["id"] for option in options if kind(option["label"]) == wish]
+    return found if len(found) == 1 else []
+
+
 def _negated_before(tokens: list[str], start: int) -> bool:
     at = start - 1
     while at >= 0 and start - at <= 3:
@@ -478,6 +516,22 @@ def _asks_roadmap(tokens: list[str]) -> bool:
     return not _find(tokens, others, set())
 
 
+_SWAP_JOINS = _forms("bằng sang thành qua with for by to into")
+
+
+def _swap_pair(tokens: list[str], found: list[tuple[int, str]], used: set[int]) -> tuple[str, str] | None:
+    """"đổi A bằng B": one course on each side of the joining word and nothing else left unexplained."""
+    joins = [at for at, token in enumerate(tokens) if at not in used and token in _SWAP_JOINS]
+    if any(at not in used and at not in joins and token not in _FILLERS for at, token in enumerate(tokens)):
+        return None
+    for join in joins:
+        old = {code for at, code in found if at < join}
+        new = {code for at, code in found if at > join}
+        if len(old) == 1 and len(new) == 1 and old != new:
+            return old.pop(), new.pop()
+    return None
+
+
 def _free_action(catalog: Catalog, message: str, list_codes: list[str]) -> dict | None:
     tokens = _words(message)
     if not tokens:
@@ -493,6 +547,8 @@ def _free_action(catalog: Catalog, message: str, list_codes: list[str]) -> dict 
         if _take(tokens, phrases, said) and _take(tokens, _CHOOSE_AGAIN, said) and all(
                 at in said or token in _FILLERS for at, token in enumerate(tokens)):
             return {"type": kind}
+    if _thesis_wish(tokens):
+        return {"type": "path"}
 
     if _find(tokens, _phrases("là gì", "là môn gì", "nghĩa là gì", "what is"), used):
         return None
@@ -605,6 +661,10 @@ def _free_action(catalog: Catalog, message: str, list_codes: list[str]) -> dict 
         if _loose_negator(tokens, used):
             return None
         # "đổi A thành B" names two courses with different roles.
+        if kind == "swap":
+            pair = _swap_pair(tokens, found, used)
+            if pair:
+                return {"type": kind, "codes": [pair[0]], "with": pair[1]}
         if kind == "swap" and len(codes) > 1 and len(found) > 1 and not parts and any(
                 _same(token, word) for token in tokens for word in ("thành", "bằng", "sang", "with", "for")):
             return None
@@ -783,6 +843,20 @@ def _studying_answer(catalog: Catalog, message: str, question: dict, list_codes:
     return list(dict.fromkeys(code for _, code in sorted(found)))
 
 
+def _named_course(catalog: Catalog, tokens: list[str], options: list[dict]) -> str | None:
+    """The one course of a message that is nothing but its full name or its code."""
+    courses = _Courses(catalog.courses)
+    used: set[int] = set()
+    found = _take_codes(tokens, courses, used) + _take_names(tokens, courses, used)
+    if any(at not in used and (token not in _FILLERS or token in _REPORT_WORDS) for at, token in enumerate(tokens)):
+        return None
+    codes = list(dict.fromkeys(code for _, code in found))
+    ids = [option["id"] for option in options]
+    offered = [code for code in codes if code in ids]
+    codes = offered or codes
+    return codes[0] if len(codes) == 1 else None
+
+
 def _answer_parts(message: str, question: dict) -> list[str]:
     """Options named by the sentence; empty when any stretch of it is unclear."""
     if question["kind"] not in _MULTI_KINDS:
@@ -850,11 +924,24 @@ def _answer(catalog: Catalog, message: str, list_codes: list[str], question: dic
         if ordinal is not None:
             return choose([ordinal])
 
+    # "Đổi X bằng môn nào?" and "thêm môn nào?" (the one with "none") ask for a course, so a bare full name is
+    # that course even when it is also a topic.
+    if kind == "swap" or (kind == "which" and any(option["id"] == "none" for option in options)):
+        code = _named_course(catalog, tokens, options)
+        if code:
+            return {"type": "choose", "ids": [code]}
+    if kind == "path":
+        wish = _thesis_wish(tokens)
+        chosen = choose(_thesis_option(wish, options)) if wish else None
+        if chosen:
+            return chosen
+
     free = _free_action(catalog, message, list_codes)
     # A command on a course stands on its own; a bare course name may be the answer.
     if free:
         asked = free["type"] != "why" or _find(tokens, [*_WHY, *_DOUBT], set()) or _words(message)[-1] in ("không", "ko")
-        if free["type"] in ("lookup", "roadmap", "undo", "save", "restart") or (asked and free.get("codes")):
+        if (free["type"] in ("lookup", "roadmap", "undo", "save", "restart") or (asked and free.get("codes"))
+                or "with" in free):
             return free
 
     if not _loose_negator(tokens, set()):

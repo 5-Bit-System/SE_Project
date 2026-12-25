@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {reasonText, inviteSentence} from '../../app/static/recommendation-chat-reasons.mjs';
+import {reasonText, inviteSentence, togetherNote} from '../../app/static/recommendation-chat-reasons.mjs';
 
 const NAMES = {
   PAR1: ['Tính toán song song', 'Parallel Computing'],
@@ -149,6 +149,35 @@ for (const value of INVITES) {
 }
 assert.equal(inviteSentence({course: 'UNKNOWN'}, wordsFor('vi'), 'vi'), '');
 assert.equal(inviteSentence(undefined, wordsFor('vi'), 'vi'), '');
+
+/* Courses taken in the same term as their prerequisite. */
+assert.equal(togetherNote(['INT1'], wordsFor('vi'), 'vi'),
+  'Học cùng kỳ với Thực tập thực tế về Khoa học dữ liệu, bạn kiểm tra lại khi đăng ký');
+assert.equal(togetherNote(['DIS1', 'STA1'], wordsFor('en'), 'en'),
+  'Taken in the same term as Discrete Mathematics and Applied Statistics, check this when you register');
+assert.equal(togetherNote(['ZZZ9'], wordsFor('vi'), 'vi'), 'Học cùng kỳ với ZZZ9, bạn kiểm tra lại khi đăng ký');
+for (const none of [undefined, null, []]) assert.equal(togetherNote(none, wordsFor('vi'), 'vi'), '');
+for (const [key, base] of Object.entries(CASES)) {
+  const empty = {...base, courses: base.courses.map(c => ({...c, studied_with: []}))};
+  for (const lang of ['vi', 'en']) {
+    assert.equal(reasonText(empty, wordsFor(lang), lang), reasonText(base, wordsFor(lang), lang), key);
+  }
+}
+// Every one is told, past the two sentences that limit the other prerequisite reasons.
+const shared = facts({courses: [req('PAR1', {studied_with: ['BIG1']}), req('LIN1', {studied_with: ['DIS1']}),
+  ele('NLP1', {studied_with: ['STA1']}), ele('AUT1', {studied_with: ['BIG1']})]});
+for (const event of ['first', 'added']) {
+  const value = {...shared, event, added: event === 'first' ? [] : ['PAR1', 'LIN1', 'NLP1', 'AUT1']};
+  const vn = reasonText(value, wordsFor('vi'), 'vi'), us = reasonText(value, wordsFor('en'), 'en');
+  clean(vn, `shared ${event} vi`);
+  clean(us, `shared ${event} en`);
+  assert.match(vn, /Tính toán song song và Tự động hóa học cùng kỳ với Quản trị dữ liệu lớn, bạn kiểm tra lại khi đăng ký\./);
+  assert.match(vn, /Môi trường lập trình Linux học cùng kỳ với Toán rời rạc,/);
+  assert.match(vn, /Xử lí ngôn ngữ tự nhiên và học sâu học cùng kỳ với Thống kê ứng dụng,/);
+  assert.match(us, /Parallel Computing and Automation are taken in the same term as Big Data Management, check this when you register\./);
+  assert.match(us, /Linux Programming Environment is taken in the same term as Discrete Mathematics,/);
+  assert.doesNotMatch(`${vn}${us}`, /quy chế|được phép|rules|allow/i);
+}
 
 for (const [key, lang] of [['sample', 'vi'], ['graduationSix', 'vi'], ['directionTwo', 'vi'], ['noAnswers', 'vi'],
   ['droppedTwo', 'vi'], ['recomputedBoth', 'vi'], ['sample', 'en'], ['needsMany', 'en']]) {

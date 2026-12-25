@@ -362,3 +362,23 @@ def test_real_product_respects_frame_and_prerequisites() -> None:
         violations = check_plan(curriculum, case, product_plan)
         assert product_plan.stated_total <= credit_frame(curriculum)[1]
         assert not violations
+
+
+def test_a_course_marked_studied_with_may_share_the_term(curriculum: Curriculum,
+                                                         case: StudentCase) -> None:
+    extra = (row("CC", prerequisites=(("C",),)), row("INT", prerequisites=(("B",),)))
+    extra = (extra[0], replace(extra[1], name="Thực tập"))
+    curriculum = replace(curriculum, courses=curriculum.courses + extra)
+
+    def marked(*codes: str, **partners: str) -> list[tuple[str, str]]:
+        made = plan(curriculum, *codes)
+        courses = tuple(replace(c, studied_with=(partners[c.code],)) if c.code in partners else c
+                        for c in made.courses)
+        found = check_plan(curriculum, case, replace(made, courses=courses))
+        return [(v.rule, v.course) for v in found if v.rule.startswith("prerequisite_")]
+
+    assert marked("B", "C", C="B") == []
+    assert marked("B", "C", C="A") == [("prerequisite_same_term", "C")]
+    # One level only, and never an internship.
+    assert marked("B", "C", "CC", C="B", CC="C") == [("prerequisite_same_term", "CC")]
+    assert marked("B", "INT", INT="B") == [("prerequisite_same_term", "INT")]

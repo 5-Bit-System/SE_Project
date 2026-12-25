@@ -19,6 +19,7 @@ QuestionKind = Literal["studying", "track", "path", "priority", "credits", "topi
 Studying = Annotated[list[Code], Field(max_length=30)]
 Own = Annotated[list[Code], Field(max_length=20)]
 Removed = Annotated[list[Code], Field(max_length=50)]
+StudiedWith = Annotated[list[Code], Field(max_length=5)]  # prerequisites taken in the same term
 Kinds = Annotated[list[QuestionKind], Field(max_length=10)]
 
 
@@ -57,6 +58,7 @@ class Course(Strict):
     is_retake: bool = False
     is_improvement: bool = False
     fits_direction: bool | None = None
+    studied_with: StudiedWith = []
 
 
 Courses = Annotated[list[Course], Field(max_length=40)]
@@ -199,6 +201,7 @@ class ReplyCourse(Strict):
     orientation: bool = False
     needs: ReplyCodes = []
     opens: Annotated[list[Code], Field(max_length=100)] = []
+    studied_with: StudiedWith = []
 
 
 class ReplyRequest(CatalogRequest):

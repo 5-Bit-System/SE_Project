@@ -583,7 +583,8 @@ function ask(kind, notice = '') {
   const given = intro() ? data().answered.includes(kind) : false;
   state.open = {kind, spec, notice, key: `${kind}:${++keys}`,
     checked: multi ? (kind === 'studying' ? studyingNow() : given || !intro() ? valueOf(kind) : []) : undefined,
-    pressed: !multi && given ? String(valueOf(kind)) : undefined,
+    // The graduation option in use is marked even before the student picks one.
+    pressed: !multi && (given || kind === 'path') ? String(valueOf(kind)) : undefined,
     value: kind === 'credits' ? valueOf(kind) : undefined,
     choose: id => answer(kind, kind === 'credits' ? Number(id) : id),
     done: value => answer(kind, value),
@@ -594,8 +595,8 @@ function ask(kind, notice = '') {
 function choose(kind, title, options, {typed} = {}) {
   const spec = () => ({kind, title: title(), options: options.map(({id, label, sub}) => ({id, label: label(), sub: sub?.()}))});
   state.open = {kind, spec, notice: '', key: `${kind}:${++keys}`,
-    typed: action => {
-      if (typed?.(action)) return true;
+    typed: (action, ...rest) => {
+      if (typed?.(action, ...rest)) return true;
       const option = action.type === 'choose' && action.ids?.length === 1 && options.find(item => item.id === action.ids[0]);
       if (option) option.run();
       return Boolean(option);
@@ -831,6 +832,8 @@ async function typed(text, checked = []) {
   if (failed) { refuse(failed); return; }
   if (open?.typed?.({...action, text}, text, checked, refuse)) return;
   if (!chatting) { refuse(NOT_LINKED()); return; }
+  // While a course is asked for, a topic does not change the priority before the student agrees.
+  if (open?.course && action.type === 'prefer') { askWish({...action, text}, open, refuse); return; }
   if (open && (PREFERENCES.has(open.kind) || open.kind === 'confirm') && ['unknown', 'choose', 'yes', 'no'].includes(action.type)) { refuse(NOT_LINKED()); return; }
   if (open && ['skip', 'stop', 'no'].includes(action.type)) { say({who: 'bot', text: copy('Được, tôi giữ nguyên danh sách.', 'Fine, I will leave the list as it is.')}); settled(); return; }
   act({...action, text});
@@ -916,14 +919,32 @@ function showScope(asked) {
   render();
 }
 
+function askWish(action, held, refuse) {
+  const wish = chat.possibleWish(action, ctx());
+  if (!wish) { refuse(`${NO_COURSE()} ${copy('Bạn gõ tên hoặc mã môn, hoặc chọn một mục.', 'Type a course name or code, or pick an answer.')}`); return; }
+  const label = chat.answerLabel('priority', wish, ctx());
+  const yes = () => act(action);
+  const no = () => { state.open = {...held, key: `${held.kind}:${++keys}`}; settled(); };
+  choose('confirm', () => copy(`Đó là một chủ đề, không phải tên môn. Bạn muốn đổi ưu tiên thành “${label}” và tính lại danh sách không?`,
+    `That is a topic, not a course name. Change your priority to “${label}” and work the list out again?`), [
+    {id: 'yes', label: () => copy('Đổi ưu tiên', 'Change priority'), run: yes},
+    {id: 'no', label: () => copy('Chọn môn tiếp', 'Keep choosing a course'), run: no},
+  ], {typed: said => {
+    const answer = said.type === 'choose' ? said.ids?.[0] : said.type;
+    if (answer === 'yes') yes(); else if (answer === 'no') no();
+    return answer === 'yes' || answer === 'no';
+  }});
+  settled();
+}
+
 /* ---------- actions ---------- */
 
 const plain = text => { say({who: 'bot', text}); settled(); };
 
-function act({type, codes = [], value, topics, orientation, text = ''}) {
+function act({type, codes = [], with: into, value, topics, orientation, text = ''}) {
   const now = data(), {min, max} = range();
   switch (type) {
-    case 'swap': onCourse(codes, copy('đổi', 'swap'), swap); return;
+    case 'swap': onCourse(codes, copy('đổi', 'swap'), into ? course => swapTo(course, into) : swap); return;
     case 'drop': onCourse(codes, copy('bỏ', 'remove'), drop); return;
     case 'keep': onCourse(codes, copy('giữ', 'keep'), course => keep(course, true)); return;
     case 'unkeep': onCourse(codes, copy('thôi giữ', 'stop keeping'), course => keep(course, false)); return;
@@ -1007,6 +1028,7 @@ const creditsOf = course => `${course.credits} ${copy('tín chỉ', 'credits')}`
 function which(courses, title, run) {
   choose('which', () => title, courses.slice(0, 20).map(course => ({id: course.code, label: () => nameOf(course),
     sub: () => `${course.code} · ${creditsOf(course)}`, run: () => run(course)})), {typed: action => {
+    if (action.with) return false;
     const found = [...(action.type === 'choose' ? action.ids || [] : action.codes || [])].filter(code => courses.some(course => course.code === code));
     if (found.length !== 1) return false;
     run(courses.find(course => course.code === found[0]));
@@ -1055,13 +1077,18 @@ function swap(course) {
         return {id: next.code, label: () => nameOf(next), sub: optionText(next, total + next.credits, note), run: () => doSwap(course, next)};
       }),
       {id: 'keep', label: () => copy('Giữ môn cũ', 'Keep the current one'), run: () => plain(copy(`Được, tôi giữ ${nameOf(course)}.`, `Fine, ${nameOf(course)} stays.`))},
-    ], {typed: action => {
-      const ids = action.type === 'choose' ? action.ids || [] : action.codes || [];
-      const next = rows.find(item => ids.length === 1 && item.code === ids[0]);
-      if (next) { doSwap(course, next); return true; }
+    ], {typed: (action, text, checked, refuse) => {
+      // "đổi A bằng B" says both courses, and any other command is not an answer to this question.
+      if (action.with) return false;
+      const ids = action.type === 'choose' ? action.ids || [] : action.type === 'swap' ? action.codes || [] : [];
       if (ids[0] === 'keep' || action.type === 'no') { plain(copy(`Được, tôi giữ ${nameOf(course)}.`, `Fine, ${nameOf(course)} stays.`)); return true; }
-      return false;
+      if (ids.length !== 1 || ids[0] === course.code) return false;
+      const next = rows.find(item => item.code === ids[0]);
+      if (next) doSwap(course, next); else swapTo(course, ids[0], refuse);
+      return true;
     }});
+    state.open.course = true;
+    render();
   });
 }
 
@@ -1070,9 +1097,26 @@ function edited(trace, apply, message, chips) {
   sayWithList(message(), trace);
   settled({chips});
 }
+// Taken ahead of its prerequisite: allowed, and said once, with the message that brings it in.
+function withAhead(message, code) {
+  const ahead = chat.aheadNote(ctx(), code);
+  return ahead ? {...message, quiet: [ahead, ...(message.quiet || [])].slice(0, 10)} : message;
+}
 function doSwap(old, next) {
   edited(copy(`Đã đổi ${nameOf(old)} → ${nameOf(next)}`, `Swapped ${nameOf(old)} → ${nameOf(next)}`),
-    now => plan.swapCourse(now, old.code, next), () => chat.swapped(ctx(), old, next));
+    now => plan.swapCourse(now, old.code, next), () => withAhead(chat.swapped(ctx(), old, next), next.code));
+}
+// A course the student named: the same checks as adding it by hand, in the place of `old`.
+function swapTo(old, code, fail = plain) {
+  const next = courseByCode(code), list = data().list, codes = list.map(item => item.code);
+  const rest = list.filter(item => item.code !== old.code);
+  const no = why => fail(`${copy(`Chưa đổi được ${nameOf(old)} sang ${nameOf(next)}.`, `${nameOf(old)} cannot be swapped for ${nameOf(next)}.`)} ${why}`);
+  if (listed(code)) { no(chat.notListedWhy(code, ctx())); return; }
+  if (!allowed(code, rest.map(item => item.code))) { no(chat.notListedWhy(code, ctx({list: rest}))); return; }
+  const full = plan.fullGroupCode(state.board, codes.map(item => item === old.code ? code : item));
+  if (full) { no(copy(`Nhóm tự chọn của ${nameOf(courseByCode(full))} đã đủ tín chỉ.`, `The elective group of ${nameOf(courseByCode(full))} is already full.`)); return; }
+  if (plan.totalCredits(rest) + next.credits > range().max) { no(copy(`Danh sách sẽ vượt ${range().max} tín chỉ.`, `The list would go over ${range().max} credits.`)); return; }
+  doSwap(old, next);
 }
 function drop(course) {
   state.gap = course.credits;
@@ -1081,11 +1125,7 @@ function drop(course) {
 }
 function doAdd(course) {
   edited(copy(`Đã thêm ${nameOf(course)}`, `Added ${nameOf(course)}`),
-    now => plan.addCourse(now, course), () => {
-      // Taken ahead of its prerequisite: allowed, and said once, with the message that adds it.
-      const message = chat.added(ctx(), course), ahead = chat.aheadNote(ctx(), course.code);
-      return ahead ? {...message, quiet: [ahead, ...(message.quiet || [])].slice(0, 10)} : message;
-    });
+    now => plan.addCourse(now, course), () => withAhead(chat.added(ctx(), course), course.code));
 }
 function keep(course, on) {
   const now = data();
@@ -1131,6 +1171,8 @@ function offerAdd(size = 0) {
       add(ids[0]);
       return true;
     }});
+    state.open.course = true;
+    render();
   });
 }
 
@@ -1277,6 +1319,7 @@ function takeOver({credits, trackId = '', pathId = ''}) {
   }
   const changed = next.track !== settings.track || next.path !== settings.path || (next.credits !== undefined && next.credits !== settings.credits);
   if (!changed && !note) return;
+  if (pathId && next.path === pathId && pathId !== settings.path) now.answered = [...new Set([...now.answered, 'path'])];
   const reason = copy('Tôi lấy lựa chọn từ Dữ liệu học vụ.', 'I took the choices from your academic data panel.') + note;
   if (now.stage === 'chat') {
     if (changed) { state.open = null; recompute({settings: next}, {reason}); } else plain(reason);

@@ -23,7 +23,11 @@ export function pathsFor(board, track) {
   return (board?.selections?.paths || [])
     .filter(path => !track || !path.allowed_track_ids?.length || path.allowed_track_ids.includes(track));
 }
-export const isThesisPath = path => /thesis|kltn|khóa luận/i.test(`${path?.id || ''} ${path?.name || ''}`);
+// Courses that replace the thesis ("thay thế khóa luận") are not the thesis.
+export const isThesisPath = path => {
+  const words = `${path?.id || ''} ${path?.name || ''}`;
+  return /thesis|kltn|kh(óa|oá) luận/i.test(words) && !/thay thế|replacement|alternative/i.test(words);
+};
 // Same recommendation the previous page badges; without a GPA the first listed path is used.
 export function recommendedPath(paths, gpa4, threshold = 2.7) {
   if (!paths?.length) return '';
@@ -183,6 +187,8 @@ export function toCourse(raw, board) {
   const known = boardRows(board).get(raw.code) || {};
   const credits = Number(known.credits ?? raw.credits);
   if (!Number.isInteger(credits) || credits < 0 || credits > 30) return null;
+  const together = (Array.isArray(raw.studied_with) ? raw.studied_with : [])
+    .filter(code => typeof code === 'string' && code).map(code => text(code, 40)).slice(0, 5);
   return {
     code: text(raw.code, 40), credits,
     name: text(known.name || raw.name) || text(raw.code, 40),
@@ -194,6 +200,7 @@ export function toCourse(raw, board) {
     is_retake: Boolean(raw.is_retake || known.is_retake),
     is_improvement: Boolean(raw.is_improvement),
     fits_direction: typeof raw.fits_direction === 'boolean' ? raw.fits_direction : null,
+    ...(together.length ? {studied_with: together} : {}),
   };
 }
 

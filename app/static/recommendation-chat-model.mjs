@@ -6,7 +6,7 @@ import * as planner from './recommendation-planner-model.mjs';
 import {breakdownSaid, breakdownSentence, capCredits, creditNote as creditLine, LIGHT_TERM_CREDITS,
   shortReason} from './recommendation-chat-credits.mjs';
 import {creditBreakdown, creditsLeft, optionHint, requiredLeft, stepName, thesisPlan} from './recommendation-chat-guide.mjs';
-import {inviteSentence, reasonText} from './recommendation-chat-reasons.mjs';
+import {inviteSentence, reasonText, togetherNote} from './recommendation-chat-reasons.mjs';
 
 export const KINDS = ['studying', 'track', 'path', 'priority', 'credits', 'topics', 'orientation'];
 
@@ -65,7 +65,8 @@ function cleanCourse(value) {
     group_name: clip(value.group_name, 300) || null,
     needs_in_progress: cleanReferences(value.needs_in_progress), unlocks: cleanReferences(value.unlocks),
     is_retake: value.is_retake === true, is_improvement: value.is_improvement === true,
-    fits_direction: typeof value.fits_direction === 'boolean' ? value.fits_direction : null};
+    fits_direction: typeof value.fits_direction === 'boolean' ? value.fits_direction : null,
+    ...(codes(value.studied_with).length ? {studied_with: codes(value.studied_with).slice(0, 5)} : {})};
 }
 
 function cleanList(value) {
@@ -245,9 +246,14 @@ const pathName = (ctx, id) => labelOf(ctx, ctx.board?.selections?.paths?.find(it
 const isStrict = (ctx, code) => Boolean(rowsOf(ctx).get(code)?.strict_prerequisites);
 const clauseNames = (ctx, clauses) => clauses.map(clause => clause.map(code => nameFor(ctx, code)).join(say(ctx, ' hoặc ', ' or ')));
 
+// The prerequisites a course shares its term with, as long as they are still in the list.
+const together = (ctx, course) => array(course?.studied_with).filter(code => listOf(ctx).some(item => item.code === code));
+
 // One sentence for a course whose prerequisites are neither passed nor being studied; '' otherwise.
+// One taken in the same term is said by the course's own line, not again here.
 export function aheadNote(ctx, code) {
-  const unmet = planner.unmetClauses(ctx.board, code, studyingOf(ctx));
+  const shared = together(ctx, listOf(ctx).find(course => course.code === code));
+  const unmet = planner.unmetClauses(ctx.board, code, [...studyingOf(ctx), ...shared]);
   if (!unmet.length) return '';
   const name = nameFor(ctx, code), missing = andList(ctx, clauseNames(ctx, unmet)), many = unmet.length > 1;
   return isStrict(ctx, code)
@@ -313,6 +319,7 @@ export function questionOrder(ctx) {
   const order = [];
   if (planner.studyingCandidates(ctx.board).length) order.push('studying');
   if (tracksOf(ctx).length >= 2) order.push('track');
+  if (planner.pathsFor(ctx.board, settingsOf(ctx).track).length >= 2) order.push('path');
   order.push('priority');
   if (!settingsOf(ctx).light) order.push('credits');
   if (topics.length) order.push('topics');
@@ -590,7 +597,8 @@ function replyFacts(ctx, event, {added = [], removed = [], later = []} = {}) {
     courses: list.map(course => {
       const fit = matched(course, ctx);
       return {code: course.code, kind: kindOf(course), group: needOf(ctx, course)?.id || '', topics: fit.topics,
-        orientation: Boolean(fit.orientation), needs: needed(ctx, course).map(code).slice(0, 5), opens: unlocked(ctx, course).map(code).slice(0, 5)};
+        orientation: Boolean(fit.orientation), needs: needed(ctx, course).map(code).slice(0, 5), opens: unlocked(ctx, course).map(code).slice(0, 5),
+        ...(together(ctx, course).length ? {studied_with: together(ctx, course)} : {})};
     }),
     added: added.map(code).slice(0, 20), removed: removed.map(code).slice(0, 20), later: later.map(code).slice(0, 20),
     thesis: thesis && (event === 'first' || moved) ? (list.some(course => course.code === thesis) ? 'now' : 'later') : ''};
@@ -641,7 +649,8 @@ export function whyLine(course, ctx) {
       ? say(ctx, `; cần qua ${someNames(ctx, before)} đang học`, `; needs a pass in ${someNames(ctx, before)}, taken now`)
       : say(ctx, `; thường học sau ${someNames(ctx, before)} đang học`, `; usually follows ${someNames(ctx, before)}, taken now`);
   }
-  return [base, ...fitParts(course, ctx)].join('; ');
+  return [[base, ...fitParts(course, ctx)].join('; '), togetherNote(together(ctx, course), factWords(ctx), langOf(ctx))]
+    .filter(Boolean).join('. ');
 }
 
 export function whyDetails(course, ctx) {
@@ -783,6 +792,17 @@ function hasOpenCourse(ctx, thesis) {
     && thesis?.code !== code && !planner.addBlocker(ctx.board, code, {studying, others}));
 }
 
+// Required courses still missing that wait for another one; the thesis has its own sentence.
+function waitingCourses(ctx) {
+  const studying = studyingOf(ctx), listed = new Set(listOf(ctx).map(course => course.code));
+  return [...rowsOf(ctx).values()].filter(row => row.requirement_type === 'required' && row.counted_in_total !== false
+    && !isThesis(row) && !studying.includes(row.code) && !listed.has(row.code)
+    && !array(row.reasons).some(reason => ['track_mismatch', 'graduation_path_mismatch'].includes(reason.kind)))
+    .map(row => ({code: row.code, unmet: planner.unmetClauses(ctx.board, row.code, studying)}))
+    .filter(item => item.unmet.length)
+    .map(({code, unmet}) => ({name: nameFor(ctx, code), after: andList(ctx, clauseNames(ctx, unmet)), strict: isStrict(ctx, code)}));
+}
+
 // The number the student chose is a maximum. `edited`: they changed the list themselves.
 function creditFacts(ctx) {
   const {credits} = settingsOf(ctx), thesis = thesisLeft(ctx), studying = studyingOf(ctx);
@@ -790,6 +810,7 @@ function creditFacts(ctx) {
   return {total: planner.totalCredits(listOf(ctx)), credits, left, taking, thesis,
     told: breakdownSaid(ctx.messages, {left, taking}, langOf(ctx)),
     open: hasOpenCourse(ctx, thesis),
+    waiting: waitingCourses(ctx),
     required: requiredLeft(ctx.board, [...studying, ...listOf(ctx).map(course => course.code)]) || 0};
 }
 function creditNote(ctx, edited = false) {

@@ -66,7 +66,8 @@
 #recommendation-planner .rc-intro .rc-slider { grid-area: opts; width: auto; margin: 16px 24px 0; }
 #recommendation-planner .rc-intro .rc-intro-more { grid-area: more; }
 #recommendation-planner .rc-intro .rc-other { grid-area: other; width: auto; max-width: 640px; margin-top: 16px; gap: 8px; }
-#recommendation-planner .rc-intro .rc-options { grid-area: opts; display: grid; gap: 12px; align-content: start; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin-top: 16px; padding: 3px; margin-inline: 21px !important; }
+/* Rows follow their content: with a min-height on the options, auto and 1fr rows shrink to it once the list scrolls. */
+#recommendation-planner .rc-intro .rc-options { grid-area: opts; display: grid; grid-auto-rows: max-content; gap: 12px; align-content: start; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin-top: 16px; padding: 3px; margin-inline: 21px !important; }
 #recommendation-planner .rc-intro .rc-option { position: relative; min-width: 0; border-radius: 10px; }
 #recommendation-planner .rc-intro .rc-option:has(input:checked) { border-color: var(--accent-primary); background: var(--selected-surface); box-shadow: inset 0 0 0 1px var(--accent-primary); }
 #recommendation-planner .rc-intro .rc-option:has(input:focus-visible) { outline: 2px solid var(--border-focus); outline-offset: 0; }
@@ -97,8 +98,8 @@
 }
 
 /* Card questions */
-#recommendation-planner .rc-intro :is([data-q="priority"], [data-q="track"], [data-q="path"]) .rc-options { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; }
-#recommendation-planner .rc-intro :is([data-q="orientation"], [data-q="topics"]) .rc-options { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; }
+#recommendation-planner .rc-intro :is([data-q="priority"], [data-q="track"], [data-q="path"]) .rc-options { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(max-content, 1fr); }
+#recommendation-planner .rc-intro :is([data-q="orientation"], [data-q="topics"]) .rc-options { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(max-content, 1fr); }
 #recommendation-planner .rc-intro :is([data-q="priority"], [data-q="orientation"], [data-q="topics"], [data-q="track"], [data-q="path"]) .rc-option { align-items: flex-start; align-content: flex-start; padding: 20px; min-height: clamp(96px, 16vh, 160px); font-size: 17px; font-weight: 600; line-height: 1.4; }
 #recommendation-planner .rc-intro [data-q="topics"] .rc-option { min-height: clamp(88px, 15vh, 168px); padding: 16px 20px; gap: 12px; }
 #recommendation-planner .rc-intro [data-q="topics"] .rc-option input { margin-top: 3px; }

@@ -64,7 +64,11 @@ let planningStateKey = '';
 let trackPathsCache = null;
 let trackPathsLoadingKey = '';
 const DEFAULT_THESIS_MIN_GPA4 = 2.7;
-const isThesisPath = path => /thesis|kltn|khóa luận/i.test(`${path?.id || ''} ${path?.name || ''}`);
+// Courses that replace the thesis ("thay thế khóa luận") are not the thesis.
+const isThesisPath = path => {
+  const words = `${path?.id || ''} ${path?.name || ''}`;
+  return /thesis|kltn|kh(óa|oá) luận/i.test(words) && !/thay thế|replacement|alternative/i.test(words);
+};
 function parseGpa4(raw) {
   if (raw === null || raw === undefined || raw === '') return null;
   if (typeof raw === 'number') return Number.isFinite(raw) && raw >= 0 && raw <= 4 ? raw : null;

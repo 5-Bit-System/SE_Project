@@ -42,7 +42,7 @@ assert.deepEqual(chat.offered(ctx({lang: 'en'})).topics[0], {id: 'statistics', l
 assert.deepEqual(chat.offered(ctx({options: null})), {topics: [], orientations: []});
 const many = {topics: Array.from({length: 9}, (_, i) => ({id: `t${i}`, label_vi: `T${i}`, codes: ['A']})), orientations: []};
 assert.equal(chat.offered(ctx({options: many})).topics.length, 6);
-assert.deepEqual(chat.questionOrder(base), ['studying', 'track', 'priority', 'credits', 'topics', 'orientation']);
+assert.deepEqual(chat.questionOrder(base), ['studying', 'track', 'path', 'priority', 'credits', 'topics', 'orientation']);
 assert.deepEqual(chat.questionOrder(ctx({options: null, settings: settings({light: true}),
   board: {...board, selections: {}}})), ['studying', 'priority']);
 assert.deepEqual(chat.questionOrder(ctx({board: null, options: null})), ['priority', 'credits']);
@@ -691,3 +691,27 @@ for (const text of ['làm sao bây giờ', 'bỏ môn', 'giúp tôi đổi môn'
   assert.ok(!chat.asksScope(text), text);
 }
 console.log('recommendation chat scope: OK');
+
+/* A course taken in the same term as its prerequisite, and required courses that wait for another one. */
+{
+  const need = code => [{kind: 'missing_prerequisites', missing_prerequisites: [[code]]}];
+  const row = (code, extra = {}) => ({code, name: `Môn ${code}`, credits: 3, requirement_type: 'required', ...extra});
+  const small = {courses: {eligible: [row('PRE')], blocked: [row('LATER', {reasons: need('PRE'), eligibility_basis: ''}),
+    row('THESIS', {name: 'Khóa luận tốt nghiệp', requirement_type: 'graduation', reasons: need('PRE')})]},
+    progress: {total: {earned_credits: 0, required_credits: 120}}, selections: {}};
+  const together = course('LATER', {studied_with: ['PRE']});
+  const at = list => ({board: small, settings: chat.defaultSettings(), studying: [], list, own: [], options: null, lang: 'vi'});
+  const both = at([course('PRE'), together]);
+  assert.equal(chat.whyLine(together, both), 'Bắt buộc, bạn chưa học. Học cùng kỳ với Môn PRE, bạn kiểm tra lại khi đăng ký');
+  assert.equal(chat.aheadNote(both, 'LATER'), '', 'one remark for one fact');
+  // The prerequisite is taken out: no more "same term", and the usual study-ahead remark.
+  const alone = at([together]);
+  assert.doesNotMatch(chat.whyLine(together, alone), /cùng kỳ/);
+  assert.match(chat.aheadNote(alone, 'LATER'), /thường học sau Môn PRE/);
+  const kept = chat.packState({...chat.freshState(), list: [together]});
+  assert.deepEqual(kept.list[0].studied_with, ['PRE']);
+  const note = chat.firstMessage({...at([course('PRE')]), board: {...small, courses: {eligible: [row('PRE')],
+    blocked: small.courses.blocked}}, settings: {...chat.defaultSettings(), credits: 16, creditsTouched: true}}, {});
+  assert.match(note.quiet.join('\n'), /Môn LATER thường học sau Môn PRE/);
+  assert.doesNotMatch(note.quiet.join('\n'), /Khóa luận/);
+}

@@ -85,7 +85,8 @@ def to_request(case: StudentCase, **overrides) -> RecommendationRequest:
 def to_plan(variant: str, response: RecommendationResponse) -> Plan:
     return Plan(
         variant=variant,
-        courses=tuple(PlanCourse(r.code, r.name, r.credits) for r in response.recommendations),
+        courses=tuple(PlanCourse(r.code, r.name, r.credits, tuple(r.studied_with))
+                      for r in response.recommendations),
         stated_total=response.selected_credits,
         warnings=tuple(response.warnings),
         texts=response.model_dump(mode="json"),

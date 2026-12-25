@@ -151,3 +151,13 @@ assert.deepEqual([save.course_codes, save.in_progress_course_codes, save.max_cre
 assert.notEqual(model.planSignature(save), model.planSignature({...save, course_codes: ['A']}));
 
 console.log('recommendation planner model checks passed');
+
+// "Thay thế khóa luận" is not the thesis: a low GPA gets the replacement courses, a good one the thesis.
+{
+  const real = [{id: 'V.3.1', name: 'Khóa luận tốt nghiệp'}, {id: 'V.3.2', name: 'Các học phần thay thế khóa luận'}];
+  assert.deepEqual(real.map(model.isThesisPath), [true, false]);
+  assert.equal(model.recommendedPath(real, 2.0), 'V.3.2');
+  assert.equal(model.recommendedPath([...real].reverse(), 3.5), 'V.3.1');
+  assert.deepEqual(model.toCourse({code: 'X', name: 'X', credits: 3, studied_with: ['Y', 1, '']}, null).studied_with, ['Y']);
+  assert.ok(!('studied_with' in model.toCourse({code: 'X', name: 'X', credits: 3, studied_with: 'Y'}, null)));
+}

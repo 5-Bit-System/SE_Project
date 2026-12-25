@@ -12,6 +12,7 @@ import json
 import logging
 import re
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
@@ -56,7 +57,7 @@ from app.recommendation.prerequisite_chains import analyze_prerequisite_chains
 from app.rules import _prepare_selection_context, evaluate_eligibility
 from app.schemas.advisor import AdvisorMessage, AdvisorRequest
 from app.schemas.study_intent import FormInput, FormValues
-from app.services import recommendation_service, study_intent_state
+from app.services import recommendation_service, study_ahead, study_intent_state
 from app.services import semester_plan_service as plans
 from app.services.advisor_service import chat_advisor, check_scope_guardrails
 from app.services.course_status_service import (
@@ -1021,6 +1022,13 @@ async def recommendations(request: Request):
         query, catalog, passed, failed_codes, enhancements
     )
     extractor, _ = configured_adapters(catalog)
+    # Chỉ chatbot gửi solo_thesis; các trang khác giữ nguyên kết quả.
+    options = {}
+    if internal.solo_thesis:
+        options["study_together"] = recommendation_service.StudyTogether(
+            partial(study_ahead.studied_together, cumulative_gpa4=cumulative_gpa4),
+            study_ahead.waiting_courses,
+        )
     result = await asyncio.to_thread(
         recommend,
         catalog,
@@ -1028,6 +1036,7 @@ async def recommendations(request: Request):
         preference_extractor=extractor,
         llm_ranker=None,
         cumulative_gpa4=cumulative_gpa4,
+        **options,
     )
     await ensure_current(request, query, context)
     principal = await require_account(request)
