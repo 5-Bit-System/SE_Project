@@ -675,3 +675,18 @@ console.log('recommendation chat model checks passed');
   assert.equal(why({...last, can_plan: false}), '');
 }
 console.log('recommendation chat refusals: OK');
+
+/* What the chat is for. */
+for (const lang of ['vi', 'en']) {
+  const message = chat.scopeMessage(lang);
+  assert.deepEqual([message.who, message.local, message.link, message.items.length, message.quiet.length],
+    ['bot', true, 'lookup', 4, 2]);
+  assert.ok(chat.scopeSummary(lang) && message.text);
+}
+assert.notEqual(chat.scopeMessage('vi').text, chat.scopeMessage('en').text);
+for (const text of ['bạn làm được gì', 'Bạn làm được những gì vậy?', 'bạn giúp được gì', 'giúp gì được', 'bạn có thể làm gì cho tôi',
+  'tôi hỏi được gì', 'help', 'Help me', 'What can you do?', 'what can this do']) assert.ok(chat.asksScope(text), text);
+for (const text of ['làm sao bây giờ', 'bỏ môn', 'giúp tôi đổi môn', 'help me swap a course', 'tối đa 16 tín chỉ', '']) {
+  assert.ok(!chat.asksScope(text), text);
+}
+console.log('recommendation chat scope: OK');

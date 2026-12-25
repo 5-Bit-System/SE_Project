@@ -962,6 +962,47 @@ export function resumed(ctx) {
     `Picking up our last conversation. The list has ${sizeText(ctx)}.`)], resumed: true, local: true};
 }
 
+/* ---------- what the chat is for ---------- */
+
+// Every phrase in quotes is one the server's rules read by themselves (tests/api/test_chat_scope_phrases.py).
+const SCOPE = {
+  vi: {summary: 'Tôi giúp bạn chọn và chỉnh môn cho kỳ tới. Bạn hỏi tôi được gì?',
+    text: 'Tôi gợi ý danh sách môn cho kỳ tới. Bạn có thể nhắn:',
+    items: [['Đổi danh sách', '“đổi môn”, “thêm môn” hoặc “bỏ môn”.'],
+      ['Chỉnh khối lượng', '“học nhẹ hơn” hoặc “tối đa 16 tín chỉ”.'],
+      ['Hỏi lý do', '“vì sao chọn các môn này”, hoặc “vì sao không có” kèm tên môn.'],
+      ['Xem về sau', '“các kỳ sau”.']],
+    quiet: ['Tôi không đăng ký môn thay bạn, cũng không thay được cố vấn học tập. Hỏi về quy chế hay nội dung môn học, bạn sang Tra cứu thông tin nhé.',
+      'Gợi ý dựa trên bảng điểm VNU đã lưu và chương trình đào tạo; tôi chưa biết kỳ tới trường mở môn nào.']},
+  en: {summary: 'I help you choose and adjust next term’s courses. What can you ask me?',
+    text: 'I suggest a course list for next term. You can type:',
+    items: [['Change the list', '“swap a course”, “add a course” or “remove a course”.'],
+      ['Set the load', '“a lighter term” or “at most 16 credits”.'],
+      ['Ask why', '“explain the list”, or “why is … not there” with the course name.'],
+      ['Look ahead', '“later terms”.']],
+    quiet: ['I do not register courses for you or replace your academic adviser. For regulations or what a course teaches, go to Lookup.',
+      'Suggestions come from your saved VNU transcript and your curriculum; I do not know which courses will be offered next term.']},
+};
+
+// Shown by the page only: never stored, so it cannot appear twice or reach the server.
+export function scopeMessage(lang) {
+  const words = SCOPE[lang] || SCOPE.vi;
+  return {who: 'bot', local: true, text: words.text, items: words.items.map(([head, text]) => ({head: `${head}:`, text})),
+    quiet: [...words.quiet], link: 'lookup'};
+}
+export const scopeSummary = lang => (SCOPE[lang] || SCOPE.vi).summary;
+
+const ASKS_SCOPE = [
+  /^(ban |bot |tro ly )?(co the )?(lam (duoc )?(nhung )?gi( duoc)?|giup (duoc )?(nhung )?gi( duoc)?)( (cho (toi|minh|em)|vay|the|a|nhi))*$/,
+  /^(toi |minh |em )?(hoi|nhan) (duoc )?(nhung )?gi( duoc)?$/,
+  /^(help|help me|what can (you|this) do( for me)?|what do you do|how can you help( me)?|what can i ask( you)?)$/,
+];
+// "What can you do?" is answered by the page itself.
+export function asksScope(text) {
+  const words = plainText(text).replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return ASKS_SCOPE.some(pattern => pattern.test(words));
+}
+
 /* ---------- what cannot be done ---------- */
 
 const CEILING = /toi da|khong qua|khong vuot|nhieu nhat|duoi|\bmax|at most|no more than|up to|within|under/;

@@ -488,7 +488,50 @@ def recalculations_start_with_the_reason(open_chat):
     starts('Bạn đổi hướng ra trường', path)
 
 
-BOTH = [words_arrive_in_the_same_bubble, one_request_per_change, a_second_change_ends_the_first_wait,
+# ---------- E: what the chat is for ----------
+
+def scope_is_introduced_once_and_comes_back(open_chat):
+    server = Server()
+    chat = open_chat(server)
+    chat.begin()
+    scope = chat.t('scope')
+    expect(scope).to_have_count(1)
+    expect(scope.locator('li').first).to_be_hidden()  # folded, so the list keeps its place
+    expect(chat.row(chat.codes()[0])).to_be_in_viewport()
+    if chat.size == 'desktop':  # a phone opens on the list message; the line is just above it
+        expect(scope.locator('summary')).to_be_in_viewport()
+        expect(chat.planner.locator('.rc-said').first).to_be_in_viewport()
+    scope.locator('summary').click()
+    expect(scope.locator('li')).to_have_count(4)
+    expect(scope.get_by_role('button', name='Mở Tra cứu thông tin')).to_be_visible()
+
+    chat.reload()
+    expect(chat.t('scope')).to_have_count(1)
+
+    interpreted = []
+    chat.page.on('request', lambda request: interpreted.append(request.url)
+                 if request.url.endswith('/interpret') else None)
+    told = 'Tôi gợi ý danh sách môn cho kỳ tới.'
+    said = chat.planner.locator('.rc-msg.rc-bot').filter(has_text=told)
+    expect(said).to_have_count(0)
+    chat.say('Bạn làm được gì?')
+    expect(said).to_have_count(1)
+    expect(said).to_be_in_viewport()
+    chat.chip('Trợ lý làm được gì?')
+    expect(said).to_have_count(2)
+    assert interpreted == [], interpreted
+    # A later save keeps the conversation without these lines.
+    chat.say('vì sao tối ưu hóa')
+    stored = json.dumps(server.state()['messages'], ensure_ascii=False)
+    assert told not in stored and 'làm được gì' not in stored, stored
+
+    click_header_control(chat.page, 'button[data-language-choice="en"]')
+    expect(chat.t('scope').locator('summary')).to_contain_text('What can you ask me?')
+    chat.say('what can you do')
+    expect(chat.planner.locator('.rc-msg.rc-bot').filter(has_text='I suggest a course list')).not_to_have_count(0)
+
+
+BOTH = [scope_is_introduced_once_and_comes_back, words_arrive_in_the_same_bubble, one_request_per_change, a_second_change_ends_the_first_wait,
         block_follows_every_change, every_row_opens_its_question, block_stays_or_scrolls_away,
         old_stored_chat_opens]
 DESKTOP = [*BOTH, no_words_leaves_the_prepared_ones, request_holds_only_codes_and_ids,

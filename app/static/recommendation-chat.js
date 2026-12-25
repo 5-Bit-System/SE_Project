@@ -799,6 +799,8 @@ async function typed(text, checked = []) {
   text = text.trim();
   if (!text || state.busy || !state.started) return;
   const {open} = state, started = epoch, chatting = !intro();
+  // Answered here, and an open question stays as it is.
+  if (chatting && chat.asksScope(text)) { showScope(text); return; }
   let shut = null;
   if (chatting) {
     state.error = null;
@@ -904,6 +906,14 @@ function confirmAnswer(kind, value) {
     if (id === 'yes') yes(); else { say({who: 'user', text: copy('Chọn lại', 'Choose again')}); no(); }
   };
   settled({store: false});
+}
+
+// Kept out of the stored chat: both lines belong to this visit only.
+function showScope(asked) {
+  state.error = null;
+  say({who: 'user', text: asked, local: true});
+  say(chat.scopeMessage(lang()));
+  render();
 }
 
 /* ---------- actions ---------- */
@@ -1344,9 +1354,10 @@ const CHIPS = {
   add: ['Thêm môn', 'Add a course', () => offerAdd()], why: ['Vì sao chọn các môn này?', 'Why these courses?', () => act({type: 'why'})],
   fill: ['Tìm môn khác bù vào', 'Find another course instead', () => offerAdd(state.gap)],
   this: ['Thêm môn này', 'Add this course', () => add(state.offer)],
+  help: ['Trợ lý làm được gì?', 'What can this do?', null],
 };
-const CHIP_SETS = {default: ['ask', 'lighter', 'add', 'why'], dropped: ['fill', 'why'], possible: ['this', 'ask', 'why'],
-  invited: ['this', 'ask', 'lighter', 'add', 'why']};
+const CHIP_SETS = {default: ['ask', 'lighter', 'add', 'why', 'help'], dropped: ['fill', 'why'], possible: ['this', 'ask', 'why'],
+  invited: ['this', 'ask', 'lighter', 'add', 'why', 'help']};
 
 function render() {
   if (!view) return;
@@ -1357,6 +1368,7 @@ function render() {
   view.render({
     lang: lang(), stage: now.stage, term: termName(state.term), notice, messages: chatting ? messagesView() : [],
     choices: chatting ? choicesView({rows: chat.choiceRows(ctx()), lang: lang()}) : null,
+    scope: chatting ? {summary: chat.scopeSummary(lang()), ...chat.scopeMessage(lang())} : null,
     undoable: chatting && !state.busy && now.history.length > 0,
     card: chatting ? chat.cardView(ctx(), course => blocked.has(course.code)) : null,
     question: notice ? null : questionView(),
@@ -1392,7 +1404,10 @@ const handlers = {
   other: (text, checked) => typed(text, checked),
   send: text => typed(text),
   skip: () => skip(), stop: () => stop(), back, step: goTo, road: () => { retryAhead(); }, undo: () => command(copy('Hoàn tác', 'Undo'), undo), edit,
-  chip: id => { if (CHIPS[id]) command(copy(...CHIPS[id]), CHIPS[id][2]); },
+  chip: id => {
+    if (id === 'help') { if (!state.busy && !intro()) showScope(copy(...CHIPS.help)); }
+    else if (CHIPS[id]) command(copy(...CHIPS[id]), CHIPS[id][2]);
+  },
   swap: code => { const course = listed(code); if (course) command(`${copy('Đổi', 'Swap')} ${nameOf(course)}`, () => swap(course)); },
   drop: code => { const course = listed(code); if (course) command(`${copy('Bỏ', 'Remove')} ${nameOf(course)}`, () => drop(course)); },
   credits: value => command(copy(`Đổi sang ${value} tín chỉ mỗi kỳ`, `Switch to ${value} credits a term`),
