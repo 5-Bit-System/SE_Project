@@ -10,6 +10,7 @@
   let loadedAt = 0;
   let request = null;
   let failed = false;
+  let reading = null; // The notice open in the reading window.
 
   try {
     const stored = JSON.parse(localStorage.getItem(readKey) || '[]');
@@ -60,18 +61,65 @@
     $('announcement-mark-read').textContent = copy('Đánh dấu đã đọc', 'Mark as read');
     $('announcement-mark-read').hidden = unread === 0;
   };
+  const titleOf = item => String(item.title || copy('Thông báo', 'Announcement'));
+  const dateOf = item => formatDate(item.effective_date || item.created_at);
+  const contentOf = item => String(item.content || '').trim();
+  const sourceLabel = () => copy('Nguồn văn bản', 'Source document');
+  // Only a visible panel has sizes, so this runs again whenever it is opened or resized.
+  const measure = () => {
+    if ($('announcement-panel').hidden) return;
+    const cut = element => element.scrollHeight - element.clientHeight > 1;
+    for (const row of $('announcement-list').children) {
+      row.querySelector('.announcement-more').hidden =
+        !cut(row.querySelector('strong')) && !cut(row.querySelector('p'));
+    }
+  };
+  const fillReader = () => {
+    $('announcement-reader-title').textContent = titleOf(reading);
+    $('announcement-reader-date').textContent = dateOf(reading);
+    $('announcement-reader-text').textContent = contentOf(reading);
+    const source = sourceUrl(reading.source_url);
+    const link = $('announcement-reader-source');
+    link.hidden = !source;
+    if (source) link.href = source; else link.removeAttribute('href');
+    link.textContent = source ? sourceLabel() : '';
+    $('announcement-reader-close').setAttribute('aria-label', copy('Đóng thông báo', 'Close announcement'));
+  };
+  const openReader = (item, row) => {
+    reading = item;
+    if (isUnread(item)) {
+      readIds.add(idOf(item));
+      persistRead();
+      status(true);
+      // The row is not rebuilt, so the button that opened the window stays in place.
+      row.classList.remove('is-unread');
+    }
+    fillReader();
+    // The page scrollbar goes away with the scroll lock; keep its width so nothing shifts.
+    const scrollbar = window.innerWidth - document.documentElement.clientWidth;
+    document.documentElement.style.setProperty('--announcement-scrollbar-width', `${scrollbar}px`);
+    $('announcement-reader').showModal();
+    $('announcement-reader').querySelector('.announcement-reader-body').scrollTop = 0;
+  };
+  const dismissReader = () => {
+    reading = null;
+    $('announcement-reader').close();
+    for (const id of ['title', 'date', 'text', 'source']) $(`announcement-reader-${id}`).textContent = '';
+    $('announcement-reader-source').removeAttribute('href');
+  };
   const renderList = () => {
     const list = $('announcement-list');
     list.replaceChildren();
     for (const item of announcements) {
       const row = document.createElement('li');
       row.className = 'announcement-item' + (isUnread(item) ? ' is-unread' : '');
+      row.dataset.announcementId = idOf(item);
       const head = document.createElement('div');
       head.className = 'announcement-item-head';
       const title = document.createElement('strong');
-      title.textContent = String(item.title || copy('Thông báo', 'Announcement'));
+      title.textContent = titleOf(item);
       head.append(title);
-      const date = formatDate(item.effective_date || item.created_at);
+      const date = dateOf(item);
       if (date) {
         const stamp = document.createElement('span');
         stamp.className = 'announcement-item-date';
@@ -79,15 +127,23 @@
         head.append(stamp);
       }
       const body = document.createElement('p');
-      body.textContent = String(item.content || '');
-      row.append(head, body);
+      body.textContent = contentOf(item);
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'announcement-more';
+      more.hidden = true;
+      more.textContent = copy('Xem thêm', 'Read more');
+      more.setAttribute('aria-label', `${more.textContent}: ${titleOf(item)}`);
+      more.setAttribute('aria-haspopup', 'dialog');
+      more.addEventListener('click', () => openReader(item, row));
+      row.append(head, body, more);
       const source = sourceUrl(item.source_url);
       if (source) {
         const link = document.createElement('a');
         link.href = source;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        link.textContent = copy('Nguồn văn bản', 'Source document');
+        link.textContent = sourceLabel();
         row.append(link);
       }
       list.append(row);
@@ -96,6 +152,12 @@
       ? copy('Không tải được thông báo. Bạn đóng rồi mở lại chuông để thử lại.', 'Could not load announcements. Close and reopen the bell to try again.')
       : copy('Chưa có thông báo mới.', 'No announcements yet.');
     $('announcement-empty').hidden = announcements.length > 0 && !failed;
+    measure();
+    if (reading) {
+      // A notice that left the list stays readable until the window is closed.
+      reading = announcements.find(item => idOf(item) === idOf(reading)) || reading;
+      fillReader();
+    }
   };
   const clear = () => {
     request?.abort();
@@ -103,6 +165,7 @@
     announcements = [];
     loadedFor = '';
     failed = false;
+    dismissReader();
     setOpen(false);
     status(false);
     renderList();
@@ -111,7 +174,10 @@
     const account = window.systemAuth?.account;
     if (!account || account.must_change_password) { clear(); return; }
     const scope = account.account_id || '';
-    if (loadedFor && scope !== loadedFor) announcements = [];
+    if (loadedFor && scope !== loadedFor) {
+      announcements = [];
+      dismissReader();
+    }
     if (!force && (request || (scope && scope === loadedFor))) return;
     request?.abort();
     const controller = new AbortController();
@@ -139,6 +205,9 @@
   const setOpen = open => {
     $('announcement-panel').hidden = !open;
     $('announcement-bell-btn').setAttribute('aria-expanded', String(open));
+    if (!open) return;
+    measure();
+    void document.fonts?.ready.then(measure); // A late font can change where the lines wrap.
   };
 
   $('announcement-bell-btn')?.addEventListener('click', () => {
@@ -152,11 +221,31 @@
     status(true);
     renderList();
   });
+  const reader = $('announcement-reader');
+  let pressedBackdrop = false;
+  // The dialog has no padding, so only its backdrop reports the dialog itself as the target.
+  reader?.addEventListener('pointerdown', event => { pressedBackdrop = event.target === reader; });
+  reader?.addEventListener('click', event => {
+    // A text selection dragged out of the window must not close it.
+    if (pressedBackdrop && event.target === reader) reader.close();
+    pressedBackdrop = false;
+  });
+  $('announcement-reader-close')?.addEventListener('click', () => reader.close());
+  reader?.addEventListener('close', () => {
+    if (!reading) return; // Sign-out emptied it.
+    const id = idOf(reading);
+    reading = null;
+    const row = [...$('announcement-list').children].find(entry => entry.dataset.announcementId === id);
+    const more = row?.querySelector('.announcement-more:not([hidden])');
+    (more || $('announcement-bell-btn')).focus();
+  });
+  window.addEventListener('resize', () => { if ($('announcement-panel')) measure(); });
   document.addEventListener('click', event => {
-    if (!$('announcement-bell')?.contains(event.target)) setOpen(false);
+    if (!$('announcement-bell')?.contains(event.target) && !reader?.contains(event.target)) setOpen(false);
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !$('announcement-panel')?.hidden) {
+    // While the reading window is open, Escape belongs to it alone.
+    if (event.key === 'Escape' && !reader?.open && !$('announcement-panel')?.hidden) {
       setOpen(false);
       $('announcement-bell-btn')?.focus();
     }
