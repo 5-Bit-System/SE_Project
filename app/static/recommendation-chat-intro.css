@@ -41,6 +41,7 @@
 #recommendation-planner .rc-intro .rc-intro-head { grid-area: head; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 8px; padding: 8px 24px 0; }
 #recommendation-planner .rc-intro .rc-intro-head :is(h3, p) { font-size: var(--text-sm); line-height: 1.5; }
 #recommendation-planner .rc-intro .rc-intro-head p { color: var(--text-muted); }
+#recommendation-planner .rc-intro .rc-intro-head .rc-intro-short { display: none; }
 
 /* Question */
 #recommendation-planner .rc-intro .rc-ask { grid-area: ask; min-height: 0; min-width: 0; gap: 8px; container: rc-q / inline-size; }
@@ -107,7 +108,8 @@
 
 #recommendation-planner .rc-intro [data-q="orientation"] .rc-option { min-height: clamp(112px, 22vh, 200px); }
 @media (min-width: 1001px) and (max-width: 1280px) {
-  #recommendation-planner .rc-intro .rc-intro-head p { display: none; }
+  #recommendation-planner .rc-intro .rc-intro-head .rc-intro-long { display: none; }
+  #recommendation-planner .rc-intro .rc-intro-head .rc-intro-short { display: block; }
 }
 
 /* Action row */
@@ -185,7 +187,8 @@
   #recommendation-planner .rc-intro-progress .rc-intro-bar > i { background: var(--accent-primary); }
   #recommendation-planner .rc-intro-side { margin: 6px 12px 0; }
   #recommendation-planner .rc-intro .rc-intro-head { padding: 6px 12px 0; }
-  #recommendation-planner .rc-intro .rc-intro-head p { display: none; }
+  #recommendation-planner .rc-intro .rc-intro-head .rc-intro-long { display: none; }
+  #recommendation-planner .rc-intro .rc-intro-head .rc-intro-short { display: block; }
   #recommendation-planner .rc-intro .rc-question { padding-top: 8px; }
   #recommendation-planner .rc-intro .rc-question > :not(.rc-intro-actions) { margin-inline: 12px; }
   #recommendation-planner .rc-intro .rc-options { margin-top: 8px; margin-inline: 9px !important; gap: 8px; }

@@ -65,15 +65,16 @@
 
 /* ---------- Two columns ---------- */
 @media (min-width: 1200px) {
-  #recommendation-planner .rc-panel:has(> .rc-side:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) clamp(420px, 36%, 460px); grid-template-rows: minmax(0, 1fr) auto; }
-  #recommendation-planner .rc-panel:has(> .rc-side:not([hidden])) > .rc-log { grid-area: 1 / 1; }
-  #recommendation-planner .rc-panel:has(> .rc-side:not([hidden])) > .rc-notice { grid-area: 1 / 1 / 3 / 2; }
+  #recommendation-planner .rc-panel:has(> .rc-side:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) clamp(420px, 36%, 460px); grid-template-rows: auto minmax(0, 1fr) auto; }
+  #recommendation-planner .rc-panel:has(> .rc-side:not([hidden])) > .rc-scope { grid-area: 1 / 1; }
+  #recommendation-planner .rc-panel:has(> .rc-side:not([hidden])) > .rc-log { grid-area: 2 / 1; }
+  #recommendation-planner .rc-panel:has(> .rc-side:not([hidden])) > .rc-notice { grid-area: 1 / 1 / 4 / 2; }
   /* !important: beats the floating-button padding of the one-column layout; here that button sits over the side column. */
-  #recommendation-planner .rc-panel:has(> .rc-side:not([hidden])) > .rc-foot { grid-area: 2 / 1; padding: 8px 16px 12px 24px !important; }
+  #recommendation-planner .rc-panel:has(> .rc-side:not([hidden])) > .rc-foot { grid-area: 3 / 1; padding: 8px 16px 12px 24px !important; }
   #recommendation-planner .rc-panel:has(> .rc-side:not([hidden])) .rc-dock { display: none; }
   #recommendation-planner .rc-panel:has(> .rc-side:not([hidden])) .rc-composer { margin-top: 0; }
 
-  #recommendation-planner .rc-side:not([hidden]) { grid-area: 1 / 2 / 3 / 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--soft-surface); border-left: 1px solid var(--border-subtle); }
+  #recommendation-planner .rc-side:not([hidden]) { grid-area: 1 / 2 / 4 / 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--soft-surface); border-left: 1px solid var(--border-subtle); }
   #recommendation-planner .rc-side-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   #recommendation-planner .rc-side-foot { flex-shrink: 0; display: flex; align-items: center; gap: 12px; min-height: 66px; box-sizing: border-box; padding: 8px 16px; border-top: 1px solid var(--border-subtle); }
   #recommendation-planner .rc-side-foot .rc-primary { flex-shrink: 0; }

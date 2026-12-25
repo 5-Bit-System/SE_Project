@@ -19,6 +19,76 @@
     }
     return result;
   }
+  // Questions and notices inside the page. A browser may switch prompt(), confirm() and alert() off, and then the
+  // button that needs one looks dead. Resolves to null when cancelled, else to the reason typed, or true.
+  function ask({title, text = '', reason, confirm = 'Xác nhận', cancel = 'Hủy'}) {
+    const make = (tag, className, content) => {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (content) node.textContent = content;
+      return node;
+    };
+    const dialog = make('dialog', 'admin-modal admin-ask');
+    const form = make('form', 'admin-modal-card');
+    form.noValidate = true;
+    const heading = make('h4', 'admin-modal-title', title);
+    heading.id = 'admin-ask-title';
+    dialog.setAttribute('aria-labelledby', heading.id);
+    form.append(heading);
+    for (const part of text.split('\n').filter(Boolean)) form.append(make('p', 'admin-ask-text', part));
+    let input = null, problem = null;
+    if (reason !== undefined) {
+      const group = make('div', 'admin-form-group');
+      const label = make('label', '', 'Lý do (bắt buộc)');
+      input = make('input');
+      input.id = label.htmlFor = 'admin-ask-reason';
+      input.type = 'text';
+      input.value = reason;
+      problem = make('p', 'err-msg', '');
+      problem.setAttribute('role', 'alert');
+      group.append(label, input, problem);
+      form.append(group);
+    }
+    const actions = make('div', 'admin-modal-actions');
+    const yes = make('button', 'portal-button admin-primary-btn admin-ask-yes', confirm);
+    yes.type = 'submit';
+    if (cancel) {
+      const no = make('button', 'portal-button admin-secondary-btn admin-ask-no', cancel);
+      no.type = 'button';
+      no.addEventListener('click', () => dialog.close());
+      actions.append(no);
+    }
+    actions.append(yes);
+    form.append(actions);
+    dialog.append(form);
+    ($('system-admin') || document.body).append(dialog);
+    return new Promise(resolve => {
+      let answer = null;
+      const session = window.systemAuth?.account?.session_id;
+      const signedOut = event => { if (event.detail?.session_id !== session) dialog.close(); };
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const typed = input?.value.trim();
+        if (input && typed.length < 3) {
+          problem.textContent = 'Vui lòng nhập lý do (tối thiểu 3 ký tự).';
+          input.focus();
+          return;
+        }
+        answer = input ? typed : true;
+        dialog.close();
+      });
+      dialog.addEventListener('close', () => {
+        document.removeEventListener('workspace:account-change', signedOut);
+        dialog.remove();
+        resolve(answer);
+      });
+      document.addEventListener('workspace:account-change', signedOut);
+      dialog.showModal();
+      (input || yes).focus();
+    });
+  }
+  const tell = message => ask({title: 'Thông báo', text: String(message), confirm: 'Đóng', cancel: ''});
+
   document.addEventListener('workspace:account-change', event => {
     const account = event.detail;
     const identity = account ? JSON.stringify([account.account_id, account.session_id, account.role, account.auth_version]) : '';
@@ -30,7 +100,7 @@
     crawledDocuments = []; currentReviewDoc = null; docsTotal = 0; docsOffset = 0; docsLastSuccessTime = null; isDocsLoading = false;
     auditLogs = []; auditTotal = 0; auditOffset = 0;
     announcementsList = []; announcementsTotal = 0;
-    currentPreviewCourses = []; previewProgramsLoaded = false; healthMetricsData = null;
+    currentPreviewCourses = []; previewResults = null; previewProgramsLoaded = false; healthMetricsData = null;
     ['ad-status-cards', 'admin-module-switches', 'admin-health-kpi-grid', 'admin-consultation-health-details', 'admin-health-scope'].forEach(id => $(id)?.replaceChildren());
     document.querySelectorAll('#system-admin dialog').forEach(dialog => dialog.close());
     document.querySelectorAll('#system-admin tbody, #admin-overview-grid, #admin-student-insights, #admin-course-insights, #admin-recommendation-insights, #admin-feedback-insights, .admin-system-highlights strong, #admin-doc-preview-pane, #admin-audit-detail-json, #admin-prov-checksum, #admin-prov-publisher, #admin-prov-reason').forEach(node => node.replaceChildren());
@@ -91,6 +161,12 @@
     const lang = window.workspaceI18n?.language === 'en' ? 'en' : 'vi';
     return copy[lang][key] || copy.vi[key] || key;
   }
+
+  // Course names in the chosen language. The simulator's results carry only the Vietnamese name, so names are kept by code.
+  const courseEnglish = new Map();
+  const inEnglish = () => window.workspaceI18n?.language === 'en';
+  const rememberCourses = courses => courses.forEach(c => { if (c.name_en) courseEnglish.set(c.code, c.name_en); });
+  const courseTitle = c => (inEnglish() && (c.name_en || courseEnglish.get(c.code))) || c.name;
 
   function escapeHtml(text) {
     if (!text) return '';
@@ -381,9 +457,8 @@
 
   async function switchModule(item, name, effect, button) {
     const turnOn = !item.enabled;
-    const reason = window.prompt(turnOn ? `Bật lại ${name}. Nhập lý do:` : `Tắt ${name}. ${effect}\n\nNhập lý do:`);
+    const reason = await ask({title: turnOn ? `Bật lại ${name}` : `Tắt ${name}`, text: turnOn ? '' : effect, reason: ''});
     if (reason === null) return;
-    if (reason.trim().length < 3) { alert('Vui lòng nhập lý do (tối thiểu 3 ký tự).'); return; }
     button.disabled = true;
     try {
       const data = await adminRequest(`/admin/modules/${item.id}`, 'PUT', {enabled: turnOn, reason: reason.trim()});
@@ -391,7 +466,7 @@
     } catch (err) {
       if (err.name === 'AbortError') return;
       button.disabled = false;
-      alert('Chưa đổi được công tắc. Trạng thái cũ được giữ nguyên.');
+      tell('Chưa đổi được công tắc. Trạng thái cũ được giữ nguyên.');
     }
   }
 
@@ -525,11 +600,12 @@
   let curriculumPrograms = [];
   let currentProgramCourses = [];
   let activeProgram = null;
+  // Our own verified copies: the faculty site does not answer over https.
   const curriculumSourcePdfUrls = {
-    khdl_7460108_2022: 'https://mim.hus.vnu.edu.vn/sites/default/files/105.-Khoa-h%E1%BB%8Dc-d%E1%BB%AF-li%E1%BB%87u-chu%E1%BA%A9n%20final%20Q%C4%90%203569%20Scan.pdf',
-    khmtt_7480113qtd_2022: 'https://mim.hus.vnu.edu.vn/sites/default/files/104.-KHMTTT-chu%E1%BA%A9n%20final%20QD%203568%20Scan%20final.pdf',
-    toan_hoc_7460101_2022: 'https://mim.hus.vnu.edu.vn/sites/default/files/101.%20To%C3%A1n%20h%E1%BB%8Dc-chu%E1%BA%A9n%20final%20QD%203565%20Scan.pdf',
-    toan_tin_7460117_2022: 'https://mim.hus.vnu.edu.vn/sites/default/files/103.%20To%C3%A1n%20tin-chu%E1%BA%A9n%20final%20QD%203567%20Scan.pdf',
+    khdl_7460108_2022: '/hus/sources/b4b0289701a6c1e2b7d288ea880970a2a9f49d680dc6c3986d9b840d93083ab2',
+    khmtt_7480113qtd_2022: '/hus/sources/bc070d7ae3713f77c36817d960b73dec53dcdeacda5e25e557c37a732abe09ab',
+    toan_hoc_7460101_2022: '/hus/sources/e6e33a8a489f7ab77f3db0c727cc4c837ba86f8f17a7eae17c9da08d3c066bd0',
+    toan_tin_7460117_2022: '/hus/sources/6c19e390ba61c1766e2826b055fe39b3987db25ef707263f60ce337347d87df8',
   };
 
   async function loadCurriculum() {
@@ -645,6 +721,9 @@
       else sourceFile.removeAttribute('href');
     }
 
+    const disclaimer = document.querySelector('.provenance-disclaimer');
+    if (disclaimer) disclaimer.hidden = prog.catalog_status !== 'draft_unverified';
+
     const badge = $('admin-detail-status-badge');
     if (badge) {
       if (prog.catalog_status === 'draft_unverified') {
@@ -664,6 +743,7 @@
     try {
       const data = await adminRequest('/admin/courses?program_id=' + encodeURIComponent(prog.program_id));
       currentProgramCourses = data || [];
+      rememberCourses(currentProgramCourses);
       populateBlockFilter();
       renderCourses();
     } catch (err) {
@@ -725,12 +805,12 @@
       // 2. Name
       const tdName = tr.insertCell();
       const strongName = document.createElement('strong');
-      strongName.textContent = c.name;
+      strongName.textContent = courseTitle(c);
       tdName.appendChild(strongName);
       if (c.name_en) {
         const divEn = document.createElement('div');
         divEn.className = 'admin-sub-text';
-        divEn.textContent = c.name_en;
+        divEn.textContent = inEnglish() ? c.name : c.name_en;
         tdName.appendChild(divEn);
       }
 
@@ -1166,7 +1246,7 @@
 
       // 8. Actions
       const tdAction = tr.insertCell();
-      tdAction.style.whiteSpace = 'nowrap';
+      tdAction.className = 'admin-row-actions';
 
       // Diff button
       const diffBtn = document.createElement('button');
@@ -1181,7 +1261,7 @@
       rulesBtn.type = 'button';
       rulesBtn.className = 'admin-action-btn-sm btn-rev-rules';
       rulesBtn.textContent = 'Sửa quy tắc';
-      rulesBtn.onclick = () => openRevisionRulesPicker(rev);
+      rulesBtn.onclick = () => openRevisionRulesPicker(rev, rulesBtn);
       tdAction.appendChild(rulesBtn);
 
       // Approve button (if draft or validated)
@@ -1323,7 +1403,7 @@
     } catch (err) {
         if (err.name === 'AbortError') return;
       if (loading) loading.style.display = 'none';
-      alert(`Không tải được chứng thực xuất bản: ${err.message}`);
+      tell(`Không tải được chứng thực xuất bản: ${err.message}`);
       modal.close();
     }
   }
@@ -1374,7 +1454,7 @@
           <div>
             <div class="diff-section-title" style="color: #10b981;">Học phần mới thêm (${ch.added.length}):</div>
             <div>
-              ${ch.added.map(c => `<span class="diff-item-added">+ [${c.code}] ${c.name} (${c.credits} tín chỉ)</span>`).join(' ')}
+              ${ch.added.map(c => `<span class="diff-item-added">+ [${escapeHtml(c.code)}] ${escapeHtml(courseTitle(c))} (${escapeHtml(c.credits)} tín chỉ)</span>`).join(' ')}
             </div>
           </div>
         `;
@@ -1385,7 +1465,7 @@
           <div>
             <div class="diff-section-title" style="color: #ef4444;">Học phần lược bỏ (${ch.removed.length}):</div>
             <div>
-              ${ch.removed.map(c => `<span class="diff-item-removed">- [${c.code}] ${c.name} (${c.credits} tín chỉ)</span>`).join(' ')}
+              ${ch.removed.map(c => `<span class="diff-item-removed">- [${escapeHtml(c.code)}] ${escapeHtml(courseTitle(c))} (${escapeHtml(c.credits)} tín chỉ)</span>`).join(' ')}
             </div>
           </div>
         `;
@@ -1408,10 +1488,10 @@
                 ${ch.modified.map(m => `
                   ${m.field_changes.map(fc => `
                     <tr>
-                      <td><code>${m.code}</code></td>
-                      <td>${fc.label}</td>
-                      <td class="diff-val-before">${JSON.stringify(fc.before)}</td>
-                      <td class="diff-val-after">${JSON.stringify(fc.after)}</td>
+                      <td><code>${escapeHtml(m.code)}</code></td>
+                      <td>${escapeHtml(fc.label)}</td>
+                      <td class="diff-val-before">${escapeHtml(JSON.stringify(fc.before))}</td>
+                      <td class="diff-val-after">${escapeHtml(JSON.stringify(fc.after))}</td>
                     </tr>
                   `).join('')}
                 `).join('')}
@@ -1433,24 +1513,23 @@
   }
 
   async function handleApproveRevision(revisionId) {
-    const reason = window.prompt('Nhập lý do phê duyệt bản thảo (Bắt buộc):', 'Đã đối chiếu theo quyết định đào tạo của Trường ĐHKHTN');
-    if (!reason || reason.trim().length < 3) return;
+    const reason = await ask({title: 'Duyệt bản thảo', text: `Bản thảo: ${revisionId}`, confirm: 'Duyệt',
+      reason: 'Đã đối chiếu theo quyết định đào tạo của Trường ĐHKHTN'});
+    if (reason === null) return;
 
     try {
       await adminRequest(`/admin/catalog-revisions/${revisionId}/approve`, 'POST', { reason: reason.trim() });
       await loadRevisions();
     } catch (err) {
         if (err.name === 'AbortError') return;
-      alert(`Lỗi phê duyệt: ${err.message}`);
+      tell(`Lỗi phê duyệt: ${err.message}`);
     }
   }
 
   async function handlePublishRevision(revisionId) {
-    const confirmed = window.confirm(`XÁC NHẬN PHÁT HÀNH:\n\nSử dụng phiên bản [${revisionId}] làm catalog hiện tại?\nĐây là quyết định xuất bản trong ứng dụng, không xác nhận học vụ chính thức. Bản trước được giữ để khôi phục.`);
-    if (!confirmed) return;
-
-    const reason = window.prompt('Nhập quyết định / lý do phát hành (Bắt buộc):', 'Ban hành áp dụng từ năm học 2026-2027');
-    if (!reason || reason.trim().length < 3) return;
+    const reason = await ask({title: 'Phát hành phiên bản', confirm: 'Phát hành', reason: 'Ban hành áp dụng từ năm học 2026-2027',
+      text: `Sử dụng phiên bản [${revisionId}] làm catalog hiện tại?\nĐây là quyết định xuất bản trong ứng dụng, không xác nhận học vụ chính thức. Bản trước được giữ để khôi phục.`});
+    if (reason === null) return;
 
     try {
       await adminRequest(`/admin/catalog-revisions/${revisionId}/publish`, 'POST', { reason: reason.trim() });
@@ -1458,16 +1537,14 @@
       if (window.adminCurriculum?.load) window.adminCurriculum.load();
     } catch (err) {
         if (err.name === 'AbortError') return;
-      alert(`Lỗi phát hành: ${err.message}`);
+      tell(`Lỗi phát hành: ${err.message}`);
     }
   }
 
   async function handleRollbackRevision(revisionId) {
-    const confirmed = window.confirm(`CẢNH BÁO KHÔI PHỤC:\n\nBạn có chắc chắn muốn khôi phục phiên bản [${revisionId}] thành bản chạy chính thức thay thế phiên bản hiện tại?`);
-    if (!confirmed) return;
-
-    const reason = window.prompt('Nhập lý do khôi phục phiên bản (Bắt buộc):', 'Khôi phục bản ổn định trước đó');
-    if (!reason || reason.trim().length < 3) return;
+    const reason = await ask({title: 'Khôi phục phiên bản', confirm: 'Khôi phục', reason: 'Khôi phục bản ổn định trước đó',
+      text: `Bạn có chắc chắn muốn khôi phục phiên bản [${revisionId}] thành bản chạy chính thức thay thế phiên bản hiện tại?`});
+    if (reason === null) return;
 
     try {
       await adminRequest(`/admin/catalog-revisions/${revisionId}/rollback`, 'POST', { reason: reason.trim() });
@@ -1475,7 +1552,7 @@
       if (window.adminCurriculum?.load) window.adminCurriculum.load();
     } catch (err) {
         if (err.name === 'AbortError') return;
-      alert(`Lỗi khôi phục: ${err.message}`);
+      tell(`Lỗi khôi phục: ${err.message}`);
     }
   }
 
@@ -1486,32 +1563,63 @@
   let currentEditingRevisionId = null;
   let editingRuleGroups = [];
 
-  async function openRevisionRulesPicker(rev) {
+  async function openRevisionRulesPicker(rev, button) {
+    button.disabled = true;
     try {
       const data = await adminRequest(`/admin/catalog-revisions/${rev.revision_id}`);
       const courses = (data.payload || {}).courses || [];
       if (courses.length === 0) {
-        alert('Bản thảo này không có danh sách học phần.');
+        tell('Bản thảo này không có danh sách học phần.');
         return;
       }
-      const code = window.prompt(
-        `Chọn mã môn học cần sửa quy tắc trong bản [${rev.revision_id}]:\n(Các môn: ${courses.slice(0, 8).map(c => c.code).join(', ')}${courses.length > 8 ? '...' : ''})`,
-        courses[0].code
-      );
-      if (!code) return;
-      const targetCourse = courses.find(c => c.code.toUpperCase() === code.trim().toUpperCase());
-      if (!targetCourse) {
-        alert(`Không tìm thấy mã môn ${code} trong bản thảo này.`);
-        return;
-      }
-      openPrereqEditor(targetCourse, rev.revision_id);
+      openPrereqEditor(courses[0], rev.revision_id, courses);
     } catch (err) {
         if (err.name === 'AbortError') return;
-      alert(`Lỗi: ${err.message}`);
+      tell(`Lỗi: ${err.message}`);
+    } finally {
+      button.disabled = false;
     }
   }
 
-  async function openPrereqEditor(course, revisionId) {
+  const rulesOf = course => (Array.isArray(course.prerequisites) ? course.prerequisites : [])
+    .map(group => Array.isArray(group) ? [...group] : [group]);
+
+  // `courses` lists the draft's courses when the editor is opened for a whole draft: the admin picks one there.
+  function showPrereqPicker(courses, current) {
+    const row = $('admin-prereq-course-row');
+    const select = $('admin-prereq-course-select');
+    row.hidden = !courses;
+    select.replaceChildren(...(courses || []).map(item => {
+      const option = document.createElement('option');
+      option.value = item.code;
+      option.textContent = `${item.code} · ${courseTitle(item)}`;
+      return option;
+    }));
+    select.value = current.code;
+    select.onchange = async () => {
+      const next = courses.find(item => item.code === select.value);
+      const unsaved = JSON.stringify(editingRuleGroups) !== JSON.stringify(rulesOf(currentEditingCourse));
+      if (unsaved && !await ask({title: 'Bỏ thay đổi chưa lưu?', confirm: 'Bỏ thay đổi',
+        text: `Quy tắc của môn ${currentEditingCourse.code} chưa được lưu.`})) {
+        select.value = currentEditingCourse.code;
+        return;
+      }
+      showPrereqCourse(next);
+    };
+  }
+
+  function showPrereqCourse(course) {
+    currentEditingCourse = course;
+    editingRuleGroups = rulesOf(course);
+    $('admin-prereq-course-code').textContent = course.code;
+    $('admin-prereq-course-name').textContent = courseTitle(course);
+    const errAlert = $('admin-prereq-error-alert');
+    errAlert.hidden = true;
+    errAlert.textContent = '';
+    renderPrereqGroups();
+  }
+
+  async function openPrereqEditor(course, revisionId, courses) {
     const modal = $('admin-prereq-modal');
     if (!modal) return;
 
@@ -1525,17 +1633,15 @@
         || curriculumRevisions.find(r => r.program_id === activeProgram?.program_id);
 
       if (!targetRev) {
-        alert('Chương trình đào tạo này chưa có bản ghi phiên bản/bản thảo trong hệ thống. Vui lòng bấm "Nhập bản thảo (CSV)" để khởi tạo trước khi sửa quy tắc.');
+        tell('Chương trình đào tạo này chưa có bản ghi phiên bản/bản thảo trong hệ thống. Vui lòng bấm "Nhập bản thảo (CSV)" để khởi tạo trước khi sửa quy tắc.');
         return;
       }
       revisionId = targetRev.revision_id;
     }
 
-    currentEditingCourse = course;
     currentEditingRevisionId = revisionId;
-
-    if ($('admin-prereq-course-code')) $('admin-prereq-course-code').textContent = course.code;
-    if ($('admin-prereq-course-name')) $('admin-prereq-course-name').textContent = course.name;
+    showPrereqPicker(courses, course);
+    showPrereqCourse(course);
 
     const rev = curriculumRevisions.find(r => r.revision_id === revisionId);
     const badge = $('admin-prereq-rev-badge');
@@ -1549,21 +1655,9 @@
       }
     }
 
-    editingRuleGroups = [];
-    if (Array.isArray(course.prerequisites)) {
-      editingRuleGroups = course.prerequisites.map(g => Array.isArray(g) ? [...g] : [g]);
-    }
-
     const reasonInput = $('admin-prereq-reason');
     if (reasonInput) reasonInput.value = '';
 
-    const errAlert = $('admin-prereq-error-alert');
-    if (errAlert) {
-      errAlert.hidden = true;
-      errAlert.textContent = '';
-    }
-
-    renderPrereqGroups();
     modal.showModal();
   }
 
@@ -1708,7 +1802,7 @@
         const msg = data.branched
           ? `Đã tạo bản thảo rẽ nhánh [${data.revision_id}] do phiên bản trước đã phát hành!`
           : `Đã cập nhật quy tắc tiên quyết cho môn ${data.course_code}!`;
-        alert(msg);
+        tell(msg);
       } catch (err) {
         if (err.name === 'AbortError') return;
         if (errAlert) {
@@ -1733,7 +1827,6 @@
   let docsLastSuccessTime = null;
   let isDocsLoading = false;
 
-  $('admin-crawler-refresh-btn')?.addEventListener('click', () => { docsOffset = 0; loadDocuments(); });
   $('admin-docs-search')?.addEventListener('input', () => { docsOffset = 0; loadDocuments(); });
   $('admin-docs-major-filter')?.addEventListener('change', () => { docsOffset = 0; loadDocuments(); });
   $('admin-docs-status-filter')?.addEventListener('change', () => { docsOffset = 0; loadDocuments(); });
@@ -1996,7 +2089,7 @@
       modal.showModal();
     } catch (err) {
         if (err.name === 'AbortError') return;
-      alert(`Lỗi tải chi tiết tài liệu: ${err.message}`);
+      tell(`Lỗi tải chi tiết tài liệu: ${err.message}`);
     }
   }
 
@@ -2046,11 +2139,11 @@
       try {
         const updated = await adminRequest(`/admin/crawler/documents/${currentReviewDoc.id}/metadata`, 'PUT', payload);
         await openDocumentReviewModal(updated.id);
-        alert('Đã cập nhật metadata thành công!');
+        tell('Đã cập nhật metadata thành công!');
         await loadDocuments();
       } catch (err) {
         if (err.name === 'AbortError') return;
-        alert(`Lỗi cập nhật metadata: ${err.message}`);
+        tell(`Lỗi cập nhật metadata: ${err.message}`);
       } finally {
         if (btn) btn.disabled = false;
       }
@@ -2061,7 +2154,7 @@
       if (!currentReviewDoc) return;
       const reason = $('admin-doc-decision-reason')?.value?.trim();
       if (!reason || reason.length < 3) {
-        alert('Vui lòng nhập lý do phê duyệt (tối thiểu 3 ký tự).');
+        tell('Vui lòng nhập lý do phê duyệt (tối thiểu 3 ký tự).');
         $('admin-doc-decision-reason')?.focus();
         return;
       }
@@ -2070,10 +2163,10 @@
         await adminRequest(`/admin/crawler/documents/${currentReviewDoc.id}/approve`, 'POST', { reason });
         modal?.close();
         await loadDocuments();
-        alert(`Đã phê duyệt tài liệu [${currentReviewDoc.id}]!`);
+        tell(`Đã phê duyệt tài liệu [${currentReviewDoc.id}]!`);
       } catch (err) {
         if (err.name === 'AbortError') return;
-        alert(`Lỗi phê duyệt: ${err.message}`);
+        tell(`Lỗi phê duyệt: ${err.message}`);
       }
     });
 
@@ -2082,7 +2175,7 @@
       if (!currentReviewDoc) return;
       const reason = $('admin-doc-decision-reason')?.value?.trim();
       if (!reason || reason.length < 3) {
-        alert('Vui lòng nhập lý do từ chối (tối thiểu 3 ký tự).');
+        tell('Vui lòng nhập lý do từ chối (tối thiểu 3 ký tự).');
         $('admin-doc-decision-reason')?.focus();
         return;
       }
@@ -2091,10 +2184,10 @@
         await adminRequest(`/admin/crawler/documents/${currentReviewDoc.id}/reject`, 'POST', { reason });
         modal?.close();
         await loadDocuments();
-        alert(`Đã từ chối tài liệu [${currentReviewDoc.id}].`);
+        tell(`Đã từ chối tài liệu [${currentReviewDoc.id}].`);
       } catch (err) {
         if (err.name === 'AbortError') return;
-        alert(`Lỗi từ chối: ${err.message}`);
+        tell(`Lỗi từ chối: ${err.message}`);
       }
     });
   }
@@ -2394,6 +2487,7 @@
     try {
       const data = await adminRequest(`/admin/courses?program_id=${encodeURIComponent(programId)}`);
       currentPreviewCourses = Array.isArray(data) ? data : (data.courses || []);
+      rememberCourses(currentPreviewCourses);
       renderPreviewCheckboxes(currentPreviewCourses);
     } catch (err) {
         if (err.name === 'AbortError') return;
@@ -2423,7 +2517,7 @@
       text.style.cssText = 'overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
       const code = document.createElement('strong');
       code.textContent = c.code;
-      text.append(code, `: ${c.name}`);
+      text.append(code, `: ${courseTitle(c)}`);
       label.append(chk, text);
       return label;
     }));
@@ -2482,7 +2576,7 @@
       renderPreviewResults(res);
     } catch (err) {
         if (err.name === 'AbortError') return;
-      alert('Lỗi mô phỏng: ' + (err.message || 'Không thể thực hiện mô phỏng'));
+      tell('Lỗi mô phỏng: ' + (err.message || 'Không thể thực hiện mô phỏng'));
     } finally {
       if (runBtn) {
         runBtn.disabled = false;
@@ -2496,9 +2590,26 @@
     }
   });
 
+  let previewResults = null;
+  document.addEventListener('workspace:language-change', () => {
+    if (currentProgramCourses.length) renderCourses();
+    if (currentPreviewCourses.length) {
+      const chosen = new Set([...document.querySelectorAll('.admin-preview-chk:checked')].map(box => box.value));
+      renderPreviewCheckboxes(currentPreviewCourses);
+      document.querySelectorAll('.admin-preview-chk').forEach(box => { box.checked = chosen.has(box.value); });
+      updateSelectedPreviewCount();
+    }
+    if (previewResults && !$('admin-preview-results-area')?.hidden) {
+      const open = document.querySelector('#admin-res-tab-eligible.active, #admin-res-tab-blocked.active');
+      renderPreviewResults(previewResults);
+      if (open) switchPreviewResultsTab(open.id.replace('admin-res-tab-', ''));
+    }
+  });
+
   function renderPreviewResults(data) {
     const area = $('admin-preview-results-area');
     if (!area) return;
+    previewResults = data;
     area.hidden = false;
 
     // 1. Banner
@@ -2534,7 +2645,7 @@
           <tr>
             <td style="text-align: center;"><span class="admin-source-tag" style="font-weight: 700;">#${escapeHtml(r.rank)}</span></td>
             <td><strong>${escapeHtml(r.code)}</strong></td>
-            <td>${escapeHtml(r.name)}</td>
+            <td>${escapeHtml(courseTitle(r))}</td>
             <td style="text-align: right; font-variant-numeric: tabular-nums;">${escapeHtml(r.credits)}</td>
             <td>
               <span class="admin-status-badge badge-success" style="font-size: 11px;">Điểm: ${Math.round(r.score * 100)}%</span>
@@ -2555,7 +2666,7 @@
         tbodyEli.innerHTML = elis.map(c => `
           <tr>
             <td><strong>${escapeHtml(c.code)}</strong></td>
-            <td>${escapeHtml(c.name)}</td>
+            <td>${escapeHtml(courseTitle(c))}</td>
             <td style="text-align: right; font-variant-numeric: tabular-nums;">${escapeHtml(c.credits)}</td>
             <td><span class="admin-meta-tag">${escapeHtml(c.block || '-')}</span></td>
             <td>${escapeHtml(c.term || '-')}</td>
@@ -2579,7 +2690,7 @@
           return `
             <tr>
               <td><strong>${escapeHtml(b.code)}</strong></td>
-              <td>${escapeHtml(b.name)}</td>
+              <td>${escapeHtml(courseTitle(b))}</td>
               <td style="text-align: right; font-variant-numeric: tabular-nums;">${escapeHtml(b.credits)}</td>
               <td><span class="admin-meta-tag">${escapeHtml(b.block || '-')}</span></td>
               <td style="font-size: 12px; color: #dc2626;">${reasonsText || 'Bị chặn'}</td>
@@ -2734,7 +2845,7 @@
           loadAnnouncements();
         } catch (err) {
         if (err.name === 'AbortError') return;
-          alert('Không thể phát hành thông báo: ' + err.message);
+          tell('Không thể phát hành thông báo: ' + err.message);
         }
       });
     });
@@ -2747,7 +2858,7 @@
           loadAnnouncements();
         } catch (err) {
         if (err.name === 'AbortError') return;
-          alert('Không thể chuyển trạng thái hết hạn: ' + err.message);
+          tell('Không thể chuyển trạng thái hết hạn: ' + err.message);
         }
       });
     });
@@ -2755,13 +2866,13 @@
     tbody.querySelectorAll('.admin-ann-btn-delete').forEach(btn => {
       btn.addEventListener('click', async (e) => {
         const id = e.currentTarget.dataset.id;
-        if (!confirm('Bạn có chắc chắn muốn xóa thông báo này?')) return;
+        if (!await ask({title: 'Xóa thông báo', text: 'Bạn có chắc chắn muốn xóa thông báo này?', confirm: 'Xóa'})) return;
         try {
           await adminRequest(`/admin/announcements/${id}`, 'DELETE');
           loadAnnouncements();
         } catch (err) {
         if (err.name === 'AbortError') return;
-          alert('Không thể xóa thông báo: ' + err.message);
+          tell('Không thể xóa thông báo: ' + err.message);
         }
       });
     });
@@ -2804,7 +2915,7 @@
       loadAnnouncements();
     } catch (err) {
         if (err.name === 'AbortError') return;
-      alert('Không thể tạo thông báo: ' + err.message);
+      tell('Không thể tạo thông báo: ' + err.message);
     }
   });
 

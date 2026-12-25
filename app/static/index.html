@@ -12,6 +12,7 @@
   <link rel="icon" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="stylesheet" href="/static/themes.css">
+  <script src="/static/i18n-admin.js" defer></script>
   <script src="/static/i18n.js" defer></script>
   <link rel="stylesheet" href="/static/auth.css">
   <script src="/static/auth.js" defer></script>
@@ -155,13 +156,13 @@
         <button type="button" id="admin-sidebar-toggle" class="ad-menu-toggle" aria-label="Mở điều hướng quản trị" aria-expanded="false" aria-controls="admin-sidebar"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="1.6"/></svg></button>
         <div class="admin-header-title-group">
           <div class="admin-title-row">
-            <h2 id="admin-heading" class="admin-title" data-auth-copy="adminConsoleHeader" tabindex="-1">Bảng điều khiển quản trị</h2>
+            <h2 id="admin-heading" class="admin-title sr-only" data-auth-copy="adminConsoleHeader" tabindex="-1">Bảng điều khiển quản trị</h2>
             <span class="admin-status-pill">
               <span class="admin-status-dot" aria-hidden="true"></span>
               <span id="ad-readiness-label">Đang kiểm tra hệ thống</span>
             </span>
           </div>
-          <p class="admin-header-desc" data-auth-copy="adminConsoleDesc">Giám sát tổng quan, quản lý danh mục đào tạo và phân quyền tài khoản.</p>
+          <p class="admin-header-desc sr-only" data-auth-copy="adminConsoleDesc">Giám sát tổng quan, quản lý danh mục đào tạo và phân quyền tài khoản.</p>
         </div>
       </div>
       <div class="header-right-actions">
@@ -374,19 +375,11 @@
     <!-- 1. Overview Panel -->
     <section id="admin-panel-beta-feedback" class="admin-tab-panel" role="tabpanel" aria-labelledby="admin-tab-beta-feedback" hidden></section>
     <section id="admin-panel-overview" class="admin-tab-panel active" role="tabpanel" aria-labelledby="admin-tab-overview">
-      <div class="admin-panel-header admin-panel-header-actions">
-        <div>
+      <div class="sr-only">
           <h3 class="admin-panel-title" data-auth-copy="adminOverviewHeading">Chỉ số và trạng thái hệ thống</h3>
           <p class="admin-panel-subtitle" data-auth-copy="adminOverviewSubheading">Dữ liệu nguồn xác thực, cập nhật theo thời gian thực.</p>
         </div>
-        <button type="button" id="admin-overview-refresh" class="portal-button admin-refresh-btn" aria-label="Làm mới chỉ số">
-          <svg viewBox="0 0 20 20" fill="none" class="admin-btn-icon" aria-hidden="true">
-            <path d="M3.5 10a6.5 6.5 0 0 1 11.8-3.9M16.5 10a6.5 6.5 0 0 1-11.8 3.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-            <path d="M15.5 3.5v3h-3M4.5 16.5v-3h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <span>Làm mới</span>
-        </button>
-      </div>
+      <div class="admin-section-bar">
       <nav class="admin-dashboard-nav" aria-label="Các bảng điều khiển tổng quan">
         <a href="#admin-dashboard-system">Hệ thống</a>
         <a href="#admin-dashboard-students">Sinh viên</a>
@@ -395,6 +388,14 @@
         <a href="#admin-dashboard-feedback">Phản hồi</a>
         <a href="#admin-dashboard-monitoring">Giám sát</a>
       </nav>
+        <button type="button" id="admin-overview-refresh" class="portal-button admin-refresh-btn" aria-label="Làm mới chỉ số">
+          <svg viewBox="0 0 20 20" fill="none" class="admin-btn-icon" aria-hidden="true">
+            <path d="M3.5 10a6.5 6.5 0 0 1 11.8-3.9M16.5 10a6.5 6.5 0 0 1-11.8 3.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M15.5 3.5v3h-3M4.5 16.5v-3h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>Làm mới</span>
+        </button>
+      </div>
       <h4 id="admin-dashboard-system" class="admin-dashboard-heading">Tổng quan hệ thống</h4>
       <section class="admin-dashboard-card" aria-labelledby="admin-modules-heading" style="margin-bottom: 1.5rem;">
         <h4 id="admin-modules-heading">Công tắc chức năng</h4>
@@ -528,12 +529,10 @@
     <section id="admin-panel-curriculum" class="admin-tab-panel" role="tabpanel" aria-labelledby="admin-tab-curriculum" hidden>
       <!-- List View -->
       <div id="admin-curriculum-list-view">
-        <div class="admin-panel-header">
-          <div>
+      <div class="sr-only">
             <h3 class="admin-panel-title" data-auth-copy="adminCurriculumHeading">Danh mục chương trình và học phần</h3>
             <p class="admin-panel-subtitle" data-auth-copy="adminCurriculumSubheading">Duyệt chương trình đào tạo, điều kiện tiên quyết và trạng thái kiểm định.</p>
           </div>
-        </div>
 
         <!-- Curriculum Subtabs -->
         <div class="admin-subtabs" role="tablist" aria-label="Chế độ xem chương trình đào tạo">
@@ -924,6 +923,10 @@
           </div>
 
           <form id="admin-prereq-form" class="admin-modal-form">
+            <div id="admin-prereq-course-row" class="admin-form-group" hidden>
+              <label for="admin-prereq-course-select">Học phần cần sửa</label>
+              <select id="admin-prereq-course-select"></select>
+            </div>
             <div class="admin-form-group">
               <label>Quy tắc tiên quyết (Dạng điều kiện logic: AND giữa các nhóm, OR giữa các môn trong nhóm)</label>
               <div id="admin-prereq-builder" class="admin-prereq-builder">
@@ -1025,19 +1028,10 @@
 
         <!-- Document Review Governance Panel -->
     <section id="admin-panel-crawler" class="admin-tab-panel" role="tabpanel" aria-labelledby="admin-tab-crawler" hidden>
-      <div class="admin-panel-header admin-panel-header-actions">
-        <div>
+      <div class="sr-only">
           <h3 class="admin-panel-title">Kiểm duyệt Tài liệu Học thuật</h3>
           <p class="admin-panel-subtitle">Xem xét, chỉnh sửa metadata và phê duyệt hoặc từ chối các tài liệu học thuật trước khi công bố.</p>
         </div>
-        <button type="button" id="admin-crawler-refresh-btn" class="portal-button admin-refresh-btn" aria-label="Làm mới danh sách tài liệu">
-          <svg viewBox="0 0 20 20" fill="none" class="admin-btn-icon" aria-hidden="true">
-            <path d="M3.5 10a6.5 6.5 0 0 1 11.8-3.9M16.5 10a6.5 6.5 0 0 1-11.8 3.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-            <path d="M15.5 3.5v3h-3M4.5 16.5v-3h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <span>Làm mới</span>
-        </button>
-      </div>
 
       <!-- Documents Review View -->
       <div id="admin-crawler-docs-view">
@@ -1189,14 +1183,12 @@
 
     <!-- 3. Users Panel -->
     <section id="admin-panel-users" class="admin-tab-panel" role="tabpanel" aria-labelledby="admin-tab-users" hidden>
-      <div class="admin-panel-header admin-panel-header-actions">
-        <div>
+      <div class="sr-only">
           <h3 class="admin-panel-title" data-auth-copy="adminUsersHeading">Quản lý tài khoản</h3>
           <p class="admin-panel-subtitle" data-auth-copy="adminUsersSubheading">Danh sách tài khoản sinh viên và quản trị viên trong hệ thống.</p>
         </div>
-        <button type="button" id="admin-create-admin-btn" class="portal-button primary-action" data-auth-copy="createAdminBtn">+ Tạo quản trị viên mới</button>
-      </div>
       <p id="admin-users-notice" class="admin-users-notice" role="status" aria-live="polite"></p>
+      <div class="admin-section-bar">
       <form id="admin-search-form" class="admin-search-bar" role="search">
         <label for="admin-query" class="sr-only" data-auth-copy="searchUsers">Tìm kiếm tài khoản</label>
         <div class="admin-search-input-wrap">
@@ -1208,6 +1200,8 @@
         </div>
         <button type="submit" class="portal-button primary-action" data-auth-copy="search">Tìm kiếm</button>
       </form>
+        <button type="button" id="admin-create-admin-btn" class="portal-button primary-action" data-auth-copy="createAdminBtn">+ Tạo quản trị viên mới</button>
+      </div>
       <div class="admin-table-meta-row">
         <p id="admin-total" class="admin-total-badge"></p>
       </div>
@@ -1292,19 +1286,10 @@
 
     <!-- 4. Audit Log Panel -->
     <section id="admin-panel-audit" class="admin-tab-panel" role="tabpanel" aria-labelledby="admin-tab-audit" hidden>
-      <div class="admin-panel-header admin-panel-header-actions">
-        <div>
+      <div class="sr-only">
           <h3 class="admin-panel-title">Nhật ký Kiểm toán Hoạt động Quản trị</h3>
           <p class="admin-panel-subtitle">Hồ sơ bất biến ghi nhận mọi thao tác đặc quyền trên tài khoản, CTĐT, crawler và dữ liệu học thuật.</p>
         </div>
-        <button type="button" id="admin-audit-refresh-btn" class="portal-button admin-refresh-btn" aria-label="Làm mới nhật ký kiểm toán">
-          <svg viewBox="0 0 20 20" fill="none" class="admin-btn-icon" aria-hidden="true">
-            <path d="M3.5 10a6.5 6.5 0 0 1 11.8-3.9M16.5 10a6.5 6.5 0 0 1-11.8 3.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-            <path d="M15.5 3.5v3h-3M4.5 16.5v-3h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <span>Làm mới</span>
-        </button>
-      </div>
 
       <!-- Audit KPI Metrics Bar -->
       <div class="admin-overview-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin-bottom: 20px;">
@@ -1379,6 +1364,13 @@
             <option value="account">Tài khoản</option>
           </select>
         </div>
+        <button type="button" id="admin-audit-refresh-btn" class="portal-button admin-refresh-btn" aria-label="Làm mới nhật ký kiểm toán">
+          <svg viewBox="0 0 20 20" fill="none" class="admin-btn-icon" aria-hidden="true">
+            <path d="M3.5 10a6.5 6.5 0 0 1 11.8-3.9M16.5 10a6.5 6.5 0 0 1-11.8 3.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M15.5 3.5v3h-3M4.5 16.5v-3h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>Làm mới</span>
+        </button>
       </div>
 
       <!-- Audit Table -->
@@ -1461,18 +1453,10 @@
 
     <!-- 6. Academic Announcements Panel -->
     <section id="admin-panel-announcements" class="admin-tab-panel" role="tabpanel" aria-labelledby="admin-tab-announcements" hidden>
-      <div class="admin-panel-header admin-panel-header-actions" style="margin-bottom: 1.5rem;">
-        <div>
+      <div class="sr-only">
           <h3 class="admin-panel-title">Quản lý Thông báo Học thuật</h3>
           <p class="admin-panel-subtitle">Đăng tải và kiểm soát thông báo chính thức có căn cứ nguồn văn bản xác thực.</p>
         </div>
-        <button type="button" id="admin-ann-create-btn" class="portal-button admin-primary-btn" aria-label="Tạo thông báo mới">
-          <svg viewBox="0 0 20 20" fill="none" class="admin-btn-icon" aria-hidden="true">
-            <path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-          </svg>
-          <span>Tạo thông báo</span>
-        </button>
-      </div>
 
       <!-- KPI Grid -->
       <div class="admin-overview-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 20px;">
@@ -1543,6 +1527,12 @@
             <option value="faculty">Giảng viên</option>
           </select>
         </div>
+        <button type="button" id="admin-ann-create-btn" class="portal-button admin-primary-btn" aria-label="Tạo thông báo mới">
+          <svg viewBox="0 0 20 20" fill="none" class="admin-btn-icon" aria-hidden="true">
+            <path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <span>Tạo thông báo</span>
+        </button>
       </div>
 
       <!-- Announcements Data Table -->

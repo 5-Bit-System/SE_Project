@@ -610,7 +610,8 @@ console.log('recommendation chat model checks passed');
 /* A typed number below the lowest target: nothing changes, the reply fits the list. */
 {
   const list = credits => ctx({list: [course('A', {credits})]});
-  for (const text of ['tối đa 8 tín chỉ', 'không quá 8 tín chỉ', 'Toi da 8 tin chi', 'nhiều nhất 8 tín chỉ']) {
+  for (const text of ['tối đa 8 tín chỉ', 'không quá 8 tín chỉ', 'Toi da 8 tin chi', 'nhiều nhất 8 tín chỉ',
+    'tối đa 8', 'ko quá 8', 'khong vuot qua 8', 'no more than 8', 'not more than 8', 'at most 8', 'up to 8 credits']) {
     assert.equal(chat.belowMinimum(list(7), 8, text),
       'Danh sách đang 7 tín chỉ, không vượt mức 8 bạn đưa ra, nên tôi giữ nguyên.', text);
     assert.equal(chat.belowMinimum(list(16), 8, text),

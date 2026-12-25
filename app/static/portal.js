@@ -137,7 +137,7 @@
   async function api(path, method = 'GET', body) {
     const current = epoch;
     const response = await fetch(path, {method, credentials: 'same-origin', cache: 'no-store',
-      headers: {...(body ? {'Content-Type': 'application/json'} : {}), ...(method !== 'GET' && window.systemAuth?.csrf ? {'X-CSRF-Token': window.systemAuth.csrf} : {})}, body: body ? JSON.stringify(body) : undefined});
+      headers: {...(path === '/me/profile' && method === 'GET' ? window.systemAuth?.autoHeaders?.() : {}), ...(body ? {'Content-Type': 'application/json'} : {}), ...(method !== 'GET' && window.systemAuth?.csrf ? {'X-CSRF-Token': window.systemAuth.csrf} : {})}, body: body ? JSON.stringify(body) : undefined});
     const result = await response.json();
     if (!response.ok) {
       if (current === epoch && response.status === 401) { reset(); window.systemAuth?.expire(); status('', 'session_expired'); announce('failed'); }
@@ -194,7 +194,8 @@
     ['name', 'program', 'cohort'].forEach(key => {
       const displayName = key === 'name' ? profile.display_profile?.name : undefined;
       const value = typeof displayName === 'string' ? displayName : profile.profile?.[key];
-      $(key).textContent = typeof value === 'string' && value.trim() ? value : t.unavailable;
+      const shownValue = key === 'program' && typeof value === 'string' ? window.workspaceI18n.translate(value) : value;
+      $(key).textContent = typeof value === 'string' && value.trim() ? shownValue : t.unavailable;
     });
     for (const [key, label] of [['earned-credits', 'Tổng tín chỉ tích lũy'], ['gpa4', 'Điểm trung bình tích lũy hệ 4']]) {
       const metric = $(key), value = sourceSummaryValue(profile.snapshot?.source_summary, label);
@@ -207,7 +208,7 @@
     const snap = profile.snapshot;
     const courseName = attempt => {
       const display = profile.display_names?.[attempt.row_key];
-      return typeof display === 'string' ? display : attempt.name;
+      return window.workspaceI18n.courseName(attempt.code, typeof display === 'string' ? display : attempt.name);
     };
     $('summary').textContent = (snap?.source_summary || []).map(row => window.workspaceI18n.formatSourceSummary(row)).join('\n');
     $('source-details').hidden = !$('summary').textContent.trim();
@@ -227,7 +228,7 @@
     const sorted = [...groups].sort((a, b) => termOrder(b[0]) - termOrder(a[0]));
     const selected = requestedTerm ?? $('term').value, query = $('search').value;
     $('term').replaceChildren(new Option(t.allTerms, ''));
-    sorted.forEach(([term]) => $('term').add(new Option(term, term)));
+    sorted.forEach(([term]) => $('term').add(new Option(window.workspaceI18n.translate(term), term)));
     $('term').value = [...groups.keys()].includes(selected) ? selected : '';
     requestedTerm = null;
     let shown = 0;
@@ -240,7 +241,7 @@
       if (!rows.length) return;
       shown += rows.length;
       const body = $('table').createTBody();
-      const heading = body.insertRow(); heading.className = 'portal-term'; cell(heading, term, 'th').scope = 'rowgroup'; heading.firstElementChild.colSpan = 6;
+      const heading = body.insertRow(); heading.className = 'portal-term'; cell(heading, window.workspaceI18n.translate(term), 'th').scope = 'rowgroup'; heading.firstElementChild.colSpan = 6;
       rows.forEach(attempt => {
         const row = body.insertRow();
         row.dataset.motionKey = String(sourceOrder.get(attempt));
@@ -466,6 +467,13 @@
   $('keep').onclick = () => { $('confirm').hidden = true; };
   $('confirm').onsubmit = async event => { event.preventDefault(); try { await api('/me/portal-data', 'DELETE'); reset(); signedOut = false; await load(); } catch (err) { status('', err.message); } };
   document.addEventListener('workspace:language-change', render);
+  // The English course names arrive with the curriculum board, after the transcript is first drawn.
+  let namesShown = '';
+  document.addEventListener('workspace:planning-state', () => {
+    const names = (profile?.snapshot?.attempts || []).map(row => window.workspaceI18n.courseName(row.code, '')).join('|');
+    if (names === namesShown) return;
+    namesShown = names; render();
+  });
   document.addEventListener('workspace:portal-begin-sync', () => { if (!busy && !job) $('sync').click(); });
   document.addEventListener('visibilitychange', async () => { if (!document.hidden && profile && !busy && $('reauth').hidden) { try { await load(); } catch (err) { status('', err.message); } } });
   render();

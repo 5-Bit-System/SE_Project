@@ -140,6 +140,10 @@ def update_course_rules(
         raise ValueError(f"Course {target_code} not found in revision payload")
 
     revision_payload["courses"] = courses
+    # What the CSV said about these prerequisites no longer holds.
+    if revision_payload.get('import_warnings'):
+        revision_payload['import_warnings'] = [item for item in revision_payload['import_warnings']
+                                               if (item.get('code'), item.get('column')) != (target_code, 'prerequisites')]
     if revision_payload.get('runtime_catalog'):
         from app.catalog_contracts import digest
         # Update only the matching course, preserving all other catalog structure.

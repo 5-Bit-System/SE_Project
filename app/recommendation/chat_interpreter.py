@@ -425,6 +425,41 @@ def _credit_figures(tokens: list[str], used: set[int]) -> list[int]:
     return figures
 
 
+_CEILINGS = _phrases(
+    "tối đa", "không quá", "ko quá", "không vượt quá", "ko vượt quá", "không vượt", "nhiều nhất", "at most",
+    "no more than", "not more than", "maximum of", "maximum", "max", "up to")
+# All that may stand beside a ceiling written without its unit. "môn", "điểm" or "GPA" are not here: "tối đa 3
+# môn" counts courses and "điểm tối đa 10" is a mark, so neither is a number of credits.
+_CEILING_FILLERS = _forms(
+    "tôi mình em tớ anh chị bạn ad bot ơi à ạ nhé nha nhe nhỉ đi giúp giùm cho với được dc đc muốn cần xin hãy chỉ "
+    "học đăng ký lấy xếp nhận chọn kỳ kì tới sau này nay thôi là mức khoảng tầm tổng số tín chỉ tc không ko vậy thế "
+    "và nhưng rồi thì i we want would like to take need only just register for study this next term semester me my "
+    "can could you please pls make it set a total of load credit credits and but now")
+
+
+def _take_ceilings(tokens: list[str], used: set[int]) -> tuple[bool, list[int]]:
+    """"tối đa 8", "at most 8": in this chat a bare number after a ceiling word is credits.
+
+    Returns (was a credit ceiling said, the figures written without a unit). The ceiling words are marked used, so
+    the "không" of "không quá" is not read as a refusal. A figure with its unit is left to ``_credit_figures``.
+    """
+    said, bare = False, []
+    for start, end in _find(tokens, _CEILINGS, used):
+        at = end + 1 if end < len(tokens) and _same(tokens[end], "là") else end
+        if at >= len(tokens) or at in used or not tokens[at].isdigit():
+            continue
+        after = tokens[at + 1] if at + 1 < len(tokens) else ""
+        if not (_same(after, "tín") or after in ("tc", "credit", "credits")):
+            another = any(_starts(tokens, at + 1, phrase) for phrases in _VERBS.values() for phrase in phrases)
+            if after and after not in _CEILING_FILLERS and not another:
+                continue
+            bare.append(int(tokens[at]))
+            used.add(at)
+        used.update(range(start, at))
+        said = True
+    return said, bare
+
+
 def _asks_roadmap(tokens: list[str]) -> bool:
     spans = _find(tokens, _ROADMAP, set())
     for when_start, when_end in _find(tokens, _WHEN, set()):
@@ -489,7 +524,10 @@ def _free_action(catalog: Catalog, message: str, list_codes: list[str]) -> dict 
     by_name = _take_names(tokens, courses, used)
     name_tokens = used - before_names
 
-    credits = _credit_figures(tokens, used)
+    before_ceiling = set(used)
+    _, bare_ceilings = _take_ceilings(tokens, used)
+    ceiling_words = used - before_ceiling  # "toi da" and "no more" are not "đã" and "nợ".
+    credits = bare_ceilings + _credit_figures(tokens, used)
     for kind, phrases in (("lighter", _LIGHTER), ("heavier", _HEAVIER)):
         for start, _ in _take(tokens, phrases, used):
             if _negated_before(tokens, start):
@@ -608,8 +646,11 @@ def _free_action(catalog: Catalog, message: str, list_codes: list[str]) -> dict 
         return None
     if credits:
         # A range, or credits already earned or still owed, is not the wanted load.
+        if bare_ceilings and any(at not in used and token not in _CEILING_FILLERS for at, token in enumerate(tokens)):
+            return None
         if len(set(credits)) != 1 or not 1 <= credits[0] <= 30 or any(
-                token in _NOT_A_TARGET or (token.isdigit() and at not in used) for at, token in enumerate(tokens)):
+                (token in _NOT_A_TARGET and at not in ceiling_words) or (token.isdigit() and at not in used)
+                for at, token in enumerate(tokens)):
             return None
         return {"type": "credits", "value": credits[0]}
     if priorities:
@@ -786,6 +827,14 @@ def _answer(catalog: Catalog, message: str, list_codes: list[str], question: dic
         return {"type": "no"}
 
     if kind == "credits":
+        used: set[int] = set()
+        said, bare = _take_ceilings(tokens, used)
+        figures = bare + _credit_figures(tokens, used)
+        if said and len(figures) == 1 and 1 <= figures[0] <= 30 and not _loose_negator(tokens, used) and all(
+                at in used or token in _CEILING_FILLERS for at, token in enumerate(tokens)):
+            return {"type": "credits", "value": figures[0]}
+        if _find(tokens, _CEILINGS, set()):  # "toi da 3 mon" is not 3 credits.
+            return None
         numbers = [token for token in tokens if token.isdigit()]
         extra = [token for token in tokens if not token.isdigit() and token not in _FILLERS
                  and token not in _forms("tín chỉ tc credit credits khoảng tầm chừng độ about around")]

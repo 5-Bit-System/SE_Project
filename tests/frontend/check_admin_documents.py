@@ -207,7 +207,7 @@ def main():
             # 6. Test metadata edit
             page.locator("#admin-doc-edit-title").fill("Tài liệu khảo sát chương trình đào tạo HUS")
             page.locator("#admin-doc-meta-save-btn").click()
-            page.wait_for_timeout(500)
+            page.locator(".admin-ask-yes").click()  # the in-page notice
             print("  [PASS] Saved document metadata edits")
 
             # 7. Approve document with reason
