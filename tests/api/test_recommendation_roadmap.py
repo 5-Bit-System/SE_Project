@@ -128,3 +128,19 @@ def test_module_switched_off(client, ready_context, monkeypatch, calls):  # noqa
     monkeypatch.setattr(switches, "_state", state)
     assert answer(client.post(URL, json=body(ready_context))) == (503, "recommendation_disabled")
     assert calls == []
+
+
+def test_thesis_rule_and_english_group_names(client, ready_context, monkeypatch, calls):  # noqa: F811
+    plan = SimpleNamespace(**vars(ROADMAP), thesis=SimpleNamespace(
+        companions=2, suggested_credits=19, reason="keep_terms"))
+    monkeypatch.setattr(api, "build_roadmap",
+                        lambda catalog, request, **kwargs: calls.append((request, kwargs)) or plan)
+    monkeypatch.setattr(api, "english_name", lambda name: f"en:{name}")
+    response = client.post(URL, json=body(
+        ready_context, solo_thesis="keep_terms", max_term_credits=23, language="en"))
+    assert response.status_code == 200, response.text
+    assert response.json()["thesis"] == {"companions": 2, "suggested_credits": 19, "reason": "keep_terms"}
+    assert response.json()["missing"]["groups"] == [{"name": "en:Nhóm thử", "credits": 3}]
+    request, kwargs = calls[0]
+    assert request.solo_thesis == "keep_terms"
+    assert kwargs["max_term_credits"] == 23

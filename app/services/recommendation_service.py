@@ -39,6 +39,7 @@ from app.recommendation.scoring import (
     pref_fit_score,
     preference_blend_alpha,
     softmax_probabilities,
+    solo_thesis_reason,
     transcript_need_score,
 )
 from app.recommendation.validation import validate_ranking_output
@@ -482,18 +483,30 @@ def _select_optimal_bundle(
     group_pools: dict[str, dict[str, int]] | None = None,
     surplus_penalty: float = _SURPLUS_PENALTY_PER_CREDIT,
     needed_codes: set[str] | None = None,
+    required_first: bool = False,
 ) -> list[_CandidateEval]:
     """Chọn tổ hợp môn tối ưu tổng điểm phù hợp sao cho tổng TC nằm trong [L, U].
 
     Không chọn môn tự chọn thừa (bỏ đi mà mọi nhóm của môn vẫn đủ) và trừ điểm phần tín chỉ
     dư tránh được. ``group_pools`` là các môn chưa học của từng nhóm; thiếu thì lấy theo
     ứng viên. Môn ghim, cải thiện và ``needed_codes`` được miễn cả hai quy tắc.
+
+    ``required_first``: tổ hợp nhiều tín chỉ môn bắt buộc hơn (kể cả môn làm tiên quyết cho môn
+    bắt buộc) thắng trước, rồi mới so mục tiêu như trên. Tổng được thấp hơn tối đa 2 tín chỉ so
+    với tổng cao nhất đạt được không quá mục tiêu; không bao giờ vượt ``upper_credits``.
     """
     if not candidates or max_courses <= 0 or upper_credits <= 0:
         return []
 
     # Giữ tập ứng viên có tính kiểm soát để Branch-and-Bound luôn < 5ms, đồng thời kéo theo tiên quyết bắt buộc.
     by_code = {item.course.code: item for item in candidates}
+    required_codes = {
+        item.course.code
+        for item in candidates
+        if required_first
+        and not item.is_improvement
+        and (item.course.requirement_type == "required" or item.course.code in (needed_codes or ()))
+    }
     pinned_set = set(pinned_codes or ()) & set(by_code)
     if len(candidates) > 28:
         pinned_items = [item for item in candidates if item.course.code in pinned_set]
@@ -508,15 +521,20 @@ def _select_optimal_bundle(
         reserved_codes = {item.course.code for item in pinned_items} | {
             item.course.code for item in improvement_items
         }
+        required_items = sorted(
+            (item for item in candidates if item.course.code in required_codes - reserved_codes),
+            key=lambda item: (-utilities[item.course.code], item.course.code),
+        )[:20]
+        reserved_codes |= {item.course.code for item in required_items}
         top_part = [
             item for item in candidates if item.course.code not in reserved_codes
-        ][:22]
+        ][: max(8, 22 - len(required_items))]
         top_codes = reserved_codes | {item.course.code for item in top_part}
         small_fillers = sorted(
             (item for item in candidates if item.course.code not in top_codes),
             key=lambda item: (item.course.credits, -utilities[item.course.code], item.course.code),
         )[:6]
-        pool = [*pinned_items, *improvement_items, *top_part, *small_fillers]
+        pool = [*pinned_items, *improvement_items, *required_items, *top_part, *small_fillers]
         pool_codes = {item.course.code for item in pool}
         queue_idx = 0
         while queue_idx < len(pool):
@@ -543,7 +561,13 @@ def _select_optimal_bundle(
         pool = list(candidates)
         pool_codes = set(by_code)
 
-    ordered_pool = _topological_order_pool(pool, utilities)
+    # Xếp môn bắt buộc lên đầu thứ tự duyệt để sớm có lời giải tốt và cắt nhánh được nhiều.
+    ordered_pool = _topological_order_pool(
+        pool,
+        {code: value + 2.0 * (code in required_codes) for code, value in utilities.items()}
+        if required_codes
+        else utilities,
+    )
 
     mandatory: set[str] = set(pinned_set)
     if mandatory:
@@ -593,6 +617,7 @@ def _select_optimal_bundle(
                 group_pools=group_pools,
                 surplus_penalty=surplus_penalty,
                 needed_codes=needed_codes,
+                required_first=required_first,
             )
 
     # Môn ghim kèm tiên quyết của chúng (điều kiện OR lấy môn điểm cao nhất).
@@ -730,17 +755,30 @@ def _select_optimal_bundle(
                 return True
         return False
 
+    # Sàn tín chỉ của "trong khoảng"; chế độ môn bắt buộc đặt lại sau khi biết tổng đạt được.
+    floor_credits = lower_credits
+    objective_at = 2 if required_first else 1
+    required_credits = [
+        item_credits[i] if ordered_pool[i].course.code in required_codes else 0 for i in range(n)
+    ]
+
+    def rank_key(credits_sum: int, util_sum: float, penalty: float, required_sum: int) -> tuple:
+        key = _bundle_key(
+            credits_sum, util_sum, penalty, target_credits, floor_credits, upper_credits
+        )
+        if required_first and key[0] == 1:
+            return (1, required_sum, *key[1:])
+        return key
+
     def score_subset(chosen: list[_CandidateEval], credits_sum: int) -> tuple:
         mask = 0
         for item in chosen:
             mask |= 1 << code_to_idx[item.course.code]
-        return _bundle_key(
+        return rank_key(
             credits_sum,
             sum(utilities[item.course.code] + 0.05 for item in chosen),
             surplus_penalty * surplus_credits(mask, mask & exempt_mask),
-            target_credits,
-            lower_credits,
-            upper_credits,
+            sum(required_credits[code_to_idx[item.course.code]] for item in chosen),
         )
 
     # Seed bằng greedy hợp lệ theo thứ tự topo-ưu tiên để đảm bảo luôn có lời giải cận tốt.
@@ -798,12 +836,6 @@ def _select_optimal_bundle(
                 for gid in item.course.choice_group_ids:
                     if gid in group_required:
                         seed_used[gid] = seed_used.get(gid, 0) + item.course.credits
-    best_key = (
-        score_subset(best_chosen, seed_credits)
-        if best_chosen and (not mandatory or mandatory <= seed_codes)
-        else (-1, 0, 0, 0, 0)
-    )
-
     item_utils = [utilities[ordered_pool[i].course.code] + 0.05 for i in range(n)]
     item_mandatory = [ordered_pool[i].course.code in mandatory for i in range(n)]
     mandatory_mask = 0
@@ -835,9 +867,56 @@ def _select_optimal_bundle(
 
     suffix_max_credits = [0] * (n + 1)
     suffix_mask = [0] * (n + 1)
+    suffix_required = [0] * (n + 1)
     for i in range(n - 1, -1, -1):
         suffix_max_credits[i] = suffix_max_credits[i + 1] + item_credits[i]
         suffix_mask[i] = suffix_mask[i + 1] | (1 << i)
+        suffix_required[i] = suffix_required[i + 1] + required_credits[i]
+
+    if required_first:
+        # Tổng cao nhất đạt được không quá mục tiêu, theo đúng các ràng buộc của tìm kiếm chính.
+        reachable = 0
+        steps = 0
+
+        def reach(idx: int, credits_sum: int, chosen_mask: int, count: int) -> None:
+            nonlocal reachable, steps
+            steps += 1
+            if count and (chosen_mask & mandatory_mask) == mandatory_mask:
+                reachable = max(reachable, credits_sum)
+            if (
+                steps > 35000
+                or idx >= n
+                or count >= max_courses
+                or min(target_credits, credits_sum + suffix_max_credits[idx]) <= reachable
+            ):
+                return
+            c_cred = item_credits[idx]
+            g_tuple = item_groups[idx]
+            if (
+                item_possible[idx]
+                and credits_sum + c_cred <= target_credits
+                and all(chosen_mask & cm for cm in item_clause_masks[idx])
+                and (not g_tuple or any(group_rem[gi] > 0 for gi in g_tuple))
+            ):
+                for gi in g_tuple:
+                    group_rem[gi] -= c_cred
+                new_mask = chosen_mask | (1 << idx)
+                if not (g_tuple and redundant_after(idx, new_mask)):
+                    reach(idx + 1, credits_sum + c_cred, new_mask, count + 1)
+                for gi in g_tuple:
+                    group_rem[gi] += c_cred
+            if not item_mandatory[idx]:
+                reach(idx + 1, credits_sum, chosen_mask, count)
+
+        reach(0, 0, 0, 0)
+        if reachable:
+            floor_credits = max(1, reachable - 2)
+
+    best_key = (
+        score_subset(best_chosen, seed_credits)
+        if best_chosen and (not mandatory or mandatory <= seed_codes)
+        else (-1, 0, 0, 0, 0)
+    )
 
     # Tiền sắp xếp một lần theo utility giảm dần và dựng bảng cận trên O(1) suffix_top_util[idx][k].
     sorted_by_util = sorted(range(n), key=lambda j: -item_utils[j])
@@ -887,6 +966,7 @@ def _select_optimal_bundle(
         chosen_mask: int,
         count: int,
         surplus_floor: int = 0,
+        required_sum: int = 0,
     ) -> None:
         nonlocal best_mask, has_best_mask, best_key, nodes
         nodes += 1
@@ -895,27 +975,22 @@ def _select_optimal_bundle(
         if count > 0 and (chosen_mask & mandatory_mask) == mandatory_mask:
             # Loại nhanh tổ hợp không thể hơn lời giải trong khoảng hiện có.
             if best_key[0] != 1 or (
-                lower_credits <= credits_sum <= upper_credits
-                and round(
+                floor_credits <= credits_sum <= upper_credits
+                and (required_sum if required_first else 0, round(
                     util_sum
                     - surplus_penalty * surplus_floor
                     - 0.08 * abs(credits_sum - target_credits),
                     6,
-                )
-                >= best_key[1]
+                ))
+                >= (best_key[1] if required_first else 0, best_key[objective_at])
             ):
                 surplus = (
                     surplus_floor
                     if fixed_baseline
                     else surplus_credits(chosen_mask, chosen_mask & exempt_mask)
                 )
-                cand_key = _bundle_key(
-                    credits_sum,
-                    util_sum,
-                    surplus_penalty * surplus,
-                    target_credits,
-                    lower_credits,
-                    upper_credits,
+                cand_key = rank_key(
+                    credits_sum, util_sum, surplus_penalty * surplus, required_sum
                 )
                 if cand_key > best_key:
                     best_key = cand_key
@@ -926,9 +1001,15 @@ def _select_optimal_bundle(
         if ((chosen_mask | suffix_mask[idx]) & mandatory_mask) != mandatory_mask:
             return
         best_in_band = best_key[0] == 1
-        if best_in_band and credits_sum + suffix_max_credits[idx] < lower_credits:
+        if best_in_band and credits_sum + suffix_max_credits[idx] < floor_credits:
             return
-        if best_in_band:
+        # Cận trên tín chỉ bắt buộc của nhánh: ít hơn thì bỏ, nhiều hơn thì không được cắt theo điểm.
+        required_bound = 0
+        if best_in_band and required_first:
+            required_bound = required_sum + min(suffix_required[idx], upper_credits - credits_sum)
+            if required_bound < best_key[1]:
+                return
+        if best_in_band and not (required_first and required_bound > best_key[1]):
             rem_slots = max_courses - count
             k_cap = rem_slots if rem_slots <= max_k else max_k
             # Phần trừ chắc chắn: dư đã phát sinh và độ lệch mục tiêu không thể thu hẹp.
@@ -937,7 +1018,7 @@ def _select_optimal_bundle(
                 credits_sum - target_credits,
                 target_credits - credits_sum - suffix_max_credits[idx],
             )
-            best_obj = best_key[1]
+            best_obj = best_key[objective_at]
             # Cận trên nhanh O(1) không cần duyệt vòng lặp.
             if round(util_sum - loss + suffix_top_util[idx][k_cap], 6) < best_obj:
                 return
@@ -1022,12 +1103,13 @@ def _select_optimal_bundle(
                             new_mask,
                             count + 1,
                             floor,
+                            required_sum + required_credits[idx],
                         )
                     for gi in g_tuple:
                         group_rem[gi] += c_cred
 
         if not item_mandatory[idx]:
-            dfs(idx + 1, credits_sum, util_sum, chosen_mask, count, surplus_floor)
+            dfs(idx + 1, credits_sum, util_sum, chosen_mask, count, surplus_floor, required_sum)
 
     dfs(0, 0, 0.0, 0, 0)
     if has_best_mask:
@@ -1048,6 +1130,7 @@ def _select_optimal_bundle(
             group_pools=group_pools,
             surplus_penalty=surplus_penalty,
             needed_codes=needed_codes,
+            required_first=required_first,
         )
     assert _is_bundle_prereq_valid(best_chosen)
     return best_chosen
@@ -1622,6 +1705,10 @@ def _shortfall_warning(
             else f"giới hạn {prepared.max_courses} môn"
         )
     takeable = sum(c.credits for c in [*prepared.active_candidates, *excluded])
+    if not causes and request.required_first and takeable >= prepared.lower_credits:
+        causes.append(
+            "required courses were put first" if is_en else "hệ thống xếp môn bắt buộc trước"
+        )
     if not causes or not prepared.course_type_only and takeable < prepared.lower_credits:
         causes.append(
             f"only {len(prepared.active_candidates)} courses can be taken and still count toward the curriculum"
@@ -2096,9 +2183,14 @@ def _score_and_select_bundle(
         return _fast_track_credits(remaining_total, target, limits.upper_credits) if fast_track else target
 
     # Môn gấp đứng trước để không bị cắt khỏi tập tìm kiếm.
-    def select_bundle(limits: _PreparedRecommendation) -> list[_CandidateEval]:
+    def select_bundle(
+        limits: _PreparedRecommendation, held: str | None = None
+    ) -> list[_CandidateEval]:
         return _select_optimal_bundle(
-            sorted(ranked_evals, key=lambda ev: ev.course.code not in boosts),
+            sorted(
+                (ev for ev in ranked_evals if ev.course.code != held),
+                key=lambda ev: ev.course.code not in boosts,
+            ),
             selection_utilities,
             target_credits=paced_target(limits),
             lower_credits=limits.lower_credits,
@@ -2111,6 +2203,7 @@ def _score_and_select_bundle(
             # Tín chỉ dư chỉ làm phương án tốt nghiệp nặng thêm, không về đích sớm hơn.
             surplus_penalty=_SURPLUS_PENALTY_PER_CREDIT * (2 if fast_track else 1),
             needed_codes=needed_codes,
+            required_first=request.required_first,
         )
 
     chosen_evals = select_bundle(prepared)
@@ -2132,6 +2225,29 @@ def _score_and_select_bundle(
         chosen_evals = select_bundle(prepared)
         if prepared.intent.max_credits > normal_max:
             warnings.append(_above_maximum_warning(prepared.intent.max_credits, normal_max, is_en))
+    # Khóa luận đi cùng nhiều nhất một môn: để dành khi các môn còn lại đủ lập một kỳ riêng.
+    thesis = next((ev.course.code for ev in chosen_evals if is_thesis_course(ev.course)), None)
+    finishing = prepared.transcript_ctx.finishes_next_term
+    if (
+        thesis
+        and request.solo_thesis
+        and request.target_remaining_terms != 1
+        and thesis not in prepared.valid_pinned
+        and not (finishing and request.solo_thesis == "keep_terms")
+        and sum(ev.course.code != thesis and not ev.is_improvement for ev in chosen_evals) >= 2
+    ):
+        others = select_bundle(prepared, held=thesis)
+        low, _ = main_term_credit_frame(catalog.program.total_credits)
+        if sum(ev.course.credits for ev in others if not ev.is_improvement) >= low:
+            reason = solo_thesis_reason(request.language)
+            chosen_evals = others
+            prepared = replace(
+                prepared,
+                active_candidates=[c for c in prepared.active_candidates if c.code != thesis],
+                active_by_code={k: v for k, v in prepared.active_by_code.items() if k != thesis},
+                early_thesis_reasons={**prepared.early_thesis_reasons, thesis: reason},
+            )
+            warnings.append(f"{thesis}: {reason}")
     chosen_evals.sort(key=lambda ev: (-utilities[ev.course.code], ev.course.code))
 
     selected_codes = {ev.course.code for ev in chosen_evals}

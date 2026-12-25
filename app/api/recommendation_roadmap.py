@@ -16,6 +16,7 @@ from app.api.academic import (
     ensure_current,
     session,
 )
+from app.curriculum_names import english_name
 from app.services.lookup_turns import LookupBusy, TurnGate
 from app.services.module_switches import require_module
 from app.services.recommendation_roadmap import build_roadmap
@@ -30,6 +31,7 @@ class RoadmapOperation(AcademicOperation):
     academic_year_start: int = Field(ge=2000, le=2100, strict=True)
     semester: int = Field(ge=1, le=2, strict=True)
     later_credits: int = Field(ge=1, le=30, strict=True)
+    max_term_credits: int | None = Field(default=None, ge=1, le=30, strict=True)
 
 
 def _course(course) -> dict:
@@ -50,6 +52,8 @@ async def recommendation_roadmap(request: Request):
         outcome["code"] for outcome in context.get("outcomes", [])
         if outcome.get("state") == "not_completed"
     )
+    # Only sent on for the thesis rule, which is the only thing that reads it.
+    options = {"max_term_credits": query.max_term_credits} if query.solo_thesis else {}
     try:
         internal = _build_recommendation_request(query, catalog, passed, failed_codes, enhancements)
         roadmap = await roadmap_gate.run(
@@ -61,13 +65,15 @@ async def recommendation_roadmap(request: Request):
             semester=query.semester,
             later_credits=query.later_credits,
             cumulative_gpa4=_extract_official_gpa4(saved.get("snapshot")),
+            **options,
         )
     except LookupBusy:
         raise HTTPException(503, "recommendation_roadmap_busy") from None
     except ValueError:
         raise HTTPException(422, "invalid_academic_request") from None
     await ensure_current(request, query, context)
-    return {
+    name_of = english_name if query.language == "en" else str
+    answer = {
         "context_revision": context["revision"],
         "status": roadmap.status,
         "reason": roadmap.reason,
@@ -80,6 +86,16 @@ async def recommendation_roadmap(request: Request):
         "missing": {
             "credits": roadmap.missing_credits,
             "courses": [_course(course) for course in roadmap.missing_courses],
-            "groups": [{"name": name, "credits": credits} for name, credits in roadmap.missing_groups],
+            "groups": [{"name": name_of(name), "credits": credits}
+                       for name, credits in roadmap.missing_groups],
         },
     }
+    # The field is absent, not null, for requests that do not ask for the thesis rule.
+    if query.solo_thesis:
+        thesis = roadmap.thesis
+        answer["thesis"] = None if thesis is None else {
+            "companions": thesis.companions,
+            "suggested_credits": thesis.suggested_credits,
+            "reason": thesis.reason,
+        }
+    return answer
