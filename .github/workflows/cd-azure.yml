@@ -300,6 +300,15 @@ jobs:
               }
             fi
 
+            if [[ "$HAS_ROLLBACK_IMAGE" -eq 1 && -n "$PREV_SHA" ]] \
+                && git show "${PREV_SHA}:app/infrastructure/hus_repository.py" | grep -Fx 'HEAD = "hus_20261210_18"' >/dev/null \
+                && grep -Fxq 'HEAD = "hus_20261225_19"' app/infrastructure/hus_repository.py; then
+              docker compose -f docker-compose.prod.yml run --rm -T --no-deps app python -m database.tools.migrate rollback-chat < /dev/null || {
+                echo "ERROR: Conversation table rewind failed; not starting an incompatible image." >&2
+                exit 1
+              }
+            fi
+
             if [[ "$HAS_ROLLBACK_IMAGE" -eq 1 ]] && docker image inspect se-project-app:rollback >/dev/null 2>&1; then
               echo "Restoring rollback image se-project-app:rollback -> se-project-app:latest..." >&2
               docker tag se-project-app:rollback se-project-app:latest

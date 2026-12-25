@@ -1,4 +1,4 @@
-"""Saved-plan panel beside the one-page planner (?planner=new); invented data, every request intercepted.
+"""Saved-plan panel beside the suggestion chat (?planner=new); invented data, every request intercepted.
 
 Run: python -m tests.frontend.check_saved_plan_panel
 """
@@ -11,8 +11,8 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from tests.frontend.check_recommendation_planner import ROWS, URL, Server, finder, wait_until
 from tests.frontend.presentation_fixture import open_plan_tools
+from tests.frontend.recommendation_chat_fixture import NOT_TAKING, ROWS, URL, Server, wait_until
 
 DISCARD = 'Bỏ thay đổi chưa lưu?'
 NOTHING_OPEN = 'Chưa mở phương án nào'
@@ -20,8 +20,8 @@ PLANS_LOADING = 'window.workspacePlanning.snapshot().plansLoading'
 
 
 def saved_plan(plan_id, title, codes):
-    # A later term than the planner's target, so the planner does not adopt the plan itself.
-    # Budget and graduation path equal the planner's own, so opening it does not trigger a recompute.
+    # A later term than the chat's target, so the chat does not adopt the plan itself.
+    # Graduation path equals the chat's own, so opening it does not trigger a recompute.
     return {'id': plan_id, 'version': 1, 'title': title, 'academic_year_start': 2027, 'semester': 1,
             'max_credits': 18, 'selected_track_id': None, 'selected_graduation_path_id': 'thesis',
             'course_codes': codes, 'courses': [ROWS[code] for code in codes], 'total_credits': 3 * len(codes),
@@ -80,9 +80,8 @@ def main():
             previous, quiet = None, 0
             for _ in range(60):
                 page.wait_for_timeout(100)
-                busy = planner.locator('.rp-busy').count() or page.evaluate(
-                    'window.workspacePlanning.snapshot().loading')
-                current = len(server.variants)
+                busy = page.evaluate('window.workspacePlanning.snapshot().loading')
+                current = (server.requests, planner.inner_html())
                 quiet = quiet + 1 if not busy and current == previous else 0
                 previous = current
                 if quiet >= 5:
@@ -90,14 +89,14 @@ def main():
             raise AssertionError('the page never settled')
 
         def open_planner():
-            """A planner with its suggested list, and the academic tools opened; nothing edited."""
+            """A chat with its suggested list, and the academic tools opened; nothing edited."""
             server = PlansServer()
             context, page, dialogs = open_page(server)
             planner = page.locator('#recommendation-planner')
-            finder(planner)('none').click()
-            expect(planner.locator('[data-course]')).to_have_count(6)
+            planner.get_by_role('button', name=NOT_TAKING).click()
+            planner.locator('[data-t="question"][data-q="priority"] [data-t="stop"]').click()
+            expect(planner.locator('[data-t="list"] [data-t="row"]')).to_have_count(5)
             settle(page, server)
-            planner.locator('[data-key^="tools"]:visible').first.click()
             open_plan_tools(page)
             page.wait_for_selector('#semester-plan-picker option[value="beta"]', state='attached')
             return server, context, page, dialogs
@@ -122,7 +121,7 @@ def main():
             expect(tile(page)).to_contain_text(NOTHING_OPEN)
             expect(tile(page)).not_to_contain_text(re.compile(r'(?<!\d)0 / \d'))
             passed('the plan tile says no plan is open instead of 0 / 18')
-            # The second pick follows whatever the planner did in response to the first one.
+            # The second pick follows whatever the chat did in response to the first one.
             for plan in (ALPHA, BETA):
                 pick(page, server, plan)
                 assert dialogs == [], f'unexpected dialog when opening {plan["id"]}: {dialogs}'

@@ -148,7 +148,27 @@
     sessionsRevokedOthersMsg:'Đã đăng xuất toàn bộ các thiết bị khác.',
     sessionsConfirmRevoke:'Bạn có chắc chắn muốn thu hồi phiên đăng nhập này?',
     sessionsConfirmRevokeOthers:'Đăng xuất tất cả các thiết bị khác ngoại trừ phiên hiện tại?',
-    session_not_found:'Phiên đăng nhập này đã hết hạn hoặc đã được thu hồi.'
+    session_not_found:'Phiên đăng nhập này đã hết hạn hoặc đã được thu hồi.',
+    vnuRoleLockedHint:'Tài khoản VNU không chuyển trực tiếp thành Quản trị viên',
+    createAdminBtn:'+ Tạo quản trị viên mới',
+    createAdminTitle:'Tạo tài khoản quản trị mới',
+    createAdminDesc:'Tạo tài khoản quản trị độc lập với mật khẩu tạm mạnh (≥ 16 ký tự). Quản trị viên mới bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên.',
+    createAdminEmail:'Email quản trị',
+    createAdminDisplayName:'Tên hiển thị',
+    createAdminUsername:'Tên đăng nhập (tùy chọn)',
+    createAdminUsernamePlaceholder:'VD: admin-ctdt (để trống sẽ đăng nhập bằng email)',
+    createAdminSubmit:'Tạo tài khoản',
+    createAdminCancel:'Hủy',
+    createAdminSuccess:'Đã tạo tài khoản quản trị mới thành công.',
+    createAdminTempPassword:'Mật khẩu tạm (chỉ hiển thị một lần):',
+    createAdminOneTimeWarning:'Hãy bàn giao an toàn cho quản trị viên mới. Lần đăng nhập đầu tiên sẽ yêu cầu đổi mật khẩu mới (≥ 12 ký tự) và khuyến nghị bật 2FA ngay.',
+    createAdminDone:'Đã lưu mật khẩu tạm',
+    createAdminClose:'Đóng hộp thoại tạo quản trị viên',
+    createAdminCopied:'Đã sao chép thông tin đăng nhập tạm vào bộ nhớ tạm.',
+    email_already_exists:'Email này đã tồn tại trong hệ thống.',
+    username_already_exists:'Tên đăng nhập này đã được sử dụng.',
+    invalid_username:'Tên đăng nhập gồm 3–64 ký tự chữ, số, dấu chấm, gạch dưới hoặc gạch ngang và phải có ít nhất một chữ cái.',
+    account_not_found:'Không tìm thấy tài khoản.'
   });
   Object.assign(copy.en, {
     totpTitle:'Two-factor authentication (2FA)', totpHint:'Enter the 6-digit code from your authenticator app or a one-time backup code (XXXX-XXXX).',
@@ -188,7 +208,27 @@
     sessionsRevokedOthersMsg:'Signed out all other devices.',
     sessionsConfirmRevoke:'Are you sure you want to revoke this login session?',
     sessionsConfirmRevokeOthers:'Sign out every other active device except this session?',
-    session_not_found:'This session has already expired or been revoked.'
+    session_not_found:'This session has already expired or been revoked.',
+    vnuRoleLockedHint:'VNU student accounts cannot be promoted directly to Administrator',
+    createAdminBtn:'+ New administrator',
+    createAdminTitle:'Create administrator account',
+    createAdminDesc:'Create an independent administrator account with a strong temporary password (≥ 16 chars). Password change is required on first sign-in.',
+    createAdminEmail:'Administrator email',
+    createAdminDisplayName:'Display name',
+    createAdminUsername:'Username (optional)',
+    createAdminUsernamePlaceholder:'e.g. admin-curriculum (leave blank to sign in with email)',
+    createAdminSubmit:'Create account',
+    createAdminCancel:'Cancel',
+    createAdminSuccess:'Administrator account created successfully.',
+    createAdminTempPassword:'Temporary password (shown once):',
+    createAdminOneTimeWarning:'Share this securely with the new administrator. First sign-in requires setting a new password (≥ 12 chars) and enabling 2FA is recommended.',
+    createAdminDone:'I have saved the temporary password',
+    createAdminClose:'Close create administrator dialog',
+    createAdminCopied:'Temporary credentials copied to clipboard.',
+    email_already_exists:'This email address is already registered.',
+    username_already_exists:'This username is already taken.',
+    invalid_username:'Username must be 3–64 letters, numbers, dots, underscores, or hyphens, with at least one letter.',
+    account_not_found:'Account not found.'
   });
   const t = key => copy[window.workspaceI18n.language === 'en' ? 'en' : 'vi'][key] || copy.vi[key] || copy.vi.fallback;
   function notice(key = '', error = false) { noticeKey = key; noticeError = error; $('auth-notice').textContent = key ? t(key) : ''; $('auth-notice').classList.toggle('is-error', error); }
@@ -203,7 +243,7 @@
     });
   }
   function emit() { document.dispatchEvent(new CustomEvent('workspace:account-change', {detail: account})); }
-  function expire(reason = '') { restoringSession = false; epoch++; closeAccountDetail(false); account = null; csrfToken = ''; totpChallenge = ''; admin2faState = null; activeSessions = []; adminRows = []; adminTotal = 0; mode = 'login'; clearSecrets(); $('admin-users').replaceChildren(); notice(reason, Boolean(reason)); render(); emit(); }
+  function expire(reason = '') { restoringSession = false; epoch++; closeAccountDetail(false); closeCreateAdminModal(false); account = null; csrfToken = ''; totpChallenge = ''; admin2faState = null; activeSessions = []; adminRows = []; adminTotal = 0; mode = 'login'; clearSecrets(); $('admin-users').replaceChildren(); showAdminUsersNotice(''); notice(reason, Boolean(reason)); render(); emit(); }
   function lock(value) { busy = value; document.querySelectorAll('#system-auth button, #system-logout').forEach(node => { node.disabled = value; }); }
   async function request(path, method = 'GET', body) {
     const current = epoch;
@@ -493,7 +533,21 @@
   }
   $('admin-user-detail-close').onclick = () => closeAccountDetail();
   detailDialog.addEventListener('close', () => closeAccountDetail());
-  async function loadAdmin() { const current=epoch; try { const result=await request(`/admin/users?page=${adminPage}&q=${encodeURIComponent($('admin-query').value)}`); if(current!==epoch || account?.role!=='admin') return; adminRows=result.items; adminTotal=result.total; renderAdmin(); } catch(error) { if(current===epoch) $('admin-notice').textContent=t(error.message); } }
+  function showAdminUsersNotice(keyOrMessage = '', isError = false) {
+    const text = keyOrMessage ? (copy.vi[keyOrMessage] || copy.en[keyOrMessage] ? t(keyOrMessage) : keyOrMessage) : '';
+    const panelNotice = $('admin-users-notice');
+    if (panelNotice) {
+      panelNotice.textContent = text;
+      panelNotice.classList.toggle('is-error', Boolean(text && isError));
+      panelNotice.classList.toggle('is-success', Boolean(text && !isError));
+      if (text && isError) panelNotice.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+    }
+    if ($('admin-notice')) {
+      $('admin-notice').textContent = text;
+      $('admin-notice').classList.toggle('is-error', Boolean(text && isError));
+    }
+  }
+  async function loadAdmin() { const current=epoch; try { const result=await request(`/admin/users?page=${adminPage}&q=${encodeURIComponent($('admin-query').value)}`); if(current!==epoch || account?.role!=='admin') return; adminRows=result.items; adminTotal=result.total; renderAdmin(); } catch(error) { if(current===epoch) showAdminUsersNotice(error.message, true); } }
   function renderAdmin() {
     const table=$('admin-users'); table.replaceChildren(); const head=table.createTHead().insertRow(); [t('email'),t('name'),t('role'),t('status'),t('actions')].forEach(label=>{const th=document.createElement('th');th.scope='col';th.textContent=label;head.append(th);}); const body=table.createTBody();
     let elementToFocus = null;
@@ -503,8 +557,25 @@
       accountLink.textContent=subjectText; accountLink.setAttribute('aria-label',t('accountDetailOpen')+' '+subjectText);
       accountLink.onclick=()=>openAccountDetail(user,accountLink); tdSubject.append(accountLink);
       row.insertCell().textContent=user.display_name || '—';
+      const hasAdminCreds = user.has_admin_credentials !== undefined
+        ? Boolean(user.has_admin_credentials)
+        : (Boolean(user.email_verified_at) && !user.vnu_subject);
+      const isVnuLocked = user.role === 'student' && !hasAdminCreds;
+      const roleWrap = document.createElement('div');
+      roleWrap.className = 'admin-role-cell';
       const select=document.createElement('select'); select.setAttribute('aria-label',t('role')+' '+subjectText); select.className='admin-role-select';
-      for(const role of ['student','admin']) select.add(new Option(t(role==='admin'?'adminRole':'studentRole'),role)); select.value=user.role; select.disabled=user.id===account?.account_id || (user.role==='student' && !user.email_verified_at && !user.vnu_subject); row.insertCell().append(select);
+      for(const role of ['student','admin']) select.add(new Option(t(role==='admin'?'adminRole':'studentRole'),role));
+      select.value=user.role;
+      select.disabled=user.id===account?.account_id || isVnuLocked;
+      roleWrap.append(select);
+      if (isVnuLocked) {
+        select.title = t('vnuRoleLockedHint');
+        const hint = document.createElement('small');
+        hint.className = 'admin-role-hint';
+        hint.textContent = t('vnuRoleLockedHint');
+        roleWrap.append(hint);
+      }
+      row.insertCell().append(roleWrap);
       const tdStatus=row.insertCell();
       if (!user.is_active) tdStatus.innerHTML=`<span class="admin-status-badge badge-danger">${t('disabled')}</span>`;
       else if (!user.email_verified_at && !user.vnu_subject) tdStatus.innerHTML=`<span class="admin-status-badge badge-warning">${t('pending')}</span>`;
@@ -527,14 +598,90 @@
 
         if(!confirm(confirmMsg)) {renderAdmin();return;}
         lastActionTarget={id:user.id, type};
-        try {await request('/admin/users/'+encodeURIComponent(user.id),'PATCH',changes);await loadAdmin();}
-        catch(error){$('admin-notice').textContent=t(error.message);renderAdmin();}
+        try {await request('/admin/users/'+encodeURIComponent(user.id),'PATCH',changes);showAdminUsersNotice('');await loadAdmin();}
+        catch(error){showAdminUsersNotice(error.message, true);renderAdmin();}
       };
       select.onchange=()=>update({role:select.value}, 'select');
       button.onclick=()=>update({is_active:!user.is_active}, 'button');
     });
     $('admin-total').textContent=`${adminTotal} · ${adminPage}`; $('admin-prev').disabled=adminPage<=1;$('admin-next').disabled=adminPage*25>=adminTotal;
     if (elementToFocus) elementToFocus.focus();
+  }
+  const createAdminDialog = $('admin-create-admin-modal');
+  let createAdminReturnFocus = null;
+  function closeCreateAdminModal(restoreFocus = true) {
+    if (createAdminDialog?.open) createAdminDialog.close();
+    if ($('admin-create-admin-form')) {
+      $('admin-create-admin-form').reset();
+      $('admin-create-admin-form').hidden = false;
+    }
+    if ($('admin-create-admin-result')) $('admin-create-admin-result').hidden = true;
+    if ($('admin-created-password')) $('admin-created-password').textContent = '';
+    if ($('admin-created-email')) $('admin-created-email').textContent = '';
+    if ($('admin-created-username')) $('admin-created-username').textContent = '';
+    if ($('admin-create-admin-error')) {
+      $('admin-create-admin-error').textContent = '';
+      $('admin-create-admin-error').classList.remove('is-error', 'is-success');
+    }
+    if (restoreFocus && createAdminReturnFocus?.isConnected) createAdminReturnFocus.focus();
+    createAdminReturnFocus = null;
+  }
+  if ($('admin-create-admin-btn') && createAdminDialog) {
+    $('admin-create-admin-btn').onclick = () => {
+      createAdminReturnFocus = $('admin-create-admin-btn');
+      closeCreateAdminModal(false);
+      $('admin-create-admin-close')?.setAttribute('aria-label', t('createAdminClose'));
+      createAdminDialog.showModal();
+      $('admin-create-email')?.focus();
+    };
+  }
+  if ($('admin-create-admin-close')) $('admin-create-admin-close').onclick = () => closeCreateAdminModal();
+  if ($('admin-create-admin-cancel')) $('admin-create-admin-cancel').onclick = () => closeCreateAdminModal();
+  if ($('admin-created-done')) $('admin-created-done').onclick = () => closeCreateAdminModal();
+  createAdminDialog?.addEventListener('close', () => closeCreateAdminModal(false));
+  if ($('admin-create-admin-form')) {
+    $('admin-create-admin-form').onsubmit = async event => {
+      event.preventDefault();
+      const errEl = $('admin-create-admin-error');
+      const submitBtn = $('admin-create-admin-submit');
+      const payload = {
+        email: $('admin-create-email').value.trim(),
+        display_name: $('admin-create-display-name').value.trim(),
+      };
+      const rawUsername = $('admin-create-username').value.trim();
+      if (rawUsername) payload.username = rawUsername;
+      if (errEl) { errEl.textContent = ''; errEl.classList.remove('is-error', 'is-success'); }
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        const result = await request('/admin/users/admin', 'POST', payload);
+        $('admin-create-admin-form').hidden = true;
+        if ($('admin-created-email')) $('admin-created-email').textContent = result.account?.email || payload.email;
+        if ($('admin-created-username')) $('admin-created-username').textContent = result.account?.username || '—';
+        if ($('admin-created-password')) $('admin-created-password').textContent = result.temporary_password || '';
+        if ($('admin-create-admin-result')) $('admin-create-admin-result').hidden = false;
+        showAdminUsersNotice('createAdminSuccess', false);
+        await loadAdmin();
+      } catch (error) {
+        if (errEl) {
+          errEl.textContent = t(error.message);
+          errEl.classList.add('is-error');
+        }
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    };
+  }
+  if ($('admin-created-copy')) {
+    $('admin-created-copy').onclick = async () => {
+      const emailText = $('admin-created-email')?.textContent || '';
+      const userText = $('admin-created-username')?.textContent || '';
+      const pwdText = $('admin-created-password')?.textContent || '';
+      if (!pwdText || !navigator.clipboard) return;
+      const loginLine = userText && !userText.startsWith('local:') ? `${emailText} / ${userText}` : emailText;
+      await navigator.clipboard.writeText(`Admin: ${loginLine}\nTemporary password: ${pwdText}`);
+      const errEl = $('admin-create-admin-error');
+      if (errEl) { errEl.textContent = t('createAdminCopied'); errEl.classList.remove('is-error'); errEl.classList.add('is-success'); }
+    };
   }
   $('admin-search-form').onsubmit=event=>{event.preventDefault();adminPage=1;loadAdmin();};
   $('admin-prev').onclick=()=>{adminPage--;loadAdmin();};

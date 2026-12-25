@@ -172,6 +172,9 @@ class RecommendationRequest(BaseModel):
     pinned_course_codes: list[str] = Field(default_factory=list, max_length=20)
     excluded_course_codes: list[str] = Field(default_factory=list, max_length=50)
     language: Literal["vi", "en"] = "vi"
+    # Chỉ chatbot "Gợi ý kỳ tới" bật hai cờ này; mặc định giữ cách chọn cũ.
+    required_first: bool = Field(default=False, strict=True)
+    solo_thesis: Literal["keep_terms", "add_term"] | None = None
 
 
 class WhatIfRequest(RecommendationRequest):

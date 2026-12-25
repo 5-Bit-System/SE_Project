@@ -930,6 +930,27 @@ def test_security_scan_workflow_contract() -> None:
     assert "npm --prefix frontend audit" in raw
 
 
+def test_generate_temporary_password_and_admin_username_validation() -> None:
+    """Admin creation helpers generate strong >=16-char passwords and validate optional usernames."""
+    from app.auth.security import (
+        AuthFailure,
+        generate_temporary_password,
+        validate_admin_username,
+        validate_password_strength,
+    )
+
+    temp = generate_temporary_password(20, identifiers=("newadmin@sohoctap.test", "new-admin"))
+    assert len(temp) == 20
+    validate_password_strength(temp, identifiers=("newadmin@sohoctap.test", "new-admin"))
+
+    assert validate_admin_username("admin-ctdt") == "admin-ctdt"
+    assert validate_admin_username("  ops_01.hus  ") == "ops_01.hus"
+    for bad in ("ab", "has space", "vnu:12345", "local:abc", "bad@name", "23001234", "2300-1234"):
+        with pytest.raises(AuthFailure) as exc:
+            validate_admin_username(bad)
+        assert exc.value.code == "invalid_username"
+
+
 def test_fastapi_docs_kwargs_and_production_docs_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     """Production disables Swagger UI, ReDoc, and OpenAPI JSON; local/test keep defaults."""
     from fastapi import FastAPI

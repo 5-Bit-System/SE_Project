@@ -26,8 +26,12 @@
   <script src="/static/course-status.js" defer></script>
   <link rel="stylesheet" href="/static/recommendation-workspace.css">
   <script src="/static/recommendation-workspace.js" type="module"></script>
-  <link rel="stylesheet" href="/static/recommendation-planner.css">
-  <script src="/static/recommendation-planner.js" type="module"></script>
+  <link rel="stylesheet" href="/static/recommendation-chat.css">
+  <link rel="stylesheet" href="/static/recommendation-chat-intro.css">
+  <link rel="stylesheet" href="/static/recommendation-chat-side.css">
+  <link rel="stylesheet" href="/static/recommendation-chat-slider.css">
+  <link rel="stylesheet" href="/static/recommendation-chat-choices.css">
+  <script src="/static/recommendation-chat.js" type="module"></script>
   <link rel="stylesheet" href="/static/workspace.css">
   <link rel="stylesheet" href="/static/analytics.css">
   <script src="/static/analytics.js" type="module"></script>
@@ -1155,12 +1159,14 @@
 
     <!-- 3. Users Panel -->
     <section id="admin-panel-users" class="admin-tab-panel" role="tabpanel" aria-labelledby="admin-tab-users" hidden>
-      <div class="admin-panel-header">
+      <div class="admin-panel-header admin-panel-header-actions">
         <div>
           <h3 class="admin-panel-title" data-auth-copy="adminUsersHeading">Quản lý tài khoản</h3>
           <p class="admin-panel-subtitle" data-auth-copy="adminUsersSubheading">Danh sách tài khoản sinh viên và quản trị viên trong hệ thống.</p>
         </div>
+        <button type="button" id="admin-create-admin-btn" class="portal-button primary-action" data-auth-copy="createAdminBtn">+ Tạo quản trị viên mới</button>
       </div>
+      <p id="admin-users-notice" class="admin-users-notice" role="status" aria-live="polite"></p>
       <form id="admin-search-form" class="admin-search-bar" role="search">
         <label for="admin-query" class="sr-only" data-auth-copy="searchUsers">Tìm kiếm tài khoản</label>
         <div class="admin-search-input-wrap">
@@ -1272,6 +1278,45 @@
           </div>
           <ol id="admin-user-detail-events" class="admin-account-history"></ol>
           <p id="admin-user-history-note" class="admin-account-history-note">Lượt hỏi đáp và tư vấn chỉ được ghi nhận kể từ khi tính năng này được triển khai; hệ thống không lưu nội dung trao đổi tại đây.</p>
+        </div>
+      </dialog>
+
+      <dialog id="admin-create-admin-modal" class="admin-modal" aria-labelledby="admin-create-admin-title">
+        <div class="admin-modal-card">
+          <div class="admin-modal-header">
+            <h4 id="admin-create-admin-title" class="admin-modal-title" data-auth-copy="createAdminTitle">Tạo tài khoản quản trị mới</h4>
+            <button type="button" id="admin-create-admin-close" class="admin-modal-close" aria-label="Đóng hộp thoại tạo quản trị viên">×</button>
+          </div>
+          <p class="admin-panel-subtitle" data-auth-copy="createAdminDesc">Tạo tài khoản quản trị độc lập với mật khẩu tạm mạnh (≥ 16 ký tự). Quản trị viên mới bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên.</p>
+          <p id="admin-create-admin-error" class="admin-users-notice" role="alert" aria-live="polite"></p>
+          <form id="admin-create-admin-form" class="admin-create-form">
+            <label for="admin-create-email" data-auth-copy="createAdminEmail">Email quản trị</label>
+            <input id="admin-create-email" type="email" maxlength="254" required autocomplete="off" placeholder="admin.moi@hus.vnu.edu.vn">
+            <label for="admin-create-display-name" data-auth-copy="createAdminDisplayName">Tên hiển thị</label>
+            <input id="admin-create-display-name" type="text" maxlength="100" required autocomplete="off" placeholder="Nguyễn Văn A">
+            <label for="admin-create-username" data-auth-copy="createAdminUsername">Tên đăng nhập (tùy chọn)</label>
+            <input id="admin-create-username" type="text" maxlength="64" autocomplete="off" data-auth-placeholder="createAdminUsernamePlaceholder" placeholder="VD: admin-ctdt (để trống sẽ đăng nhập bằng email)">
+            <div class="admin-create-actions">
+              <button type="button" id="admin-create-admin-cancel" class="portal-button" data-auth-copy="createAdminCancel">Hủy</button>
+              <button type="submit" id="admin-create-admin-submit" class="portal-button primary-action" data-auth-copy="createAdminSubmit">Tạo tài khoản</button>
+            </div>
+          </form>
+          <div id="admin-create-admin-result" class="admin-created-box" hidden>
+            <p class="admin-created-heading" data-auth-copy="createAdminSuccess">Đã tạo tài khoản quản trị mới thành công.</p>
+            <dl class="admin-created-summary">
+              <div><dt data-auth-copy="createAdminEmail">Email quản trị</dt><dd id="admin-created-email"></dd></div>
+              <div><dt data-auth-copy="createAdminUsername">Tên đăng nhập</dt><dd id="admin-created-username"></dd></div>
+            </dl>
+            <p class="admin-created-pwd-label" data-auth-copy="createAdminTempPassword">Mật khẩu tạm (chỉ hiển thị một lần):</p>
+            <div class="admin-created-password-row">
+              <code id="admin-created-password" class="admin-2fa-secret-code"></code>
+              <button type="button" id="admin-created-copy" class="portal-button" data-auth-copy="admin2faCopy">Sao chép</button>
+            </div>
+            <p class="admin-2fa-step-hint" data-auth-copy="createAdminOneTimeWarning">Hãy bàn giao an toàn cho quản trị viên mới. Lần đăng nhập đầu tiên sẽ yêu cầu đổi mật khẩu mới (≥ 12 ký tự) và khuyến nghị bật 2FA ngay.</p>
+            <div class="admin-create-actions">
+              <button type="button" id="admin-created-done" class="portal-button primary-action" data-auth-copy="createAdminDone">Đã lưu mật khẩu tạm</button>
+            </div>
+          </div>
         </div>
       </dialog>
 

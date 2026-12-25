@@ -1,6 +1,7 @@
 """Source-owned course states and constrained views of independently resolved facts."""
 
 from app.academic_context import AcademicContextError, require_ready
+from app.curriculum_names import english_name
 from app.models import Catalog, Course
 from app.progress import calculate_progress, counts_toward_total
 from app.rules import evaluate_eligibility
@@ -154,7 +155,8 @@ def _assemble_board(catalog: Catalog, passed: set[str], context_revision: str,
             "code": course.code, "name": course.name, "name_en": course.name_en,
             "credits": course.credits, "requirement_type": course.requirement_type,
             "counted_in_total": counts_toward_total(catalog, course),
-            "groups": [group.model_dump(mode="json") for group in memberships],
+            "groups": [{**group.model_dump(mode="json"), "name_en": english_name(group.name)}
+                       for group in memberships],
             "reasons": [reason.model_dump(mode="json")
                         for reason in blocked[course.code].reasons] if state == "blocked" else [],
             "eligibility_basis": _default_eligibility_basis(catalog, course)
