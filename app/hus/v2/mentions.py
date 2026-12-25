@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from functools import lru_cache
 from typing import Any
 
 from app.hus.course_aliases import DEFAULT_MAJOR_ALIASES, resolve_course_details
@@ -36,6 +37,7 @@ _FIELD_NAMES = {"phan tich du lieu"}  # a subject area as often as the course na
 _NUMBERS_AFTER = r"((?: (?:va |voi |hoac |hay |,)?(?:so |cai )?\d(?! tin| mon(?! nao)))+)"
 
 
+@lru_cache(maxsize=16384)
 def plain(question: str) -> str:
     """Lower case, no accents, chat spellings written out: the text the rules match against."""
     text = re.sub(r"[cC]\+\+", " cpp ", question)

@@ -19,6 +19,7 @@ from app.hus.v2.evidence import _NOT_TAUGHT_RE
 from app.hus.v2.layout import badly_written_text, tidy_markers
 from app.hus.v2.mentions import named_courses, plain, series_titles
 from app.hus.v2.program_table import CODE
+from app.hus.v3 import eligibility
 from app.hus.v3.contracts import (
     COURSE_INFO,
     COURSE_TEXT,
@@ -573,52 +574,180 @@ def _borrowed_unsaid(body: str, results: list[ToolResult], scope: Scope) -> str:
 
 def _without_second_verdict(parts: list[_Part], results: list[ToolResult], scope: Scope) -> list[_Part]:
     """The verdict block opens the reply; the model's own "Chưa được bạn nhé, vì ..." only says it again."""
+    if len(parts) > 1 and parts[1][1] and results[parts[1][1] - 1].tool == PREREQUISITES and not parts[0][1] and (
+            eligibility.only_verdict(_SLOT.sub("", parts[0][0]))):
+        parts = parts[1:]
     if len(parts) < 2 or not parts[0][1] or parts[1][1] or results[parts[0][1] - 1].tool != PREREQUISITES:
         return parts
     block, text = parts[0][0], parts[1][0]
     line, newline, rest = text.partition("\n")
     first, *others = _SENTENCE_END.split(line)
     repeats = _verdict(first) is not None or (_verdict(block) is False and _SAYS_NO.search(first))
-    if not repeats or not set(_courses_in(first, scope)) <= set(_courses_in(block, scope)):
+    if (not repeats or not set(_courses_in(first, scope)) <= set(_courses_in(block, scope))
+            or _allows_another(first, block, scope)):
         return parts
     kept = re.sub(rf"^(?:{_SLOT.pattern}\s*)+", "", " ".join(others)) + newline + rest
     return [parts[0], *([(kept.strip(), 0)] if kept.strip() else []), *parts[2:]]
 
 
-def _without_copied_list(text: str, listed: list[set[str]], scope: Scope) -> str:
-    """Remove a bullet list of the model that repeats four or more courses of a shown list."""
-    out: list[str] = []
-    run: list[str] = []
+# The words that tie course names to their conditions. A line or sentence with any other word says more than the block.
+_LINE_WORDS = frozenset("môn học trước không ghi và hoặc ngoài ngành đích".split())
+_SENTENCE_WORDS = _LINE_WORDS - {"không"} | frozenset(
+    "bạn cần phải hoàn thành yêu cầu điều kiện tiên quyết đủ đáp ứng chỉ mới nhưng còn vẫn thiếu chưa đã qua trượt rớt "
+    "vì do này đó là có rồi "
+    "để khi sau đầu từ theo thứ tự chuỗi đi gồm cụ thể như các những".split())
+# "nên" as "so" and "được" after a no: elsewhere they give advice or answer another question.
+_SO = re.compile(r"(?<!\w)nên(?= (?:bạn )?(?:không|chưa|hoàn toàn|có thể|(?:đăng k[ýí] )?(?:học )?được))")
+_ALLOWED = re.compile(r"(?<!\w)(?:hoàn toàn )?(?:có thể )?(?:đăng k[ýí] )?(?:học )?(?:được|có thể)(?: (?:học|đăng k[ýí]))?(?!\w)")
+_NOT_ALLOWED = re.compile(
+    r"(?<!\w)(?:chưa|không)(?:(?: thể)? (?:đăng k[ýí](?: được)?|(?:học )?được)| thể học| đủ)(?!\w)")
 
-    def flush() -> None:
-        codes = {c for line in run for c in _courses_in(line, scope)}
-        if not any(len(codes & block) >= 4 for block in listed):
-            out.extend(run)
+
+def _spaced(text: str) -> str:
+    return " ".join(re.sub(r"[-–—]", " ", text).casefold().split())
+
+
+def _restates(text: str, block: str, scope: Scope, words: frozenset[str], *, naming: bool = True) -> bool:
+    """`text` names only courses of the block (at least one when `naming`) and says nothing beyond their conditions."""
+    block = _SLOT.sub("", block).replace("**", "")
+    courses = {*_courses_in(block, scope), *scope.table.outside_named(block)}
+    said = _spaced(_LIST_LINE.sub("", _SLOT.sub("", text).replace("**", "")))
+    named = 0
+    names = {_spaced(scope.table.name(c).removesuffix(" (ngoài ngành)")): c for c in courses}
+    for name in sorted(names, key=len, reverse=True):
+        said, count = re.subn(rf"(?<!\w){re.escape(name)}(?! ?\d)(?!\w)", " ", said)
+        named += count
+    for code in courses:
+        said, count = re.subn(rf"(?<!\w){code.casefold()}(?!\w)", " ", said)
+        named += count
+    said = _NOT_ALLOWED.sub(" ", _SO.sub(" ", " ".join(said.split())))
+    if _verdict(block):
+        said = _ALLOWED.sub(" ", said)
+    # "chuỗi 3 môn": the courses of the block, with or without the one asked about.
+    listed = sum(bool(_LIST_LINE.match(line)) for line in block.split("\n"))
+    said = re.sub(rf"(?<!\w)(?:{listed}|{listed - 1}) (?=môn)", " ", said)
+    return (named > 0 or not naming) and "?" not in said and set(re.findall(r"\w+", said)) <= words
+
+
+def _without_lead(text: str, block: str, scope: Scope) -> str | None:
+    """`text` without the closing "... như sau:" that only introduced the block's courses; None when it says more."""
+    head, newline, line = text.rstrip().rpartition("\n")
+    *before, lead = re.split(r"(?<=[.!?])\s+", line)
+    if not _SLOT.sub("", lead).rstrip(" *").endswith(":") or not _restates(
+            lead, block, scope, _SENTENCE_WORDS, naming=False):
+        return None
+    return f"{head}{newline}{' '.join(before)}".rstrip()
+
+
+_THIS_COURSE = re.compile(r"(?<!\w)môn (?:này|đó)(?!\w)", re.IGNORECASE)
+
+
+def _allows_another(sentence: str, block: str, scope: Scope) -> bool:
+    """"Bạn vẫn học được X", where the verdict is about Y."""
+    asked = set(re.findall(rf"(?m)^- \*\*({CODE.pattern})\*\*", block))
+    named = {*_courses_in(sentence, scope), *scope.table.outside_named(sentence)}
+    return bool(asked and named and not named & asked and _ALLOWED.search(_NOT_ALLOWED.sub(" ", _spaced(sentence))))
+
+
+def _without_restated_sentences(text: str, block: str, scope: Scope) -> str:
+    """Drop a sentence that only says the verdict block's condition, or what is missing, once more."""
+    lines = []
+    for line in text.split("\n"):
+        if not _LIST_LINE.match(line):
+            sentences = re.split(r"(?<=[.!?])\s+", line)
+            kept, dropped = [], False
+            for sentence in sentences:
+                if dropped:  # a marker written after the full stop belonged to the sentence that is gone
+                    sentence = re.sub(rf"^(?:{_SLOT.pattern}\s*)+", "", sentence)
+                dropped = (not _SLOT.sub("", sentence).rstrip(" *").endswith(":")
+                           and _restates(sentence, block, scope, _SENTENCE_WORDS,
+                                         naming=not _THIS_COURSE.search(sentence))
+                           and not _allows_another(sentence, block, scope))
+                if not dropped and sentence:
+                    kept.append(sentence)
+            if kept != sentences:
+                if not kept:
+                    continue
+                line = " ".join(kept)
+        lines.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def _without_copied_list(text: str, blocks: list[str], scope: Scope, *, introduces: bool = False) -> str:
+    """Remove a list of the model that only says a shown block again, or repeats four or more of its courses.
+
+    `introduces`: the block behind the text gives up its own heading for the last line of the text.
+    """
+    listed = [{c for line in block.split("\n") if _LIST_LINE.match(line) for c in _courses_in(line, scope)}
+              for block in blocks]
+    out: list[str] = []
+    run: list[str] = []  # list lines and the blank lines between them
+
+    def flush(*, at_end: bool = False) -> None:
+        items = [line for line in run if line.strip()]
+        block = next((b for b in blocks if all(_restates(line, b, scope, _LINE_WORDS) for line in items)), None)
+        # The line above the list: what announces it must announce nothing else.
+        above = "\n".join(out).rstrip()
+        last = _SLOT.sub("", above.rpartition("\n")[2]).strip()
+        announced = last.startswith("#") or last.rstrip(" *").endswith(":") or (
+            last.startswith("**") and last.endswith("**"))
+        kept = _without_lead(above, block, scope) if items and block and announced else None
+        if items and block and (kept is not None or not announced):
+            if kept is not None:
+                out[:] = kept.split("\n")
+        else:
+            chunks = "\n".join(run).split("\n\n")
+            left = [chunk for chunk in chunks
+                    if not any(len({c for line in chunk.split("\n") for c in _courses_in(line, scope)} & b) >= 4
+                               for b in listed)]
+            if left:
+                out.extend("\n\n".join(left).split("\n"))
+            elif last.rstrip(" *").endswith(":") and not (at_end and introduces):  # nothing is left to announce
+                kept = _without_lead(above, "\n".join(blocks), scope)
+                out[:] = (above.rstrip(" *:") + "." if kept is None else kept).split("\n")
         run.clear()
 
     for line in text.split("\n"):
-        if _LIST_LINE.match(line):
+        if _LIST_LINE.match(line) or (run and not line.strip()):
             run.append(line)
         else:
-            flush()
+            if run:
+                flush()
             out.append(line)
-    flush()
+    if run:
+        flush(at_end=True)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
 
 
-def _deduplicated(parts: list[_Part], scope: Scope) -> list[_Part]:
+_TOPIC_HEADING = "Các môn có nhắc tới"
+
+
+def _deduplicated(parts: list[_Part], results: list[ToolResult], scope: Scope) -> list[_Part]:
     blocks = [text for text, n in parts if n]
     if not blocks:
         return parts
     lines = {_bare(line) for block in blocks for line in block.split("\n")}
-    listed = [{c for line in block.split("\n") if _LIST_LINE.match(line) for c in _courses_in(line, scope)}
-              for block in blocks]
-    cleaned = [(text if n else _without_copied_list(_without_repeats(text, lines), listed, scope), n)
-               for text, n in parts]
+    verdict = ""
+    cleaned: list[_Part] = []
+    for i, (text, n) in enumerate(parts):
+        if not n:
+            text = _without_repeats(text, lines)
+            if verdict:
+                text = _without_restated_sentences(text, verdict, scope)
+            follows = parts[i + 1][0] if i + 1 < len(parts) and parts[i + 1][1] else ""
+            text = _without_copied_list(text, blocks, scope, introduces=follows.startswith(_TOPIC_HEADING))
+        elif results[n - 1].tool == PREREQUISITES:
+            verdict = f"{verdict}\n{text}"
+        cleaned.append((text, n))
     out: list[_Part] = []
     for text, n in cleaned:
-        if n and out and not out[-1][1] and out[-1][0].endswith(":") and text.startswith("Các môn có nhắc tới"):
-            text = text.partition("\n")[2]  # the model introduced the list itself
+        if n and out and not out[-1][1]:
+            if out[-1][0].endswith(":") and text.startswith(_TOPIC_HEADING):
+                text = text.partition("\n")[2]  # the model introduced the list itself
+            # A block with its own heading needs no second introduction.
+            elif re.match(r"\*\*[^\n]*:\*\*", text) and (kept := _without_lead(out[-1][0], text, scope)) is not None:
+                out.pop()
+                out.extend([(kept, 0)] if kept else [])
         out.extend([(text, n)] if text else [])
     return out
 
@@ -659,9 +788,13 @@ _LETTERED = r"[a-zđ]\d?[.)]\s"  # "a) ...", "b. ...": an item of a list, not th
 _SPLIT_WORD = re.compile(rf"(?<=[-–] [BCDĐGHKLMNPQRSTVX])\n[ \t\xa0]*(?=[a-zà-ỹ])(?!{_LETTERED})")
 
 
+_SPLIT_CODE = re.compile(r"(?<![A-Z\d])([A-Z]{3}\d{1,3})\n[ \t\xa0]*(\d{1,3}[A-Z]?)(?!\w)")  # "(MAT353" / "4) yêu cầu"
+
+
 def with_slips_mended(text: str) -> str:
     """Slips of the model that would show as they are: "KQ1" alone on a line, a word or a sentence cut by a line break."""
     text = _SPLIT_WORD.sub("", _BARE_PLACEHOLDER.sub(r"{{KQ\1}}", text))
+    text = _SPLIT_CODE.sub(lambda m: m[1] + m[2] if CODE.fullmatch(m[1] + m[2]) else m[0], text)
     lines: list[str] = []
     for line in text.split("\n"):
         rest = line.lstrip()  # Gemini may indent the rest: "véc tơ" / " ngẫu nhiên"
@@ -805,7 +938,7 @@ def build(text: str, results: list[ToolResult], scope: Scope) -> PipelineAnswer:
         text = "\n".join(kept for line in text.split("\n") if (kept := _OWN_LABEL.sub("", line)).strip(" *_()-") or not line)
     text = _with_foreign_codes_marked(_model_markers(_markdown(_prepared_description(text, results)), results), results, scope)
     parts = _without_needless_lists(_with_missing(_placed(text, results), results), results, scope)
-    parts = _without_second_verdict(_deduplicated(parts, scope), results, scope)
+    parts = _without_second_verdict(_deduplicated(parts, results, scope), results, scope)
     if note := _before_unsaid("\n".join(text for text, _ in parts), results, scope):
         parts.insert(0, (note, -1))
     if note := _choices_unsaid("\n".join(text for text, _ in parts), results):

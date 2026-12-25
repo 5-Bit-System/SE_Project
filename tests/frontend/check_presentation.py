@@ -16,7 +16,8 @@ VIETNAMESE = "Đường đến học phần tiếp theo: điều kiện, tín ch
 def contrast(page, selector, property_name="color", pseudo=None):
     """WCAG text contrast including ancestor surface fills, rather than token guesses."""
     return page.locator(selector).first.evaluate(r"""(node, {property, pseudo}) => {
-      const rgba = value => (value.match(/[\d.]+/g) || []).map(Number);
+      // color-mix() is reported as "color(srgb 0.98 0.97 1 / 0.8)": channels from 0 to 1.
+      const rgba = value => (value.match(/[\d.]+/g) || []).map((n, i) => value.startsWith('color(srgb') && i < 3 ? n*255 : +n);
       const ancestors = []; for (let n = node; n; n = n.parentElement) ancestors.unshift(n);
       let background = [255, 255, 255];
       for (const n of ancestors) {

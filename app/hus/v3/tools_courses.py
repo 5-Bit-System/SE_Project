@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from typing import Any
 
 from app.hus.citations import CitationResolver
@@ -22,6 +23,7 @@ from app.hus.v2.table_answer import (
     path_answer,
     table_reply,
 )
+from app.hus.v3 import eligibility
 from app.hus.v3.contracts import COURSE_INFO, PREREQUISITES, Scope, ToolResult
 from app.schemas.hus import HUSCitation, HUSQuestion
 
@@ -31,7 +33,7 @@ _HOURS_LINE = "- **Số giờ theo nguồn:**"
 _NOT_WRITTEN = "nguồn không ghi"
 
 
-def _values(value: Any) -> list[str]:
+def values(value: Any) -> list[str]:
     """What the model wrote in a list field: a list, one string, or nothing."""
     items = value if isinstance(value, list | tuple | set) else [value]
     return [text for item in items if isinstance(item, str | int) and (text := str(item).strip())]
@@ -141,7 +143,7 @@ def course_info(args: dict, scope: Scope) -> ToolResult:
     args = args if isinstance(args, dict) else {}
     major = args.get("nganh")
     scope = scope.for_major(major if isinstance(major, str) else None)
-    codes, unknown = scope.courses(_values(args.get("mon")))
+    codes, unknown = scope.courses(values(args.get("mon")))
     missing = _unknown_lines(scope, unknown)
     if not codes:
         text = "\n".join(missing) or "Chưa có tên hoặc mã môn. Gọi lại công cụ với trường mon."
@@ -183,7 +185,7 @@ def _split(scope: Scope, value: Any, outside: dict[str, str]) -> tuple[list[str]
     """Like Scope.courses, but a course of another programme that a condition accepts is also known."""
     codes: list[str] = []
     rest: list[str] = []
-    for text in _values(value):
+    for text in values(value):
         found = [c for c, name in outside.items() if c == text.upper() or name == title_norm(text)]
         if found:
             codes += found
@@ -224,7 +226,7 @@ def prerequisites(args: dict, scope: Scope) -> ToolResult:
     args = args if isinstance(args, dict) else {}
     table = scope.table
     outside = _outside(table)
-    targets, unknown_targets = scope.courses(_values(args.get("mon_muon_hoc")))
+    targets, unknown_targets = scope.courses(values(args.get("mon_muon_hoc")))
     learned, unknown_learned = _split(scope, args.get("da_hoc"), outside)
     not_learned, unknown_not = _split(scope, args.get("chua_hoc"), outside)
     missing = _unknown_lines(scope, list(dict.fromkeys([*unknown_targets, *unknown_learned, *unknown_not])))
@@ -237,7 +239,11 @@ def prerequisites(args: dict, scope: Scope) -> ToolResult:
     if targets or not unknown_targets:
         a = TableAnswer(kind="eligibility", targets=targets[:6], learned=learned[:20], not_learned=not_learned[:20])
         chain = str(args.get("ca_chuoi")).strip().lower() in {"true", "1"}
-        found = _verdict(a, table, scope.question, chain=chain)
+        asked = scope.question
+        if eligibility.asks_to_take(scope):
+            # "Trượt X thì học Y được không, X có cần Z không": "có cần" is not about Y, so the verdict is no "Có.".
+            asked = re.sub(r"\bco (?=(?:can|phai)\b)", "", title_norm(asked))
+        found = _verdict(a, table, asked, chain=chain)
     if found is None:
         need = ("Chưa đủ thông tin để kiểm tra: cần mon_muon_hoc (môn muốn học), hoặc da_hoc / chua_hoc "
                 "(môn đã qua, chưa học hoặc trượt).")
@@ -248,7 +254,22 @@ def prerequisites(args: dict, scope: Scope) -> ToolResult:
                          if not (row := re.match(r"- \*\*([A-Z]{3}\d{4}[A-Z]?)\*\*", line)) or row[1] in targets)
     text = _with_outside_codes("\n\n".join([body, *missing]), table)
     return ToolResult(
-        PREREQUISITES, text, block=text, must_show=True,
+        PREREQUISITES, text, block=text, must_show=True, verdict=bool(targets),
         course_codes=list(dict.fromkeys([*targets, *(c for c in codes if CODE.fullmatch(c))])),
         citations=table_reply(scope.resolver, table, "", codes, facts={}).citations,
         warnings=[program_review_note(table.program)])
+
+
+def with_facts(verdict: ToolResult, facts: ToolResult) -> ToolResult:
+    """The verdict, then the facts the model looked up: it may still need them."""
+    shift = len(verdict.citations)
+
+    def moved(text: str) -> str:
+        return re.sub(r"\[([1-9]\d*)\]", lambda m: f"[{int(m[1]) + shift}]", text)
+
+    return replace(
+        verdict, text=f"{verdict.text}\n\n{moved(facts.text)}", table_block=moved(facts.block),
+        course_codes=list(dict.fromkeys([*verdict.course_codes, *facts.course_codes])),
+        citations=[*verdict.citations, *(c.model_copy(update={"citation_id": str(shift + i)})
+                                         for i, c in enumerate(facts.citations, 1))],
+        warnings=list(dict.fromkeys([*verdict.warnings, *facts.warnings])))

@@ -105,3 +105,9 @@ def test_choose_one_note_of_three_tracks(overview):
     ("môn giải tích 2 cần học gì", False), ("môn nào học gì", False), ("môn này học gì để ra trường", False)])
 def test_question_about_content(question, content):
     assert bool(_ASKS_CONTENT.search(question)) == content
+
+
+def test_a_course_code_cut_by_a_line_break_is_joined():
+    assert with_slips_mended("Môn Khai phá dữ liệu (MAT353\n4) yêu cầu") == "Môn Khai phá dữ liệu (MAT3534) yêu cầu"
+    for kept in ("Học MAT3534\n4) môn khác", "Phòng ABC12\n3 môn", "MAT3534\n2. Học máy"):
+        assert with_slips_mended(kept) == kept
