@@ -1,0 +1,4617 @@
+[
+ {
+  "codes": [
+   "CME1000"
+  ],
+  "name": "Giáo dục quốc phòng - an ninh",
+  "about": "Học phần này thường giúp bạn hiểu việc bảo vệ đất nước và giữ an toàn cho cộng đồng cần sự góp sức của nhiều người, trong đó có bạn.",
+  "topics": [
+   {
+    "title": "Quốc phòng toàn dân và nguồn lực",
+    "text": "Bạn tìm hiểu vì sao sức mạnh bảo vệ đất nước đến từ cả xã hội, gồm con người, kinh tế và tinh thần đoàn kết."
+   },
+   {
+    "title": "An ninh và ổn định cộng đồng",
+    "text": "Phần này nói về cách phòng ngừa, phát hiện và xử lý các nguy cơ đe dọa con người và sinh hoạt chung."
+   },
+   {
+    "title": "Kỷ luật và phối hợp tập thể",
+    "text": "Khi mỗi người rõ vai trò của mình và báo ngay điều bất thường, cả nhóm hành động nhịp nhàng, ít rối loạn hơn."
+   },
+   {
+    "title": "Nhận biết thông tin và an toàn",
+    "text": "Bạn tập phân biệt tin đã xác nhận với lời đồn, đồng thời đọc đúng biển báo và chỉ dẫn an toàn."
+   }
+  ],
+  "tips": [
+   "Kiểm tra nguồn trước khi tin hay chia sẻ một tin nóng về an ninh.",
+   "Gắn mỗi khái niệm với một tình huống cụ thể, như đi theo đoàn đông người, thay vì chỉ thuộc lòng định nghĩa."
+  ]
+ },
+ {
+  "codes": [
+   "FLF1107"
+  ],
+  "name": "Tiếng Anh B1",
+  "about": "Ở trình độ B1, bạn thường tập tự mình dùng tiếng Anh trong những chuyện quen thuộc như học tập, đi lại, sinh hoạt.",
+  "topics": [
+   {
+    "title": "Hiểu ý chính và thông tin cụ thể",
+    "text": "Dựa vào tiêu đề, từ khóa và ngữ cảnh để hiểu bài, ví dụ bắt được giờ đóng cửa mới của thư viện."
+   },
+   {
+    "title": "Kể trải nghiệm và sắp xếp thời gian",
+    "text": "Phần này luyện các thì quá khứ và từ nối trình tự để kể lại một việc theo đúng diễn biến trước sau."
+   },
+   {
+    "title": "Nêu quan điểm và trao đổi ý kiến",
+    "text": "Cách nêu ý kiến kèm lý do, đồng ý một phần hay nhờ người kia giải thích giúp cuộc nói chuyện không bị đứt."
+   },
+   {
+    "title": "Viết thông điệp có liên kết",
+    "text": "Khi viết đoạn văn hay thư điện tử, bạn học dùng đại từ, từ nối và giọng văn hợp với người nhận."
+   }
+  ],
+  "tips": [
+   "Phân biệt việc đã xong trong quá khứ với trải nghiệm còn liên quan hiện tại để khỏi nhầm thì.",
+   "Tập đoán nghĩa từ lạ theo ngữ cảnh trước khi tra từ điển."
+  ]
+ },
+ {
+  "codes": [
+   "FLF1207"
+  ],
+  "name": "Tiếng Nga B1",
+  "about": "Ở trình độ B1, bạn thường luyện nói và viết mạch lạc bằng tiếng Nga về học tập, sinh hoạt.",
+  "topics": [
+   {
+    "title": "Vai trò câu và hệ biến cách",
+    "text": "Danh từ, tính từ đổi đuôi theo cách (dạng ngữ pháp), nên đảo thứ tự từ vẫn biết ai tặng ai."
+   },
+   {
+    "title": "Thể động từ và diễn biến sự kiện",
+    "text": "Bạn phân biệt thể chưa hoàn thành (đang đọc, hay đọc) với thể hoàn thành (đã đọc xong cuốn sách)."
+   },
+   {
+    "title": "Nghe hiểu với trọng âm và ngữ cảnh",
+    "text": "Trọng âm có thể đổi chỗ giữa các dạng từ, nên bạn dựa thêm vào tình huống và từ khóa để nắm ý chính."
+   },
+   {
+    "title": "Kể chuyện và giao tiếp theo người nhận",
+    "text": "Bạn tập kể theo trình tự thời gian, nêu nguyên nhân, kết quả và chọn cách xưng hô hợp với bạn thân hay người lạ."
+   }
+  ],
+  "tips": [
+   "Học mỗi động từ theo cặp hai thể, kèm một câu ví dụ cho từng thể.",
+   "Đánh dấu trọng âm ngay khi chép từ mới, vì nhớ sai rất khó sửa."
+  ]
+ },
+ {
+  "codes": [
+   "FLF1307"
+  ],
+  "name": "Tiếng Pháp B1",
+  "about": "Học phần thường giúp bạn hiểu lời nói và bài viết tiếng Pháp rõ ràng về chuyện quen thuộc, kể lại trải nghiệm và giải thích lựa chọn của mình.",
+  "topics": [
+   {
+    "title": "Âm thanh, liên kết âm và ý chính",
+    "text": "Bạn tập nhận ra các từ được đọc nối liền nhau, từ đó nắm ý chính và chi tiết cần thiết khi nghe."
+   },
+   {
+    "title": "Quá khứ và cấu trúc câu chuyện",
+    "text": "Bạn học phân biệt thì dùng để kể việc đã xảy ra với thì dùng để tả bối cảnh lúc đó."
+   },
+   {
+    "title": "Diễn đạt lý do và sự đối lập",
+    "text": "Các từ nối chỉ nguyên nhân, kết quả, tương phản giúp bạn giải thích vì sao mình thích đi xe đạp nhưng trời mưa vẫn đi xe buýt."
+   },
+   {
+    "title": "Thư từ và yêu cầu phù hợp ngữ cảnh",
+    "text": "Bạn tập viết thư có lý do, thông tin cần thiết và lời đề nghị lịch sự, ví dụ xin gia hạn sách thư viện."
+   }
+  ],
+  "tips": [
+   "Kể lại một ngày của mình thành đoạn ngắn, rồi soát xem chỗ nào là sự việc, chỗ nào là bối cảnh, vì hai thì này rất hay bị dùng lẫn."
+  ]
+ },
+ {
+  "codes": [
+   "FLF1407"
+  ],
+  "name": "Tiếng Trung Quốc B1",
+  "about": "Học phần tiếng Trung ở mức B1 thường giúp bạn trao đổi về chuyện quen thuộc và nói thành đoạn mạch lạc, như kể trải nghiệm hay giải thích ý kiến.",
+  "topics": [
+   {
+    "title": "Thanh điệu, âm tiết, chữ viết",
+    "text": "Bạn học cách ghép âm, thanh điệu (độ cao giọng làm đổi nghĩa), chữ Hán và ngữ cảnh để nhận ra đúng từ."
+   },
+   {
+    "title": "Trật tự từ trong câu",
+    "text": "Vị trí của cụm thời gian, địa điểm cho người nghe biết việc diễn ra khi nào, ở đâu và theo cách nào."
+   },
+   {
+    "title": "Trợ từ 了, 过, 着",
+    "text": "Ba trợ từ này giúp diễn tả sự thay đổi, trải nghiệm đã qua hoặc trạng thái đang kéo dài, tùy câu cụ thể."
+   },
+   {
+    "title": "Nối ý khi trò chuyện",
+    "text": "Cặp từ như 因为…所以… (vì… nên…) giúp bạn nối nguyên nhân với kết quả, rồi hỏi lại để tránh hiểu nhầm."
+   }
+  ],
+  "tips": [
+   "Học từ mới theo cả cụm, kèm thanh điệu và một câu ví dụ, đừng chỉ nhớ từng chữ rời.",
+   "Tránh coi 了 là dấu hiệu quá khứ như trong tiếng Anh; hãy đọc thêm từ chỉ thời gian trong câu."
+  ]
+ },
+ {
+  "codes": [
+   "FLF1507"
+  ],
+  "name": "Tiếng Đức B1",
+  "about": "Ở trình độ này, người học thường tập xử lý tình huống quen thuộc bằng tiếng Đức, như kể trải nghiệm hay nêu dự định.",
+  "topics": [
+   {
+    "title": "Vị trí động từ trong câu",
+    "text": "Bạn học cách đặt động từ trong câu kể, câu hỏi và mệnh đề phụ, ví dụ sau \"weil\" (bởi vì) thì động từ đã chia đứng cuối."
+   },
+   {
+    "title": "Hệ cách của danh từ",
+    "text": "Mạo từ và đại từ đổi dạng theo cách, giúp biết ai làm, ai nhận và vật nào bị tác động."
+   },
+   {
+    "title": "Kể quá khứ, nêu dự định",
+    "text": "Thì Perfekt (quá khứ kép) dùng để kể chuyện đã qua, còn động từ tình thái giúp nói điều mình muốn hoặc định làm."
+   },
+   {
+    "title": "Nối ý và hỏi lại",
+    "text": "Các từ như \"deshalb\" (vì vậy), \"trotzdem\" (dù vậy) giúp lời kể liền mạch, còn hỏi lại giúp bạn không bỏ dở cuộc trò chuyện."
+   }
+  ],
+  "tips": [
+   "Học mỗi danh từ kèm mạo từ, đừng chỉ nhớ nghĩa.",
+   "Gạch chân động từ trong từng mệnh đề khi đọc, vì lỗi hay gặp là giữ trật tự từ kiểu tiếng Anh."
+  ]
+ },
+ {
+  "codes": [
+   "FLF1607"
+  ],
+  "name": "Tiếng Nhật Bản B1",
+  "about": "Ở trình độ B1, người học thường luyện dùng tiếng Nhật để kể chuyện đời sống, nêu lý do và nói điều mình mong muốn một cách mạch lạc.",
+  "topics": [
+   {
+    "title": "Trợ từ và thông tin trong câu",
+    "text": "Bạn học cách dùng các trợ từ như は, が, を để biết ai làm gì, kể cả khi chủ ngữ bị lược đi."
+   },
+   {
+    "title": "Dạng động từ và liên kết sự việc",
+    "text": "Các dạng chia động từ giúp bạn nối nhiều hành động và phân biệt việc đang diễn ra với trạng thái đã có."
+   },
+   {
+    "title": "Nghe đọc theo ngữ cảnh và chữ viết",
+    "text": "Dựa vào đuôi câu, chữ Hán và chữ kana (chữ ghi âm của tiếng Nhật), bạn đoán được ý chính của hội thoại hay thông báo."
+   },
+   {
+    "title": "Lịch sự và diễn đạt quan điểm",
+    "text": "Cùng một lời nhờ, bạn nói thân mật với bạn bè nhưng phải trang trọng và nêu rõ lý do với thầy cô."
+   }
+  ],
+  "tips": [
+   "Học trợ từ qua cả câu trong tình huống thật, vì dịch từng chữ rất dễ nhầm は với が.",
+   "Tập viết hai phiên bản của một tin nhắn, một thân mật và một lịch sự, để không trộn lẫn hai kiểu nói."
+  ]
+ },
+ {
+  "codes": [
+   "FLF1707"
+  ],
+  "name": "Tiếng Hàn Quốc B1",
+  "about": "Ở bậc B1, bạn thường tập nghe hiểu các tình huống quen thuộc, rồi nói và viết tiếng Hàn thành đoạn mạch lạc.",
+  "topics": [
+   {
+    "title": "Hangul và nhận diện lời nói",
+    "text": "Chữ Hàn (Hangul) ghép phụ âm và nguyên âm thành từng khối, nhưng khi nói liền, âm có thể đổi theo âm đứng cạnh."
+   },
+   {
+    "title": "Tiểu từ và tổ chức câu",
+    "text": "Tiểu từ là tiếng nhỏ gắn sau danh từ để cho biết đó là chủ đề, người làm, đối tượng hay nơi chốn, còn động từ thường nằm cuối câu."
+   },
+   {
+    "title": "Đuôi nối và quan hệ giữa sự việc",
+    "text": "Các đuôi nối vế câu diễn tả thứ tự, nguyên nhân, tương phản hoặc điều kiện, giúp lời kể có mạch."
+   },
+   {
+    "title": "Mức độ lịch sự và trao đổi thông tin",
+    "text": "Đuôi câu và cách nói kính trọng thay đổi tùy bạn nói với ai và đang nhắc đến ai."
+   }
+  ],
+  "tips": [
+   "Luyện nghe đọc theo cả cụm từ, đừng ghép âm từng khối chữ.",
+   "Học mỗi đuôi câu kèm một tình huống cụ thể để tránh nói trống không với người lớn hơn."
+  ]
+ },
+ {
+  "codes": [
+   "HIS1001"
+  ],
+  "name": "Lịch sử Đảng Cộng sản Việt Nam",
+  "about": "Bạn thường tìm hiểu Đảng ra đời trong bối cảnh nào và chọn đường lối ra sao.",
+  "topics": [
+   {
+    "title": "Bối cảnh hình thành tổ chức chính trị",
+    "text": "Bạn xem xã hội thuộc địa, phong trào và tư tưởng lúc đó để hiểu vì sao cần thống nhất lực lượng."
+   },
+   {
+    "title": "Đường lối và điều kiện thực hiện",
+    "text": "Bạn xem mục tiêu lâu dài và nhiệm vụ trước mắt gắn với tình hình trong nước, thế giới ra sao."
+   },
+   {
+    "title": "Phân kỳ và quan hệ liên tục, biến đổi",
+    "text": "Phân kỳ là chia lịch sử thành giai đoạn, rồi nhận ra điều gì được kế thừa, điều gì đã đổi."
+   },
+   {
+    "title": "Đọc văn kiện và so sánh nguồn",
+    "text": "Bạn hỏi văn kiện do ai viết, viết lúc nào, để làm gì, rồi so với hồi ký và tư liệu khác."
+   }
+  ],
+  "tips": [
+   "Lập một trục thời gian, ghi cạnh mỗi mốc bối cảnh, chủ trương và kết quả.",
+   "Phân biệt mục tiêu được nêu ra với kết quả thực sự đạt được, hai thứ này rất hay bị viết lẫn."
+  ]
+ },
+ {
+  "codes": [
+   "HIS1056"
+  ],
+  "name": "Cơ sở văn hóa Việt Nam",
+  "about": "Văn hóa Việt Nam thường được tìm hiểu qua cách các cộng đồng tạo ra ý nghĩa, tổ chức cuộc sống và truyền lại cho đời sau.",
+  "topics": [
+   {
+    "title": "Văn hóa như hệ thống ý nghĩa và thực hành",
+    "text": "Bạn học cách liên hệ biểu tượng, giá trị với việc làm cụ thể, ví dụ mâm cỗ ngày Tết nói lên điều gì."
+   },
+   {
+    "title": "Không gian sống và tổ chức cộng đồng",
+    "text": "Phần này xem thiên nhiên và lịch sử ảnh hưởng thế nào đến cách dựng làng, làm ăn và gắn kết với nhau."
+   },
+   {
+    "title": "Di sản và truyền dạy giữa các thế hệ",
+    "text": "Một làn điệu dân ca không chỉ sống trong bản thu mà còn nhờ người lớn tuổi dạy người trẻ hát."
+   },
+   {
+    "title": "Giao lưu và biến đổi văn hóa",
+    "text": "Bạn tìm hiểu việc tiếp biến văn hóa, tức tiếp nhận cái từ bên ngoài rồi điều chỉnh cho hợp với đời sống của mình."
+   }
+  ],
+  "tips": [
+   "Ghi rõ mỗi ví dụ thuộc vùng nào, thời nào, tránh lấy một phong tục địa phương rồi nói là của mọi người Việt."
+  ]
+ },
+ {
+  "codes": [
+   "HUS1011"
+  ],
+  "name": "Tin học cơ sở",
+  "about": "Đây thường là phần nhập môn về cách máy tính lưu và xử lý dữ liệu, cách soạn tài liệu, làm bảng tính và quản lý thông tin phục vụ việc học.",
+  "topics": [
+   {
+    "title": "Máy tính xử lý thông tin",
+    "text": "Bạn hiểu dữ liệu được mã hóa thành các bit (số 0 và 1), còn bộ xử lý, bộ nhớ và ổ lưu trữ mỗi thứ một việc."
+   },
+   {
+    "title": "Tài liệu có cấu trúc",
+    "text": "Dùng kiểu tiêu đề có sẵn giúp bạn tạo mục lục tự động và đổi hình thức cả báo cáo rất nhanh."
+   },
+   {
+    "title": "Bảng tính và công thức",
+    "text": "Bạn học viết công thức tính từ các ô dữ liệu và phân biệt địa chỉ ô tương đối với tuyệt đối khi sao chép."
+   },
+   {
+    "title": "Tìm và quản lý thông tin",
+    "text": "Chọn từ khóa, kiểm tra tác giả và thời điểm của nguồn, rồi đặt tên tệp, chia quyền xem hay sửa hợp lý."
+   }
+  ],
+  "tips": [
+   "Thử sao chép công thức xuống nhiều dòng và kiểm tra ô cố định; quên khóa ô là lỗi rất hay gặp.",
+   "Định dạng tiêu đề bằng kiểu có sẵn thay vì chỉ tô đậm và tăng cỡ chữ."
+  ]
+ },
+ {
+  "codes": [
+   "HUS1012"
+  ],
+  "name": "Kỹ năng bổ trợ",
+  "about": "Nội dung thường xoay quanh những cách làm giúp học và làm việc chung hiệu quả hơn: hiểu đúng ý nhau, xếp thời gian, hợp tác và trình bày.",
+  "topics": [
+   {
+    "title": "Lắng nghe và xác nhận lại",
+    "text": "Bạn tập nhắc lại ý người khác bằng lời mình để phát hiện hiểu nhầm, chẳng hạn chữ \"nộp sớm\" mỗi người có thể hiểu một ngày."
+   },
+   {
+    "title": "Xếp lịch theo việc trước sau",
+    "text": "Một kế hoạch tốt ghi thời lượng dự kiến, việc nào phải chờ việc nào và chừa thời gian dự phòng khi bị trễ."
+   },
+   {
+    "title": "Làm việc nhóm rõ vai trò",
+    "text": "Nhóm thống nhất mục tiêu, người phụ trách từng phần và nơi cập nhật tiến độ để các phần ghép lại không lệch nhau."
+   },
+   {
+    "title": "Lập luận và góp ý",
+    "text": "Bạn học nối luận điểm với bằng chứng và góp ý vào chi tiết cụ thể, ví dụ biểu đồ đang thiếu đơn vị."
+   }
+  ],
+  "tips": [
+   "Thử từng cách ngay trong một bài tập nhóm thật.",
+   "Tránh góp ý kiểu \"chưa hay lắm\", hãy chỉ rõ chỗ cần sửa và vì sao."
+  ]
+ },
+ {
+  "codes": [
+   "HUS1021"
+  ],
+  "name": "Khoa học Trái Đất và sự sống",
+  "about": "Trái Đất thường được xem ở đây như một hệ thống lớn, nơi không khí, nước, đất đá và sinh vật luôn tác động lẫn nhau.",
+  "topics": [
+   {
+    "title": "Các thành phần của hệ Trái Đất",
+    "text": "Bạn làm quen với khí quyển, thủy quyển, thạch quyển, sinh quyển và cách mưa, đất, cây cối liên kết chúng."
+   },
+   {
+    "title": "Năng lượng và các vòng phản hồi",
+    "text": "Vòng phản hồi là khi kết quả của một thay đổi quay lại làm thay đổi đó mạnh lên hoặc yếu đi."
+   },
+   {
+    "title": "Sự sống và chu trình vật chất",
+    "text": "Nguyên tố như các-bon được quay vòng qua cây, động vật và môi trường, còn năng lượng thì hao dần."
+   },
+   {
+    "title": "Biến đổi môi trường và quan sát",
+    "text": "Qua ảnh vệ tinh, số đo tại chỗ và mẫu đất đá, bạn phân biệt dao động ngắn hạn với xu hướng lâu dài."
+   }
+  ],
+  "tips": [
+   "Vẽ sơ đồ mũi tên nối các quyển để thấy một thay đổi lan truyền ra sao.",
+   "Nhớ rằng phản hồi âm không có nghĩa là xấu, mà là tác động kìm lại thay đổi ban đầu."
+  ]
+ },
+ {
+  "codes": [
+   "HUS1022"
+  ],
+  "name": "Nhập môn Internet kết nối vạn vật",
+  "about": "Internet kết nối vạn vật (IoT) thường giải thích làm sao nhiệt độ trong phòng hiện lên điện thoại.",
+  "topics": [
+   {
+    "title": "Đo lường và dữ liệu từ cảm biến",
+    "text": "Cảm biến đổi đại lượng vật lý thành số, cần kèm đơn vị, thời điểm đo và hiệu chỉnh đúng."
+   },
+   {
+    "title": "Thiết bị, cổng kết nối và dịch vụ",
+    "text": "Bạn cân nhắc xử lý tại thiết bị hay ở máy chủ, tùy độ trễ, điện năng và kết nối."
+   },
+   {
+    "title": "Trao đổi thông điệp và trạng thái",
+    "text": "Theo kiểu xuất bản - đăng ký, thiết bị gửi tin lên một chủ đề, ai đăng ký thì nhận."
+   },
+   {
+    "title": "Quyền truy cập và vận hành thiết bị",
+    "text": "Hệ thống phải quy định ai được đọc dữ liệu, ai được ra lệnh và ghi lại sự kiện."
+   }
+  ],
+  "tips": [
+   "Ghi thời gian đo cho mọi dữ liệu, vì nhận được tin chưa chắc đó là giá trị mới nhất.",
+   "Thử ngắt mạng rồi nối lại, xem tin có mất hay lặp."
+  ]
+ },
+ {
+  "codes": [
+   "HUS1023"
+  ],
+  "name": "Nhập môn phân tích dữ liệu",
+  "about": "Làm sao từ một đống số liệu trả lời được một câu hỏi cụ thể là chuyện phân tích dữ liệu thường dạy bạn.",
+  "topics": [
+   {
+    "title": "Câu hỏi và cấu trúc dữ liệu",
+    "text": "Bạn xác định mỗi hàng nói về cái gì, ví dụ một lượt mượn sách khác hẳn một người mượn sách."
+   },
+   {
+    "title": "Làm sạch với nguồn gốc rõ",
+    "text": "Ô trống, dòng lặp, định dạng lộn xộn được xử lý theo từng nguyên nhân và ghi lại cách đã sửa."
+   },
+   {
+    "title": "Mô tả và trực quan hóa phân phối",
+    "text": "Bạn dùng trung bình, trung vị (giá trị đứng giữa) và biểu đồ để thấy dữ liệu tụ ở đâu, có giá trị bất thường không."
+   },
+   {
+    "title": "Liên hệ và giới hạn diễn giải",
+    "text": "Hai đại lượng cùng tăng chưa chắc cái này gây ra cái kia, như nước uống và tiền điện cùng tăng vì trời nóng."
+   }
+  ],
+  "tips": [
+   "Giữ nguyên một bản dữ liệu gốc và sửa trên bản sao.",
+   "Vẽ biểu đồ trước khi tin vào số trung bình, vì vài giá trị rất lớn có thể kéo lệch nó."
+  ]
+ },
+ {
+  "codes": [
+   "HUS1024"
+  ],
+  "name": "Nhập môn Robotic",
+  "about": "Robot nhận biết xung quanh, quyết định và hành động ra sao là câu hỏi chính, thường được giải thích bằng cơ khí, cảm biến, tính toán và điều khiển.",
+  "topics": [
+   {
+    "title": "Cảm nhận và tác động lên môi trường",
+    "text": "Bạn học cách cảm biến thu thông tin và cơ cấu chấp hành (bộ phận tạo chuyển động) như động cơ làm robot di chuyển."
+   },
+   {
+    "title": "Tọa độ và mô hình chuyển động",
+    "text": "Vị trí và hướng của robot được mô tả trong hệ tọa độ, rồi liên hệ với chuyển động của bánh xe hoặc khớp."
+   },
+   {
+    "title": "Trạng thái và vòng điều khiển phản hồi",
+    "text": "Robot đo kết quả thực tế, so với mục tiêu rồi tự chỉnh, giống bạn giữ thẳng tay lái khi đi xe."
+   },
+   {
+    "title": "Hành vi và giới hạn vận hành",
+    "text": "Các trạng thái như chờ, chạy, dừng cùng điều kiện chuyển giúp robot biết lúc nào phải ngừng để an toàn."
+   }
+  ],
+  "tips": [
+   "Vẽ hệ tọa độ của phòng và của robot trước khi tính, vì nhầm hai hệ này là lỗi rất phổ biến."
+  ]
+ },
+ {
+  "codes": [
+   "MAT1076"
+  ],
+  "name": "Cơ học lý thuyết",
+  "about": "Nội dung thường xoay quanh chuyển động và cân bằng của chất điểm, hệ vật và vật rắn, dùng toán để mô tả và giải thích chúng.",
+  "topics": [
+   {
+    "title": "Động học và hệ quy chiếu",
+    "text": "Bạn mô tả vị trí, vận tốc, gia tốc theo một hệ quy chiếu, ví dụ chuyển động tròn đều vẫn có gia tốc."
+   },
+   {
+    "title": "Lực và phương trình chuyển động",
+    "text": "Vẽ sơ đồ lực rồi áp dụng định luật Newton để biết vật sẽ chuyển động ra sao dưới các ràng buộc."
+   },
+   {
+    "title": "Công, năng lượng, bảo toàn",
+    "text": "Bạn học khi nào cơ năng được giữ nguyên và ma sát làm một phần cơ năng chuyển sang dạng khác thế nào."
+   },
+   {
+    "title": "Mômen và cân bằng vật rắn",
+    "text": "Mômen đo xu hướng làm quay của lực, nên vật cân bằng cần xét cả tổng lực lẫn tổng mômen."
+   }
+  ],
+  "tips": [
+   "Vẽ sơ đồ lực cho riêng từng vật trước khi viết phương trình, tránh tính một lực hai lần.",
+   "Đừng coi trọng lực và lực đỡ cùng đặt lên một vật là cặp lực theo định luật ba Newton."
+  ]
+ },
+ {
+  "codes": [
+   "MAT1202"
+  ],
+  "name": "Lập trình hướng đối tượng",
+  "about": "Học cách tổ chức chương trình thành các đối tượng có dữ liệu và hành vi riêng, để phần mềm lớn vẫn dễ hiểu và dễ sửa.",
+  "topics": [
+   {
+    "title": "Lớp, đối tượng và đóng gói",
+    "text": "Lớp là khuôn mô tả, đối tượng là bản cụ thể, và đóng gói buộc mọi thay đổi dữ liệu đi qua thao tác có kiểm soát."
+   },
+   {
+    "title": "Giao diện và trách nhiệm",
+    "text": "Giao diện cho biết đối tượng làm được gì mà không lộ cách làm, nên đổi nơi lưu dữ liệu ít ảnh hưởng phần khác."
+   },
+   {
+    "title": "Kế thừa và đa hình",
+    "text": "Cùng một lời gọi được xử lý theo loại đối tượng thực tế, miễn là lớp con giữ đúng những gì lớp cha đã hứa."
+   },
+   {
+    "title": "Hợp thành và kiểm thử",
+    "text": "Bạn ghép các đối tượng nhỏ thành chức năng lớn rồi kiểm tra kết quả nhìn thấy được, kể cả những trường hợp biên."
+   }
+  ],
+  "tips": [
+   "Tự hỏi mỗi lớp chịu trách nhiệm gì trước khi viết mã.",
+   "Đừng dùng kế thừa chỉ để đỡ chép mã, hãy cân nhắc hợp thành trước."
+  ]
+ },
+ {
+  "codes": [
+   "MAT1203"
+  ],
+  "name": "Phân tích và thiết kế hệ thống thông tin",
+  "about": "Trước khi viết phần mềm quản lý, người ta thường phải hiểu tổ chức cần gì rồi vẽ ra lời giải, và đó chính là nội dung bạn sẽ học.",
+  "topics": [
+   {
+    "title": "Bên liên quan và yêu cầu hệ thống",
+    "text": "Bạn tìm ra ai dùng hoặc chịu ảnh hưởng, họ cần chức năng gì và đòi hỏi chất lượng nào, như luôn sẵn sàng."
+   },
+   {
+    "title": "Mô hình quy trình và tương tác",
+    "text": "Sơ đồ quy trình cho thấy từng bước công việc, kể cả trường hợp ngoại lệ như khách hủy đơn giữa chừng."
+   },
+   {
+    "title": "Thực thể, quan hệ và quy tắc dữ liệu",
+    "text": "Bạn mô tả các đối tượng cần lưu, chẳng hạn độc giả và lượt mượn sách, cùng khóa (mã nhận diện) của chúng."
+   },
+   {
+    "title": "Thiết kế giải pháp và truy vết yêu cầu",
+    "text": "Hệ thống được chia thành các phần, và bạn theo dõi mỗi yêu cầu được đáp ứng ở phần nào."
+   }
+  ],
+  "tips": [
+   "Hỏi rõ người dùng cần làm việc gì trước khi vẽ sơ đồ, đừng vội nghĩ đến màn hình.",
+   "Kiểm tra từng quan hệ dữ liệu theo cả hai chiều, vì sinh viên hay nhầm một-nhiều với nhiều-nhiều."
+  ]
+ },
+ {
+  "codes": [
+   "MAT1205E"
+  ],
+  "name": "Tiếng Anh chuyên ngành khoa học máy tính",
+  "about": "Bạn thường luyện đọc tài liệu kỹ thuật bằng tiếng Anh và tập giải thích một thuật toán hay một hệ thống cho người khác hiểu.",
+  "topics": [
+   {
+    "title": "Thuật ngữ và nghĩa trong ngữ cảnh",
+    "text": "Một từ quen có thể mang nghĩa khác trong ngành, nên bạn học nhận ra từ viết tắt, câu định nghĩa và cụm danh từ dài."
+   },
+   {
+    "title": "Đọc tài liệu mô tả hành vi hệ thống",
+    "text": "Tài liệu về giao diện lập trình (API) thường nói rõ đầu vào, đầu ra, lỗi có thể gặp và điều kiện sử dụng."
+   },
+   {
+    "title": "Tóm tắt và giải thích cơ chế",
+    "text": "Bạn tập kể lại một thuật toán theo trình tự nguyên nhân và kết quả, giữ cả vấn đề, cách làm lẫn giới hạn."
+   },
+   {
+    "title": "Giao tiếp lựa chọn thiết kế",
+    "text": "Khi đề xuất một phương án, bạn nêu nhu cầu, lý do và cái được cái mất bằng lời lẽ hợp với người nghe."
+   }
+  ],
+  "tips": [
+   "Để ý các từ must, should, may (phải, nên, có thể) để khỏi hiểu sai yêu cầu.",
+   "Tìm phần chính của cụm danh từ, thường ở cuối, trước khi dịch các từ bổ nghĩa."
+  ]
+ },
+ {
+  "codes": [
+   "MAT1206E"
+  ],
+  "name": "Nhập môn Trí tuệ nhân tạo",
+  "about": "Câu hỏi chính thường là làm sao để máy chọn hành động hợp lý từ những gì nó biết.",
+  "topics": [
+   {
+    "title": "Tác tử và mô hình môi trường",
+    "text": "Tác tử (thứ biết quan sát và hành động), như robot lau sàn, phải quyết định khi chỉ thấy một phần phòng."
+   },
+   {
+    "title": "Không gian trạng thái và tìm kiếm",
+    "text": "Bạn mô tả bài toán bằng trạng thái, hành động, đích và chi phí, rồi tìm đường đi, có thể dùng ước lượng gợi hướng (heuristic)."
+   },
+   {
+    "title": "Tri thức và suy luận",
+    "text": "Máy lưu sự kiện và quy tắc để rút ra kết luận, nhưng tiền đề sai hoặc thiếu thì kết luận cũng lệch."
+   },
+   {
+    "title": "Học từ dữ liệu và khả năng khái quát",
+    "text": "Mô hình học từ ví dụ, rồi được thử trên dữ liệu mới xem có chỉ học thuộc không."
+   }
+  ],
+  "tips": [
+   "Tự chạy tay thuật toán tìm kiếm trên một bản đồ nhỏ, ghi từng trạng thái được mở ra.",
+   "Đừng khẳng định đường tìm được là tốt nhất khi chưa biết ước lượng có vượt chi phí thật hay không."
+  ]
+ },
+ {
+  "codes": [
+   "MAT1207"
+  ],
+  "name": "Công nghệ phần mềm",
+  "about": "Làm phần mềm cho đúng nhu cầu, sửa đổi được và nhiều người cùng làm mà không rối là điều ngành này thường nghiên cứu.",
+  "topics": [
+   {
+    "title": "Vòng đời và quản lý phản hồi",
+    "text": "Bạn học các giai đoạn từ lúc hình thành đến bảo trì phần mềm, và cách dùng ý kiến người dùng để cải tiến."
+   },
+   {
+    "title": "Yêu cầu và kiến trúc",
+    "text": "Bạn tập ghi rõ phần mềm phải làm gì, rồi chia hệ thống thành các khối và quy định cách chúng nói chuyện với nhau."
+   },
+   {
+    "title": "Kiểm thử và phát hiện sai lệch",
+    "text": "Bạn chạy thử từng hàm, từng nhóm thành phần và cả hệ thống để so kết quả thật với kết quả mong đợi."
+   },
+   {
+    "title": "Cấu hình và quản lý thay đổi",
+    "text": "Công cụ quản lý phiên bản lưu lại ai đổi gì, vì sao, giúp cả nhóm ghép mã và tìm nguồn gốc lỗi."
+   }
+  ],
+  "tips": [
+   "Viết yêu cầu sao cho kiểm tra được, ví dụ nêu rõ thời gian phản hồi thay vì chỉ ghi \"chạy nhanh\".",
+   "Nhớ rằng kiểm thử đạt hết vẫn chưa chứng minh phần mềm không còn lỗi."
+  ]
+ },
+ {
+  "codes": [
+   "MAT1208"
+  ],
+  "name": "Xây dựng hệ thống nhúng",
+  "about": "Ở đây bạn thường làm quen với việc viết phần mềm cho vi điều khiển (máy tính nhỏ trên một chip) để điều khiển thiết bị thật, trong giới hạn bộ nhớ và thời gian.",
+  "topics": [
+   {
+    "title": "Vi điều khiển và chương trình",
+    "text": "Bạn học bộ nhớ, thanh ghi (ô nhớ điều khiển phần cứng) và cách tổ chức chương trình khi tài nguyên rất hạn chế."
+   },
+   {
+    "title": "Giao tiếp với ngoại vi",
+    "text": "Đọc cảm biến qua chân vào ra, bộ đổi tương tự sang số hay đường truyền nối tiếp, rồi quy đổi đúng đơn vị."
+   },
+   {
+    "title": "Ngắt và thời gian",
+    "text": "Ngắt cho phép phản ứng ngay với sự kiện, nhưng có thể gây sai nếu cùng sửa một biến với vòng lặp chính."
+   },
+   {
+    "title": "Máy trạng thái",
+    "text": "Chia hoạt động thành các chế độ như khởi động, chờ, đo, giúp chương trình dễ hiểu và dễ tìm lỗi."
+   }
+  ],
+  "tips": [
+   "Chạy thử trên mạch thật và ghi nhật ký, vì mô phỏng đúng chưa chắc phần cứng chạy đúng.",
+   "Kiểm tra kỹ biến dùng chung giữa hàm xử lý ngắt và vòng chính, đây là nguồn lỗi khó thấy."
+  ]
+ },
+ {
+  "codes": [
+   "MAT1209"
+  ],
+  "name": "Tự động hóa",
+  "about": "Làm sao để một quá trình như đun nước hay bơm chất lỏng tự nhận thông tin và điều chỉnh thường là câu hỏi trung tâm.",
+  "topics": [
+   {
+    "title": "Mô hình quá trình",
+    "text": "Bạn mô tả hệ qua đầu vào, đầu ra và trạng thái, đồng thời ghi rõ mô hình chỉ đúng trong khoảng hoạt động nào."
+   },
+   {
+    "title": "Đo lường và phản hồi",
+    "text": "Hệ so giá trị đo được với giá trị mong muốn rồi chỉnh công suất, và cảm biến chậm có thể khiến nó chỉnh quá tay."
+   },
+   {
+    "title": "Điều khiển theo trình tự",
+    "text": "Mỗi bước chỉ được chạy khi đủ điều kiện, chẳng hạn bơm chỉ hoạt động sau khi có tín hiệu van đã mở."
+   },
+   {
+    "title": "Giám sát vận hành",
+    "text": "Màn hình cảnh báo và lịch sử số liệu giúp người trực phân biệt hệ đang ổn định với đường truyền đã mất."
+   }
+  ],
+  "tips": [
+   "Vẽ sơ đồ khối ghi rõ tín hiệu nào đi đâu trước khi tính toán.",
+   "Kiểm tra cả lúc có nhiễu và lúc thiết bị đã chạy hết công suất, đừng chỉ xét trường hợp đẹp."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2300"
+  ],
+  "name": "Đại số tuyến tính 1",
+  "about": "Đây thường là nơi bạn học ngôn ngữ chung của hệ phương trình, vectơ và ma trận, thứ sẽ gặp lại trong rất nhiều ngành toán và tin.",
+  "topics": [
+   {
+    "title": "Hệ tuyến tính và phép khử",
+    "text": "Bạn biến đổi các hàng để biết hệ vô nghiệm, có một nghiệm hay vô số nghiệm."
+   },
+   {
+    "title": "Ma trận và ánh xạ tuyến tính",
+    "text": "Mỗi ma trận là một phép biến đổi, như xoay hay co giãn mặt phẳng, và nhân ma trận là làm liên tiếp các phép đó."
+   },
+   {
+    "title": "Không gian con, sinh và độc lập",
+    "text": "Bạn xét những vectơ nào tạo ra được cả một tập và vectơ nào thừa vì ghép được từ các vectơ khác."
+   },
+   {
+    "title": "Cơ sở, số chiều và tọa độ",
+    "text": "Cơ sở là bộ vectơ vừa đủ để mô tả mọi vectơ bằng một bộ tọa độ duy nhất."
+   }
+  ],
+  "tips": [
+   "Hiểu ý nghĩa hình học trong mặt phẳng trước khi làm với nhiều chiều.",
+   "Kiểm tra lại từng phép biến đổi hàng, và đừng giả định AB luôn bằng BA."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2301"
+  ],
+  "name": "Đại số tuyến tính 2",
+  "about": "Phần này thường đi sâu vào phép biến đổi tuyến tính và cách đưa ma trận về dạng dễ tính.",
+  "topics": [
+   {
+    "title": "Trị riêng và không gian riêng",
+    "text": "Vectơ riêng khác không là hướng mà phép biến đổi chỉ kéo giãn, co lại hoặc lật ngược, còn trị riêng cho biết hệ số đó."
+   },
+   {
+    "title": "Chéo hóa và lũy thừa toán tử",
+    "text": "Nếu có đủ vectơ riêng độc lập, bạn đổi sang cơ sở đó để tính lũy thừa bậc cao của ma trận rất nhanh."
+   },
+   {
+    "title": "Tích vô hướng và phép chiếu",
+    "text": "Tích vô hướng cho độ dài và góc, còn phép chiếu vuông góc tìm điểm gần nhất trong không gian con."
+   },
+   {
+    "title": "Toán tử đối xứng và dạng toàn phương",
+    "text": "Ma trận thực đối xứng luôn có đủ vectơ riêng vuông góc, và dấu các trị riêng cho biết loại dạng toàn phương."
+   }
+  ],
+  "tips": [
+   "Kiểm tra số vectơ riêng độc lập trước khi chéo hóa, vì trị riêng lặp lại chưa chắc cho đủ vectơ.",
+   "Vẽ hình trong mặt phẳng để hiểu phép chiếu."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2302",
+   "MAT2501"
+  ],
+  "name": "Giải tích 1",
+  "about": "Đây thường là nền tảng về hàm một biến: nó thay đổi nhanh chậm ra sao tại từng điểm và cộng dồn lại được bao nhiêu.",
+  "topics": [
+   {
+    "title": "Giới hạn và tính liên tục",
+    "text": "Giới hạn cho biết hàm tiến về đâu khi biến đến gần một điểm, còn liên tục nghĩa là giá trị tại đó khớp với giới hạn."
+   },
+   {
+    "title": "Đạo hàm và xấp xỉ địa phương",
+    "text": "Đạo hàm đo tốc độ thay đổi và hệ số góc tiếp tuyến, giúp thay hàm phức tạp bằng đường thẳng khi ở rất gần."
+   },
+   {
+    "title": "Biến thiên và cực trị",
+    "text": "Bạn dùng dấu đạo hàm để biết hàm tăng hay giảm và tìm giá trị lớn nhất, nhỏ nhất."
+   },
+   {
+    "title": "Tích phân và tổng tích lũy",
+    "text": "Tích phân là giới hạn của tổng nhiều phần nhỏ, ví dụ cộng vận tốc theo thời gian để ra độ dời."
+   }
+  ],
+  "tips": [
+   "Kiểm tra cả đầu mút và điểm không có đạo hàm khi tìm cực trị, đừng chỉ giải đạo hàm bằng không.",
+   "Đọc kỹ điều kiện của định lý trước khi áp dụng."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2303",
+   "MAT2502"
+  ],
+  "name": "Giải tích 2",
+  "about": "Đây thường là bước mở rộng giới hạn, đạo hàm và tích phân từ một biến sang hàm nhiều biến, như nhiệt độ thay đổi theo vị trí trên tấm kim loại.",
+  "topics": [
+   {
+    "title": "Miền và giới hạn nhiều biến",
+    "text": "Bạn học mô tả miền xác định và thấy rằng giới hạn phải như nhau theo mọi đường tiến đến điểm."
+   },
+   {
+    "title": "Đạo hàm riêng và vi phân toàn phần",
+    "text": "Đạo hàm riêng đo thay đổi theo một biến, còn vi phân toàn phần cho xấp xỉ tuyến tính khi mọi biến cùng đổi."
+   },
+   {
+    "title": "Gradient và điều kiện cực trị",
+    "text": "Gradient (vectơ gồm các đạo hàm riêng) chỉ hướng hàm khả vi tăng nhanh nhất và giúp tìm cực đại, cực tiểu."
+   },
+   {
+    "title": "Đổi biến và hệ số Jacobian",
+    "text": "Khi tính tích phân nhiều lớp bằng tọa độ mới, như tọa độ cực, bạn phải nhân thêm hệ số co giãn diện tích hoặc thể tích."
+   }
+  ],
+  "tips": [
+   "Vẽ miền lấy tích phân trước khi đặt cận.",
+   "Nhớ thừa số bán kính khi chuyển sang tọa độ cực, chỗ này rất hay bị quên."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2304",
+   "MAT2503"
+  ],
+  "name": "Giải tích 3",
+  "about": "Phần này thường bàn về tổng vô hạn: khi nào một chuỗi số hay chuỗi hàm cho kết quả hữu hạn, và dùng chuỗi để tính gần đúng.",
+  "topics": [
+   {
+    "title": "Dãy và chuỗi số",
+    "text": "Bạn hiểu tổng vô hạn là giới hạn của các tổng cộng dần, và phân biệt hội tụ tuyệt đối với hội tụ có điều kiện."
+   },
+   {
+    "title": "Tiêu chuẩn hội tụ",
+    "text": "Dùng so sánh, tỷ số, căn hoặc tích phân để kết luận chuỗi hội tụ hay không, và ước lượng phần đuôi bỏ đi."
+   },
+   {
+    "title": "Hội tụ đều",
+    "text": "Khác với hội tụ tại từng điểm, hội tụ đều khống chế sai lệch trên cả miền cùng lúc, nhờ đó mới dễ giữ tính liên tục."
+   },
+   {
+    "title": "Chuỗi lũy thừa, Taylor",
+    "text": "Bạn tìm khoảng hội tụ và viết hàm thành đa thức xấp xỉ, ví dụ tính gần đúng hàm mũ quanh một điểm."
+   }
+  ],
+  "tips": [
+   "Nhớ rằng số hạng tiến về không chưa đủ để chuỗi hội tụ, ví dụ chuỗi điều hòa.",
+   "Kiểm tra riêng từng đầu mút của khoảng hội tụ, đừng suy ra từ bán kính."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2306"
+  ],
+  "name": "Phương trình đạo hàm riêng 1",
+  "about": "Bạn thường gặp ở đây các phương trình mô tả đại lượng thay đổi theo cả không gian lẫn thời gian, như nhiệt độ trên một thanh kim loại.",
+  "topics": [
+   {
+    "title": "Phương trình đến từ đâu",
+    "text": "Bạn kết hợp định luật bảo toàn với quan hệ vật lý, ví dụ dòng nhiệt từ chỗ nóng sang chỗ lạnh, để lập phương trình."
+   },
+   {
+    "title": "Nhiệt, sóng và Laplace",
+    "text": "Ba loại cơ bản cho ba kiểu hành vi: làm san đều, truyền dao động và trạng thái cân bằng không đổi theo thời gian."
+   },
+   {
+    "title": "Điều kiện đầu và biên",
+    "text": "Cần biết trạng thái lúc bắt đầu và điều xảy ra ở mép miền để xét nghiệm có tồn tại, duy nhất và ổn định không."
+   },
+   {
+    "title": "Tách biến và cộng nghiệm",
+    "text": "Bạn tách bài toán theo từng biến rồi cộng các nghiệm đơn giản lại, thường thành chuỗi Fourier (tổng các sóng sin, cos)."
+   }
+  ],
+  "tips": [
+   "Viết đủ miền, phương trình, điều kiện trước khi chọn cách giải.",
+   "Kiểm tra nghiệm có thỏa điều kiện biên không, vì đây là chỗ hay sai dấu và thiếu số hạng."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2307"
+  ],
+  "name": "Giải tích số 1",
+  "about": "Nhiều bài toán không giải ra công thức đẹp, nên người ta thường dùng máy tính để tính gần đúng và ước lượng xem mình sai bao nhiêu.",
+  "topics": [
+   {
+    "title": "Biểu diễn số và lan truyền sai số",
+    "text": "Máy chỉ lưu được hữu hạn chữ số, nên lỗi làm tròn nhỏ có thể lớn dần qua nhiều phép tính."
+   },
+   {
+    "title": "Phép lặp tìm nghiệm và dừng",
+    "text": "Bạn học chia đôi, Newton, dây cung và cách quyết định khi nào nghiệm gần đúng đã đủ tốt."
+   },
+   {
+    "title": "Giải hệ và độ tin cậy",
+    "text": "Khi giải hệ phương trình, bạn xem phần dư (mức lệch khi thế nghiệm vào) và độ nhạy trước dữ liệu đầu vào."
+   },
+   {
+    "title": "Nội suy và tích phân trên lưới",
+    "text": "Từ giá trị tại một số điểm, bạn dựng hàm xấp xỉ hoặc tính gần đúng diện tích dưới đường cong."
+   }
+  ],
+  "tips": [
+   "Tự tính tay vài bước lặp trước khi lập trình để biết kết quả đúng trông ra sao.",
+   "Đừng coi hai lần lặp gần bằng nhau là chắc chắn đúng, hãy thế vào phương trình để kiểm tra."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2308"
+  ],
+  "name": "Xác suất 1",
+  "about": "Tung xúc xắc hay chờ xe buýt đều chưa biết trước kết quả, và xác suất thường mô hình hóa chuyện đó.",
+  "topics": [
+   {
+    "title": "Không gian mẫu và phép toán biến cố",
+    "text": "Không gian mẫu gồm mọi kết quả có thể, biến cố là nhóm kết quả ta quan tâm."
+   },
+   {
+    "title": "Điều kiện, độc lập và cập nhật thông tin",
+    "text": "Xác suất có điều kiện và công thức Bayes giúp bạn tính lại khả năng khi đã biết thêm một thông tin."
+   },
+   {
+    "title": "Biến ngẫu nhiên và phân phối",
+    "text": "Biến ngẫu nhiên gán một con số cho mỗi kết quả, còn phân phối cho biết các giá trị đó dễ xuất hiện đến đâu."
+   },
+   {
+    "title": "Kỳ vọng và độ biến động",
+    "text": "Kỳ vọng là giá trị trung bình có tính đến xác suất, còn phương sai đo mức dao động quanh trung bình đó."
+   }
+  ],
+  "tips": [
+   "Phân biệt độc lập với xung khắc (không thể cùng xảy ra), hai khái niệm rất hay bị lẫn.",
+   "Viết rõ không gian mẫu và giả thiết trước khi áp công thức."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2310"
+  ],
+  "name": "Hình học giải tích",
+  "about": "Ý tưởng chính thường là đặt hình vào hệ tọa độ, rồi dùng tính toán đại số để trả lời câu hỏi hình học.",
+  "topics": [
+   {
+    "title": "Vectơ và hệ tọa độ",
+    "text": "Vectơ có hướng và độ dài, còn tích vô hướng giúp bạn tính góc giữa hai vectơ."
+   },
+   {
+    "title": "Đường thẳng, mặt phẳng và vị trí tương đối",
+    "text": "Bạn viết phương trình rồi xét chúng cắt nhau, song song hay chéo nhau (không song song mà cũng không gặp)."
+   },
+   {
+    "title": "Khoảng cách, góc và hình chiếu",
+    "text": "Hình chiếu vuông góc cho đường ngắn nhất, ví dụ từ một chiếc đèn treo thẳng xuống mặt sàn."
+   },
+   {
+    "title": "Đường và mặt bậc hai",
+    "text": "Bằng cách tịnh tiến và xoay trục, bạn nhận ra một phương trình là elip, parabol, hyperbol hay mặt trong không gian."
+   }
+  ],
+  "tips": [
+   "Vẽ phác hình trước khi tính để phát hiện kết quả vô lý.",
+   "Nhớ xét trường hợp hai đường chéo nhau, đừng áp trực giác trên mặt phẳng vào không gian."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2311",
+   "MAT2406"
+  ],
+  "name": "Thống kê ứng dụng",
+  "about": "Từ một phần dữ liệu, bạn thường học cách mô tả hiện tượng và rút ra kết luận cho cả nhóm lớn, kèm mức độ không chắc chắn.",
+  "topics": [
+   {
+    "title": "Thiết kế dữ liệu và mô tả phân phối",
+    "text": "Bạn học cách chọn mẫu, đo biến rồi tóm tắt bằng trung bình, độ phân tán và biểu đồ."
+   },
+   {
+    "title": "Phân phối mẫu và sai số chuẩn",
+    "text": "Mỗi lần lấy mẫu cho một kết quả hơi khác, và sai số chuẩn cho biết kết quả đó dao động nhiều hay ít."
+   },
+   {
+    "title": "Ước lượng và khoảng tin cậy",
+    "text": "Thay vì chỉ đưa một con số, bạn đưa thêm một khoảng giá trị hợp lý được tính theo quy trình có độ tin cậy định trước."
+   },
+   {
+    "title": "Kiểm định và ý nghĩa thực tế",
+    "text": "Phần này kiểm tra dữ liệu có đủ bằng chứng bác bỏ một giả thuyết không, và khác biệt tìm được có đáng kể ngoài đời không."
+   }
+  ],
+  "tips": [
+   "Xem dữ liệu được thu từ ai trước khi tính, vì khảo sát đọc sách mà chỉ hỏi người ở thư viện sẽ bị lệch.",
+   "Đừng coi kết quả \"có ý nghĩa thống kê\" là chắc chắn có tác động lớn."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2314",
+   "MAT2403"
+  ],
+  "name": "Phương trình vi phân",
+  "about": "Bạn thường học cách mô tả một đại lượng qua tốc độ thay đổi của nó, rồi tìm hoặc dự đoán đại lượng đó diễn biến ra sao theo thời gian.",
+  "topics": [
+   {
+    "title": "Mô hình và điều kiện đầu",
+    "text": "Phương trình cho quy luật thay đổi, còn giá trị ban đầu chọn ra một nghiệm cụ thể, ví dụ dân số lúc xuất phát."
+   },
+   {
+    "title": "Phương trình cấp một",
+    "text": "Bạn giải bằng tách biến hoặc nhân tử tích phân, và dùng trường hướng (hình vẽ độ dốc) khi khó ra công thức."
+   },
+   {
+    "title": "Phương trình tuyến tính",
+    "text": "Nghiệm tổng quát gồm phần do chính hệ tạo ra cộng một nghiệm riêng ứng với tác động bên ngoài."
+   },
+   {
+    "title": "Hệ phương trình, ổn định",
+    "text": "Theo dõi nhiều đại lượng tương tác và dùng trị riêng để biết hệ tăng, tắt dần hay dao động."
+   }
+  ],
+  "tips": [
+   "Xét riêng trường hợp biểu thức đem chia bằng không, kẻo làm mất nghiệm.",
+   "Thay nghiệm ngược vào phương trình và điều kiện đầu để tự kiểm tra, đồng thời xem miền xác định."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2315",
+   "MAT1201",
+   "MAT1204"
+  ],
+  "name": "Phương pháp nghiên cứu khoa học",
+  "about": "Trọng tâm thường là cách đi từ một câu hỏi đến kết luận có bằng chứng, sao cho người khác lần theo và kiểm tra được.",
+  "topics": [
+   {
+    "title": "Đặt câu hỏi nghiên cứu",
+    "text": "Bạn xác định rõ đối tượng, phạm vi và cách đo, ví dụ \"thói quen đọc\" tính bằng số sách mượn hay số giờ đọc."
+   },
+   {
+    "title": "Đọc và so sánh tài liệu",
+    "text": "So sánh các công trình về câu hỏi, cách làm và kết quả để thấy chỗ còn bất đồng hoặc còn thiếu dữ liệu."
+   },
+   {
+    "title": "Thiết kế và giữ dữ liệu",
+    "text": "Chọn cách thu thập, phân tích phù hợp và lưu dữ liệu gốc, nhớ rằng hai thứ đi cùng nhau chưa chắc là nhân quả."
+   },
+   {
+    "title": "Viết báo cáo trung thực",
+    "text": "Tách kết quả quan sát khỏi phần diễn giải, trích nguồn đúng và không giấu số liệu trái với mong đợi."
+   }
+  ],
+  "tips": [
+   "Thu hẹp câu hỏi đến mức biết ngay cần dữ liệu gì để trả lời.",
+   "Ghi nguồn ngay khi đọc, đừng để viết xong mới đi tìm lại."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2316"
+  ],
+  "name": "Lập trình C/C++",
+  "about": "Với C và C++, bạn thường học viết chương trình và hiểu khá sâu chuyện gì xảy ra trong bộ nhớ khi nó chạy.",
+  "topics": [
+   {
+    "title": "Kiểu dữ liệu và biểu thức",
+    "text": "Kiểu dữ liệu quyết định giá trị lưu được, ví dụ chia hai số nguyên sẽ mất phần thập phân."
+   },
+   {
+    "title": "Hàm và giao diện chương trình",
+    "text": "Bạn chia chương trình thành các hàm, mỗi hàm nhận đầu vào rõ ràng và làm đúng một việc."
+   },
+   {
+    "title": "Con trỏ, mảng và vùng nhớ",
+    "text": "Con trỏ là biến giữ địa chỉ, và bạn phải biết địa chỉ đó còn hợp lệ hay đã hết thời gian tồn tại."
+   },
+   {
+    "title": "Tài nguyên và công cụ của C++",
+    "text": "C++ cho phép gắn bộ nhớ hay tệp với một đối tượng để chúng tự được thu hồi khi đối tượng bị hủy."
+   }
+  ],
+  "tips": [
+   "Vẽ ô nhớ và mũi tên ra giấy mỗi khi gặp con trỏ khó hiểu.",
+   "Bật cảnh báo của trình biên dịch và kiểm tra chỉ số mảng, vì truy cập ngoài mảng có thể không báo lỗi ngay."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2318"
+  ],
+  "name": "Lập trình Python",
+  "about": "Python thường được học để viết chương trình nhỏ, rõ ràng, dễ dò lỗi.",
+  "topics": [
+   {
+    "title": "Tên, đối tượng và cấu trúc dữ liệu",
+    "text": "Bạn học cách một tên trỏ đến đối tượng và khi nào dùng danh sách, bộ không đổi được (tuple), tập hợp hay từ điển."
+   },
+   {
+    "title": "Điều khiển, lặp và xây dựng phép xử lý",
+    "text": "Câu lệnh rẽ nhánh và vòng lặp giúp chia công việc thành các bước lọc, biến đổi rồi tổng hợp dữ liệu."
+   },
+   {
+    "title": "Hàm, phạm vi và mô-đun",
+    "text": "Hàm gói một việc với đầu vào và đầu ra, còn mô-đun là tệp gom các hàm liên quan để dùng lại."
+   },
+   {
+    "title": "Tệp, ngoại lệ và dữ liệu bên ngoài",
+    "text": "Khi đọc tệp, bạn học chọn đúng mã hóa ký tự, bắt lỗi (ngoại lệ) và đóng tệp an toàn."
+   }
+  ],
+  "tips": [
+   "Nhớ rằng gán một danh sách sang tên khác không tạo bản sao, sửa qua tên này thì tên kia cũng đổi.",
+   "Tránh đặt danh sách rỗng làm giá trị mặc định của tham số, vì nó bị giữ lại giữa các lần gọi."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2319"
+  ],
+  "name": "Lập trình Julia",
+  "about": "Julia là ngôn ngữ hay dùng cho tính toán khoa học, và bạn thường học cách viết thuật toán bằng nó sao cho rõ và chạy nhanh.",
+  "topics": [
+   {
+    "title": "Kiểu, giá trị và phương thức",
+    "text": "Một hàm có thể có nhiều phương thức, và Julia chọn cách chạy dựa vào kiểu của tất cả đối số."
+   },
+   {
+    "title": "Mảng và ý nghĩa phép toán",
+    "text": "Bạn phân biệt nhân ma trận với nhân từng phần tử, được viết bằng dấu chấm trước phép toán."
+   },
+   {
+    "title": "Hàm, thay đổi dữ liệu và cấp phát",
+    "text": "Hàm có tên kết thúc bằng dấu chấm than thường sửa luôn mảng đưa vào, đỡ tốn bộ nhớ mới."
+   },
+   {
+    "title": "Tổ chức tính toán và quan sát hiệu năng",
+    "text": "Lần chạy đầu gồm cả thời gian biên dịch (dịch mã sang lệnh máy), nên phải đo nhiều lần."
+   }
+  ],
+  "tips": [
+   "Đặt phần tính nặng vào trong hàm, tránh phụ thuộc biến toàn cục.",
+   "Kiểm tra mảng gốc sau khi gọi hàm để không vô tình dùng dữ liệu đã bị sửa."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2323"
+  ],
+  "name": "Xác suất - Thống kê",
+  "about": "Môn học thường gồm hai nửa nối nhau: dùng xác suất để mô tả chuyện may rủi, rồi dùng thống kê để suy luận từ dữ liệu quan sát được.",
+  "topics": [
+   {
+    "title": "Từ hiện tượng đến mô hình xác suất",
+    "text": "Bạn học liệt kê các kết quả có thể, tính xác suất có điều kiện và xét khi nào hai biến cố độc lập."
+   },
+   {
+    "title": "Biến ngẫu nhiên và đặc trưng phân phối",
+    "text": "Kỳ vọng cho biết giá trị trung bình về lâu dài, còn phương sai cho biết kết quả dao động mạnh hay nhẹ."
+   },
+   {
+    "title": "Mẫu và suy luận về tham số",
+    "text": "Bạn dùng số liệu của mẫu để ước lượng đại lượng chưa biết của tổng thể, như tỷ lệ sản phẩm lỗi."
+   },
+   {
+    "title": "Kiểm định và giới hạn kết luận",
+    "text": "Bạn học cách xét một giả thuyết bằng dữ liệu và nhớ rằng tương quan chưa chắc là nhân quả."
+   }
+  ],
+  "tips": [
+   "Đọc kỹ đề xem rút có hoàn lại hay không, vì điều đó quyết định các lần rút có độc lập không."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2400"
+  ],
+  "name": "Đại số tuyến tính",
+  "about": "Kiến thức thường gặp là ma trận, không gian vectơ và ánh xạ tuyến tính, công cụ nền để giải hệ phương trình và xử lý dữ liệu.",
+  "topics": [
+   {
+    "title": "Giải hệ phương trình",
+    "text": "Dùng khử hàng để tìm biến tự do và hiểu tập nghiệm gồm một nghiệm riêng cộng nghiệm của hệ thuần nhất."
+   },
+   {
+    "title": "Cơ sở và ánh xạ tuyến tính",
+    "text": "Cơ sở cho ta tọa độ, còn ma trận ghi lại một phép biến đổi, ví dụ phép quay, theo bộ trục đã chọn."
+   },
+   {
+    "title": "Trực giao và xấp xỉ",
+    "text": "Chiếu vuông góc giúp tìm đường thẳng khớp nhất với nhiều số đo, gọi là bình phương tối thiểu."
+   },
+   {
+    "title": "Trị riêng và chéo hóa",
+    "text": "Trị riêng cho biết ma trận co giãn bao nhiêu theo các hướng đặc biệt, giúp tính lũy thừa ma trận gọn hơn."
+   }
+  ],
+  "tips": [
+   "Hình dung mỗi phép tính bằng hình học trong mặt phẳng trước khi làm với nhiều chiều.",
+   "Phân biệt ánh xạ với ma trận biểu diễn nó: đổi cơ sở thì ma trận đổi, phép biến đổi vẫn vậy."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2404",
+   "MAT2034"
+  ],
+  "name": "Giải tích số",
+  "about": "Khi không giải được bằng công thức, người ta thường tính gần đúng bằng máy, và đây là nơi học cách làm cũng như biết kết quả đáng tin đến đâu.",
+  "topics": [
+   {
+    "title": "Sai số và độ ổn định",
+    "text": "Bạn phân biệt bài toán vốn nhạy với dữ liệu và thuật toán làm sai số phình to, như khi trừ hai số gần bằng nhau."
+   },
+   {
+    "title": "Giải phương trình bằng lặp",
+    "text": "Phương pháp chia đôi và Newton cải thiện dần nghiệm gần đúng, mỗi cách có điều kiện riêng để hội tụ."
+   },
+   {
+    "title": "Giải hệ tuyến tính",
+    "text": "Khử Gauss và phân rã LU (tách ma trận thành hai ma trận tam giác) giúp giải nhanh nhiều hệ cùng ma trận."
+   },
+   {
+    "title": "Nội suy và tích phân số",
+    "text": "Bạn dựng hàm đi qua các điểm dữ liệu và ước tính diện tích dưới đường cong bằng quy tắc hình thang hoặc Simpson."
+   }
+  ],
+  "tips": [
+   "Tự lập trình từng phương pháp và in kết quả sau mỗi bước lặp.",
+   "Đừng thấy sai số dư (độ lệch khi thế vào phương trình) nhỏ mà vội tin nghiệm đã chính xác."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2405"
+  ],
+  "name": "Xác suất",
+  "about": "Làm sao đo khả năng xảy ra của một điều chưa biết trước, từ tung xúc xắc đến thời gian chờ xe buýt, là câu hỏi mà xác suất thường trả lời.",
+  "topics": [
+   {
+    "title": "Không gian mẫu và biến cố",
+    "text": "Bạn liệt kê mọi kết quả có thể xảy ra, rồi dùng hợp, giao và phần bù để diễn tả điều mình quan tâm."
+   },
+   {
+    "title": "Điều kiện, độc lập và cập nhật",
+    "text": "Công thức Bayes giúp bạn chỉnh lại niềm tin khi có thêm bằng chứng, như sau một kết quả xét nghiệm."
+   },
+   {
+    "title": "Biến ngẫu nhiên và phân phối",
+    "text": "Biến ngẫu nhiên gán con số cho kết quả, còn phân phối cho biết các giá trị ấy dễ xuất hiện đến đâu."
+   },
+   {
+    "title": "Kỳ vọng và độ biến động",
+    "text": "Kỳ vọng là giá trị trung bình về lâu dài, còn phương sai đo mức các kết quả tản ra quanh nó."
+   }
+  ],
+  "tips": [
+   "Viết rõ không gian mẫu và giả thiết trước khi áp công thức.",
+   "Phân biệt độc lập với xung khắc, vì hai biến cố không thể cùng xảy ra thường lại phụ thuộc nhau."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2407"
+  ],
+  "name": "Tối ưu hóa",
+  "about": "Làm sao lời nhiều nhất với số vốn có hạn? Tối ưu hóa thường giải những câu hỏi như vậy.",
+  "topics": [
+   {
+    "title": "Biến quyết định và miền khả thi",
+    "text": "Bạn học viết bài toán gồm biến là thứ được chọn, hàm mục tiêu là thứ cần tốt lên và ràng buộc là các giới hạn."
+   },
+   {
+    "title": "Tính lồi và cấu trúc nghiệm",
+    "text": "Với hàm lồi trên miền lồi, điểm nhỏ nhất trong vùng lân cận cũng nhỏ nhất toàn miền."
+   },
+   {
+    "title": "Điều kiện tối ưu và ràng buộc",
+    "text": "Đạo hàm riêng bằng không, nhân tử Lagrange và điều kiện KKT giúp nhận ra điểm nào có thể là nghiệm."
+   },
+   {
+    "title": "Thuật toán và chất lượng kết quả",
+    "text": "Phương pháp đi ngược độ dốc (gradient) giảm dần giá trị, và độ dài bước ảnh hưởng lớn đến ổn định."
+   }
+  ],
+  "tips": [
+   "Kiểm tra nghiệm có thỏa mọi ràng buộc và đúng đơn vị không trước khi kết luận.",
+   "Đừng coi điểm có đạo hàm bằng không là cực tiểu ngay, nó có thể là cực đại hoặc điểm yên ngựa."
+  ]
+ },
+ {
+  "codes": [
+   "MAT2505"
+  ],
+  "name": "Lập trình cơ bản",
+  "about": "Bạn thường bắt đầu từ con số không, tập diễn đạt cách giải một việc thành các bước mà máy làm được.",
+  "topics": [
+   {
+    "title": "Biến, biểu thức và trạng thái",
+    "text": "Biến là ô giữ giá trị, và phép gán như tăng bộ đếm thêm một là cập nhật ô đó chứ không phải phương trình."
+   },
+   {
+    "title": "Rẽ nhánh và lặp có điều kiện",
+    "text": "Bạn dùng câu lệnh nếu để chọn việc cần làm, dùng vòng lặp để làm nhiều lần cho đến khi đủ điều kiện dừng."
+   },
+   {
+    "title": "Hàm và phân rã thuật toán",
+    "text": "Việc lớn được chia thành các hàm nhỏ có đầu vào, kết quả rõ, chẳng hạn một hàm đổi độ C sang độ F."
+   },
+   {
+    "title": "Đầu vào và quan sát tính đúng",
+    "text": "Bạn thử cả dữ liệu rỗng, sai dạng và theo dõi giá trị từng bước để tìm lỗi."
+   }
+  ],
+  "tips": [
+   "Chạy tay vòng lặp với ba, bốn phần tử và ghi giá trị biến sau mỗi vòng.",
+   "Đừng coi chương trình chạy được là đúng, hãy so với vài kết quả đã tính sẵn."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3148"
+  ],
+  "name": "Tính toán song song",
+  "about": "Chia một bài tính cho nhiều bộ xử lý cùng làm mà vẫn ra kết quả đúng là nội dung trọng tâm thường gặp.",
+  "topics": [
+   {
+    "title": "Phân rã và đồ thị phụ thuộc",
+    "text": "Bạn học tách công việc thành phần nhỏ và vẽ sơ đồ xem phần nào phải chờ phần nào."
+   },
+   {
+    "title": "Mô hình bộ nhớ và trao đổi dữ liệu",
+    "text": "Các bộ xử lý có thể dùng chung bộ nhớ hoặc có bộ nhớ riêng và phải gửi dữ liệu cho nhau, việc gửi này tốn thời gian."
+   },
+   {
+    "title": "Đồng bộ và cạnh tranh dữ liệu",
+    "text": "Hai luồng cùng sửa một biến có thể làm mất kết quả, nên bạn học dùng khóa hoặc gộp tổng riêng của từng luồng."
+   },
+   {
+    "title": "Tăng tốc và cân bằng tải",
+    "text": "Bạn đo chương trình nhanh lên bao nhiêu và hiểu vì sao phần tuần tự, chia việc không đều làm giảm hiệu quả."
+   }
+  ],
+  "tips": [
+   "Chạy nhiều lần với số luồng khác nhau, vì lỗi cạnh tranh dữ liệu có thể chỉ thỉnh thoảng mới lộ ra.",
+   "Đừng nghĩ gấp đôi bộ xử lý thì nhanh gấp đôi."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3300"
+  ],
+  "name": "Đại số đại cương",
+  "about": "Trọng tâm thường là các tập hợp có phép toán như nhóm, vành, trường, để thấy điểm chung giữa số, đa thức và phép đối xứng.",
+  "topics": [
+   {
+    "title": "Nhóm và nhóm con",
+    "text": "Bạn học bộ quy tắc gồm kết hợp, đơn vị, nghịch đảo, ví dụ các phép quay hình vuông tạo thành một nhóm."
+   },
+   {
+    "title": "Đồng cấu và nhóm thương",
+    "text": "Đồng cấu là ánh xạ giữ nguyên phép toán, giúp so sánh hai cấu trúc và gộp phần tử thành các lớp."
+   },
+   {
+    "title": "Vành và tập con đặc biệt",
+    "text": "Ở vành, hai phần tử khác không có thể nhân ra không, còn ideal (tập con đặc biệt) dùng để gộp thành các lớp."
+   },
+   {
+    "title": "Trường và đa thức",
+    "text": "Trên trường (nơi chia được cho mọi số khác không), bạn chia đa thức có dư và xét đa thức bất khả quy."
+   }
+  ],
+  "tips": [
+   "Thuộc định nghĩa và kiểm tra từng điều kiện khi chứng minh, đừng dựa vào cảm giác quen thuộc từ số thực.",
+   "Chuẩn bị sẵn vài ví dụ và phản ví dụ cho mỗi khái niệm, nhất là trường hợp không giao hoán."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3301"
+  ],
+  "name": "Giải tích hàm",
+  "about": "Khoảng cách, giới hạn, góc vuông thường được mở rộng sang không gian mà mỗi \"điểm\" là một dãy số hoặc một hàm số.",
+  "topics": [
+   {
+    "title": "Chuẩn và không gian Banach",
+    "text": "Chuẩn đo độ lớn của phần tử, và trong không gian Banach mọi dãy Cauchy (các số hạng ngày càng sát nhau) đều có giới hạn."
+   },
+   {
+    "title": "Toán tử tuyến tính bị chặn",
+    "text": "Một toán tử tuyến tính liên tục đúng khi nó không khuếch đại đầu vào quá một hằng số nhất định."
+   },
+   {
+    "title": "Không gian Hilbert và phép chiếu",
+    "text": "Nhờ tích vô hướng, bạn tìm được phần tử gần nhất trên một không gian con đóng, giống hạ đường vuông góc."
+   },
+   {
+    "title": "Đối ngẫu và định lý nền tảng",
+    "text": "Bạn làm quen phiếm hàm (quy tắc gán cho mỗi phần tử một số) cùng các định lý Hahn-Banach, bị chặn đều, ánh xạ mở."
+   }
+  ],
+  "tips": [
+   "Ghi rõ đang dùng chuẩn nào, vì đổi chuẩn có thể đổi tính hội tụ.",
+   "Kiểm tra giả thiết đầy đủ và đóng trước khi áp định lý, đừng bê thói quen từ không gian hữu hạn chiều."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3302"
+  ],
+  "name": "Toán rời rạc",
+  "about": "Những thứ đếm được từng cái một, cùng cách lập luận chặt chẽ về chúng, thường là nền tảng quan trọng cho người học tin học.",
+  "topics": [
+   {
+    "title": "Logic và phương pháp chứng minh",
+    "text": "Bạn học viết mệnh đề cho chính xác và chứng minh bằng cách trực tiếp, phản chứng hoặc quy nạp."
+   },
+   {
+    "title": "Quan hệ và cấu trúc phân loại",
+    "text": "Quan hệ tương đương chia đối tượng thành các nhóm, còn quan hệ thứ tự sắp xếp chúng nhưng có cặp không so sánh được."
+   },
+   {
+    "title": "Phép đếm và truy hồi",
+    "text": "Bạn đếm số cách chọn mà không trùng lặp, và tính bài toán lớn từ các trường hợp nhỏ hơn."
+   },
+   {
+    "title": "Đồ thị và cấu trúc kết nối",
+    "text": "Đỉnh và cạnh mô tả mạng bạn bè hay đường đi, giúp xét hai điểm có nối được với nhau không."
+   }
+  ],
+  "tips": [
+   "Thử trường hợp nhỏ để đoán quy luật, nhưng vẫn phải chứng minh cho mọi trường hợp.",
+   "Cẩn thận khi phủ định câu có chữ mọi hoặc tồn tại, vì phải đổi chữ này thành chữ kia."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3304"
+  ],
+  "name": "Thực hành tính toán",
+  "about": "Bạn thường tập dùng máy tính để giải bài toán, sao cho người khác chạy lại được và kiểm tra được kết quả.",
+  "topics": [
+   {
+    "title": "Tổ chức quy trình có thể tái lập",
+    "text": "Bạn học tách dữ liệu gốc khỏi kết quả, ghi lại tham số, phiên bản phần mềm và cố định số ngẫu nhiên khi cần."
+   },
+   {
+    "title": "Thuật toán và quan sát sai số",
+    "text": "Kết quả gần đúng được so với nghiệm đã biết hoặc phần dư (độ lệch khi thế nghiệm lại vào phương trình) để đánh giá độ tin cậy."
+   },
+   {
+    "title": "Biểu diễn và diễn giải kết quả",
+    "text": "Bảng và đồ thị cần ghi rõ biến, đơn vị, và đôi khi dùng thang lô-ga-rít để thấy rõ sai số giảm thế nào."
+   },
+   {
+    "title": "Thực nghiệm tính toán và tài nguyên",
+    "text": "Đổi từng tham số cho thấy độ chính xác tốn bao nhiêu thời gian, bộ nhớ."
+   }
+  ],
+  "tips": [
+   "Thử chương trình với bài đã biết đáp án trước khi giải bài mới.",
+   "Đừng vội tin phần dư nhỏ, vì với bài toán nhạy thì nghiệm vẫn có thể lệch nhiều."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3305"
+  ],
+  "name": "Tôpô đại cương",
+  "about": "Tôpô thường nghiên cứu thế nào là gần nhau và tính chất nào của hình vẫn giữ khi ta kéo giãn, uốn cong mà không xé.",
+  "topics": [
+   {
+    "title": "Tập mở và cơ sở",
+    "text": "Thay cho khoảng cách, bạn mô tả sự gần nhau bằng các tập mở, dựng từ một họ tập đơn giản gọi là cơ sở."
+   },
+   {
+    "title": "Ánh xạ liên tục và đồng phôi",
+    "text": "Đồng phôi là phép tương ứng một-một, liên tục cả hai chiều, cho thấy hai không gian giống nhau về mặt tôpô."
+   },
+   {
+    "title": "Compact và tiên đề tách",
+    "text": "Bạn học tính compact (mọi phủ mở đều rút được hữu hạn) và khả năng tách hai điểm bằng hai vùng rời nhau."
+   },
+   {
+    "title": "Liên thông và thành phần",
+    "text": "Liên thông nghĩa là không gian không chia được thành hai mảng mở rời nhau, từ đó giải thích được định lý giá trị trung gian."
+   }
+  ],
+  "tips": [
+   "Chuẩn bị sẵn vài phản ví dụ cho mỗi định nghĩa mới.",
+   "Compact trùng với đóng và bị chặn trong không gian Euclid, đừng áp dụng điều đó ở mọi nơi."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3306"
+  ],
+  "name": "Cơ sở hình học vi phân",
+  "about": "Đạo hàm và tích vô hướng ở đây thường được dùng để đo xem đường và mặt trơn uốn cong thế nào.",
+  "topics": [
+   {
+    "title": "Đường chính quy và độ dài cung",
+    "text": "Bạn mô tả đường cong bằng tham số, với vectơ vận tốc luôn khác không, rồi tính độ dài bằng tích phân."
+   },
+   {
+    "title": "Khung tiếp xúc của đường",
+    "text": "Ba vectơ vuông góc đi theo đường cong giúp đo độ cong (mức đổi hướng) và độ xoắn (mức lệch khỏi một mặt phẳng)."
+   },
+   {
+    "title": "Mặt trơn và metric (cách đo) cảm sinh",
+    "text": "Dạng cơ bản thứ nhất, lấy từ tích vô hướng của các vectơ tiếp xúc, cho phép đo độ dài và diện tích ngay trên mặt."
+   },
+   {
+    "title": "Độ cong của mặt",
+    "text": "Bạn phân biệt độ cong Gauss, thứ đo được từ bên trong mặt, với độ cong trung bình, phụ thuộc cách mặt nằm trong không gian."
+   }
+  ],
+  "tips": [
+   "Tính thử trên mặt trụ và mặt cầu để thấy mặt trụ nhìn cong nhưng độ cong Gauss bằng không."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3307"
+  ],
+  "name": "Lý thuyết độ đo và tích phân",
+  "about": "Đây thường là cách định nghĩa lại độ dài, diện tích và tích phân cho chặt chẽ, xử lý được cả những hàm mà tích phân Riemann quen thuộc bó tay.",
+  "topics": [
+   {
+    "title": "Họ tập đo được, độ đo",
+    "text": "Bạn học đại số sigma (họ các tập đo được) và cách gán kích thước cho chúng, chẳng hạn một điểm đơn lẻ có độ dài bằng không."
+   },
+   {
+    "title": "Tích phân Lebesgue",
+    "text": "Tích phân được dựng từ các hàm đơn (hàm chỉ nhận hữu hạn giá trị), rồi mở rộng dần cho hàm tổng quát."
+   },
+   {
+    "title": "Các định lý hội tụ",
+    "text": "Định lý hội tụ đơn điệu và hội tụ bị chặn trội cho biết khi nào được đưa giới hạn vào trong dấu tích phân."
+   },
+   {
+    "title": "Tích phân lặp, không gian Lp",
+    "text": "Bạn học khi nào đổi thứ tự tích phân là hợp lệ và cách đo độ lớn của hàm số."
+   }
+  ],
+  "tips": [
+   "Kiểm tra đủ giả thiết của định lý trước khi đổi chỗ giới hạn và tích phân.",
+   "Ghi nhớ các phản ví dụ, vì hội tụ tại từng điểm chưa đảm bảo tích phân cũng hội tụ."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3310"
+  ],
+  "name": "Cơ sở tôpô đại số",
+  "about": "Bằng công cụ đại số, người học thường tìm cách nhận biết \"lỗ\" và hình dạng của không gian, những thứ không đổi khi uốn nắn liên tục.",
+  "topics": [
+   {
+    "title": "Đồng luân và phép co",
+    "text": "Bạn học khi nào có thể biến dạng liên tục vật này thành vật kia, ví dụ vành khăn co được về đường tròn ở giữa."
+   },
+   {
+    "title": "Nhóm cơ bản",
+    "text": "Các đường vòng từ một điểm được ghép nối với nhau thành nhóm, cho biết vòng nào không thể thu về điểm."
+   },
+   {
+    "title": "Không gian phủ",
+    "text": "Một không gian trải ra phía trên không gian gốc, như đường thẳng quấn quanh đường tròn, giúp đếm số vòng quấn."
+   },
+   {
+    "title": "Chu trình và biên",
+    "text": "Trong đồng điều, chu trình không phải biên của mảnh nào báo hiệu có lỗ, như tam giác chỉ có ba cạnh."
+   }
+  ],
+  "tips": [
+   "Vẽ hình cho đường tròn, vành khăn và mặt xuyến trước khi viết công thức.",
+   "Tránh lẫn đồng phôi (giống hệt về tôpô) với tương đương đồng luân, vốn lỏng hơn."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3311"
+  ],
+  "name": "Lý thuyết nhóm và biểu diễn nhóm",
+  "about": "Đối xứng, như các cách xoay một hình vuông mà nhìn vẫn y nguyên, thường được nghiên cứu bằng ngôn ngữ nhóm và ma trận.",
+  "topics": [
+   {
+    "title": "Cấu trúc nhóm và thương",
+    "text": "Bạn học về nhóm con, nhóm con chuẩn tắc và cách gom các phần tử thành lớp kề để tạo nhóm mới gọn hơn."
+   },
+   {
+    "title": "Tác động nhóm",
+    "text": "Mỗi phần tử nhóm biến đổi một đối tượng, và quỹ đạo là tập mọi vị trí mà đối tượng đó đi tới được."
+   },
+   {
+    "title": "Biểu diễn và không gian bất biến",
+    "text": "Phần tử nhóm được thay bằng ma trận, rồi tách không gian thành những phần mà phép biến đổi không đẩy ra ngoài."
+   },
+   {
+    "title": "Đặc trưng của biểu diễn hữu hạn",
+    "text": "Đặc trưng lấy vết (tổng đường chéo) của ma trận, giúp nhận ra và so sánh các biểu diễn."
+   }
+  ],
+  "tips": [
+   "Kiểm tra mọi định nghĩa trên ví dụ nhỏ như nhóm hoán vị ba phần tử.",
+   "Để ý điều kiện nhóm hữu hạn và số phức, vì nhiều kết quả đẹp không còn đúng khi bỏ chúng."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3313"
+  ],
+  "name": "Lý thuyết số",
+  "about": "Số nguyên trông đơn giản mà nhiều bí ẩn, và đó thường là đối tượng của lý thuyết số.",
+  "topics": [
+   {
+    "title": "Chia hết và thuật toán Euclid",
+    "text": "Chia lấy dư liên tiếp sẽ ra ước chung lớn nhất, đi ngược lại thì viết được nó qua hai số đầu."
+   },
+   {
+    "title": "Đồng dư và đơn vị modulo",
+    "text": "Đồng dư (modulo) xếp các số theo số dư khi chia, giống đồng hồ quay hết 12 giờ lại về đầu."
+   },
+   {
+    "title": "Số nguyên tố và phân tích nhân tử",
+    "text": "Mỗi số lớn hơn 1 phân tích duy nhất ra thừa số nguyên tố, còn định lý Fermat, Euler giúp tính số dư của lũy thừa."
+   },
+   {
+    "title": "Phương trình nghiệm nguyên",
+    "text": "Xét số dư có thể chứng tỏ một phương trình vô nghiệm, còn định lý số dư Trung Hoa ghép nhiều điều kiện đồng dư lại."
+   }
+  ],
+  "tips": [
+   "Chỉ chia hai vế đồng dư khi số chia nguyên tố cùng nhau với số làm mốc (modulo).",
+   "Thử vài số nhỏ để đoán quy luật, nhưng nhớ ví dụ không thay được chứng minh."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3317"
+  ],
+  "name": "Phương trình đạo hàm riêng 2",
+  "about": "Phần nâng cao này thường bàn cách hiểu và giải bài toán biên khi nghiệm không đủ trơn để lấy đạo hàm theo kiểu quen thuộc.",
+  "topics": [
+   {
+    "title": "Đạo hàm yếu và không gian Sobolev",
+    "text": "Đạo hàm yếu được định nghĩa qua tích phân, còn không gian Sobolev chứa các hàm có đạo hàm kiểu này."
+   },
+   {
+    "title": "Dạng yếu của bài toán biên",
+    "text": "Tích phân từng phần chuyển bớt đạo hàm sang hàm thử (hàm phụ rất trơn) và làm xuất hiện số hạng trên biên."
+   },
+   {
+    "title": "Năng lượng và tính chỉnh",
+    "text": "Bạn chứng minh nghiệm tồn tại, duy nhất và ổn định theo dữ liệu nhờ các ước lượng và công cụ không gian Hilbert."
+   },
+   {
+    "title": "Chính quy và xấp xỉ",
+    "text": "Phần này xét khi nào nghiệm trơn hơn và cách tính gần đúng bằng phương pháp Galerkin trong không gian hữu hạn chiều."
+   }
+  ],
+  "tips": [
+   "Phân biệt điều kiện biên Dirichlet (cho giá trị) với Neumann (cho đạo hàm) ngay khi lập dạng yếu.",
+   "Kiểm tra đủ giả thiết bị chặn và cưỡng bức trước khi dùng định lý tồn tại."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3318"
+  ],
+  "name": "Giải tích trên đa tạp",
+  "about": "Phép tính vi phân, tích phân thường được đưa lên những không gian cong mà ở gần mỗi điểm trông giống không gian phẳng quen thuộc, như mặt cầu.",
+  "topics": [
+   {
+    "title": "Đa tạp và chuyển tọa độ",
+    "text": "Bạn học phủ không gian bằng nhiều bản đồ tọa độ và đòi hỏi việc chuyển giữa các bản đồ phải trơn."
+   },
+   {
+    "title": "Vectơ tiếp xúc và vi phân",
+    "text": "Tại mỗi điểm có một không gian tiếp xúc, còn vi phân của ánh xạ cho biết vectơ ở đó được biến thành vectơ nào."
+   },
+   {
+    "title": "Dạng vi phân",
+    "text": "Đây là những đối tượng dùng để lấy tích phân, có thể kéo lùi (chuyển ngược theo ánh xạ) từ không gian này về không gian khác."
+   },
+   {
+    "title": "Tích phân và Stokes",
+    "text": "Định lý Stokes nói tích phân đạo hàm trên cả miền bằng tích phân trên biên, bao gồm định lý Green bạn đã biết."
+   }
+  ],
+  "tips": [
+   "Kiểm tra kết quả có phụ thuộc cách chọn tọa độ không.",
+   "Xác định rõ định hướng của biên trước khi dùng Stokes, vì sai hướng là sai dấu."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3321"
+  ],
+  "name": "Quá trình ngẫu nhiên",
+  "about": "Bạn thường tìm hiểu những đại lượng ngẫu nhiên thay đổi theo thời gian, như thời tiết từng ngày hay số cuộc gọi đến tổng đài.",
+  "topics": [
+   {
+    "title": "Mô tả theo thời gian",
+    "text": "Phân biệt một đường diễn biến cụ thể với quy luật xác suất chung, và đo liên hệ giữa các thời điểm bằng hiệp phương sai."
+   },
+   {
+    "title": "Chuỗi Markov",
+    "text": "Tương lai chỉ phụ thuộc hiện tại, nên nhân ma trận chuyển cho ta xác suất sau nhiều bước."
+   },
+   {
+    "title": "Phân phối dừng",
+    "text": "Đó là phân bố xác suất không đổi qua mỗi bước, giúp bàn về hành vi lâu dài của hệ."
+   },
+   {
+    "title": "Quá trình Poisson",
+    "text": "Mô hình đếm sự kiện xảy ra với tốc độ trung bình không đổi, trong đó thời gian chờ có phân phối mũ."
+   }
+  ],
+  "tips": [
+   "Kiểm tra tính bất khả quy (đi được giữa mọi trạng thái) và chu kỳ trước khi nói chuỗi hội tụ về phân phối dừng.",
+   "Mô phỏng vài đường diễn biến trên máy để thấy khác biệt giữa một lần chạy và trung bình."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3322"
+  ],
+  "name": "Xác suất 2",
+  "about": "Tiếp nối phần xác suất cơ bản, nội dung thường đi sâu vào giới hạn của các biến ngẫu nhiên và cách tính toán khi đã biết một phần thông tin.",
+  "topics": [
+   {
+    "title": "Các kiểu hội tụ",
+    "text": "Bạn phân biệt hội tụ hầu chắc chắn, theo xác suất và theo phân phối, trong đó kiểu cuối yếu hơn hai kiểu đầu."
+   },
+   {
+    "title": "Kỳ vọng có điều kiện",
+    "text": "Đây là dự đoán trung bình dựa trên điều đã biết, ví dụ đoán chiều cao một người khi chỉ biết nhóm tuổi."
+   },
+   {
+    "title": "Luật số lớn",
+    "text": "Trung bình của nhiều lần quan sát ổn định dần quanh kỳ vọng, khi các giả thiết về phân phối và độc lập phù hợp."
+   },
+   {
+    "title": "Định lý giới hạn trung tâm",
+    "text": "Tổng nhiều biến độc lập cùng phân phối, phương sai hữu hạn, sau khi chuẩn hóa sẽ gần với phân phối chuẩn."
+   }
+  ],
+  "tips": [
+   "Tìm một phản ví dụ cho mỗi chiều suy ra sai giữa các kiểu hội tụ.",
+   "Đừng nghĩ tung xu ra ngửa liền nhiều lần thì lần sau dễ sấp hơn."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3323"
+  ],
+  "name": "Tối ưu rời rạc",
+  "about": "Chọn dự án nào, đi đường nào hay xếp ai vào việc gì sao cho tốt nhất là loại bài toán thường gặp ở đây.",
+  "topics": [
+   {
+    "title": "Mô hình nguyên và thư giãn",
+    "text": "Bạn viết lựa chọn có hoặc không thành biến 0 và 1, rồi tạm cho phép số lẻ để ước lượng cận (mốc giới hạn)."
+   },
+   {
+    "title": "Cấu trúc mạng",
+    "text": "Nhiều bài toán được vẽ thành đồ thị để tìm đường ngắn nhất, luồng lớn nhất hoặc cách ghép cặp."
+   },
+   {
+    "title": "Quy hoạch động",
+    "text": "Bạn giải bài toán con, lưu kết quả lại và ghép dần thành lời giải lớn."
+   },
+   {
+    "title": "Nhánh cận và chứng cứ tối ưu",
+    "text": "Lời giải được chia thành nhiều nhánh, nhánh nào chắc chắn không tốt hơn phương án đang có thì bỏ."
+   }
+  ],
+  "tips": [
+   "Đừng làm tròn nghiệm số lẻ rồi coi là tối ưu, vì nó có thể sai ràng buộc hoặc kém xa.",
+   "Ghi rõ ý nghĩa từng biến và trạng thái trước khi viết công thức truy hồi."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3324"
+  ],
+  "name": "Tổ hợp",
+  "about": "Có bao nhiêu cách, và có tồn tại cách nào không, là câu hỏi quen thuộc của tổ hợp.",
+  "topics": [
+   {
+    "title": "Quy tắc đếm và song ánh",
+    "text": "Ngoài quy tắc cộng và nhân, bạn học ghép một một (song ánh) thứ khó đếm với thứ quen thuộc để đếm dễ hơn."
+   },
+   {
+    "title": "Bù trừ và nguyên lý Dirichlet",
+    "text": "Bù trừ sửa chỗ đếm trùng, còn Dirichlet bảo rằng nhét 13 người vào 12 tháng sinh thì ắt có hai người chung tháng."
+   },
+   {
+    "title": "Truy hồi và hàm sinh",
+    "text": "Truy hồi tính trường hợp lớn từ trường hợp nhỏ, còn hàm sinh gói cả dãy số vào một chuỗi lũy thừa để biến đổi."
+   },
+   {
+    "title": "Đồ thị và phương pháp tồn tại",
+    "text": "Đồ thị gồm đỉnh và cạnh biểu diễn các mối quan hệ, và lập luận xác suất có thể chứng minh một cấu hình tốt tồn tại."
+   }
+  ],
+  "tips": [
+   "Kiểm tra các trường hợp có rời nhau không trước khi cộng, vì đếm trùng là lỗi hay gặp nhất.",
+   "Liệt kê thử với số nhỏ để soát lại công thức."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3325"
+  ],
+  "name": "Lịch sử toán học",
+  "about": "Các khái niệm, kí hiệu và cách chứng minh quen thuộc đã không có sẵn từ đầu, và lịch sử toán thường kể chúng thay đổi ra sao.",
+  "topics": [
+   {
+    "title": "Đọc nguồn và bối cảnh",
+    "text": "Bạn đọc phát biểu cổ cùng định nghĩa và mục đích thời đó, tránh gán cho tác giả cách nghĩ hiện đại."
+   },
+   {
+    "title": "Tiên đề và hình học",
+    "text": "Hình học cổ điển được xếp thành định nghĩa, tiên đề (điều thừa nhận) và mệnh đề suy ra từ chúng."
+   },
+   {
+    "title": "Từ thao tác đến khái niệm",
+    "text": "Nhiều cách tính cụ thể có trước khi người ta có khái niệm và kí hiệu chung cho chúng."
+   },
+   {
+    "title": "Lịch sử của tính chặt chẽ",
+    "text": "Tiêu chuẩn thế nào là chứng minh được đã đổi theo thời gian, ví dụ cách lập luận về giới hạn."
+   }
+  ],
+  "tips": [
+   "Ghi rõ đâu là lời trong nguồn, đâu là cách bạn viết lại bằng kí hiệu ngày nay.",
+   "Tránh kể như thể toán học tất yếu tiến thẳng đến hiện tại."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3326"
+  ],
+  "name": "Xêmina Toán lý thuyết",
+  "about": "Buổi xêmina (thảo luận chuyên đề) thường là nơi đọc sâu một vấn đề toán, tự dựng lại lập luận và trình bày cho mọi người; đề tài cụ thể có thể thay đổi.",
+  "topics": [
+   {
+    "title": "Xác định phạm vi chuyên đề",
+    "text": "Bạn chọn câu hỏi đủ hẹp, liệt kê định nghĩa và kết quả nền cần biết trước khi đọc sâu."
+   },
+   {
+    "title": "Tái dựng chứng minh",
+    "text": "Bạn tự viết lại chứng minh, bổ sung các bước tác giả bỏ qua và chỉ ra giả thiết được dùng ở đâu."
+   },
+   {
+    "title": "Ví dụ và phản ví dụ",
+    "text": "Ví dụ làm định nghĩa trừu tượng dễ hình dung, còn phản ví dụ cho thấy chiều ngược lại hay việc bỏ giả thiết có thể sai."
+   },
+   {
+    "title": "Trình bày và đối thoại toán học",
+    "text": "Bạn tập nói rõ vai trò từng bước, giữ ký hiệu thống nhất và trả lời câu hỏi bằng lý lẽ toán học."
+   }
+  ],
+  "tips": [
+   "Tập giảng thử từng bước mà không nhìn giấy; chỗ nào ấp úng thường là chỗ bạn chưa hiểu thật."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3327"
+  ],
+  "name": "Điều khiển tối ưu",
+  "about": "Câu hỏi chính thường là nên tác động vào một hệ thế nào theo thời gian để tốn ít nhất, ví dụ lái xe tới đích sao cho đỡ tốn năng lượng.",
+  "topics": [
+   {
+    "title": "Trạng thái và mục tiêu",
+    "text": "Bạn viết phương trình mô tả hệ thay đổi, giới hạn của tác động và hàm chi phí cần làm nhỏ nhất."
+   },
+   {
+    "title": "Nguyên lý cực đại",
+    "text": "Hàm Hamilton cùng biến liên hợp cho các điều kiện mà lời giải tối ưu bắt buộc phải thỏa."
+   },
+   {
+    "title": "Quy hoạch động, phản hồi",
+    "text": "Nguyên lý Bellman chia bài toán theo thời gian, cho ra luật điều khiển tùy theo trạng thái đang có."
+   },
+   {
+    "title": "Giải số và kiểm tra",
+    "text": "Chia thời gian thành nhiều mốc để máy tính tìm lời giải, rồi kiểm tra xem giữa các mốc có vi phạm giới hạn không."
+   }
+  ],
+  "tips": [
+   "Phân biệt điều kiện cần với điều kiện đủ: thỏa nguyên lý cực đại chưa chắc đã là tối ưu.",
+   "Thử lưới mịn hơn và nhiều điểm xuất phát, vì máy dễ dừng ở cực tiểu địa phương."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3329"
+  ],
+  "name": "Giải tích số 2",
+  "about": "Trọng tâm thường là tính gần đúng nghiệm của phương trình vi phân bằng từng bước nhỏ, kèm câu hỏi sai số lớn đến đâu.",
+  "topics": [
+   {
+    "title": "Phương pháp Euler, Runge-Kutta",
+    "text": "Từ giá trị hiện tại và đạo hàm, bạn ước lượng nghiệm ở bước kế tiếp với độ chính xác khác nhau tùy phương pháp."
+   },
+   {
+    "title": "Ổn định và hệ cứng",
+    "text": "Hệ cứng có phần biến đổi rất nhanh lẫn rất chậm, buộc phương pháp hiện dùng bước cực nhỏ hoặc phải chuyển sang phương pháp ẩn."
+   },
+   {
+    "title": "Bài toán biên và sai phân",
+    "text": "Thay đạo hàm bằng hiệu các giá trị trên lưới điểm để biến bài toán thành hệ phương trình đại số."
+   },
+   {
+    "title": "Sai số khi chia lưới mịn",
+    "text": "So kết quả trên nhiều lưới để xem có hội tụ không, vì bước quá nhỏ có thể làm sai số làm tròn lấn át."
+   }
+  ],
+  "tips": [
+   "Thử chương trình trên phương trình đã biết nghiệm đúng rồi giảm dần bước để đo sai số.",
+   "Đừng quên đưa điều kiện biên vào phương trình đầu và cuối."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3333"
+  ],
+  "name": "Các mô hình toán ứng dụng 1",
+  "about": "Từ một chuyện ngoài đời như bể nước đầy dần hay đàn cá sinh sôi, bạn thường tập dựng phương trình để mô tả và dự đoán.",
+  "topics": [
+   {
+    "title": "Phạm vi và biến mô hình",
+    "text": "Bạn quyết định đại lượng nào cần giữ, đơn vị là gì và điều gì có thể tạm bỏ qua."
+   },
+   {
+    "title": "Cân bằng và tốc độ thay đổi",
+    "text": "Ý chính là lượng tích lũy thêm bằng lượng vào trừ lượng ra, cộng phần tự sinh ra."
+   },
+   {
+    "title": "Tham số và dữ liệu",
+    "text": "Các hằng số chưa biết được ước lượng từ số đo, và dữ liệu ít có thể không đủ để xác định chúng."
+   },
+   {
+    "title": "Kiểm tra và diễn giải",
+    "text": "Bạn thử đơn vị, trường hợp đặc biệt và dữ liệu mới để xem mô hình có hợp lý không."
+   }
+  ],
+  "tips": [
+   "Kiểm tra đơn vị hai vế của mọi phương trình trước khi giải.",
+   "Ghi ra các giả thiết, vì mô hình khớp số liệu chưa chắc đã đúng ngoài phạm vi đó."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3334"
+  ],
+  "name": "Các mô hình toán ứng dụng 2",
+  "about": "Từ một mô hình đơn lẻ, người học thường tiến sang hệ nhiều phần tác động qua lại, có nhanh có chậm và có điều chưa chắc chắn.",
+  "topics": [
+   {
+    "title": "Ghép các thành phần",
+    "text": "Đầu ra của phần này làm đầu vào cho phần kia, nên dấu và đơn vị của dòng trao đổi phải khớp nhau."
+   },
+   {
+    "title": "Phản hồi và thang thời gian",
+    "text": "Phản hồi âm giúp hệ tự ổn định, phản hồi dương khuếch đại thay đổi, còn độ trễ có thể gây dao động."
+   },
+   {
+    "title": "Độ nhạy và nhận diện",
+    "text": "Bạn xét đầu ra đổi bao nhiêu khi chỉnh tham số, và liệu dữ liệu có đủ để ước lượng riêng từng tham số hay không."
+   },
+   {
+    "title": "So sánh cấu trúc và kịch bản",
+    "text": "Các mô hình có thể khác hẳn nhau về cơ chế, và mô phỏng kịch bản cho biết điều gì xảy ra nếu giả thiết đúng."
+   }
+  ],
+  "tips": [
+   "Kiểm tra từng phần chạy đúng một mình rồi mới ghép cả hệ.",
+   "Trình bày kết quả kịch bản kèm giả thiết, đừng gọi đó là dự báo chắc chắn."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3335"
+  ],
+  "name": "Đại số máy tính",
+  "about": "Thay vì ra số gần đúng, ở đây máy tính thường biến đổi chính xác các biểu thức, đa thức bằng ký hiệu.",
+  "topics": [
+   {
+    "title": "Biểu diễn chính xác và miền hệ số",
+    "text": "Bạn học cách lưu biểu thức trong máy và vì sao số hữu tỉ hay số phức cho kết quả phân tích khác nhau."
+   },
+   {
+    "title": "Thuật toán đa thức",
+    "text": "Phép chia có dư và thuật toán Euclid giúp tìm ước chung của hai đa thức, như làm với số nguyên."
+   },
+   {
+    "title": "Khử biến và cơ sở Gröbner",
+    "text": "Cơ sở Gröbner là bộ đa thức được chuẩn bị để giải hệ nhiều ẩn bằng cách khử dần từng biến."
+   },
+   {
+    "title": "Kiểm chứng biến đổi ký hiệu",
+    "text": "Bạn kiểm tra kết quả bằng thế ngược và giữ điều kiện xác định, vì rút gọn có thể làm mất điểm bị loại."
+   }
+  ],
+  "tips": [
+   "Ghi điều kiện mẫu khác không trước khi giản ước phân thức.",
+   "Đừng coi vài lần thế số đúng là đã chứng minh được đẳng thức."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3337"
+  ],
+  "name": "Xêmina Toán ứng dụng",
+  "about": "Người học thường tập đi từ một vấn đề thực tế đến mô hình toán, kiểm tra bằng tính toán rồi trình bày trước nhóm, với đề tài có thể khác nhau.",
+  "topics": [
+   {
+    "title": "Từ hiện tượng đến câu hỏi toán",
+    "text": "Bạn nói rõ cần trả lời điều gì, đại lượng nào đã biết, rồi mới chọn mô hình."
+   },
+   {
+    "title": "Đọc mô hình trong tài liệu",
+    "text": "Khi đọc một bài nghiên cứu, bạn lần xem dữ liệu lấy từ đâu và tác giả đã giả thiết những gì."
+   },
+   {
+    "title": "Tái lập bằng chứng tính toán",
+    "text": "Bạn chạy lại kết quả bằng cách giữ đúng dữ liệu, tham số, phiên bản thuật toán và cách xử lý."
+   },
+   {
+    "title": "Diễn giải và trao đổi kết quả",
+    "text": "Bạn tập trình bày con số kèm sai số và nói rõ kết luận chỉ đúng đến đâu."
+   }
+  ],
+  "tips": [
+   "Phân biệt hai câu hỏi: chương trình có giải đúng phương trình không, và phương trình có mô tả đúng thực tế không.",
+   "Ghi lại mọi tham số ngay khi chạy."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3339"
+  ],
+  "name": "Đại số tuyến tính 3",
+  "about": "Nội dung thường đi sâu vào bên trong một phép biến đổi tuyến tính, tìm cách tách ma trận thành những phần đơn giản hơn để hiểu và tính toán.",
+  "topics": [
+   {
+    "title": "Đa thức của toán tử",
+    "text": "Đa thức tối tiểu (đa thức bậc thấp nhất biến ma trận thành không) cho biết ma trận có chéo hóa được không."
+   },
+   {
+    "title": "Không gian bất biến",
+    "text": "Tìm các phần không gian mà phép biến đổi giữ lại trong chính nó, để viết ma trận thành từng khối."
+   },
+   {
+    "title": "Dạng Jordan",
+    "text": "Khi không chéo hóa được, dạng Jordan cho ma trận gần chéo nhất, nhưng rất nhạy với sai số làm tròn."
+   },
+   {
+    "title": "Giá trị kỳ dị",
+    "text": "Phân rã giá trị kỳ dị (SVD) dùng cho mọi ma trận, giúp xấp xỉ bảng dữ liệu lớn bằng ít thành phần."
+   }
+  ],
+  "tips": [
+   "Tính tay vài ma trận nhỏ cùng trị riêng nhưng khác dạng Jordan để thấy sự khác nhau.",
+   "Đừng nhầm trị riêng với giá trị kỳ dị, hai khái niệm này chỉ trùng trong trường hợp đặc biệt."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3344"
+  ],
+  "name": "Giải tích phức",
+  "about": "Hàm số của biến phức mà có đạo hàm thì \"ngoan\" hơn hàm thực rất nhiều, và phần lớn nội dung thường khai thác điều đó.",
+  "topics": [
+   {
+    "title": "Đạo hàm theo biến phức",
+    "text": "Giới hạn phải giống nhau từ mọi hướng, dẫn tới hệ Cauchy-Riemann ràng buộc phần thực với phần ảo."
+   },
+   {
+    "title": "Tích phân Cauchy",
+    "text": "Với hàm khả vi trong miền phù hợp, giá trị bên trong một đường kín được xác định hoàn toàn bởi giá trị trên đường đó."
+   },
+   {
+    "title": "Chuỗi và điểm kỳ dị",
+    "text": "Khai triển Laurent (chuỗi có cả lũy thừa âm) giúp phân loại điểm khử được, cực điểm và điểm kỳ dị cốt yếu."
+   },
+   {
+    "title": "Thặng dư",
+    "text": "Hệ số của số hạng bậc âm một quanh điểm kỳ dị cho phép tính nhanh tích phân trên đường kín."
+   }
+  ],
+  "tips": [
+   "Kiểm tra bên trong đường lấy tích phân có điểm kỳ dị nào trước khi áp định lý.",
+   "Đừng kết luận hàm khả vi chỉ vì hệ Cauchy-Riemann đúng tại một điểm, cần thêm điều kiện."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3345"
+  ],
+  "name": "Lý thuyết ổn định của phương trình vi phân",
+  "about": "Nếu đẩy nhẹ một con lắc, nó có ở gần chỗ cũ hay chạy đi xa? Lý thuyết ổn định thường trả lời kiểu câu hỏi đó cho các phương trình vi phân.",
+  "topics": [
+   {
+    "title": "Các khái niệm ổn định",
+    "text": "Ổn định là bắt đầu gần thì ở gần, còn ổn định tiệm cận là vừa ở gần vừa tiến dần về điểm cân bằng."
+   },
+   {
+    "title": "Tuyến tính hóa",
+    "text": "Bạn thay hệ phức tạp bằng phần bậc nhất quanh cân bằng rồi xét dấu phần thực các trị riêng."
+   },
+   {
+    "title": "Hàm Lyapunov",
+    "text": "Đây là hàm giống năng lượng, nếu không tăng theo thời gian thì giúp kết luận ổn định mà không cần giải phương trình."
+   },
+   {
+    "title": "Tập bất biến và miền hút",
+    "text": "Miền hút gồm các điểm xuất phát mà từ đó nghiệm cuối cùng tiến về cân bằng."
+   }
+  ],
+  "tips": [
+   "Đừng kết luận từ tuyến tính hóa khi trị riêng lớn nhất có phần thực bằng không.",
+   "Vẽ quỹ đạo trên mặt phẳng pha (đồ thị trạng thái) để phân biệt ổn định với hút."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3347"
+  ],
+  "name": "Lý thuyết Galois",
+  "about": "Vì sao phương trình bậc năm không có công thức nghiệm chung bằng căn? Lý thuyết Galois thường xét đối xứng giữa các nghiệm.",
+  "topics": [
+   {
+    "title": "Mở rộng trường và đa thức tối tiểu",
+    "text": "Trường là tập cộng trừ nhân chia được, và bạn học thêm nghiệm vào đó, mô tả nó bằng đa thức bậc thấp nhất."
+   },
+   {
+    "title": "Trường phân rã và tính Galois",
+    "text": "Trường phân rã là trường nhỏ nhất chứa đủ mọi nghiệm của đa thức, nền để xét khi nào mở rộng có tính Galois."
+   },
+   {
+    "title": "Nhóm tự đẳng cấu",
+    "text": "Các cách hoán đổi nghiệm mà vẫn giữ nguyên mọi phép tính và trường ban đầu tạo thành một nhóm."
+   },
+   {
+    "title": "Tương ứng và căn thức",
+    "text": "Trường trung gian ứng với nhóm con theo chiều ngược, và giải được bằng căn gắn với nhóm giải được (ở đặc số không)."
+   }
+  ],
+  "tips": [
+   "Tự tính kỹ ví dụ x⁴ − 2 để thấy trường và nhóm khớp nhau ra sao.",
+   "Đừng nghĩ mọi hoán vị nghiệm đều hợp lệ, vì quan hệ đại số giữa các nghiệm loại bớt nhiều hoán vị."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3359"
+  ],
+  "name": "Thực tập chuyên ngành",
+  "about": "Kỳ thực tập thường là dịp bạn đem kiến thức chuyên ngành vào công việc thật, có người hướng dẫn và yêu cầu cụ thể.",
+  "topics": [
+   {
+    "title": "Hiểu bối cảnh và đầu ra",
+    "text": "Trước khi làm, bạn hỏi rõ đơn vị cần giải quyết gì, ai dùng kết quả và phải giao thứ gì, vào lúc nào."
+   },
+   {
+    "title": "Tiếp nhận tài liệu và dữ liệu",
+    "text": "Bạn tìm hiểu dữ liệu đến từ đâu, mình được phép dùng tới đâu và ý nghĩa từng cột."
+   },
+   {
+    "title": "Thực hiện có khả năng truy vết",
+    "text": "Ghi nhật ký, giữ các phiên bản tệp để giải thích được vì sao kết quả thay đổi."
+   },
+   {
+    "title": "Bàn giao và phản ánh chuyên môn",
+    "text": "Bạn nêu cách dùng, giới hạn của kết quả và rút ra điều nên làm khác lần sau."
+   }
+  ],
+  "tips": [
+   "Xác nhận lại yêu cầu với người hướng dẫn bằng vài dòng viết trước khi bắt tay làm.",
+   "Làm trên bản sao, đừng sửa thẳng vào dữ liệu gốc của đơn vị."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3360"
+  ],
+  "name": "Tối ưu hóa nâng cao",
+  "about": "Tìm phương án tốt nhất khi bị ràng buộc, chẳng hạn chi phí thấp nhất với nguồn lực có hạn, và biết chắc nó tốt đến đâu là việc thường được đào sâu ở đây.",
+  "topics": [
+   {
+    "title": "Cấu trúc lồi và điều kiện tối ưu",
+    "text": "Với bài toán lồi, mọi điểm tốt nhất trong một vùng nhỏ cũng là tốt nhất trên toàn miền."
+   },
+   {
+    "title": "KKT và điều kiện ràng buộc",
+    "text": "Bộ điều kiện KKT (tên viết tắt của Karush, Kuhn, Tucker) giúp nhận ra nghiệm tối ưu khi các giả thiết phù hợp được thỏa mãn."
+   },
+   {
+    "title": "Đối ngẫu và độ nhạy",
+    "text": "Bài toán đối ngẫu cho cận của giá trị tối ưu, còn nhân tử cho biết nới một giới hạn thì lợi thêm bao nhiêu."
+   },
+   {
+    "title": "Thuật toán và kiểm soát hội tụ",
+    "text": "Bạn học các phương pháp lặp để tiến dần đến nghiệm và cách quyết định khi nào đủ chính xác để dừng."
+   }
+  ],
+  "tips": [
+   "Kiểm tra tính lồi và điều kiện chính quy trước khi kết luận, vì giải được hệ KKT chưa chắc đã ra nghiệm tối ưu."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3361"
+  ],
+  "name": "Cơ học lý thuyết nâng cao",
+  "about": "Cách tiếp cận thường gặp là mô tả hệ cơ học nhiều bậc tự do bằng năng lượng và nguyên lý biến phân, thay vì liệt kê từng lực.",
+  "topics": [
+   {
+    "title": "Tọa độ suy rộng, ràng buộc",
+    "text": "Chọn đúng số biến cần thiết, ví dụ con lắc phẳng chỉ cần một góc dù có hai tọa độ."
+   },
+   {
+    "title": "Phương trình Lagrange",
+    "text": "Từ động năng trừ thế năng, bạn suy ra phương trình chuyển động mà thường không phải tính lực liên kết."
+   },
+   {
+    "title": "Phương pháp Hamilton",
+    "text": "Đổi sang biến vị trí và động lượng để được hệ phương trình bậc nhất trên không gian pha."
+   },
+   {
+    "title": "Đối xứng và bảo toàn",
+    "text": "Hệ không đổi khi quay hay tịnh tiến thì có đại lượng tương ứng được giữ nguyên, giúp giải gọn hơn."
+   }
+  ],
+  "tips": [
+   "Đếm số bậc tự do trước khi chọn tọa độ, tránh giữ biến thừa đã bị ràng buộc.",
+   "Cẩn thận khi lấy đạo hàm: phân biệt đạo hàm riêng theo vận tốc với đạo hàm toàn phần theo thời gian."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3362"
+  ],
+  "name": "Một số vấn đề chọn lọc trong Cơ học",
+  "about": "Các chuyên đề thường thay đổi được, chẳng hạn dao động và hệ phi tuyến, với mục tiêu nối giả thiết vật lý với phân tích và tính toán.",
+  "topics": [
+   {
+    "title": "Chọn cơ chế chính",
+    "text": "Bạn quyết định giữ hay bỏ ma sát, đàn hồi hoặc liên kết dao động, rồi từ đó viết phương trình cho mô hình."
+   },
+   {
+    "title": "Dao động ghép",
+    "text": "Hai con lắc nối yếu có thể thay nhau nhận năng lượng, và bạn tìm tần số riêng bằng cách xấp xỉ tuyến tính quanh vị trí cân bằng."
+   },
+   {
+    "title": "Phi tuyến và không gian pha",
+    "text": "Đồ thị vị trí theo vận tốc cho thấy con lắc lúc nào đu qua lại, lúc nào quay tròn."
+   },
+   {
+    "title": "So sánh kết quả",
+    "text": "So nghiệm gần đúng với mô phỏng số và kiểm tra năng lượng để phát hiện lỗi tính toán hay lỗi mô hình."
+   }
+  ],
+  "tips": [
+   "Ghi ra từng giả thiết gần đúng và khoảng mà nó còn dùng được.",
+   "Nghi ngờ mô phỏng nếu hệ không ma sát mà năng lượng cứ tăng dần."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3365"
+  ],
+  "name": "Phương trình đạo hàm riêng",
+  "about": "Nhiệt lan trong thanh kim loại hay dây đàn rung đều phụ thuộc cả vị trí lẫn thời gian, và loại phương trình này thường dùng để mô tả chúng.",
+  "topics": [
+   {
+    "title": "Mô hình và phân loại",
+    "text": "Bạn làm quen với ba loại chính: elliptic (cân bằng), parabolic (khuếch tán) và hyperbolic (truyền sóng)."
+   },
+   {
+    "title": "Dữ kiện đầu và biên",
+    "text": "Trạng thái lúc bắt đầu và điều xảy ra ở mép miền quyết định nghiệm, ví dụ hai đầu dây được giữ chặt."
+   },
+   {
+    "title": "Tách biến và khai triển",
+    "text": "Nghiệm được tách thành các phần đơn giản theo từng biến, rồi cộng lại, thường dưới dạng chuỗi Fourier."
+   },
+   {
+    "title": "Tính chất định tính",
+    "text": "Năng lượng và nguyên lý cực đại cho biết nghiệm cư xử ra sao dù chưa có công thức."
+   }
+  ],
+  "tips": [
+   "Ôn chắc phương trình vi phân thường và đạo hàm riêng trước khi học tách biến.",
+   "Xác định loại phương trình và điều kiện biên trước khi chọn cách giải, đừng áp nhầm tính chất của nhiệt cho sóng."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3366"
+  ],
+  "name": "Hệ thống máy tính",
+  "about": "Hiểu các tầng bên dưới chương trình thường giúp giải thích vì sao nó chạy chậm hoặc sai.",
+  "topics": [
+   {
+    "title": "Dữ liệu dưới dạng bit",
+    "text": "Cùng một dãy 0 và 1 có thể là số, chữ hay lệnh, và số bit có hạn gây ra tràn số hoặc sai số làm tròn."
+   },
+   {
+    "title": "Bộ xử lý và lệnh máy",
+    "text": "Bộ xử lý lần lượt lấy lệnh, giải mã, thực hiện rồi cập nhật thanh ghi (ô nhớ rất nhanh bên trong nó)."
+   },
+   {
+    "title": "Phân cấp bộ nhớ",
+    "text": "Bộ nhớ đệm giữ dữ liệu hay dùng ở gần bộ xử lý, giống để sách đang đọc trên bàn thay vì trên kệ."
+   },
+   {
+    "title": "Tiến trình và hệ điều hành",
+    "text": "Hệ điều hành cho mỗi chương trình đang chạy một vùng nhớ ảo riêng, còn các luồng trong cùng chương trình dùng chung bộ nhớ."
+   }
+  ],
+  "tips": [
+   "Đo thử việc duyệt mảng hai chiều theo hàng và theo cột để thấy tác dụng của bộ nhớ đệm.",
+   "Đừng so sánh bằng nhau tuyệt đối giữa các số thập phân trong máy."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3367"
+  ],
+  "name": "Đại số ứng dụng",
+  "about": "Nhóm, vành, trường nghe trừu tượng nhưng ở đây thường được đem dùng vào việc sửa lỗi dữ liệu và đếm các cấu hình đối xứng.",
+  "topics": [
+   {
+    "title": "Số học trên trường hữu hạn",
+    "text": "Bạn cộng trừ nhân chia trong một tập hữu hạn số, như tính theo số dư khi chia cho 7."
+   },
+   {
+    "title": "Mã tuyến tính và hội chứng",
+    "text": "Thông tin được thêm phần kiểm tra, và hội chứng (kết quả nhân với ma trận kiểm tra) giúp phát hiện lỗi khi truyền."
+   },
+   {
+    "title": "Đối xứng và tác động nhóm",
+    "text": "Nhóm các phép quay, lật giúp đếm không trùng, ví dụ số cách tô màu một vòng hạt."
+   },
+   {
+    "title": "Thuật toán và chứng nhận đại số",
+    "text": "Bạn dùng thuật toán Euclid, khử Gauss và kiểm tra đáp số bằng cách thay ngược lại."
+   }
+  ],
+  "tips": [
+   "Kiểm tra môđun có là số nguyên tố không trước khi chia, vì chia theo số dư 6 có thể không làm được.",
+   "Ghi rõ có tính phép lật là giống nhau hay không khi đếm."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3368"
+  ],
+  "name": "Thuật toán ngẫu nhiên",
+  "about": "Cho thuật toán \"tung đồng xu\" trong lúc chạy thường giúp nó nhanh hơn hoặc dễ tìm ra lời giải hơn, và bạn học cách đo mức tin cậy của nó.",
+  "topics": [
+   {
+    "title": "Các mô hình bảo đảm",
+    "text": "Bạn phân biệt thuật toán có thể trả lời sai với xác suất nhỏ và thuật toán luôn đúng nhưng thời gian chạy thay đổi."
+   },
+   {
+    "title": "Kỳ vọng và biến chỉ thị",
+    "text": "Biến chỉ thị nhận giá trị 1 khi sự kiện xảy ra, 0 nếu không, giúp đếm số bước trung bình bằng phép cộng đơn giản."
+   },
+   {
+    "title": "Lặp độc lập và khuếch đại",
+    "text": "Chạy lại nhiều lần độc lập và tổng hợp kết quả đúng cách có thể làm xác suất sai giảm rất mạnh."
+   },
+   {
+    "title": "Ngẫu nhiên hóa và môi trường đầu vào",
+    "text": "Bạn hiểu rằng thuật toán tự chọn ngẫu nhiên khác với việc giả sử dữ liệu đầu vào vốn ngẫu nhiên."
+   }
+  ],
+  "tips": [
+   "Ghi rõ xác suất đang tính theo nguồn ngẫu nhiên nào.",
+   "Nhớ rằng cộng kỳ vọng không cần các biến độc lập, còn nhiều ước lượng xác suất khác thì cần."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3369"
+  ],
+  "name": "Giải tích số nâng cao",
+  "about": "Điều được quan tâm thường là máy tính cho đáp số đáng tin đến đâu khi bài toán rất lớn hoặc rất nhạy với sai số.",
+  "topics": [
+   {
+    "title": "Độ nhạy và sai số",
+    "text": "Số điều kiện cho biết dữ liệu lệch một chút thì nghiệm lệch bao nhiêu, tách lỗi do bài toán với lỗi do thuật toán."
+   },
+   {
+    "title": "Phân rã ma trận, hạng số",
+    "text": "Dùng phân rã QR, SVD để giải bình phương tối thiểu và xem ma trận thực sự chứa bao nhiêu thông tin."
+   },
+   {
+    "title": "Phương pháp lặp",
+    "text": "Giải hệ lớn bằng cách cải thiện nghiệm dần, kèm tiền điều kiện (phép biến đổi giúp hội tụ nhanh hơn)."
+   },
+   {
+    "title": "Xấp xỉ thích nghi",
+    "text": "Đặt nhiều điểm tính ở vùng nghiệm biến đổi mạnh thay vì chia đều khắp nơi."
+   }
+  ],
+  "tips": [
+   "Đừng tin nghiệm chỉ vì phần dư nhỏ; hãy xem thêm số điều kiện.",
+   "Tự cài đặt và thử trên ma trận gần suy biến để thấy sai số bị khuếch đại thế nào."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3370"
+  ],
+  "name": "Thống kê Bayes",
+  "about": "Ý chính thường là bắt đầu với hiểu biết ban đầu về một đại lượng chưa biết, rồi cập nhật nó khi có thêm dữ liệu.",
+  "topics": [
+   {
+    "title": "Cập nhật niềm tin",
+    "text": "Phân phối tiên nghiệm (trước khi có dữ liệu) nhân với hàm hợp lý rồi chuẩn hóa sẽ cho hậu nghiệm (sau khi có dữ liệu)."
+   },
+   {
+    "title": "Mô hình phân cấp",
+    "text": "Các nhóm có tham số riêng nhưng chia sẻ thông tin, nên nhóm ít dữ liệu không bị ước lượng quá cực đoan."
+   },
+   {
+    "title": "Lấy mẫu mô phỏng",
+    "text": "Khi không tính được công thức, bạn dùng MCMC (lấy mẫu theo chuỗi Markov) để xấp xỉ hậu nghiệm."
+   },
+   {
+    "title": "Dự báo và kiểm tra",
+    "text": "Mô phỏng dữ liệu mới từ mô hình rồi so với số liệu thật để xem mô hình bỏ sót điều gì."
+   }
+  ],
+  "tips": [
+   "Tính tay ví dụ tỉ lệ thành công với tiên nghiệm Beta trước khi dùng phần mềm.",
+   "Đừng coi mười nghìn mẫu liên tiếp là mười nghìn thông tin độc lập."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3371"
+  ],
+  "name": "Xây dựng phần mềm",
+  "about": "Viết chương trình chạy được mới là bước đầu, ở đây bạn thường học cách làm ra phần mềm dễ sửa, dễ mở rộng và làm chung được với người khác.",
+  "topics": [
+   {
+    "title": "Từ yêu cầu đến hợp đồng",
+    "text": "Hợp đồng là thỏa thuận rõ một phần chương trình nhận gì, trả gì và báo lỗi thế nào."
+   },
+   {
+    "title": "Thiết kế thành phần",
+    "text": "Bạn gom việc liên quan vào một mô-đun và giảm sự phụ thuộc giữa các mô-đun, ví dụ tách tính tiền khỏi lưu trữ."
+   },
+   {
+    "title": "Kiểm thử và xử lý lỗi",
+    "text": "Kiểm thử từng phần nhỏ và cả khi ghép lại, nhớ thử trường hợp xấu như danh sách rỗng."
+   },
+   {
+    "title": "Tích hợp và cải tiến mã",
+    "text": "Công cụ quản lý phiên bản ghi lại thay đổi, còn tái cấu trúc làm mã nguồn gọn hơn mà giữ nguyên hành vi."
+   }
+  ],
+  "tips": [
+   "Lưu thay đổi nhỏ, thường xuyên, kèm lời ghi chú nói rõ lý do.",
+   "Viết kiểm thử trước khi sửa lại mã cũ, để biết mình có làm hỏng gì không."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3373E"
+  ],
+  "name": "Nhập môn an toàn máy tính",
+  "about": "An toàn máy tính thường bắt đầu từ câu hỏi: cần giữ cái gì, ai có thể phá, và chặn bằng những lớp nào.",
+  "topics": [
+   {
+    "title": "Mô hình đe dọa",
+    "text": "Bạn học liệt kê thứ cần bảo vệ, kẻ có thể gây hại và chỗ dữ liệu đi từ vùng không đáng tin vào hệ thống."
+   },
+   {
+    "title": "Xác thực và phân quyền",
+    "text": "Xác thực trả lời bạn là ai, còn phân quyền trả lời bạn được làm gì, và mỗi người chỉ nên có đúng quyền cần thiết."
+   },
+   {
+    "title": "Bảo vệ dữ liệu",
+    "text": "Mã hóa giấu nội dung, hàm băm (tạo dấu vân tay của dữ liệu) giúp phát hiện thay đổi, còn chữ ký số giúp kiểm tra ai đã gửi."
+   },
+   {
+    "title": "Phòng vệ trong vòng đời",
+    "text": "Kiểm tra dữ liệu nhập, truy vấn có tham số, cập nhật phần mềm và ghi nhật ký là các lớp giảm rủi ro."
+   }
+  ],
+  "tips": [
+   "Kiểm tra quyền ở phía máy chủ, đừng chỉ ẩn nút trên giao diện.",
+   "Chỉ thực hành trên môi trường được phép và không ghi mật khẩu vào nhật ký."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3374"
+  ],
+  "name": "Thực tập thực tế phát triển phần mềm",
+  "about": "Đây thường là lúc bạn làm trong một nhóm thật, sửa và phát triển phần mềm có sẵn trong khi yêu cầu vẫn đang đổi.",
+  "topics": [
+   {
+    "title": "Tiếp nhận yêu cầu trong hệ thống có sẵn",
+    "text": "Từ một lời phàn nàn như thiếu dữ liệu trên màn hình, bạn lần theo luồng xử lý để tìm đúng chỗ cần sửa."
+   },
+   {
+    "title": "Thay đổi và lịch sử mã",
+    "text": "Mỗi sửa đổi làm trên nhánh riêng, gồm các lần lưu (commit) nhỏ kèm lý do để dễ xem lại."
+   },
+   {
+    "title": "Phối hợp và tích hợp",
+    "text": "Bạn thống nhất giao diện với đồng đội, vì đổi tên một trường dữ liệu có thể làm hỏng phần của người khác."
+   },
+   {
+    "title": "Kiểm chứng và bàn giao",
+    "text": "Khi giao việc, bạn nêu cách chạy, đã kiểm thử gì và phần nào chưa thử."
+   }
+  ],
+  "tips": [
+   "Đọc mã và chạy được dự án trước khi sửa dòng đầu tiên.",
+   "Tách việc sửa lỗi khỏi việc dọn lại mã, đừng gộp vào một lần lưu."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3377"
+  ],
+  "name": "Một số vấn đề chọn lọc về Trí tuệ nhân tạo",
+  "about": "Đây thường là phần chuyên đề về vài hướng trong trí tuệ nhân tạo, nơi bạn tập nêu giả thiết và đưa bằng chứng cho từng kết luận.",
+  "topics": [
+   {
+    "title": "Định nghĩa hướng chuyên đề",
+    "text": "Bạn biến một ý tưởng thành nhiệm vụ cụ thể, có dữ liệu quan sát được, như phát hiện hai văn bản trùng nhau."
+   },
+   {
+    "title": "Biểu diễn và thiên kiến mô hình",
+    "text": "Bạn học cách mã hóa dữ liệu cho máy và hiểu mỗi mô hình mang sẵn những giả định ưu tiên riêng."
+   },
+   {
+    "title": "So sánh có kiểm soát",
+    "text": "Muốn biết phương pháp nào tốt hơn, bạn so chúng trên cùng dữ liệu, cùng thước đo và mỗi lần chỉ đổi một yếu tố."
+   },
+   {
+    "title": "Lỗi và giới hạn suy luận",
+    "text": "Bạn xem mô hình sai ở loại đầu vào nào, ví dụ nhận dạng tốt ảnh sáng nhưng kém ảnh tối."
+   }
+  ],
+  "tips": [
+   "Đọc trực tiếp các trường hợp đoán sai, đừng chỉ nhìn một điểm trung bình.",
+   "Chọn một phương pháp đơn giản làm mốc trước khi thử mô hình đang nổi."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3378"
+  ],
+  "name": "Quản trị dữ liệu lớn",
+  "about": "Khi dữ liệu vượt quá sức một máy, bạn thường cần học cách chia, lưu, xử lý trên nhiều máy và kiểm soát ai được dùng gì.",
+  "topics": [
+   {
+    "title": "Tổ chức lưu trữ",
+    "text": "Chia dữ liệu theo khóa, như theo ngày, và lưu theo cột để mỗi truy vấn chỉ đọc phần cần thiết."
+   },
+   {
+    "title": "Tính toán phân tán",
+    "text": "Bạn hiểu vì sao việc gộp hay nối bảng phải chuyển dữ liệu giữa các máy và dễ gây chậm."
+   },
+   {
+    "title": "Chất lượng và nguồn gốc",
+    "text": "Đặt quy tắc kiểm tra dữ liệu và ghi lại các bước tạo ra nó, để lần ngược khi phát hiện sai."
+   },
+   {
+    "title": "Truy cập và vòng đời",
+    "text": "Quy định ai được xem, sửa, lưu bao lâu, và tách dữ liệu thô khỏi dữ liệu đã làm sạch."
+   }
+  ],
+  "tips": [
+   "Kiểm tra xem có khóa nào chiếm quá nhiều dòng, vì một máy quá tải sẽ kéo chậm cả công việc.",
+   "Tránh chia phân vùng quá nhỏ, lỗi này tạo ra vô số tệp li ti rất khó quản lý."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3379"
+  ],
+  "name": "Phân tích hồi quy và ứng dụng",
+  "about": "Từ số liệu, người ta thường dựng phương trình liên hệ một đại lượng với các yếu tố khác để dự báo, ví dụ giá nhà theo diện tích.",
+  "topics": [
+   {
+    "title": "Đọc hiểu hệ số",
+    "text": "Mỗi hệ số cho biết kết quả thay đổi ra sao theo một biến khi giữ các biến khác trong mô hình."
+   },
+   {
+    "title": "Ước lượng và độ bất định",
+    "text": "Bình phương tối thiểu chọn hệ số làm tổng bình phương phần dư nhỏ nhất, còn sai số chuẩn cho biết hệ số dao động bao nhiêu."
+   },
+   {
+    "title": "Chẩn đoán mô hình",
+    "text": "Vẽ phần dư (chênh lệch giữa số thật và số dự đoán) để phát hiện quan hệ cong, độ phân tán thay đổi hay điểm bất thường."
+   },
+   {
+    "title": "Dự báo và nhân quả",
+    "text": "Dự báo một trường hợp cụ thể bất định hơn dự báo trung bình, và hệ số dương chưa chứng minh được nguyên nhân."
+   }
+  ],
+  "tips": [
+   "Vẽ biểu đồ trước và sau khi khớp mô hình.",
+   "Kiểm tra các biến giải thích có gần trùng nhau không, vì điều đó làm hệ số rất thất thường."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3381"
+  ],
+  "name": "Thực tập thực tế về Khoa học dữ liệu",
+  "about": "Kỳ thực tập thường cho bạn làm việc với dữ liệu thật và người cần kết quả thật, vốn lộn xộn hơn bài tập trên lớp rất nhiều.",
+  "topics": [
+   {
+    "title": "Câu hỏi và bối cảnh sử dụng",
+    "text": "Bạn làm rõ ai dùng kết quả, để quyết định việc gì và lúc đó đã biết được thông tin nào."
+   },
+   {
+    "title": "Hiểu dữ liệu của đơn vị",
+    "text": "Một số 0 có thể là doanh số thật hoặc dữ liệu bị thiếu, nên phải hỏi rõ dữ liệu được thu ra sao."
+   },
+   {
+    "title": "Phân tích có kiểm soát",
+    "text": "Bạn tách dữ liệu học và dữ liệu kiểm tra hợp lý để mô hình không vô tình biết trước đáp án."
+   },
+   {
+    "title": "Sản phẩm và bàn giao",
+    "text": "Kết quả giao đi cần kèm cách chạy lại, ngày lấy dữ liệu và giới hạn áp dụng."
+   }
+  ],
+  "tips": [
+   "Ghi nhật ký mọi bước làm sạch dữ liệu ngay khi làm, đừng đợi đến lúc viết báo cáo.",
+   "Nghi ngờ kết quả quá đẹp và kiểm tra xem có thông tin từ tương lai lọt vào không."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3382"
+  ],
+  "name": "Lập trình cho Khoa học dữ liệu",
+  "about": "Người học thường tập viết mã đọc, biến đổi và phân tích dữ liệu sao cho chạy lại được và ít lỗi ngầm.",
+  "topics": [
+   {
+    "title": "Dữ liệu bảng và kiểu",
+    "text": "Mỗi cột là số, chữ, ngày hay nhóm phân loại sẽ quyết định phép tính nào hợp lệ và giá trị thiếu được ghi ra sao."
+   },
+   {
+    "title": "Tính toán theo mảng và chỉ mục",
+    "text": "Thay vì viết vòng lặp, bạn tính trên cả mảng một lần và nắm cách thư viện ghép phần tử theo nhãn hàng."
+   },
+   {
+    "title": "Biến đổi và ghép bảng",
+    "text": "Bạn lọc, gom nhóm, tổng hợp và nối các bảng qua cột chung gọi là khóa."
+   },
+   {
+    "title": "Mã phân tích có thể tái lập",
+    "text": "Viết các bước thành hàm có đầu vào, đầu ra và phép kiểm tra rõ ràng thay cho sửa tay trên bảng."
+   }
+  ],
+  "tips": [
+   "Đếm số hàng trước và sau khi nối bảng, vì khóa bị trùng có thể làm dữ liệu nhân lên.",
+   "Kiểm tra kiểu của từng cột ngay sau khi đọc, tránh mã số bị hiểu thành số và mất số 0 ở đầu."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3383"
+  ],
+  "name": "Trực quan hóa thông tin",
+  "about": "Vẽ biểu đồ sao cho người xem hiểu đúng và nhanh là điều môn học về trực quan hóa thường hướng tới.",
+  "topics": [
+   {
+    "title": "Dữ liệu và kênh thị giác",
+    "text": "Bạn chọn vị trí, độ dài hay màu tùy loại dữ liệu, ví dụ sắc độ đậm dần cho nhiệt độ tăng."
+   },
+   {
+    "title": "Biểu đồ theo quan hệ cần đọc",
+    "text": "Cột để so các nhóm, đường cho chuỗi có thứ tự như theo tháng, chấm phân tán cho hai biến số."
+   },
+   {
+    "title": "Phân phối và bất định",
+    "text": "Biểu đồ tần suất hay biểu đồ hộp cho thấy độ phân tán mà chỉ số trung bình che mất."
+   },
+   {
+    "title": "Trục, màu và bối cảnh",
+    "text": "Cắt trục hay đổi thang có thể khiến chênh lệch rất nhỏ trông như khổng lồ."
+   }
+  ],
+  "tips": [
+   "Viết ra câu hỏi người xem cần trả lời trước khi chọn loại biểu đồ.",
+   "Kiểm tra trục của biểu đồ cột có bắt đầu từ số không chưa."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3385"
+  ],
+  "name": "Cơ sở dữ liệu Web và hệ thống thông tin",
+  "about": "Khi bạn bấm nút trên trang web, dữ liệu được đọc hay sửa ra sao cho đúng là câu hỏi thường được giải đáp ở đây.",
+  "topics": [
+   {
+    "title": "Mô hình và ràng buộc",
+    "text": "Bạn thiết kế các bảng, khóa (cột dùng để nhận diện hoặc liên kết dòng) và quy tắc giữ dữ liệu hợp lệ."
+   },
+   {
+    "title": "Luồng yêu cầu và truy vấn",
+    "text": "Phần này lần theo đường đi từ thao tác trên giao diện, qua máy chủ, đến câu lệnh truy vấn cơ sở dữ liệu."
+   },
+   {
+    "title": "Giao dịch và đồng thời",
+    "text": "Giao dịch gộp nhiều thay đổi thành một khối cùng thành công hoặc cùng hủy, tránh hai người cùng nhận chỗ cuối."
+   },
+   {
+    "title": "Hiệu năng truy cập",
+    "text": "Bạn xem chỉ mục (giống mục lục sách) và chia trang kết quả giúp truy vấn nhanh hơn thế nào."
+   }
+  ],
+  "tips": [
+   "Thử cho hai phiên làm việc cùng sửa một dòng, vì chạy đúng một mình chưa chắc đúng khi đông người.",
+   "Đừng ghép trực tiếp chữ người dùng nhập vào câu truy vấn."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3386"
+  ],
+  "name": "Phương pháp tính toán trong thống kê và khoa học dữ liệu",
+  "about": "Người học thường được thấy công thức thống kê trở thành thuật toán chạy được, và biết sai số nào do dữ liệu, sai số nào do tính toán.",
+  "topics": [
+   {
+    "title": "Tối ưu để ước lượng",
+    "text": "Tìm tham số làm dữ liệu quan sát hợp lý nhất bằng các thuật toán dựa trên đạo hàm."
+   },
+   {
+    "title": "Lấy mẫu lại",
+    "text": "Kỹ thuật bootstrap (tự lấy mẫu lại) rút mẫu nhiều lần từ chính dữ liệu đang có để biết một con số ước lượng dao động bao nhiêu."
+   },
+   {
+    "title": "Tích phân Monte Carlo",
+    "text": "Tính gần đúng tích phân bằng trung bình của nhiều mẫu ngẫu nhiên, hữu ích khi có nhiều chiều."
+   },
+   {
+    "title": "Ổn định số và chẩn đoán",
+    "text": "Đổi phép nhân nhiều xác suất nhỏ thành phép cộng, tránh để máy làm tròn kết quả thành không."
+   }
+  ],
+  "tips": [
+   "Đặt hạt giống ngẫu nhiên và chạy lại nhiều lần để xem kết quả mô phỏng có ổn định không.",
+   "Lấy mẫu lại theo khối liên tiếp với chuỗi thời gian, đừng rút từng điểm riêng lẻ."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3387"
+  ],
+  "name": "Kĩ thuật lấy mẫu khảo sát",
+  "about": "Hỏi một phần mà kết luận được cho cả nhóm lớn thì phải chọn người đúng cách, và đó thường là điều được bàn ở đây.",
+  "topics": [
+   {
+    "title": "Tổng thể và khung mẫu",
+    "text": "Bạn phân biệt nhóm muốn nghiên cứu với danh sách thực sự tiếp cận được, chẳng hạn danh sách email có thể thiếu nhiều sinh viên."
+   },
+   {
+    "title": "Xác suất chọn và trọng số",
+    "text": "Người có khả năng được chọn thấp hơn sẽ đại diện cho nhiều người hơn, nên mang trọng số lớn hơn."
+   },
+   {
+    "title": "Phân tầng và lấy cụm",
+    "text": "Phân tầng lấy mẫu trong mọi nhóm, còn lấy cụm chỉ chọn vài nhóm như vài lớp học để đỡ tốn công."
+   },
+   {
+    "title": "Không trả lời",
+    "text": "Nếu người hài lòng chịu trả lời nhiều hơn thì kết quả bị lệch, và bạn có thể chỉnh trọng số để giảm bớt."
+   }
+  ],
+  "tips": [
+   "Vẽ sơ đồ từ tổng thể đến người thật sự trả lời và ghi ai bị rơi ở mỗi bước.",
+   "Đừng nghĩ mẫu càng đông là tự hết lệch."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3388"
+  ],
+  "name": "Phân tích chuỗi thời gian",
+  "about": "Số liệu ghi theo thứ tự thời gian, như nhiệt độ hằng ngày hay doanh thu hằng tháng, thường được phân tích để hiểu quy luật và dự báo.",
+  "topics": [
+   {
+    "title": "Cấu trúc và tự tương quan",
+    "text": "Bạn nhận ra xu thế, mùa vụ và mức độ giá trị hôm nay liên hệ với các ngày trước."
+   },
+   {
+    "title": "Tính dừng và sai phân",
+    "text": "Chuỗi dừng có tính chất thống kê ổn định, còn sai phân (lấy hiệu các giá trị liền nhau) giúp bớt xu thế."
+   },
+   {
+    "title": "Mô hình động",
+    "text": "Bạn làm quen ARIMA và san bằng mũ, hai cách dùng quá khứ để ước đoán bước tiếp theo."
+   },
+   {
+    "title": "Dự báo và kiểm tra theo thời gian",
+    "text": "Mô hình học trên đoạn trước, thử trên đoạn sau, và dự báo càng xa thường càng kém chắc chắn."
+   }
+  ],
+  "tips": [
+   "Vẽ chuỗi theo thời gian trước khi chọn bất kỳ mô hình nào.",
+   "Đừng xáo trộn ngẫu nhiên dữ liệu khi kiểm tra, vì như vậy là cho mô hình nhìn trước tương lai."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3389"
+  ],
+  "name": "Quy hoạch thực nghiệm",
+  "about": "Muốn biết phân bón có thật sự tạo khác biệt, thường phải bố trí thí nghiệm cẩn thận.",
+  "topics": [
+   {
+    "title": "Đơn vị và nguồn biến thiên",
+    "text": "Đơn vị thí nghiệm là thứ được gán điều kiện riêng, ví dụ một chậu cây, và đo nó nhiều lần không biến thành nhiều chậu."
+   },
+   {
+    "title": "Ngẫu nhiên hóa và tạo khối",
+    "text": "Chia điều kiện ngẫu nhiên giúp tránh thiên lệch, còn gom các đơn vị giống nhau thành khối giúp so sánh chính xác hơn."
+   },
+   {
+    "title": "Thiết kế nhân tố và tương tác",
+    "text": "Thử các tổ hợp mức của nhiều yếu tố cho biết tác động của yếu tố này có đổi theo yếu tố kia hay không."
+   },
+   {
+    "title": "Phân tích gắn với thiết kế",
+    "text": "Mô hình phải giữ đúng yếu tố và khối đã bố trí, rồi kiểm tra phần dư (độ lệch còn lại)."
+   }
+  ],
+  "tips": [
+   "Phân biệt lặp thật trên nhiều đơn vị với đo lại cùng một đơn vị.",
+   "Lên kế hoạch phân tích trước khi thu số liệu, đừng làm xong mới tìm phép kiểm định."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3390"
+  ],
+  "name": "Nhập môn Tin sinh học",
+  "about": "Dùng máy tính để đọc và so sánh chuỗi gen, protein nhằm trả lời câu hỏi sinh học là việc tin sinh học thường làm.",
+  "topics": [
+   {
+    "title": "Trình tự và định dạng dữ liệu",
+    "text": "Bạn làm quen tệp FASTA lưu chuỗi ký tự và FASTQ lưu thêm độ tin cậy của từng vị trí đọc."
+   },
+   {
+    "title": "Căn chỉnh trình tự",
+    "text": "Hai chuỗi được xếp thẳng hàng, chấm điểm chỗ khớp, chỗ khác và khoảng trống, trên toàn bộ hoặc chỉ một đoạn."
+   },
+   {
+    "title": "Tìm kiếm tương đồng",
+    "text": "Bạn tìm chuỗi giống trong kho dữ liệu lớn và xem điểm thống kê để biết có phải trùng ngẫu nhiên không."
+   },
+   {
+    "title": "Cây và diễn giải sinh học",
+    "text": "Cây phát sinh phỏng đoán quan hệ tiến hóa, và có thể đổi khi chọn gen hay mô hình khác."
+   }
+  ],
+  "tips": [
+   "Đọc chỉ số E-value (số kết quả ngẫu nhiên dự kiến), đừng chỉ nhìn phần trăm giống nhau.",
+   "Xem lại chất lượng dữ liệu trước khi kết luận về chức năng hay họ hàng."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3391"
+  ],
+  "name": "Hệ thống thông tin địa lí",
+  "about": "Gắn dữ liệu với vị trí để lưu, phân tích và vẽ bản đồ, chẳng hạn tìm khu dân cư nằm trong vùng ngập, là việc thường được học.",
+  "topics": [
+   {
+    "title": "Vector, raster (ô lưới) và thuộc tính",
+    "text": "Vector biểu diễn bằng điểm, đường, vùng; raster (dữ liệu dạng lưới) gồm các ô vuông; còn thuộc tính là thông tin đi kèm như tên hay dân số."
+   },
+   {
+    "title": "Hệ quy chiếu và phép chiếu",
+    "text": "Bạn hiểu tọa độ trên Trái Đất và vì sao trải mặt cong lên giấy phẳng luôn làm méo diện tích, khoảng cách hoặc góc."
+   },
+   {
+    "title": "Phân tích không gian",
+    "text": "Bạn chồng các lớp bản đồ lên nhau hoặc tạo vùng đệm (dải bao quanh một đối tượng) để trả lời câu hỏi về vị trí."
+   },
+   {
+    "title": "Bản đồ và giới hạn suy luận",
+    "text": "Bạn học cách trình bày bản đồ rõ ràng và nhận ra sai lệch do tỷ lệ hay chất lượng dữ liệu."
+   }
+  ],
+  "tips": [
+   "Kiểm tra hệ quy chiếu của mọi lớp trước khi chồng chúng.",
+   "Đừng đo khoảng cách bằng đơn vị độ rồi hiểu như mét."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3392"
+  ],
+  "name": "Ứng dụng dữ liệu lớn trong quản lí rủi ro tai biến thiên nhiên",
+  "about": "Chủ đề thường là dùng dữ liệu theo không gian và thời gian để phân tích rủi ro từ lũ lụt và các tai biến khác, kèm mức độ chưa chắc chắn.",
+  "topics": [
+   {
+    "title": "Cấu trúc của rủi ro",
+    "text": "Phân biệt hiểm họa, mức phơi lộ (người và tài sản nằm trong vùng) và mức dễ bị tổn thương."
+   },
+   {
+    "title": "Ghép nhiều nguồn dữ liệu",
+    "text": "Đưa ảnh vệ tinh, trạm đo, dân cư về cùng hệ tọa độ, mốc thời gian và đơn vị trước khi chồng lớp."
+   },
+   {
+    "title": "Kiểm tra mô hình",
+    "text": "Giữ riêng cả một vùng hoặc một đợt lũ để thử, xem mô hình có dùng được cho tình huống mới."
+   },
+   {
+    "title": "Trình bày sự bất định",
+    "text": "Bản đồ kết quả cần ghi ngày dữ liệu, ý nghĩa chỉ số và phạm vi áp dụng để người đọc không hiểu lầm."
+   }
+  ],
+  "tips": [
+   "Tránh chia ngẫu nhiên từng ô bản đồ, vì ô gần nhau làm điểm mô hình cao giả tạo.",
+   "Ghi rõ bản đồ xếp hạng nguy cơ không phải dự báo sẽ có tai biến vào một ngày cụ thể."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3393"
+  ],
+  "name": "Khai thác dữ liệu trong Hóa học",
+  "about": "Máy tính thường được dùng để tìm quy luật giữa cấu trúc phân tử và tính chất đo được, từ đó dự đoán cho chất mới.",
+  "topics": [
+   {
+    "title": "Biểu diễn phân tử",
+    "text": "Bạn ghi phân tử bằng chuỗi SMILES (ký hiệu dạng chữ) hoặc đồ thị, rồi chuẩn hóa để cùng một chất không bị đếm hai lần."
+   },
+   {
+    "title": "Đặc trưng cho mô hình",
+    "text": "Các số mô tả và dấu vân tay phân tử (dãy đánh dấu mảnh cấu trúc) biến hợp chất thành dữ liệu cho máy học."
+   },
+   {
+    "title": "Chia dữ liệu cẩn thận",
+    "text": "Nếu chất gần giống nhau nằm ở cả phần học lẫn phần kiểm tra, kết quả sẽ đẹp hơn thực tế."
+   },
+   {
+    "title": "Phạm vi tin cậy",
+    "text": "Mô hình học từ phân tử hữu cơ nhỏ có thể đoán rất sai cho loại chất khác hẳn dù vẫn trả ra con số."
+   }
+  ],
+  "tips": [
+   "Kiểm tra đơn vị và điều kiện đo trước khi gộp số liệu từ nhiều nguồn.",
+   "Chia dữ liệu theo họ phân tử rồi so với cách chia ngẫu nhiên."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3394"
+  ],
+  "name": "Mô hình toán sinh thái",
+  "about": "Vì sao đàn thỏ không thể tăng mãi, hay số cáo và thỏ lên xuống theo nhau? Toán thường được dùng ở đây để giải thích những chuyện như vậy.",
+  "topics": [
+   {
+    "title": "Tăng trưởng và phụ thuộc mật độ",
+    "text": "Bạn so sánh tăng trưởng mũ với mô hình logistic (tăng chậm dần), trong đó quần thể chững lại khi gần sức chứa của môi trường."
+   },
+   {
+    "title": "Tương tác giữa các loài",
+    "text": "Các phương trình ghép mô tả cạnh tranh, hỗ trợ nhau hoặc quan hệ vật ăn thịt và con mồi."
+   },
+   {
+    "title": "Cân bằng và hành vi lân cận",
+    "text": "Tìm điểm số lượng không đổi rồi xét xem quần thể lệch nhẹ sẽ quay về, dao động hay rời xa."
+   },
+   {
+    "title": "Dữ liệu, độ nhạy và kịch bản",
+    "text": "Bạn thử đổi tham số để xem kết quả thay đổi mạnh đến đâu trong từng tình huống giả định."
+   }
+  ],
+  "tips": [
+   "Giải thích ý nghĩa sinh học và dấu của từng số hạng trước khi tính.",
+   "Đừng coi điểm cân bằng là điều chắc chắn sẽ xảy ra, hãy kiểm tra xem nó có ổn định không."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3395"
+  ],
+  "name": "Lí thuyết trò chơi",
+  "about": "Hai quán cạnh nhau nên định giá thế nào? Lí thuyết trò chơi thường phân tích những lựa chọn phụ thuộc nhau như vậy.",
+  "topics": [
+   {
+    "title": "Người chơi và chiến lược",
+    "text": "Xác định ai chơi, biết gì, được gì, còn chiến lược là kế hoạch cho mọi tình huống."
+   },
+   {
+    "title": "Phản ứng tối ưu và tính trội",
+    "text": "Phản ứng tối ưu là nước đi tốt nhất trước lựa chọn của đối phương, còn chiến lược bị trội nghiêm thì luôn thua một chiến lược khác."
+   },
+   {
+    "title": "Cân bằng Nash và chiến lược hỗn hợp",
+    "text": "Cân bằng Nash là lúc không ai lợi thêm khi đổi một mình, đôi khi phải chọn ngẫu nhiên như oẳn tù tì."
+   },
+   {
+    "title": "Trình tự, thông tin và hiệu quả",
+    "text": "Khi các bên đi lần lượt, vẽ cây trò chơi giúp suy ngược từ cuối và loại những lời đe dọa không đáng tin."
+   }
+  ],
+  "tips": [
+   "Đừng coi cân bằng là tốt nhất cho cả nhóm, hãy xem ví dụ song đề người tù.",
+   "Lập bảng lợi ích rồi đánh dấu phản ứng tốt nhất của từng bên."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3396"
+  ],
+  "name": "Sức bền vật liệu",
+  "about": "Một thanh, một dầm chịu lực sẽ biến dạng thế nào và khi nào hỏng là điều sức bền vật liệu thường giúp bạn tính.",
+  "topics": [
+   {
+    "title": "Ứng suất, biến dạng và quan hệ vật liệu",
+    "text": "Ứng suất là lực trên một đơn vị diện tích, biến dạng là độ thay đổi tương đối, liên hệ qua định luật Hooke khi đàn hồi."
+   },
+   {
+    "title": "Nội lực và kéo–nén dọc trục",
+    "text": "Bạn tưởng tượng cắt thanh, cân bằng lực để tìm nội lực rồi tính độ giãn hay co."
+   },
+   {
+    "title": "Xoắn và uốn",
+    "text": "Phần này xét trục bị vặn và dầm bị võng, nơi hình dạng mặt cắt ảnh hưởng rất lớn."
+   },
+   {
+    "title": "Độ cứng, độ bền và ổn định",
+    "text": "Cấu kiện cần không gãy, không võng quá mức và thanh mảnh chịu nén không bị cong đột ngột."
+   }
+  ],
+  "tips": [
+   "Vẽ sơ đồ lực và kiểm tra cân bằng trước khi thay vào công thức.",
+   "Theo dõi đơn vị, lỗi nhầm milimét với mét rất hay làm sai cả bài."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3397"
+  ],
+  "name": "Một số vấn đề ứng dụng của khoa học dữ liệu",
+  "about": "Đi từ một nhu cầu thực tế đến kết quả phân tích dùng được để ra quyết định thường là trọng tâm, qua vài hướng ứng dụng khác nhau.",
+  "topics": [
+   {
+    "title": "Từ nhu cầu tới đầu ra",
+    "text": "Bạn hỏi rõ ai dùng kết quả, để làm gì, rồi mới chọn đầu ra là con số, nhóm hay cảnh báo."
+   },
+   {
+    "title": "Phân khúc và diễn giải cấu trúc",
+    "text": "Bạn chia đối tượng, ví dụ khách hàng, thành các nhóm giống nhau và giải thích mỗi nhóm khác nhau ở đâu."
+   },
+   {
+    "title": "Dự báo và bất thường",
+    "text": "Phần này đoán giá trị sắp tới như nhu cầu hàng tuần, và phát hiện điểm lạ như giao dịch đáng ngờ."
+   },
+   {
+    "title": "Hiệu quả sử dụng và thay đổi dữ liệu",
+    "text": "Bạn cân nhắc cái giá của từng loại sai và theo dõi xem mô hình có kém đi khi dữ liệu đổi khác."
+   }
+  ],
+  "tips": [
+   "Viết ra hành động sẽ thay đổi theo kết quả trước khi làm mô hình.",
+   "Đừng coi báo nhầm và bỏ sót là thiệt hại như nhau."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3398"
+  ],
+  "name": "Một số chủ đề trong mô hình hóa và phân tích dữ liệu",
+  "about": "Vì là chuyên đề nên nội dung cụ thể có thể thay đổi, nhưng thường xoay quanh việc chọn mô hình và xem kết luận từ dữ liệu vững đến đâu.",
+  "topics": [
+   {
+    "title": "Câu hỏi và loại mô hình",
+    "text": "Muốn mô tả, dự báo hay giải thích nguyên nhân sẽ cần mô hình và giả thiết khác nhau."
+   },
+   {
+    "title": "Tuyến tính và phi tuyến",
+    "text": "Mô hình càng linh hoạt càng khớp dữ liệu, nhưng dễ học cả nhiễu nên phải thử trên dữ liệu để riêng."
+   },
+   {
+    "title": "Dữ liệu bị thiếu",
+    "text": "Cần hỏi vì sao thiếu, ví dụ người thu nhập cao ngại khai, trước khi xóa dòng hay điền giá trị."
+   },
+   {
+    "title": "Độ ổn định của kết luận",
+    "text": "Đổi biến, tham số hay cách xử lý một cách hợp lý để xem kết luận nào vẫn đứng vững."
+   }
+  ],
+  "tips": [
+   "Viết rõ câu hỏi cần trả lời trước khi chọn mô hình.",
+   "Đừng kết luận nguyên nhân chỉ từ một đường hồi quy, vì có thể còn yếu tố ẩn chưa đo."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3399"
+  ],
+  "name": "Xử lí ngôn ngữ tự nhiên và học sâu",
+  "about": "Làm cho máy phân loại, gán nhãn hay viết văn bản bằng mạng nơron là mảng việc mà bạn thường được tìm hiểu ở đây.",
+  "topics": [
+   {
+    "title": "Cắt văn bản thành đơn vị",
+    "text": "Máy cần chia câu thành token (đơn vị xử lý), mà tiếng Việt thì một từ có thể gồm nhiều tiếng như \"học sinh\"."
+   },
+   {
+    "title": "Biểu diễn theo ngữ cảnh",
+    "text": "Mỗi đơn vị thành một dãy số, giúp máy phân biệt \"đường\" để ăn với \"đường\" để đi nhờ các từ xung quanh."
+   },
+   {
+    "title": "Cơ chế chú ý",
+    "text": "Attention (chú ý) cho mô hình cân xem từ nào liên quan đến từ nào, kết hợp thông tin vị trí để hiểu thứ tự."
+   },
+   {
+    "title": "Tinh chỉnh và phân tích lỗi",
+    "text": "Bạn huấn luyện thêm mô hình cho nhiệm vụ riêng rồi soi lỗi, nhất là câu trôi chảy nhưng sai tên, sai ngày."
+   }
+  ],
+  "tips": [
+   "Đọc tận mắt các mẫu mô hình đoán sai, đừng chỉ nhìn một con số tổng.",
+   "Loại câu gần trùng giữa dữ liệu học và kiểm tra trước khi đánh giá."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3401"
+  ],
+  "name": "Phép tính biến phân",
+  "about": "Thay vì tìm một con số làm biểu thức nhỏ nhất, bạn thường đi tìm cả một hàm số, ví dụ đường ngắn nhất nối hai điểm.",
+  "topics": [
+   {
+    "title": "Phiếm hàm và miền chấp nhận",
+    "text": "Phiếm hàm là quy tắc gán một số cho mỗi hàm, như độ dài của mỗi đường cong thỏa điều kiện hai đầu."
+   },
+   {
+    "title": "Biến phân thứ nhất",
+    "text": "Bạn làm hàm lệch đi một chút, cho đạo hàm bằng không và thu được phương trình Euler–Lagrange."
+   },
+   {
+    "title": "Ràng buộc và biên tự nhiên",
+    "text": "Khi đầu mút được tự do hoặc có thêm điều kiện, bài toán cần thêm điều kiện biên hay nhân tử Lagrange."
+   },
+   {
+    "title": "Biến phân thứ hai và cực tiểu",
+    "text": "Xét phần bậc hai để biết nghiệm vừa tìm có thật là nhỏ nhất hay không."
+   }
+  ],
+  "tips": [
+   "Luyện thành thạo tích phân từng phần và để ý số hạng ở biên, chỗ rất hay bị bỏ sót.",
+   "Đừng coi nghiệm của Euler–Lagrange là cực tiểu khi chưa kiểm tra thêm."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3406"
+  ],
+  "name": "Lý thuyết dao động",
+  "about": "Con lắc, lò xo hay cây cầu rung đều dao động quanh vị trí cân bằng, và môn học thường mô tả cách chúng chuyển động khi bị tác động.",
+  "topics": [
+   {
+    "title": "Dao động tự do tuyến tính",
+    "text": "Khối lượng và độ cứng quyết định tần số riêng của hệ, còn vị trí và vận tốc lúc đầu quyết định biên độ và pha."
+   },
+   {
+    "title": "Cản và năng lượng",
+    "text": "Lực cản làm mất dần năng lượng, khiến hệ dao động tắt dần hoặc trở về cân bằng mà không lắc qua lại."
+   },
+   {
+    "title": "Cưỡng bức điều hòa",
+    "text": "Khi bị đẩy đều đặn với tần số gần tần số riêng, hệ ít cản rung rất mạnh, giống đẩy xích đu đúng nhịp."
+   },
+   {
+    "title": "Hệ nhiều bậc tự do",
+    "text": "Ma trận khối lượng và độ cứng cho ra các kiểu rung cơ bản, rồi chuyển động chung được ghép từ các kiểu đó."
+   }
+  ],
+  "tips": [
+   "Tách rõ phần chuyển động lúc đầu sẽ tắt dần với phần ổn định do lực ngoài duy trì.",
+   "Đừng nhầm tần số riêng của hệ với tần số của lực kích thích."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3407"
+  ],
+  "name": "Lý thuyết đàn hồi",
+  "about": "Lý thuyết này thường mô tả bằng toán học cách vật thể biến dạng khi chịu tải và trở lại hình cũ khi bỏ tải.",
+  "topics": [
+   {
+    "title": "Động học biến dạng nhỏ",
+    "text": "Bạn phân biệt chuyển vị (điểm dời đi đâu) với biến dạng, vì dời nguyên khối một thanh không làm nó dài ra."
+   },
+   {
+    "title": "Ứng suất và cân bằng",
+    "text": "Tensor ứng suất (bảng các thành phần lực) cho biết lực trên mỗi mặt cắt và phải thỏa phương trình cân bằng."
+   },
+   {
+    "title": "Quan hệ vật liệu đàn hồi",
+    "text": "Định luật Hooke nối ứng suất với biến dạng, còn hệ số Poisson cho biết kéo dọc thì co ngang bao nhiêu."
+   },
+   {
+    "title": "Bài toán biên và giản lược",
+    "text": "Bạn ghép các phương trình với điều kiện ở biên, đôi khi đơn giản hóa về bài toán phẳng."
+   }
+  ],
+  "tips": [
+   "Phân biệt ứng suất phẳng (tấm mỏng) với biến dạng phẳng (vật rất dài) trước khi giải.",
+   "Kiểm tra nghiệm thỏa cả điều kiện biên, không chỉ phương trình cân bằng."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3408"
+  ],
+  "name": "Cơ học chất lỏng",
+  "about": "Vì sao nước, không khí chảy như vậy thường được trả lời bằng cách mô tả vận tốc, áp suất và sự truyền động lượng trong dòng chảy.",
+  "topics": [
+   {
+    "title": "Mô tả trường dòng",
+    "text": "Bạn học hai cách nhìn: đứng tại một chỗ quan sát dòng đi qua, hoặc bám theo từng phần tử chất lỏng."
+   },
+   {
+    "title": "Bảo toàn khối lượng",
+    "text": "Chất lỏng không nén chảy ổn định trong ống kín thì chỗ ống hẹp lại, vận tốc trung bình phải tăng."
+   },
+   {
+    "title": "Động lượng và độ nhớt",
+    "text": "Bạn viết cân bằng giữa quán tính, áp suất, ngoại lực và lực nhớt, tức ma sát bên trong khiến mật ong chảy chậm."
+   },
+   {
+    "title": "Đồng dạng và dòng lý tưởng",
+    "text": "Số Reynolds so sánh quán tính với độ nhớt, còn hệ thức Bernoulli liên hệ áp suất, vận tốc trong điều kiện lý tưởng."
+   }
+  ],
+  "tips": [
+   "Nêu rõ các giả thiết trước khi dùng Bernoulli, vì áp dụng cho dòng có ma sát đáng kể là lỗi rất hay gặp."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3409"
+  ],
+  "name": "Giải tích hàm ứng dụng",
+  "about": "Ý tưởng thường gặp là coi mỗi hàm số như một điểm trong không gian, từ đó nghiên cứu phương trình và cách giải gần đúng.",
+  "topics": [
+   {
+    "title": "Không gian hàm, hội tụ",
+    "text": "Bạn học các cách đo khoảng cách giữa hai hàm, mỗi cách cho một nghĩa khác nhau của việc tiến gần."
+   },
+   {
+    "title": "Toán tử tuyến tính",
+    "text": "Toán tử bị chặn đảm bảo đầu vào lệch ít thì đầu ra cũng lệch có kiểm soát."
+   },
+   {
+    "title": "Phép chiếu trực giao",
+    "text": "Tích vô hướng giúp tìm hàm gần đúng tốt nhất, như ghép một tín hiệu từ vài sóng cơ bản."
+   },
+   {
+    "title": "Nghiệm yếu, Galerkin",
+    "text": "Viết phương trình dưới dạng tích phân rồi giải trên một không gian nhỏ hữu hạn chiều để máy tính được."
+   }
+  ],
+  "tips": [
+   "So sánh các chuẩn bằng ví dụ hình vẽ: sai số trung bình nhỏ vẫn có thể lệch lớn tại một chỗ.",
+   "Nhớ rằng trong không gian vô hạn chiều, nhiều tính chất quen thuộc của ma trận không còn tự đúng."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3411"
+  ],
+  "name": "Phương pháp phần tử hữu hạn",
+  "about": "Muốn tính ứng suất hay nhiệt trên vật hình dạng phức tạp, người ta thường chia nó thành nhiều mảnh nhỏ rồi ghép lời giải lại.",
+  "topics": [
+   {
+    "title": "Dạng yếu của bài toán",
+    "text": "Bạn nhân phương trình với hàm thử rồi lấy tích phân, tạo ra dạng dễ tính gần đúng hơn."
+   },
+   {
+    "title": "Lưới và hàm dạng",
+    "text": "Trong mỗi phần tử, nghiệm được nội suy từ giá trị tại các nút bằng những hàm đơn giản."
+   },
+   {
+    "title": "Ghép ma trận và đặt biên",
+    "text": "Đóng góp của từng phần tử được cộng vào hệ chung theo số hiệu nút, rồi áp các giá trị đã biết ở biên."
+   },
+   {
+    "title": "Sai số và chia mịn",
+    "text": "Chia phần tử nhỏ hơn hoặc dùng hàm bậc cao hơn thường cải thiện kết quả, nhất là chỗ biến đổi gắt."
+   }
+  ],
+  "tips": [
+   "Giải tay một thanh gồm hai phần tử để hiểu cách cộng ma trận.",
+   "Kiểm tra đã ràng buộc đủ ở biên, nếu không hệ phương trình có thể không giải được."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3412"
+  ],
+  "name": "Lý thuyết dẻo",
+  "about": "Bẻ cong chiếc kẹp giấy rồi thả ra mà nó không trở lại như cũ, đó là kiểu biến dạng thường được nghiên cứu ở đây.",
+  "topics": [
+   {
+    "title": "Đàn hồi và biến dạng dư",
+    "text": "Bạn tách phần biến dạng phục hồi khi bỏ lực với phần dẻo còn giữ lại."
+   },
+   {
+    "title": "Điều kiện chảy",
+    "text": "Điều kiện chảy, như tiêu chuẩn von Mises, cho biết ứng suất (nội lực trên một đơn vị diện tích) đến mức nào thì bắt đầu chảy dẻo."
+   },
+   {
+    "title": "Quy luật chảy và hóa bền",
+    "text": "Bạn xét biến dạng dẻo tăng theo hướng nào và ngưỡng chảy thay đổi ra sao sau mỗi lần chịu tải."
+   },
+   {
+    "title": "Cập nhật theo gia số",
+    "text": "Tải được tăng từng bước nhỏ, mỗi bước thử như đàn hồi rồi chỉnh lại nếu vượt ngưỡng."
+   }
+  ],
+  "tips": [
+   "Vẽ đường ứng suất và biến dạng khi kéo, thả rồi nén để thấy vai trò của lịch sử tải.",
+   "Đừng dùng công thức đàn hồi cho cả quá trình khi vật liệu đã chảy dẻo."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3413"
+  ],
+  "name": "Cơ học giải tích",
+  "about": "Thay vì vẽ từng lực, cơ học giải tích thường dựng phương trình chuyển động từ năng lượng, nhờ đó xử lý các ràng buộc gọn hơn.",
+  "topics": [
+   {
+    "title": "Tọa độ và ràng buộc",
+    "text": "Bạn chọn vừa đủ biến để mô tả hệ, chẳng hạn chỉ cần góc lệch cho con lắc có thanh treo cứng."
+   },
+   {
+    "title": "Phương trình Lagrange",
+    "text": "Lấy động năng trừ thế năng được hàm Lagrange, rồi từ đó suy ra phương trình chuyển động."
+   },
+   {
+    "title": "Đối xứng và bảo toàn",
+    "text": "Nếu hàm Lagrange không phụ thuộc một tọa độ hay thời gian, sẽ có đại lượng tương ứng được giữ nguyên (khi đủ giả thiết)."
+   },
+   {
+    "title": "Biểu diễn Hamilton",
+    "text": "Đổi từ vận tốc sang động lượng cho các phương trình bậc nhất đi theo cặp, mô tả trạng thái của hệ trong không gian pha."
+   }
+  ],
+  "tips": [
+   "Đếm đúng số bậc tự do trước khi viết năng lượng.",
+   "Nhớ đạo hàm toàn phần theo thời gian trong phương trình Lagrange, vì dễ bỏ sót số hạng ở bước này."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3415"
+  ],
+  "name": "Cơ học vật liệu composite",
+  "about": "Composite là vật liệu ghép, ví dụ sợi trong nền nhựa, và bạn thường học vì sao nó khỏe theo hướng này mà yếu theo hướng khác.",
+  "topics": [
+   {
+    "title": "Pha vật liệu và hiệu dụng",
+    "text": "Sợi và nền chia nhau chịu lực, còn tỷ lệ và cách xếp quyết định tính chất chung của cả khối."
+   },
+   {
+    "title": "Đàn hồi dị hướng",
+    "text": "Dị hướng là tính chất đổi theo hướng, nên xoay sợi nghiêng so với lực kéo có thể làm tấm bị trượt lệch."
+   },
+   {
+    "title": "Tấm ghép nhiều lớp",
+    "text": "Bạn tính đáp ứng của tấm gồm nhiều lớp và thấy thứ tự xếp lớp ảnh hưởng mạnh đến uốn."
+   },
+   {
+    "title": "Mặt phân cách và giới hạn",
+    "text": "Composite có thể hỏng do tách lớp, nứt nền hay đứt sợi, mỗi kiểu có nguyên nhân riêng."
+   }
+  ],
+  "tips": [
+   "Ghi rõ hệ trục theo sợi và hệ trục theo tải, đây là chỗ rất dễ nhầm khi biến đổi.",
+   "Kiểm tra giả thiết trước khi dùng quy tắc hỗn hợp để ước tính độ cứng."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3418"
+  ],
+  "name": "Phương pháp số trong cơ học",
+  "about": "Máy tính thường được dùng để giải gần đúng các bài toán cơ học mà công thức tính tay không làm nổi.",
+  "topics": [
+   {
+    "title": "Rời rạc các trường cơ học",
+    "text": "Bạn thay vật thể liên tục bằng lưới điểm hoặc phần tử nhỏ, rồi tính chuyển vị, ứng suất trên đó."
+   },
+   {
+    "title": "Tích phân thời gian",
+    "text": "Phần này tính từng bước theo thời gian, bằng sơ đồ hiện (dùng trạng thái đã biết) hoặc ẩn (phải giải trạng thái mới)."
+   },
+   {
+    "title": "Phi tuyến và bộ giải",
+    "text": "Khi vật liệu hay biến dạng không tuân theo quan hệ đường thẳng, bạn giải lặp dần và kiểm tra hội tụ."
+   },
+   {
+    "title": "Kiểm chứng nghiệm số",
+    "text": "Bạn làm mịn lưới, giảm bước thời gian và kiểm tra cân bằng lực để biết kết quả đáng tin đến đâu."
+   }
+  ],
+  "tips": [
+   "So chương trình với bài toán đã có đáp án trước khi giải bài mới.",
+   "Đừng tin đồ thị chỉ vì nó trơn, vì bước thời gian quá lớn vẫn có thể gây sai."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3422"
+  ],
+  "name": "Lý thuyết bản và vỏ mỏng",
+  "about": "Đối tượng thường là các kết cấu mỏng như tấm sàn, mái vòm, vỏ bình, và cách chúng chịu lực mà không cần giải cả bài toán ba chiều.",
+  "topics": [
+   {
+    "title": "Hình học mặt giữa",
+    "text": "Kết cấu được mô tả bằng mặt nằm giữa bề dày; bản thì phẳng, còn vỏ cong sẵn nên chịu lực khác."
+   },
+   {
+    "title": "Uốn bản",
+    "text": "Giả thiết Kirchhoff–Love coi đoạn vuông góc mặt giữa vẫn thẳng và vuông góc khi uốn, hợp với bản rất mỏng."
+   },
+   {
+    "title": "Nội lực và biên",
+    "text": "Bạn tính lực màng, mômen uốn, lực cắt và thấy mép ngàm cho độ võng khác mép chỉ tựa."
+   },
+   {
+    "title": "Vỏ và mất ổn định",
+    "text": "Độ cong giúp vỏ chịu tải tốt, nhưng một vết lõm nhỏ có thể làm nó sụp sớm."
+   }
+  ],
+  "tips": [
+   "Kiểm tra bản có đủ mỏng không trước khi bỏ qua biến dạng cắt ngang.",
+   "Viết điều kiện biên cho từng mép riêng, vì nhầm ngàm với tựa đơn sẽ sai cả kết quả."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3423"
+  ],
+  "name": "Cơ học môi trường liên tục",
+  "about": "Chất rắn và chất lỏng ở đây thường được xem như vật liền khối, không tách từng hạt, để mô tả chúng biến dạng và chảy.",
+  "topics": [
+   {
+    "title": "Chuyển động và biến dạng",
+    "text": "Gradient biến dạng (ma trận ghi các đoạn nhỏ bị kéo, xoay ra sao) giúp phân biệt đổi hình dạng với dời cả khối."
+   },
+   {
+    "title": "Ứng suất",
+    "text": "Tensor ứng suất cho biết lực mà phần này truyền sang phần kia trên một mặt cắt theo hướng bất kỳ."
+   },
+   {
+    "title": "Các định luật cân bằng",
+    "text": "Bạn viết bảo toàn khối lượng, động lượng và năng lượng cho một vùng vật chất rồi suy ra dạng tại từng điểm."
+   },
+   {
+    "title": "Quan hệ vật liệu",
+    "text": "Cần thêm quy luật riêng để khép kín mô hình, vì cao su bật lại còn nước thì cứ chảy."
+   }
+  ],
+  "tips": [
+   "Ôn đại số ma trận và giải tích vectơ để không rối chỉ số.",
+   "Luôn ghi rõ đại lượng đang tính theo hình dạng ban đầu hay hình dạng hiện tại."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3452"
+  ],
+  "name": "Phân tích thống kê nhiều chiều",
+  "about": "Khi mỗi đối tượng được đo nhiều chỉ số cùng lúc, người ta thường cần công cụ để thấy các chỉ số liên hệ ra sao và nhóm nào khác nhóm nào.",
+  "topics": [
+   {
+    "title": "Cấu trúc hiệp phương sai",
+    "text": "Bạn dùng ma trận hiệp phương sai và tương quan để xem các biến tăng giảm cùng nhau thế nào."
+   },
+   {
+    "title": "Thành phần chính",
+    "text": "Phân tích thành phần chính (PCA) gộp nhiều biến thành vài trục mới giữ được phần lớn sự biến động."
+   },
+   {
+    "title": "Phân biệt các nhóm",
+    "text": "Từ dữ liệu đã biết nhãn, bạn dựng đường ranh giới để xếp đối tượng mới vào đúng nhóm."
+   },
+   {
+    "title": "Khoảng cách và diễn giải",
+    "text": "Khoảng cách Mahalanobis đo độ xa có tính đến độ phân tán và tương quan, giúp nhận ra điểm bất thường."
+   }
+  ],
+  "tips": [
+   "Cân nhắc chuẩn hóa dữ liệu trước PCA, vì đổi đơn vị đo có thể làm kết quả khác hẳn.",
+   "Ôn lại trị riêng và ma trận đối xứng để hiểu vì sao các trục được chọn."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3453"
+  ],
+  "name": "Phương pháp chọn mẫu dữ liệu",
+  "about": "Không thể hỏi hết mọi người, nên môn học thường bàn cách chọn một phần để ước lượng cho cả nhóm và nói rõ mức chưa chắc chắn.",
+  "topics": [
+   {
+    "title": "Tổng thể và khung mẫu",
+    "text": "Tổng thể là nhóm bạn muốn kết luận, còn khung mẫu là danh sách thực tế để rút, và ai nằm ngoài danh sách thì không được chọn."
+   },
+   {
+    "title": "Thiết kế xác suất",
+    "text": "Mỗi đơn vị có cơ hội được chọn biết trước, nhờ đó gán trọng số để suy ra tổng thể."
+   },
+   {
+    "title": "Phân tầng và chọn cụm",
+    "text": "Phân tầng rút mẫu trong từng nhóm, còn chọn cụm lấy cả một số nhóm như vài lớp học để đỡ tốn công đi lại."
+   },
+   {
+    "title": "Ước lượng và bất định",
+    "text": "Cách tính phương sai phải khớp với cách chọn mẫu, và người không trả lời có thể làm kết quả lệch."
+   }
+  ],
+  "tips": [
+   "Đừng nghĩ mẫu lớn là đủ, vì khảo sát tự nguyện trên mạng vẫn có thể lệch dù rất đông.",
+   "Phân biệt tầng (rút trong mọi nhóm) với cụm (chỉ rút một số nhóm)."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3456"
+  ],
+  "name": "Logic ứng dụng",
+  "about": "Logic ứng dụng thường tập cho bạn viết lại câu nói thành công thức chính xác để kiểm tra lập luận và mô tả hệ thống.",
+  "topics": [
+   {
+    "title": "Mệnh đề và ngữ nghĩa",
+    "text": "Bạn ghép các câu đúng sai bằng phép và, hoặc, kéo theo, rồi lập bảng chân trị để xét."
+   },
+   {
+    "title": "Vị từ và lượng từ",
+    "text": "Bạn diễn đạt ý mọi và tồn tại, chú ý mỗi tệp có người quản lý khác với một người quản lý mọi tệp."
+   },
+   {
+    "title": "Suy diễn và mô hình phản chứng",
+    "text": "Chỉ cần một tình huống tiền đề đúng mà kết luận sai là đủ bác bỏ một lập luận."
+   },
+   {
+    "title": "Đặc tả hành vi",
+    "text": "Bạn mô tả chương trình bằng điều kiện trước, điều kiện sau và bất biến (điều luôn đúng qua mỗi vòng lặp)."
+   }
+  ],
+  "tips": [
+   "Đừng đảo chiều phép kéo theo: trời mưa thì đường ướt không có nghĩa đường ướt là do mưa.",
+   "Đọc thành lời công thức có hai lượng từ để kiểm tra thứ tự."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3500"
+  ],
+  "name": "Toán rời rạc",
+  "about": "Những thứ đếm được từng cái, như tập hợp hữu hạn hay mạng kết nối, thường là đối tượng chính, làm nền cho lập trình và thuật toán.",
+  "topics": [
+   {
+    "title": "Tập hợp và quan hệ",
+    "text": "Bạn học thao tác trên tập hợp và phân biệt quan hệ tương đương (gom nhóm) với quan hệ thứ tự (xếp trước sau)."
+   },
+   {
+    "title": "Nguyên lý đếm",
+    "text": "Quy tắc cộng, nhân, hoán vị, tổ hợp giúp đếm số khả năng, ví dụ số cách đặt một mật khẩu."
+   },
+   {
+    "title": "Quy nạp và truy hồi",
+    "text": "Quy nạp chứng minh tính chất lần lượt cho mọi bước, còn truy hồi tính giá trị mới từ các giá trị trước."
+   },
+   {
+    "title": "Đồ thị và cây",
+    "text": "Đồ thị gồm đỉnh và cạnh, mô tả được mạng đường đi; cây là đồ thị liên thông không có chu trình."
+   }
+  ],
+  "tips": [
+   "Tự hỏi thứ tự có quan trọng và có được lặp lại không trước khi chọn công thức đếm.",
+   "Kiểm tra bước cơ sở khi quy nạp."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3504",
+   "MAT3552E"
+  ],
+  "name": "Thiết kế và đánh giá thuật toán",
+  "about": "Bạn thường học cách nghĩ ra thuật toán, chứng minh nó đúng và ước tính nó tốn bao nhiêu thời gian, bộ nhớ.",
+  "topics": [
+   {
+    "title": "Đặc tả và tính đúng",
+    "text": "Nêu rõ đầu vào, đầu ra, rồi dùng bất biến (điều luôn đúng qua mỗi bước) để chứng minh."
+   },
+   {
+    "title": "Độ phức tạp",
+    "text": "Ký hiệu Big-O cho biết chi phí tăng nhanh thế nào khi dữ liệu lớn dần."
+   },
+   {
+    "title": "Chia để trị, tham lam",
+    "text": "Một cách tách bài toán rồi ghép nghiệm, cách kia chọn điều tốt nhất trước mắt và không quay lại."
+   },
+   {
+    "title": "Quy hoạch động",
+    "text": "Lưu kết quả các bài toán con lặp lại để khỏi tính lại, như tìm đường ngắn nhất trên lưới."
+   }
+  ],
+  "tips": [
+   "Tìm phản ví dụ cho ý tưởng tham lam trước khi tin, vì nghe hợp lý chưa chắc đúng.",
+   "Định nghĩa trạng thái quy hoạch động bằng một câu rõ ràng rồi mới viết công thức chuyển."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3505"
+  ],
+  "name": "Kiến trúc máy tính",
+  "about": "Bên trong máy tính chạy một chương trình thế nào, từ các bit đến bộ xử lý và bộ nhớ, thường là điều bạn sẽ hiểu rõ.",
+  "topics": [
+   {
+    "title": "Bit và mạch số",
+    "text": "Cùng một dãy bit có thể là số dương hay số âm tùy quy ước, và các cổng logic ghép lại thành mạch tính toán."
+   },
+   {
+    "title": "Tập lệnh và đường dữ liệu",
+    "text": "Bạn theo một lệnh cộng từ lúc nạp, giải mã đến khi bộ tính toán ghi kết quả vào thanh ghi."
+   },
+   {
+    "title": "Phân cấp bộ nhớ",
+    "text": "Bộ nhớ đệm (cache) nhỏ mà nhanh giữ dữ liệu hay dùng, nên duyệt mảng lần lượt thường nhanh hơn nhảy lung tung."
+   },
+   {
+    "title": "Đường ống lệnh",
+    "text": "Nhiều lệnh được xử lý gối nhau như dây chuyền, nhưng có lúc phải chờ kết quả hoặc gặp lệnh rẽ nhánh."
+   }
+  ],
+  "tips": [
+   "Vẽ bảng từng nhịp để thấy lệnh nào đang phải chờ.",
+   "Tập đổi số bù hai bằng tay, chú ý lỗi tràn số."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3506"
+  ],
+  "name": "Mạng máy tính",
+  "about": "Gửi một tin nhắn đi, dữ liệu thường qua nhiều lớp xử lý và nhiều thiết bị mới đến nơi, và bạn sẽ hiểu hành trình ấy.",
+  "topics": [
+   {
+    "title": "Phân tầng và đóng gói",
+    "text": "Mỗi tầng lo một việc và gắn thêm thông tin của mình vào dữ liệu, giống như bỏ thư vào phong bì."
+   },
+   {
+    "title": "Địa chỉ và định tuyến",
+    "text": "Địa chỉ IP cho biết nơi đến, còn bộ định tuyến chọn chặng kế tiếp cho từng gói tin."
+   },
+   {
+    "title": "Truyền tin đầu cuối",
+    "text": "Giao thức TCP đánh số, xác nhận và gửi lại để hai đầu nhận đủ dữ liệu, đúng thứ tự."
+   },
+   {
+    "title": "Luồng và tắc nghẽn",
+    "text": "Bên gửi phải giảm tốc khi máy nhận xử lý không kịp hoặc khi đường truyền chung bị quá tải."
+   }
+  ],
+  "tips": [
+   "Dùng công cụ bắt gói tin như Wireshark trên máy của mình để nhìn thấy các tầng.",
+   "Phân biệt kiểm soát luồng (bảo vệ máy nhận) với kiểm soát tắc nghẽn (bảo vệ mạng)."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3507"
+  ],
+  "name": "Cơ sở dữ liệu",
+  "about": "Cách lưu, hỏi và cập nhật dữ liệu sao cho không lộn xộn thường là trọng tâm ở đây, ví dụ quản lý sinh viên và lớp học.",
+  "topics": [
+   {
+    "title": "Mô hình quan hệ và khóa",
+    "text": "Dữ liệu nằm trong các bảng, khóa giúp phân biệt từng dòng và liên kết bảng này với bảng kia."
+   },
+   {
+    "title": "Truy vấn và phép nối",
+    "text": "Bạn học viết câu hỏi để lọc dòng, chọn cột, nối bảng và gom nhóm lấy đúng thứ cần."
+   },
+   {
+    "title": "Phụ thuộc và chuẩn hóa",
+    "text": "Biết cột nào quyết định cột nào giúp tách bảng để bớt lặp mà vẫn ghép lại không mất thông tin."
+   },
+   {
+    "title": "Giao dịch và truy cập",
+    "text": "Giao dịch bảo đảm một nhóm thao tác như chuyển tiền làm trọn hoặc hủy hết, còn chỉ mục giúp tìm nhanh hơn nhưng tốn thêm chỗ."
+   }
+  ],
+  "tips": [
+   "Cẩn thận khi đếm sau phép nối một - nhiều, vì số dòng tăng lên làm kết quả bị đội.",
+   "Xác định khóa và các phụ thuộc trước khi vẽ bảng."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3508"
+  ],
+  "name": "Nhập môn trí tuệ nhân tạo",
+  "about": "Nhập môn AI (trí tuệ nhân tạo) thường đi qua những cách chính để máy giải quyết vấn đề: tìm kiếm, suy luận và học từ dữ liệu.",
+  "topics": [
+   {
+    "title": "Tác tử và môi trường",
+    "text": "Tác tử là hệ nhận quan sát rồi chọn hành động, như robot phải nhớ lối đã đi trong hành lang."
+   },
+   {
+    "title": "Tìm kiếm và ước lượng",
+    "text": "Bạn học thuật toán như A*, dùng ước lượng khoảng cách còn lại (heuristic) để ưu tiên hướng hứa hẹn."
+   },
+   {
+    "title": "Ràng buộc và suy luận",
+    "text": "Bài toán xếp lịch được mô tả bằng biến và điều cấm, còn xác suất giúp suy luận khi không chắc chắn."
+   },
+   {
+    "title": "Học và quyết định",
+    "text": "Mô hình học từ dữ liệu để dự đoán, nhưng quyết định còn phải cân cái giá của việc đoán sai."
+   }
+  ],
+  "tips": [
+   "Viết rõ trạng thái, hành động và mục tiêu trước khi chọn thuật toán.",
+   "Nhớ rằng A* cần ước lượng không vượt chi phí thật thì mới bảo đảm tìm được đường tốt nhất."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3509",
+   "MAT3554E"
+  ],
+  "name": "Ngôn ngữ hình thức và ôtômat",
+  "about": "Máy trừu tượng nào nhận ra được những loại chuỗi ký tự nào là câu hỏi thường gặp, và nó liên quan đến cách máy tính đọc mã nguồn.",
+  "topics": [
+   {
+    "title": "Chuỗi và văn phạm",
+    "text": "Bạn học bảng chữ cái, chuỗi, ngôn ngữ (một tập chuỗi) và các luật văn phạm để sinh ra chúng."
+   },
+   {
+    "title": "Máy hữu hạn",
+    "text": "Loại máy chỉ có một số trạng thái cố định, đủ để nhớ số chữ a đã đọc là chẵn hay lẻ."
+   },
+   {
+    "title": "Ngăn xếp và lồng ghép",
+    "text": "Thêm một ngăn xếp (vào sau ra trước), máy kiểm tra được các dấu ngoặc lồng nhau có khớp không."
+   },
+   {
+    "title": "Giới hạn và phân cấp",
+    "text": "Bạn tìm hiểu vì sao có ngôn ngữ vượt quá khả năng của một loại máy và cần máy mạnh hơn."
+   }
+  ],
+  "tips": [
+   "Thử máy tự vẽ với chuỗi rỗng và cả chuỗi phải bị từ chối, không chỉ chuỗi được chấp nhận."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3514"
+  ],
+  "name": "Cấu trúc dữ liệu và thuật toán",
+  "about": "Đây thường là chuyện sắp xếp dữ liệu trong chương trình thế nào để tìm, thêm, xóa cho nhanh, tùy việc nào được làm nhiều nhất.",
+  "topics": [
+   {
+    "title": "Mảng và danh sách liên kết",
+    "text": "Cùng một danh sách có thể cài theo hai kiểu, mỗi kiểu nhanh ở một thao tác khác nhau."
+   },
+   {
+    "title": "Ngăn xếp và hàng đợi",
+    "text": "Ngăn xếp lấy cái vào sau ra trước, hàng đợi thì ai đến trước ra trước, rất cần khi duyệt đồ thị."
+   },
+   {
+    "title": "Cây tìm kiếm, bảng băm",
+    "text": "Cả hai dùng để tra theo khóa; cây giữ được thứ tự, còn bảng băm thường tra rất nhanh."
+   },
+   {
+    "title": "Đồ thị",
+    "text": "Bạn chọn danh sách kề hay ma trận kề tùy đồ thị ít hay nhiều cạnh, như mạng bạn bè."
+   }
+  ],
+  "tips": [
+   "Tự cài đặt từng cấu trúc và thử các trường hợp rỗng, một phần tử, xóa phần tử đầu hoặc cuối.",
+   "Vẽ con trỏ ra giấy trước khi sửa liên kết, để không làm mất phần còn lại của danh sách."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3519"
+  ],
+  "name": "Ngôn ngữ lập trình thứ hai",
+  "about": "Khi đã biết một ngôn ngữ, học thêm cái nữa thường là dịp so sánh để hiểu cái gì giống, cái gì khác; Python chỉ là một ví dụ có thể gặp.",
+  "topics": [
+   {
+    "title": "Cú pháp và cách chạy",
+    "text": "Câu lệnh nhìn giống nhau có thể chạy khác nhau, ví dụ phép chia hai số nguyên cho ra số thực hoặc số nguyên."
+   },
+   {
+    "title": "Dữ liệu và tham chiếu",
+    "text": "Gán một danh sách cho tên mới có thể không tạo bản sao, nên sửa qua tên này thì tên kia cũng thấy."
+   },
+   {
+    "title": "Hàm và môđun",
+    "text": "Bạn chia chương trình thành hàm có đầu vào, đầu ra rõ ràng và gom chúng vào các tệp mã dùng lại được."
+   },
+   {
+    "title": "Ngoại lệ và đọc ghi tệp",
+    "text": "Học cách bắt lỗi lúc chạy, đóng tài nguyên đúng lúc và chọn đúng bảng mã để tiếng Việt không bị vỡ."
+   }
+  ],
+  "tips": [
+   "Viết lại vài chương trình cũ bằng ngôn ngữ mới.",
+   "Thử từng đoạn nhỏ để kiểm chứng, đừng đoán theo thói quen của ngôn ngữ đầu tiên."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3525"
+  ],
+  "name": "Thực hành tính toán",
+  "about": "Phần thực hành thường giúp bạn biến công thức toán thành chương trình chạy được, rồi tự kiểm xem con số ra có đáng tin không.",
+  "topics": [
+   {
+    "title": "Mảng và phép toán",
+    "text": "Bạn lưu dữ liệu thành mảng nhiều chiều và phân biệt nhân từng phần tử với nhân ma trận."
+   },
+   {
+    "title": "Sai số số học",
+    "text": "Số thực trong máy bị làm tròn, nên trừ hai số gần bằng nhau có thể làm mất nhiều chữ số đúng."
+   },
+   {
+    "title": "Quy trình tính toán",
+    "text": "Tách riêng bước nhập dữ liệu, tính và trình bày giúp bạn tìm ra lỗi nằm ở đâu."
+   },
+   {
+    "title": "Tái lập và biểu diễn",
+    "text": "Ghi lại tham số, phiên bản mã nguồn và vẽ đồ thị trung thực để người khác chạy lại được kết quả."
+   }
+  ],
+  "tips": [
+   "Thử chương trình với bài nhỏ đã biết đáp án trước khi chạy dữ liệu lớn.",
+   "Kiểm tra kích thước mảng và đơn vị, vì phép tính sai ý nghĩa vẫn có thể không báo lỗi."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3531"
+  ],
+  "name": "Tính toán phân tán",
+  "about": "Nhiều máy cùng làm việc chỉ bằng cách nhắn tin cho nhau, không có đồng hồ chung hoàn hảo, là bối cảnh thường được nghiên cứu.",
+  "topics": [
+   {
+    "title": "Thông điệp và lỗi từng phần",
+    "text": "Máy này hỏng trong khi máy khác vẫn chạy, và không thấy trả lời sau thời gian chờ (timeout) chưa chắc là máy kia đã chết."
+   },
+   {
+    "title": "Thứ tự và nhân quả",
+    "text": "Đồng hồ logic dùng quan hệ gửi rồi mới nhận để sắp thứ tự sự kiện khi giờ trên các máy lệch nhau."
+   },
+   {
+    "title": "Nhân bản và nhất quán",
+    "text": "Lưu nhiều bản dữ liệu giúp chịu lỗi tốt hơn, nhưng các bản có thể tạm khác nhau."
+   },
+   {
+    "title": "Đồng thuận và thao tác lặp",
+    "text": "Các máy cần thống nhất một giá trị dù có lỗi, và yêu cầu gửi lại phải có mã nhận diện để không bị thực hiện hai lần."
+   }
+  ],
+  "tips": [
+   "Vẽ sơ đồ thời gian các tin nhắn, thử cho một tin đến muộn hoặc bị mất.",
+   "Đừng coi dấu thời gian nhỏ hơn nghĩa là sự kiện đó gây ra sự kiện sau."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3533"
+  ],
+  "name": "Học máy",
+  "about": "Thay vì viết sẵn mọi quy tắc, bạn thường học cách cho máy tự rút quy luật từ dữ liệu để đoán trường hợp mới.",
+  "topics": [
+   {
+    "title": "Dữ liệu và biểu diễn",
+    "text": "Mỗi mẫu được mô tả bằng các đặc trưng (thông tin đầu vào), và cách chọn chúng quyết định máy học được gì."
+   },
+   {
+    "title": "Mô hình và hàm mất mát",
+    "text": "Hàm mất mát đo độ sai của dự đoán, rồi tham số được chỉnh dần để giảm độ sai đó."
+   },
+   {
+    "title": "Khái quát và điều chuẩn",
+    "text": "Mô hình học vẹt cả nhiễu sẽ đoán kém, nên điều chuẩn (phạt độ phức tạp) giúp giữ nó đơn giản vừa đủ."
+   },
+   {
+    "title": "Phân tích hành vi mô hình",
+    "text": "Bạn chia riêng dữ liệu để học và để kiểm tra, rồi xem mô hình sai nhiều ở nhóm nào."
+   }
+  ],
+  "tips": [
+   "Tách tập kiểm tra trước, chỉ tính các số dùng chuẩn hóa trên phần huấn luyện.",
+   "Nghi ngờ khi độ chính xác cao bất thường, thường do dữ liệu kiểm tra bị lọt vào lúc học."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3534"
+  ],
+  "name": "Khai phá dữ liệu",
+  "about": "Tìm nhóm, quy luật hay điểm lạ trong dữ liệu, rồi xét xem chúng có ý nghĩa thật hay chỉ tình cờ, thường là việc chính.",
+  "topics": [
+   {
+    "title": "Chuẩn bị và đơn vị quan sát",
+    "text": "Bạn xác định mỗi dòng dữ liệu đại diện cho cái gì, rồi làm sạch giá trị thiếu, trùng hoặc sai."
+   },
+   {
+    "title": "Phân cụm và độ gần",
+    "text": "Phần này gom các đối tượng giống nhau, và cách đo khoảng cách quyết định ai được xem là gần ai."
+   },
+   {
+    "title": "Luật kết hợp",
+    "text": "Bạn tìm các món hay được mua cùng nhau và đo bằng độ hỗ trợ, độ tin cậy, độ nâng (so với ngẫu nhiên độc lập)."
+   },
+   {
+    "title": "Bất thường và ý nghĩa mẫu",
+    "text": "Bạn phát hiện trường hợp khác hẳn số đông và xét xem mẫu tìm được có đáng diễn giải không."
+   }
+  ],
+  "tips": [
+   "Đưa các biến về thang đo tương đương trước khi phân cụm theo khoảng cách.",
+   "Đừng coi hai thứ hay xuất hiện cùng nhau là cái này gây ra cái kia."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3535"
+  ],
+  "name": "Tìm kiếm thông tin",
+  "about": "Bạn thường tìm hiểu cách một công cụ tìm kiếm hiểu câu gõ vào, lọc ra tài liệu liên quan và xếp chúng theo thứ tự.",
+  "topics": [
+   {
+    "title": "Xử lý văn bản",
+    "text": "Tách từ và chuẩn hóa giúp câu gõ không dấu vẫn khớp được với tài liệu có dấu."
+   },
+   {
+    "title": "Chỉ mục đảo",
+    "text": "Giống mục tra cứu cuối sách, nó ghi mỗi từ xuất hiện ở những tài liệu nào để tìm nhanh."
+   },
+   {
+    "title": "Trọng số và xếp hạng",
+    "text": "Công thức như BM25 xét từ hiếm, số lần lặp và độ dài để chấm điểm phù hợp cho tài liệu."
+   },
+   {
+    "title": "Đánh giá kết quả",
+    "text": "Độ chính xác (precision) và độ phủ (recall) cho biết kết quả lấy ra đúng bao nhiêu và còn sót bao nhiêu."
+   }
+  ],
+  "tips": [
+   "Thử xây một chỉ mục nhỏ từ vài trăm văn bản và tự gắn nhãn liên quan để đo.",
+   "Phân biệt tài liệu chỉ chứa từ khóa với tài liệu thật sự trả lời được câu hỏi."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3538"
+  ],
+  "name": "Các hệ thống tri thức",
+  "about": "Máy có thể lưu sự kiện và luật \"nếu... thì...\" rồi tự suy ra kết luận, và nội dung thường xoay quanh cách làm điều đó cho tin cậy.",
+  "topics": [
+   {
+    "title": "Biểu diễn tri thức",
+    "text": "Bạn mã hóa sự kiện, quan hệ và luật bằng ký hiệu logic, thống nhất tên để máy không coi một vật thành hai."
+   },
+   {
+    "title": "Suy diễn tiến và lùi",
+    "text": "Suy diễn tiến đi từ sự kiện đến kết luận, còn suy diễn lùi xuất phát từ mục tiêu rồi tìm căn cứ."
+   },
+   {
+    "title": "Thiếu và mâu thuẫn",
+    "text": "Không thấy ghi một điều chưa có nghĩa điều đó sai, và các luật đá nhau cần cách xử lý rõ ràng."
+   },
+   {
+    "title": "Giải thích kết luận",
+    "text": "Lưu lại luật và dữ kiện đã dùng giúp trả lời vì sao có kết luận đó khi dữ liệu thay đổi."
+   }
+  ],
+  "tips": [
+   "Tự viết một bộ luật nhỏ rồi lần từng bước suy diễn trên giấy.",
+   "Thử cả tình huống thiếu dữ kiện để xem hệ có kết luận vội không."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3539"
+  ],
+  "name": "Mật mã và an toàn dữ liệu",
+  "about": "Giữ bí mật, phát hiện dữ liệu bị sửa và biết ai là người gửi thường là ba việc mà mật mã giúp bạn làm.",
+  "topics": [
+   {
+    "title": "Mô hình đe dọa",
+    "text": "Trước hết phải rõ cần bảo vệ gì và kẻ tấn công có thể nghe lén hay sửa đổi những gì."
+   },
+   {
+    "title": "Mã hóa đối xứng",
+    "text": "Hai bên dùng chung một khóa bí mật, kèm số dùng một lần (nonce) theo đúng quy tắc."
+   },
+   {
+    "title": "Băm, MAC và chữ ký",
+    "text": "Hàm băm tạo dấu vân tay cho dữ liệu, còn MAC và chữ ký số giúp xác nhận người gửi bằng khóa."
+   },
+   {
+    "title": "Vòng đời khóa và dữ liệu",
+    "text": "Bạn xét cách tạo, cất, thay và thu hồi khóa, vì lộ khóa thì thuật toán mạnh cũng vô ích."
+   }
+  ],
+  "tips": [
+   "Dùng thư viện mật mã đã được kiểm chứng, đừng tự chế thuật toán cho sản phẩm thật.",
+   "Nhớ rằng mã hóa chưa phải xác thực, và chỉ băm thôi thì không chứng minh được ai đã gửi."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3541E"
+  ],
+  "name": "Nguyên lí các ngôn ngữ lập trình",
+  "about": "Thay vì học thêm một ngôn ngữ, người học thường xem các ngôn ngữ được thiết kế ra sao và vì sao chúng cư xử khác nhau.",
+  "topics": [
+   {
+    "title": "Cú pháp và ngữ nghĩa",
+    "text": "Cú pháp quy định viết thế nào là hợp lệ, còn ngữ nghĩa quy định đoạn viết đó tính ra cái gì."
+   },
+   {
+    "title": "Tên và phạm vi",
+    "text": "Bạn học một tên được tìm ở đâu và vì sao bao đóng (closure), tức hàm kèm môi trường của nó, vẫn nhớ biến bên ngoài."
+   },
+   {
+    "title": "Kiểu và khả năng bảo đảm",
+    "text": "Hệ kiểu chặn những kết hợp vô lý, như trừ một số cho một chuỗi chữ, có ngôn ngữ chặn ngay trước khi chạy."
+   },
+   {
+    "title": "Trạng thái và mô hình lập trình",
+    "text": "Phép gán khiến kết quả phụ thuộc những gì đã chạy trước, còn lối lập trình hàm hạn chế thay đổi đó."
+   }
+  ],
+  "tips": [
+   "Tự chạy tay từng bước tính trên giấy, ghi rõ tên nào đang gắn với giá trị nào.",
+   "Đừng nghĩ qua được kiểm tra kiểu là chương trình đã đúng."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3542"
+  ],
+  "name": "Phát triển ứng dụng web",
+  "about": "Bạn thường học cách ghép giao diện trên trình duyệt, máy chủ và dữ liệu thành một trang web dùng được.",
+  "topics": [
+   {
+    "title": "Kiến trúc yêu cầu–đáp ứng",
+    "text": "Trình duyệt gửi yêu cầu qua giao thức HTTP, máy chủ xử lý rồi trả kết quả, có lúc chậm hoặc lỗi."
+   },
+   {
+    "title": "Giao diện và khả năng tiếp cận",
+    "text": "HTML dựng cấu trúc, CSS trình bày, và ô nhập cần có nhãn để người dùng trình đọc màn hình hiểu được."
+   },
+   {
+    "title": "Trạng thái và dữ liệu",
+    "text": "Bạn phân biệt dữ liệu tạm trên trang, phiên đăng nhập và dữ liệu lưu lâu dài, kèm việc kiểm tra quyền ở máy chủ."
+   },
+   {
+    "title": "Bất đồng bộ và an toàn dữ liệu",
+    "text": "Phản hồi có thể về không đúng thứ tự, còn dữ liệu người dùng nhập phải được kiểm tra để không biến thành lệnh."
+   }
+  ],
+  "tips": [
+   "Mở công cụ lập trình của trình duyệt để xem từng yêu cầu và mã trả về.",
+   "Đừng nghĩ ẩn nút là đủ bảo vệ, máy chủ luôn phải kiểm tra quyền."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3545"
+  ],
+  "name": "Lý thuyết tính toán",
+  "about": "Máy tính giải được gì, không giải được gì và tốn bao nhiêu công sức là những câu hỏi thường được đặt ra bằng mô hình toán học.",
+  "topics": [
+   {
+    "title": "Mô hình và mã hóa",
+    "text": "Bạn làm quen máy Turing (mô hình máy đơn giản đọc ghi trên băng) và cách ghi đồ thị, chương trình thành chuỗi."
+   },
+   {
+    "title": "Quyết định và nhận dạng",
+    "text": "Máy quyết định luôn dừng để trả lời có hoặc không, còn máy nhận dạng có thể chạy mãi khi đáp án là không."
+   },
+   {
+    "title": "Phép giảm và bất khả quyết",
+    "text": "Bạn biến bài toán này thành bài khác để chứng minh bài mới cũng không có thuật toán giải trọn vẹn."
+   },
+   {
+    "title": "Chi phí và lớp phức tạp",
+    "text": "Phần này xếp các bài toán theo thời gian, bộ nhớ cần dùng, phân biệt giải được với giải được đủ nhanh."
+   }
+  ],
+  "tips": [
+   "Kiểm tra chiều của phép giảm: phải đưa bài đã biết là khó về bài mới, làm ngược là lỗi kinh điển."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3550E"
+  ],
+  "name": "Nguyên lí hệ điều hành",
+  "about": "Kiến thức thường gặp là cách hệ điều hành chia CPU, bộ nhớ, ổ đĩa để nhiều chương trình chạy cùng lúc mà không giẫm lên nhau.",
+  "topics": [
+   {
+    "title": "Tiến trình và lập lịch",
+    "text": "Bạn hiểu tiến trình (chương trình đang chạy), luồng và cách hệ điều hành chuyển lượt dùng CPU giữa chúng."
+   },
+   {
+    "title": "Bộ nhớ ảo",
+    "text": "Mỗi chương trình thấy một vùng địa chỉ riêng, được bảng trang ánh xạ sang bộ nhớ thật."
+   },
+   {
+    "title": "Đồng thời và đồng bộ",
+    "text": "Dùng khóa để các luồng không ghi đè dữ liệu chung, đồng thời tránh bế tắc do chờ lẫn nhau."
+   },
+   {
+    "title": "Lưu trữ bền vững",
+    "text": "Dữ liệu vừa ghi có thể còn trong bộ đệm, nên hệ tệp cần cơ chế phục hồi khi mất điện."
+   }
+  ],
+  "tips": [
+   "Viết chương trình nhiều luồng nhỏ và chạy lặp lại, vì lỗi tranh chấp không phải lần nào cũng hiện.",
+   "Vẽ thứ tự các bước xen kẽ của hai luồng để tìm chỗ sai."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3557"
+  ],
+  "name": "Môi trường lập trình Linux",
+  "about": "Làm việc bằng dòng lệnh trên Linux để lập trình và tự động hóa các việc lặp lại là kỹ năng bạn thường được rèn.",
+  "topics": [
+   {
+    "title": "Hệ tệp và đường dẫn",
+    "text": "Bạn phân biệt đường dẫn tuyệt đối với tương đối, vốn phụ thuộc thư mục đang đứng khi chạy chương trình."
+   },
+   {
+    "title": "Người dùng và quyền",
+    "text": "Mỗi tệp và thư mục có quyền đọc, ghi, chạy cho từng nhóm người, và quyền trên thư mục mang ý nghĩa riêng."
+   },
+   {
+    "title": "Tiến trình và đường ống",
+    "text": "Đường ống nối đầu ra của lệnh này vào lệnh kia, còn luồng báo lỗi và mã kết thúc được xử lý riêng."
+   },
+   {
+    "title": "Viết kịch bản lệnh",
+    "text": "Gom các lệnh vào một tệp, đặt tham số trong dấu nháy và dừng lại khi một bước thất bại."
+   }
+  ],
+  "tips": [
+   "Đặt tên biến trong ngoặc kép, tránh hỏng lệnh khi đường dẫn có khoảng trắng.",
+   "Chạy thử lệnh xóa hoặc ghi đè trên thư mục nháp trước."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3558"
+  ],
+  "name": "Lập trình mobile",
+  "about": "Làm ứng dụng điện thoại thường phải tính đến màn hình nhỏ, mạng chập chờn, pin có hạn và việc hệ điều hành có thể tắt ứng dụng.",
+  "topics": [
+   {
+    "title": "Giao diện và trạng thái",
+    "text": "Màn hình được vẽ theo dữ liệu hiện tại, và dữ liệu cần còn nguyên khi bạn xoay máy."
+   },
+   {
+    "title": "Vòng đời và tài nguyên",
+    "text": "Ứng dụng có lúc hiển thị, tạm dừng hoặc dừng, nên phải tắt cảm biến khi không còn cần."
+   },
+   {
+    "title": "Dữ liệu và kết nối",
+    "text": "Bạn lưu dữ liệu trên máy, tải từ mạng mà không làm treo màn hình và đồng bộ lại sau."
+   },
+   {
+    "title": "Quyền và công việc nền",
+    "text": "Người dùng có thể từ chối quyền máy ảnh hay vị trí, và hệ thống giới hạn việc chạy ngầm."
+   }
+  ],
+  "tips": [
+   "Thử ứng dụng khi tắt mạng, xoay màn hình và chuyển sang ứng dụng khác rồi quay lại.",
+   "Viết sẵn màn hình cho lúc đang tải, lỗi và bị từ chối quyền, đừng chỉ làm trường hợp thuận lợi."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3560"
+  ],
+  "name": "Phát triển phần mềm trò chơi",
+  "about": "Làm trò chơi thường là ghép luật chơi, trạng thái thế giới và một vòng lặp chạy liên tục để màn hình phản hồi ngay khi người chơi bấm.",
+  "topics": [
+   {
+    "title": "Vòng lặp và thời gian",
+    "text": "Mỗi vòng nhận đầu vào, cập nhật rồi vẽ lại, và chuyển động nên tính theo thời gian trôi qua để máy nhanh hay chậm vẫn như nhau."
+   },
+   {
+    "title": "Trạng thái và sự kiện",
+    "text": "Máy trạng thái quy định nhân vật đang đứng, chạy hay nhảy được chuyển sang đâu khi có sự kiện."
+   },
+   {
+    "title": "Va chạm và luật chơi",
+    "text": "Bạn học phát hiện hai vật chạm nhau, thường bằng hình đơn giản như hộp hoặc tròn, rồi áp luật như trừ máu."
+   },
+   {
+    "title": "Hiệu năng và trải nghiệm",
+    "text": "Một khung hình (một lần vẽ màn hình) xử lý quá lâu sẽ gây giật, nên cần đo xem chỗ nào tốn thời gian."
+   }
+  ],
+  "tips": [
+   "Thử trò chơi ở tốc độ khung hình thấp và cao để bắt lỗi nhân vật chạy nhanh chậm khác nhau.",
+   "Làm bản chơi được thật nhỏ trước rồi mới thêm hình đẹp."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3561",
+   "MAT3561E"
+  ],
+  "name": "Xử lí ngôn ngữ tự nhiên và ứng dụng",
+  "about": "Làm cho máy tính xử lý được chữ viết của con người, để phân loại, trích thông tin hay viết câu, thường là trọng tâm ở đây.",
+  "topics": [
+   {
+    "title": "Đơn vị văn bản",
+    "text": "Văn bản được cắt thành ký tự, từ hoặc mảnh từ, và tiếng Việt khó vì khoảng trắng chưa chắc ngăn hai từ."
+   },
+   {
+    "title": "Biểu diễn và ngữ cảnh",
+    "text": "Từ được đổi thành vectơ số, và cách mới hơn cho cùng một từ vectơ khác nhau tùy câu chứa nó."
+   },
+   {
+    "title": "Nhiệm vụ và mô hình",
+    "text": "Bạn phân biệt phân loại cả câu, gán nhãn từng từ như tìm tên người, và sinh văn bản mới."
+   },
+   {
+    "title": "Lỗi và phạm vi ứng dụng",
+    "text": "Mô hình học từ đánh giá sản phẩm có thể hiểu sai văn bản y khoa, và câu trôi chảy vẫn có thể sai sự thật."
+   }
+  ],
+  "tips": [
+   "Đọc trực tiếp các câu mô hình đoán sai, nhất là câu có phủ định hay tên riêng.",
+   "Dùng cùng một cách tách từ cho dữ liệu huấn luyện và dữ liệu mới."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3562",
+   "MAT3562E"
+  ],
+  "name": "Thị giác máy tính",
+  "about": "Làm sao để máy tính hiểu được nội dung trong ảnh hay video, dù ánh sáng và góc chụp không lý tưởng, là điều thường được nghiên cứu.",
+  "topics": [
+   {
+    "title": "Ảnh số và biến đổi",
+    "text": "Bạn hiểu ảnh là bảng các điểm ảnh mang giá trị số, có thể xoay, thu phóng hay chỉnh độ sáng."
+   },
+   {
+    "title": "Đặc trưng và tích chập",
+    "text": "Tích chập trượt một bộ lọc nhỏ khắp ảnh để tìm dấu hiệu như cạnh đứng hay vân bề mặt."
+   },
+   {
+    "title": "Cấu trúc đầu ra thị giác",
+    "text": "Bạn phân biệt gắn nhãn cả ảnh, khoanh khung từng vật và tô vùng đến từng điểm ảnh."
+   },
+   {
+    "title": "Dữ liệu và khả năng chuyển miền",
+    "text": "Mô hình có thể kém đi khi đổi máy ảnh hay phông nền, hoặc lỡ học màu nền thay cho vật thể."
+   }
+  ],
+  "tips": [
+   "Để các khung hình của cùng một đoạn quay vào cùng một tập, tránh điểm kiểm tra cao giả tạo.",
+   "Mở ảnh ra xem sau mỗi bước xử lý."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3563"
+  ],
+  "name": "Một số vấn đề chọn lọc về thị giác máy tính",
+  "about": "Chuyên đề về cách máy tính hiểu ảnh thường thay đổi theo đợt, một hướng hay gặp là tận dụng mô hình có sẵn và giữ độ tin cậy khi điều kiện chụp khác đi.",
+  "topics": [
+   {
+    "title": "Khoanh vùng câu hỏi",
+    "text": "Xác định rõ nhiệm vụ, loại ảnh và thay đổi cần nghiên cứu, ví dụ ánh sáng hay góc chụp."
+   },
+   {
+    "title": "Chuyển giao mô hình",
+    "text": "Lấy mạng đã học trên nhiều ảnh, rồi giữ nguyên hoặc tinh chỉnh (huấn luyện thêm) cho bài toán mới."
+   },
+   {
+    "title": "Dịch chuyển miền và nhiễu",
+    "text": "Ảnh từ máy chụp hay nền khác có thể làm mô hình nhầm, nên tăng cường dữ liệu bằng biến đổi hợp lý."
+   },
+   {
+    "title": "So sánh công bằng",
+    "text": "So các phương pháp trên cùng dữ liệu, cách chia và tài nguyên, kèm phân tích các ảnh đoán sai."
+   }
+  ],
+  "tips": [
+   "Xem trực tiếp những ảnh mô hình đoán sai thay vì chỉ nhìn một con số độ chính xác.",
+   "Kiểm tra phép tăng cường có làm đổi nhãn không, như lật ngang biển chỉ hướng."
+  ]
+ },
+ {
+  "codes": [
+   "MAT3565"
+  ],
+  "name": "Nhập môn khai phá các tập dữ liệu lớn",
+  "about": "Dữ liệu lớn đến mức một máy khó xử lý thì phải chia việc hoặc chấp nhận ước lượng, và đây thường là nơi học các cách đó.",
+  "topics": [
+   {
+    "title": "Chia dữ liệu cho nhiều máy",
+    "text": "Các máy xử lý song song từng phần, nhưng chuyển dữ liệu qua lại và chia việc không đều có thể làm chậm cả hệ."
+   },
+   {
+    "title": "Mô hình MapReduce",
+    "text": "Bước Map biến đổi từng bản ghi, bước Reduce gộp các giá trị cùng khóa, như đếm số lần mỗi từ xuất hiện."
+   },
+   {
+    "title": "Dòng dữ liệu",
+    "text": "Khi không lưu hết được lịch sử, thuật toán giữ một bản tóm tắt nhỏ để ước lượng, chẳng hạn số người dùng khác nhau."
+   },
+   {
+    "title": "Tìm mục gần giống",
+    "text": "Băm nhạy địa phương (cho mục giống nhau dễ vào cùng nhóm) giúp tìm tài liệu gần trùng mà không so mọi cặp."
+   }
+  ],
+  "tips": [
+   "Chạy thử trên mẫu nhỏ và xem có khóa nào chiếm quá nhiều bản ghi.",
+   "Đừng lấy trung bình của các trung bình khi các phần có kích thước khác nhau."
+  ]
+ },
+ {
+  "codes": [
+   "MAT4070",
+   "MAT4082",
+   "MAT4080",
+   "MAT4083"
+  ],
+  "name": "Khóa luận tốt nghiệp",
+  "about": "Khóa luận thường là dịp bạn tự đi trọn một đề tài, từ đặt câu hỏi đến trình bày kết quả có căn cứ.",
+  "topics": [
+   {
+    "title": "Vấn đề và phạm vi",
+    "text": "Bạn thu hẹp một chủ đề rộng thành câu hỏi cụ thể, đủ nhỏ để trả lời được trong thời gian có."
+   },
+   {
+    "title": "Tài liệu và lập luận nền",
+    "text": "Đọc để biết người khác đã làm gì, dựa trên giả thiết nào và còn chỗ nào bỏ ngỏ."
+   },
+   {
+    "title": "Phương pháp và bằng chứng",
+    "text": "Chọn cách làm hợp với điều muốn kết luận, vì chạy thử vài ví dụ không thay được chứng minh."
+   },
+   {
+    "title": "Trình bày đóng góp và giới hạn",
+    "text": "Báo cáo nói rõ phần nào kế thừa, phần nào tự làm và kết quả đúng đến đâu."
+   }
+  ],
+  "tips": [
+   "Ghi nguồn ngay khi đọc để không thiếu trích dẫn hoặc nhầm ý người khác thành của mình.",
+   "Viết dần từng phần và trao đổi sớm với người hướng dẫn, đừng dồn đến cuối."
+  ]
+ },
+ {
+  "codes": [
+   "MAT4071"
+  ],
+  "name": "Một số vấn đề chọn lọc trong Toán học",
+  "about": "Nội dung chuyên đề thường thay đổi, một hướng có thể gặp là đi từ cấu trúc trừu tượng đến định lý, ví dụ trên không gian hàm.",
+  "topics": [
+   {
+    "title": "Câu hỏi chuyên đề",
+    "text": "Mở đầu có thể là câu hỏi vì sao một điều đúng trong không gian hữu hạn chiều lại cần thêm điều kiện khi số chiều vô hạn."
+   },
+   {
+    "title": "Định nghĩa và cấu trúc",
+    "text": "Bạn xem từng điều kiện trong định nghĩa dùng để làm gì, vì thêm một yêu cầu như tính đóng có thể đổi kết luận."
+   },
+   {
+    "title": "Chuỗi chứng minh",
+    "text": "Một định lý lớn được dựng từ các bổ đề nhỏ, mỗi bổ đề lo một bước như sự tồn tại hay tính duy nhất."
+   },
+   {
+    "title": "Ví dụ và phản ví dụ",
+    "text": "Ví dụ giúp hình dung kết quả, còn chỉ một phản ví dụ đúng giả thiết là đủ bác bỏ mệnh đề."
+   }
+  ],
+  "tips": [
+   "Đánh dấu mỗi giả thiết được dùng ở bước nào của chứng minh.",
+   "Đừng lấy vài ví dụ đúng làm bằng chứng cho mọi trường hợp."
+  ]
+ },
+ {
+  "codes": [
+   "MAT4072"
+  ],
+  "name": "Một số vấn đề chọn lọc trong tính toán khoa học",
+  "about": "Chuyên đề này có thể thay đổi nội dung, và một hướng thường gặp là hỏi nghiệm máy tính ra đáng tin đến đâu.",
+  "topics": [
+   {
+    "title": "Mô hình và điều kiện",
+    "text": "Bài toán có tính điều kiện xấu thì dữ liệu chỉ lệch chút xíu cũng làm đáp số đổi nhiều."
+   },
+   {
+    "title": "Xấp xỉ và rời rạc",
+    "text": "Bạn thay bài toán liên tục bằng lưới điểm hoặc đa thức và xem chia mịn hơn có chính xác hơn không."
+   },
+   {
+    "title": "Ổn định tính toán",
+    "text": "Máy làm tròn số, nên trừ hai số gần bằng nhau có thể làm mất nhiều chữ số đúng."
+   },
+   {
+    "title": "Tái lập và diễn giải",
+    "text": "Bạn ghi lại dữ liệu, tham số, phiên bản mã để người khác chạy lại được và hiểu kết quả."
+   }
+  ],
+  "tips": [
+   "Chạy lại với lưới mịn hơn trước khi tin một chi tiết lạ trên đồ thị.",
+   "Phân biệt sai do bài toán quá nhạy với sai do thuật toán kém ổn định."
+  ]
+ },
+ {
+  "codes": [
+   "PEC1008"
+  ],
+  "name": "Kinh tế chính trị Mác - Lênin",
+  "about": "Con người quan hệ với nhau thế nào khi sản xuất, trao đổi và chia của cải thường được phân tích theo lý luận Mác - Lênin.",
+  "topics": [
+   {
+    "title": "Hàng hóa và hai thuộc tính",
+    "text": "Bạn phân biệt giá trị sử dụng (công dụng) với giá trị của hàng hóa, và không lẫn giá trị với giá cả."
+   },
+   {
+    "title": "Lao động và lượng giá trị",
+    "text": "Lượng giá trị được đo bằng thời gian lao động xã hội cần thiết, không phải số giờ riêng của một người làm chậm."
+   },
+   {
+    "title": "Sức lao động và giá trị thặng dư",
+    "text": "Người lao động bán khả năng làm việc, và phần giá trị mới họ tạo ra vượt quá giá trị khả năng đó là giá trị thặng dư."
+   },
+   {
+    "title": "Tích lũy và quan hệ sản xuất",
+    "text": "Phần này xét việc dùng một phần giá trị thặng dư để mở rộng sản xuất và tác động của nó đến quan hệ giữa chủ và thợ."
+   }
+  ],
+  "tips": [
+   "Lập bảng phân biệt các cặp khái niệm gần giống, nhất là lao động với sức lao động, hai thứ rất hay bị nhầm."
+  ]
+ },
+ {
+  "codes": [
+   "PES1000"
+  ],
+  "name": "Giáo dục thể chất",
+  "about": "Phần này thường giúp bạn hiểu cơ thể vận động ra sao, rèn thể lực, kỹ năng phối hợp và tham gia hoạt động một cách an toàn.",
+  "topics": [
+   {
+    "title": "Các thành phần thể lực",
+    "text": "Sức bền, sức mạnh, độ linh hoạt và khả năng phối hợp là những mặt khác nhau, giỏi mặt này chưa chắc giỏi mặt kia."
+   },
+   {
+    "title": "Lượng vận động và hồi phục",
+    "text": "Bạn phân biệt tập nặng hay nhẹ với tập nhiều hay ít, và hiểu vì sao cơ thể cần nghỉ."
+   },
+   {
+    "title": "Kỹ thuật và an toàn",
+    "text": "Tư thế, thăng bằng, dụng cụ và mặt sân ảnh hưởng tới nguy cơ chấn thương, ví dụ sân trơn dễ trượt ngã."
+   },
+   {
+    "title": "Hợp tác và luật chơi",
+    "text": "Hiểu luật, giao tiếp rõ với đồng đội và chơi công bằng, tôn trọng giới hạn của mỗi người."
+   }
+  ],
+  "tips": [
+   "Khởi động kỹ và tăng lượng tập từ từ, đừng cố sức ngay buổi đầu.",
+   "So tiến bộ với chính mình thay vì gắng theo tốc độ của người khác."
+  ]
+ },
+ {
+  "codes": [
+   "PHI1002"
+  ],
+  "name": "Chủ nghĩa xã hội khoa học",
+  "about": "Đây thường là phần tìm hiểu quan điểm Mác - Lênin về điều kiện và lực lượng đưa xã hội chuyển biến theo hướng xã hội chủ nghĩa.",
+  "topics": [
+   {
+    "title": "Từ không tưởng đến khoa học",
+    "text": "Theo Ăngghen, khác biệt nằm ở chỗ không chỉ mơ về xã hội tốt đẹp mà lý giải điều kiện lịch sử để nó biến đổi."
+   },
+   {
+    "title": "Giai cấp và lợi ích",
+    "text": "Bạn xem vị trí của con người trong sản xuất liên hệ thế nào với đời sống, lợi ích và ý thức của họ."
+   },
+   {
+    "title": "Sở hữu và thiết chế",
+    "text": "Lý luận này nối thay đổi về sở hữu, tổ chức sản xuất với thay đổi về quyền lực và các thể chế xã hội."
+   },
+   {
+    "title": "Lý luận và thực tiễn",
+    "text": "Bạn tập tách câu mô tả, câu giải thích và câu nêu mục tiêu rồi so với diễn biến lịch sử cụ thể."
+   }
+  ],
+  "tips": [
+   "Đặt mỗi luận điểm vào hoàn cảnh ra đời thay vì học thuộc rời rạc.",
+   "Tránh coi mục tiêu mong muốn là điều đã xảy ra trên thực tế."
+  ]
+ },
+ {
+  "codes": [
+   "PHI1006"
+  ],
+  "name": "Triết học Mác - Lênin",
+  "about": "Thế giới là gì, con người hiểu nó bằng cách nào và xã hội đổi thay ra sao thường là những câu hỏi được bàn theo quan điểm duy vật biện chứng.",
+  "topics": [
+   {
+    "title": "Vật chất và ý thức",
+    "text": "Theo lập trường duy vật, thực tại tồn tại không phụ thuộc vào việc ta có nhận biết nó hay không."
+   },
+   {
+    "title": "Liên hệ và vận động",
+    "text": "Sự vật được xét trong mối liên hệ và biến đổi, trong đó mâu thuẫn giữa các mặt đối lập thúc đẩy phát triển."
+   },
+   {
+    "title": "Nhận thức và thực tiễn",
+    "text": "Hiểu biết nảy sinh từ hoạt động thực tế và được kiểm nghiệm lại qua chính hoạt động đó."
+   },
+   {
+    "title": "Tồn tại và ý thức xã hội",
+    "text": "Đời sống vật chất ảnh hưởng đến suy nghĩ chung của xã hội, và suy nghĩ ấy cũng tác động trở lại."
+   }
+  ],
+  "tips": [
+   "Tự nêu một ví dụ đời thường cho mỗi phạm trù thay vì chỉ thuộc định nghĩa.",
+   "Phân biệt vật chất theo nghĩa triết học với vật thể cụ thể như cái bàn hay hòn đá."
+  ]
+ },
+ {
+  "codes": [
+   "POL1001"
+  ],
+  "name": "Tư tưởng Hồ Chí Minh",
+  "about": "Nội dung thường xoay quanh các tác phẩm và hoạt động của Hồ Chí Minh trong sự nghiệp giành độc lập, xây dựng nhà nước và chăm lo cho dân.",
+  "topics": [
+   {
+    "title": "Bối cảnh và văn bản",
+    "text": "Bạn đọc mỗi bài viết cùng thời điểm ra đời, người được nói tới và vấn đề thực tế mà nó muốn giải quyết."
+   },
+   {
+    "title": "Độc lập và quyền",
+    "text": "Tuyên ngôn Độc lập đi từ quyền con người đến quyền được độc lập, tự do của các dân tộc."
+   },
+   {
+    "title": "Nhân dân và trách nhiệm công vụ",
+    "text": "Các bài viết thời chính quyền mới nhấn mạnh cán bộ phải phục vụ và bảo vệ lợi ích của nhân dân."
+   },
+   {
+    "title": "Diễn giải và vận dụng",
+    "text": "Cần tách ba việc: văn bản nói gì, nên hiểu ra sao và áp vào hoàn cảnh hôm nay thế nào."
+   }
+  ],
+  "tips": [
+   "Đọc cả đoạn văn bản gốc thay vì chỉ học thuộc một câu trích.",
+   "Đừng gán cho tác giả những nhận định về thời nay mà văn bản không hề viết."
+  ]
+ },
+ {
+  "codes": [
+   "THL1057"
+  ],
+  "name": "Nhà nước và pháp luật đại cương",
+  "about": "Bạn thường được giới thiệu nhà nước tổ chức quyền lực ra sao và pháp luật điều chỉnh các quan hệ trong xã hội thế nào.",
+  "topics": [
+   {
+    "title": "Nhà nước và quyền lực công",
+    "text": "Mỗi cơ quan nhà nước có chức năng và thẩm quyền (phạm vi được quyết định) riêng, không phải cơ quan nào cũng làm được mọi việc."
+   },
+   {
+    "title": "Quy phạm và quan hệ pháp luật",
+    "text": "Quy phạm là quy tắc xử sự, từ đó các bên có quyền và nghĩa vụ, ví dụ khi mua bán."
+   },
+   {
+    "title": "Sự kiện và lập luận pháp lý",
+    "text": "Bạn ghép sự việc đã rõ với quy định phù hợp, và chưa vội kết luận khi còn thiếu thông tin."
+   },
+   {
+    "title": "Nguồn và hiệu lực văn bản",
+    "text": "Trước khi dùng một văn bản, phải xem ai ban hành, còn hiệu lực không và đã bị sửa đổi chưa."
+   }
+  ],
+  "tips": [
+   "Tách tình huống thành ba phần: sự việc, quy định áp dụng và kết luận.",
+   "Tra bản còn hiệu lực, đừng chép điều luật từ trang đầu tiên tìm thấy."
+  ]
+ }
+]

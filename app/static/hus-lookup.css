@@ -527,6 +527,7 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
 }
 
 #tab-lookup .lookup-messages {
+  position: relative; /* keeps the hidden labels inside this scroll area */
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
@@ -1270,17 +1271,106 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
   }
 }
 
-/* Short viewport fallback so chat never crushes below usable height */
-@media (max-height: 540px) {
+/* Narrow windows: the page top takes few rows, so the conversation keeps most of the height */
+@media (max-width: 800px) {
+  body[data-auth-state="workspace"]:has(#tab-lookup.active) .header-container {
+    padding-block: 8px;
+    gap: 6px 10px;
+  }
+
+  body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-sidebar {
+    padding: 6px 8px;
+  }
+
+  body[data-auth-state="workspace"]:has(#tab-lookup.active) .sidebar-profile {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 2px 5px;
+    margin-bottom: 5px;
+  }
+
+  body[data-auth-state="workspace"]:has(#tab-lookup.active) .sidebar-profile span {
+    display: none;
+  }
+
+  body[data-auth-state="workspace"]:has(#tab-lookup.active) .nav-tabs {
+    scrollbar-width: none;
+  }
+
+  body[data-auth-state="workspace"]:has(#tab-lookup.active) .tab-btn {
+    min-height: 34px;
+    padding-block: 5px;
+  }
+
+  #tab-lookup .lookup-topbar.workspace-hero.workspace-page-header {
+    padding: 10px 12px;
+  }
+
+  #tab-lookup .lookup-topbar-title p {
+    display: none;
+  }
+
+  #tab-lookup .workspace-hero.lookup-topbar .workspace-page-intro h2 {
+    font-size: 20px;
+  }
+
+  #tab-lookup .lookup-toolbar-actions {
+    justify-content: flex-start;
+  }
+}
+
+@media (min-width: 521px) and (max-width: 800px) {
+  #tab-lookup .lookup-topbar.workspace-hero.workspace-page-header {
+    position: relative;
+  }
+
+  #tab-lookup .workspace-hero .lookup-topbar-title {
+    min-height: 44px; /* the row the two buttons sit in */
+    align-content: center;
+  }
+
+  #tab-lookup .lookup-toolbar-actions {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    width: auto;
+  }
+}
+
+/* Beside the sidebar the controls move below the title instead of squeezing it */
+@media (min-width: 801px) and (max-width: 1280px) {
+  #tab-lookup .lookup-topbar.workspace-hero.workspace-page-header {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    min-height: 0;
+    padding-block: 14px;
+  }
+
+  #tab-lookup .lookup-context {
+    justify-content: flex-start;
+  }
+}
+
+/* When the rest of the page still leaves too little room, the page scrolls instead of the conversation shrinking */
+@media (max-width: 800px), (max-height: 760px) {
   body[data-auth-state="workspace"]:has(#tab-lookup.active) {
+    overflow-y: auto;
+  }
+
+  body[data-auth-state="workspace"]:has(#tab-lookup.active) .main-content,
+  body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body,
+  #tab-lookup.active {
+    flex: 1 0 auto;
     height: auto;
-    max-height: none;
-    min-height: 100dvh;
-    overflow: auto;
+    overflow: visible;
   }
 
   #tab-lookup .lookup-workspace {
-    min-height: 360px;
+    flex: 1 0 380px;
   }
 }
 
