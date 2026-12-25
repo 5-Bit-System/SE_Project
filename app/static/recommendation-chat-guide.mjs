@@ -63,14 +63,18 @@ export function optionHint(kind, id, {lang, topicCounts, orientationCounts, rema
 
 const OTHER_BRANCH = ['track_mismatch', 'graduation_path_mismatch'];
 
-// Credits still to be planned: not earned, and not in a course being studied now. NaN when the board states no total.
-export function creditsLeft(board, studying) {
+// Credits to graduate split in three: `total` not earned yet, `taking` of them being studied now, `plan` still to plan.
+// NaN when the board states no total.
+export function creditBreakdown(board, studying) {
   const total = board?.progress?.total, taking = new Set(array(studying));
   const rows = [...array(board?.courses?.eligible), ...array(board?.courses?.blocked)];
   const pending = rows.filter(row => taking.has(row?.code) && row.counted_in_total !== false)
     .reduce((sum, row) => sum + (Number.isFinite(row.credits) ? row.credits : 0), 0);
-  return total?.required_credits - total?.earned_credits - pending;
+  const left = total?.required_credits - total?.earned_credits;
+  return {total: left, taking: pending, plan: left - pending};
 }
+// Credits still to be planned: not earned, and not in a course being studied now.
+export const creditsLeft = (board, studying) => creditBreakdown(board, studying).plan;
 
 // Required courses of this student not completed and not being studied; null when the board cannot tell.
 export function requiredLeft(board, studying) {

@@ -86,3 +86,11 @@ assert.deepEqual(guide.answersView(), []);
   assert.equal(guide.thesisPlan(null, []), null);
 }
 console.log('recommendation chat guide checks passed');
+
+/* Total left, in progress and left to plan always add up; a course outside the total is not counted. */
+{
+  const at = {progress: {total: {earned_credits: 107, required_credits: 129}}, courses: {
+    eligible: [row('A', {credits: 8}), row('PE', {counted_in_total: false})], blocked: [row('B', {credits: 7})]}};
+  assert.deepEqual(guide.creditBreakdown(at, ['A', 'B', 'PE']), {total: 22, taking: 15, plan: 7});
+  assert.deepEqual(guide.creditBreakdown(at, []), {total: 22, taking: 0, plan: 22});
+}

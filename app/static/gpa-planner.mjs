@@ -492,8 +492,10 @@ function initPlanner() {
         `Đã tích lũy ${earned} tín chỉ, nhiều hơn tổng ${total} của chương trình. Hãy kiểm tra lại hai ô tín chỉ.`,
         `${earned} credits earned is more than the ${total} program credits. Please check both credit fields.`,
       ) : copy(
-        'Đã tích lũy ' + earned + '/' + total + ' tín chỉ · còn ' + remaining,
-        earned + '/' + total + ' credits earned · ' + remaining + ' remaining',
+        'Đã tích lũy ' + earned + '/' + total + ' tín chỉ · còn ' + remaining
+          + (remaining > 0 ? ' (chưa tính môn đang học)' : ''),
+        earned + '/' + total + ' credits earned · ' + remaining + ' remaining'
+          + (remaining > 0 ? ' (courses in progress not counted)' : ''),
       );
     }
     const progressKey = progress ? `${progress.earned}/${progress.total}` : '';

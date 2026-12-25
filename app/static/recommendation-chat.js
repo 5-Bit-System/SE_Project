@@ -49,7 +49,7 @@ let state = blank(''), live = {}, view, epoch = 0, keys = 0, writeTimer;
 
 const data = () => state.data;
 const ctx = (over = {}) => ({board: state.board, settings: data().settings, studying: data().studying,
-  list: data().list, own: data().own, removed: data().removed, answered: data().answered, options: state.options, lang: lang(), ...over});
+  list: data().list, own: data().own, removed: data().removed, answered: data().answered, options: state.options, messages: data().messages, lang: lang(), ...over});
 const range = () => plan.creditRange(state.board?.progress?.total?.required_credits);
 const listed = code => data().list.find(course => course.code === code);
 const courseByCode = code => listed(code) || plan.toCourse(plan.boardRows(state.board).get(code), state.board)
@@ -827,11 +827,11 @@ async function typed(text, checked = []) {
     settled({store: chatting});
   };
   if (failed) { refuse(failed); return; }
-  if (open?.typed?.(action, text, checked, refuse)) return;
+  if (open?.typed?.({...action, text}, text, checked, refuse)) return;
   if (!chatting) { refuse(NOT_LINKED()); return; }
   if (open && (PREFERENCES.has(open.kind) || open.kind === 'confirm') && ['unknown', 'choose', 'yes', 'no'].includes(action.type)) { refuse(NOT_LINKED()); return; }
   if (open && ['skip', 'stop', 'no'].includes(action.type)) { say({who: 'bot', text: copy('Được, tôi giữ nguyên danh sách.', 'Fine, I will leave the list as it is.')}); settled(); return; }
-  act(action);
+  act({...action, text});
 }
 
 // A typed answer to a preference question. True when it was dealt with.
@@ -862,6 +862,8 @@ function readAnswer(kind, action, checked = []) {
     if (action.type === 'lighter') value = LIGHT_TERM_CREDITS;
     else if (action.type === 'heavier') value = Number(spec.options.at(-1)?.id) || max;
     else if (action.type === 'credits') {
+      const low = !intro() && chat.belowMinimum(ctx(), action.value, action.text);
+      if (low) return again(low);
       if (action.value < min || action.value > max) return again(copy(`Mỗi kỳ chọn được từ ${min} đến ${max} tín chỉ. Bạn chọn trong khoảng đó nhé.`, `You can choose ${min} to ${max} credits a term. Please pick within that.`));
       answer(kind, action.value);
       return true;
@@ -908,7 +910,7 @@ function confirmAnswer(kind, value) {
 
 const plain = text => { say({who: 'bot', text}); settled(); };
 
-function act({type, codes = [], value, topics, orientation}) {
+function act({type, codes = [], value, topics, orientation, text = ''}) {
   const now = data(), {min, max} = range();
   switch (type) {
     case 'swap': onCourse(codes, copy('đổi', 'swap'), swap); return;
@@ -928,7 +930,8 @@ function act({type, codes = [], value, topics, orientation}) {
       return;
     }
     case 'credits':
-      if (value < min || value > max) plain(copy(`Mỗi kỳ chọn được từ ${min} đến ${max} tín chỉ, nên tôi giữ nguyên danh sách.`, `You can choose ${min} to ${max} credits a term, so I left the list as it is.`));
+      if (chat.belowMinimum(ctx(), value, text)) plain(chat.belowMinimum(ctx(), value, text));
+      else if (value < min || value > max) plain(copy(`Mỗi kỳ chọn được từ ${min} đến ${max} tín chỉ, nên tôi giữ nguyên danh sách.`, `You can choose ${min} to ${max} credits a term, so I left the list as it is.`));
       else recompute({settings: chat.applyAnswer(now.settings, 'credits', value, ctx())});
       return;
     case 'lighter':
@@ -1107,7 +1110,7 @@ function offerAdd(size = 0) {
     if (!current()) return;
     const others = data().list.map(item => item.code);
     const rows = found.filter(course => allowed(course.code, others) && total + course.credits <= max).slice(0, 3);
-    if (!rows.length) { say({who: 'bot', text: copy('Tôi chưa tìm được môn nào để thêm.', 'I found no course to add.')}); return; }
+    if (!rows.length) { say({who: 'bot', text: chat.noAddReason(ctx()) || copy('Tôi chưa tìm được môn nào để thêm.', 'I found no course to add.')}); return; }
     choose('which', () => copy('Bạn muốn thêm môn nào?', 'Which course do you want to add?'), [
       ...rows.map(course => ({id: course.code, label: () => nameOf(course), sub: optionText(course, total + course.credits), run: () => doAdd(course)})),
       {id: 'none', label: () => copy('Không thêm', 'Do not add any'), run: () => plain(copy('Được, tôi giữ nguyên danh sách.', 'Fine, I will leave the list as it is.'))},
