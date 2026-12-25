@@ -22,11 +22,13 @@ from app.hus.v2.workflow import (
     OUT_OF_SCOPE,
     HUSV2State,
     V2Nodes,
+    _basic,
     _before_sources,
     _history,
     _older_cohort,
 )
-from app.hus.v3 import eligibility, tools_courses, tools_program, tools_text
+from app.hus.v3 import eligibility, english, tools_courses, tools_program, tools_text
+from app.hus.v3.advice import elective_advice
 from app.hus.v3.agent import AgentOutcome, run_agent, write_again
 from app.hus.v3.comparison import without_two_curricula
 from app.hus.v3.contracts import (
@@ -39,6 +41,7 @@ from app.hus.v3.contracts import (
     ToolResult,
 )
 from app.hus.v3.course_sources import source_for
+from app.hus.v3.redirects import page_reply
 from app.hus.v3.reply import (
     build,
     prepared,
@@ -101,7 +104,10 @@ class V3Nodes:
         """Only greetings, thanks and "bạn là ai" stop here; the model judges the scope of everything else."""
         found = self.by_code.guard(state)
         if found.get("route") == "basic":
-            return found
+            return found | {"reply": english.render(found["reply"], state["request"]["question"])}
+        req = HUSQuestion.model_validate(state["request"])
+        if reply := page_reply(req.question):
+            return _basic(found | {"status": "answered", "diagnostic": None}, req, reply)
         return found | {"route": None, "status": "answered", "diagnostic": None, "reply": "", "turns": [],
                         "field": None, "course_code": None, "group_key": None, "detected_courses": []}
 
@@ -109,6 +115,15 @@ class V3Nodes:
         req = HUSQuestion.model_validate(state["request"])
         scope = Scope(self.base.data, self.base.citation_resolver, req.major, state["version"], req.question,
                       req.allow_generated_reference)
+        question, note = tools_courses.with_real_codes(req.question, scope)
+        if not note:
+            return self._answer(state, req, scope)
+        # Everything below, the model included, reads the right code; the chat history keeps what was typed.
+        req, scope = req.model_copy(update={"question": question}), replace(scope, question=question)
+        found = self._answer(state | {"request": state["request"] | {"question": question}}, req, scope)
+        return found | {"reply": f"{note}\n\n{found['reply']}"}
+
+    def _answer(self, state: HUSV2State, req: HUSQuestion, scope: Scope) -> dict[str, Any]:
 
         def run_tool(name: str, args: dict[str, Any]) -> ToolResult:
             if name == PREREQUISITES:
@@ -127,8 +142,15 @@ class V3Nodes:
                 return _checked(result, scope.for_major(major if isinstance(major, str) else None))
             return result
 
+        if missing := tools_text.missing_programme_answer(scope):
+            return _state_of(prepared(missing, scope), [missing])
         if self.base.structured_model is None and self.backup_model is None:
             return self._by_code(state)
+        if advised := elective_advice(self.base.structured_model, scope):
+            answer, listed = advised
+            if _older_cohort(req.question):
+                answer.reply = _before_sources(answer.reply, OLDER_COHORT)
+            return _state_of(answer, [listed])
         outcome = AgentOutcome("", [], 0, "choose")
         if self.base.structured_model is not None:
             outcome = run_agent(self.base.structured_model, scope=scope, history=_history(state), run_tool=run_tool)
@@ -182,8 +204,9 @@ class V3Nodes:
         return _state_of(prepared(result, scope), [result])
 
     def finish(self, state: HUSV2State) -> dict[str, Any]:
-        return {"messages": self.base._record_turn(
-            state, state["reply"], citations=state.get("citations") or [],
+        reply = english.render(state["reply"], state["request"]["question"])
+        return {"reply": reply, "messages": self.base._record_turn(
+            state, reply, citations=state.get("citations") or [],
             generation_mode=state.get("generation_mode"))}
 
 
@@ -260,7 +283,9 @@ def settle(outcome: AgentOutcome, scope: Scope) -> PipelineAnswer:
     if found or _REFUSES.search(outcome.text):  # otherwise a closing question asks what the student meant
         outcome.text = without_small_talk(outcome.text)
     outcome.text = with_school_site(outcome.text, scope.question)
-    wrong = problems(outcome.text, outcome.results, scope)
+    wrong = english.relevant(problems(english.checkable(outcome.text, scope.question), outcome.results, scope),
+                             scope.question)
+    wrong += english.uncheckable(outcome.text, scope.question)
     if (not any(r.verdict for r in found) and eligibility.gives_verdict(outcome.text)
             and eligibility.asks_to_take(scope)):
         wrong.append("a verdict without a prerequisite check")

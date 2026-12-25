@@ -1,36 +1,61 @@
 # SE_Project — Explainable Course Recommender (AI-07)
 
-Ứng dụng web giúp sinh viên xem tiến độ học tập, xác định các môn đủ điều kiện và nhận gợi ý môn học có giải thích. Backend dùng FastAPI, giao diện HTML/CSS/JavaScript tĩnh và runtime đọc catalog HUS từ PostgreSQL (Neon hoặc Docker tùy cấu hình).
+Web "Sổ học tập" của nhóm AI-07: sinh viên xem tiến độ học tập, kiểm tra điều kiện học, nhận gợi ý môn kỳ tới có giải thích và tra cứu chương trình, học phần. Backend dùng FastAPI, giao diện HTML/CSS/JavaScript tĩnh, dữ liệu ở PostgreSQL/pgvector.
 
-## Trạng thái hiện tại
+- Bản chạy thật: <https://se-project-hus.app>
+- [Bảng dự án](https://github.com/orgs/5-Bit-System/projects/2) · [Kết quả CI](https://github.com/5-Bit-System/SE_Project/actions)
+- [Kịch bản demo và nghiệm thu đầu cuối](docs/KICH_BAN_DEMO_NGHIEM_THU.md)
 
-- Runtime dùng database HUS `ai07` theo `DATABASE_URL`. Khuyên dùng **PostgreSQL Docker local** (`127.0.0.1:5433`, container `se_hus_db`) để đạt tốc độ phản hồi nhanh và ổn định; có thể khởi tạo nhanh bằng một lệnh `python -m database.tools.setup_local_db --sync-env` (xem chi tiết tại [docs/LOCAL_SETUP.md](docs/LOCAL_SETUP.md)). Neon cloud vẫn được hỗ trợ tùy cấu hình.
-- Có bốn catalog HUS: Toán học, Toán tin, Khoa học máy tính và thông tin, và Khoa học dữ liệu. Snapshot hiện có lần lượt 65, 67, 90 và 68 học phần; 174 mã học phần dùng chung tạo thành 290 membership trong các chương trình. Catalog được giữ theo revision và công bố cùng một transaction.
-- Catalog hiện mang trạng thái `draft_unverified`: import thành công không đồng nghĩa nguồn PDF hoặc quy định học vụ đã được xác minh. Điều kiện tiên quyết chưa rõ sẽ khóa môn liên quan.
-- Sinh viên đăng nhập trực tiếp bằng tài khoản cổng đào tạo VNU; admin dùng tài khoản/mật khẩu riêng. Không cần đăng ký email cá nhân. Bảng điểm nguồn được lưu theo tài khoản đã xác minh; giao diện nhập điểm thủ công đã được gỡ.
-- Database legacy và volume cũ được giữ riêng để rollback. Hướng dẫn cutover và rollback nằm trong [database/HUS_RUNTIME.md](database/HUS_RUNTIME.md).
+## Chương trình đào tạo: đã xác nhận và bản nháp
+
+Theo `catalog_reviews` trong [database/data/hus_source.json](database/data/hus_source.json), bốn chương trình khóa tuyển sinh 2022 đã được **người dùng dự án xác nhận** (`verified`, `explicit_user_attestation`), gắn với SHA-256 của PDF nguồn. Đây **không** phải chứng nhận của trường và không xác nhận môn có mở lớp.
+
+| Chương trình | Quyết định | Số học phần | Ngày ghi xác nhận |
+|---|---|---|---|
+| Toán học | QD3565-2023 | 65 | 10/11/2026 |
+| Toán tin | QD3567-2023 | 67 | 10/11/2026 |
+| Khoa học máy tính và thông tin | QD3568-2023 | 90 | 30/10/2026 |
+| Khoa học dữ liệu | QD3569-2023 | 68 | 10/11/2026 |
+
+Vẫn là **bản nháp** (`draft_unverified`):
+
+- Bản chương trình do quản trị viên sửa rồi công bố qua trang quản trị.
+- Phần dữ liệu ghép thêm, không chép từ PDF (`curated_mapping`).
+- Mọi chương trình chưa có bản ghi xác nhận khớp SHA-256 nguồn.
+
+Điều kiện tiên quyết thiếu hoặc mâu thuẫn vẫn khóa môn liên quan. Trạng thái của một database đang chạy phụ thuộc lần publish gần nhất.
 
 ## Chức năng hiện có
 
-- Xem hồ sơ, bảng điểm và thống kê mô tả từ nguồn VNU; giữ nguyên các lượt học và điểm nguồn.
-- Lấy hồ sơ và bảng điểm mới từ VNU khi đăng nhập; giữ dữ liệu đã lưu nếu lần lấy nguồn mới gặp lỗi.
-- Quản trị viên quản lý tài khoản/quyền/trạng thái, không mặc định xem bảng điểm người khác.
-- Tab **Tra cứu thông tin** trong Workspace dùng các route `/hus/*` (LangGraph + `pgvector` 1024d + `PostgresSaver`) để hỏi đáp về ngành, chương trình và học phần. Lịch sử chat gắn với tài khoản và ngành; xem hướng dẫn cài đặt sạch, lập chỉ mục và nghiệm thu tại [docs/HUS_LOOKUP_QUICKSTART.md](docs/HUS_LOOKUP_QUICKSTART.md).
-- Admin console có dashboard vận hành, preview tư vấn bằng hồ sơ tổng hợp, quản lý revision chương trình đào tạo, kiểm duyệt tài liệu học thuật, thông báo học vụ và audit log. Các thao tác quản trị yêu cầu phiên admin.
-- Review tài liệu được khôi phục từ snapshot chỉ khi khớp đúng phiên bản và chưa có quyết định trong DB. Xem [policy khôi phục review và công cụ sửa phân loại dữ liệu cũ](docs/DOCUMENT_REVIEW_RESTORE_POLICY.md), gồm giới hạn snapshot cũ thiếu fingerprint và chế độ xem trước trước khi cập nhật.
-- Backend tính eligibility, progress, recommendation và advisor được giữ; luồng cá nhân từ VNU còn chờ completeness, mapping chương trình và chính sách học vụ được xác minh. Giao diện chưa mở kết quả học vụ khi thiếu các điều kiện này.
+Màn hình của sinh viên:
 
-Các gợi ý không xác nhận môn có được mở trong một học kỳ cụ thể hay không. Hệ thống không xếp lịch học, xử lý xung đột lớp hoặc chứng nhận quy định chính thức của trường.
+- **Dashboard**: thống kê, biểu đồ từ bảng điểm và thông báo học vụ.
+- **Hồ sơ của tôi**: hồ sơ, bảng điểm lấy từ cổng đào tạo VNU. Lần lấy mới bị lỗi thì giữ dữ liệu đã lưu. Không nhập điểm thủ công.
+- **Lập kế hoạch GPA**: dự tính GPA mục tiêu.
+- **Điều kiện học**: môn học được, chưa học được và lý do.
+- **Gợi ý kỳ tới**: hỏi đáp kiểu chatbot, đổi/bỏ/thêm môn, xem lộ trình các kỳ sau, lưu phương án. Thuật toán chọn môn; AI chỉ đọc câu chat và viết lời giải thích. Xem [thiết kế](docs/THIET_KE_CHATBOT_GOI_Y_MON_HOC_2026_12_25.md). Trang từng bước cũ mở bằng `?planner=old`.
+- **Tra cứu thông tin**: hỏi đáp ngành, chương trình, học phần, kèm nguồn (route `/hus/*`). Đặt `HUS_PIPELINE=v3` để dùng [app/hus/v3](app/hus/v3) (ưu tiên đề cương học phần, mã kiểm câu trả lời của AI); mặc định là `v1`. Xem [quickstart](docs/HUS_LOOKUP_QUICKSTART.md).
 
-## Giới hạn và phạm vi chưa triển khai
+Tài khoản và quản trị:
 
-- Đã có đăng nhập VNU qua connector, phiên app trong DB, lưu/cập nhật bảng điểm và đăng nhập admin riêng. Chưa tích hợp OAuth/SSO chính thức hoặc OCR bảng điểm.
-- API cá nhân dùng `/me/profile`; các `/profiles/...` legacy đã đóng với 410. Không có tự động đồng bộ VNU hằng tuần.
-- `data/curricula/` chỉ giữ một mẫu metadata Khoa học dữ liệu 2022; mẫu này không phải nguồn catalog runtime và không đủ để seed bốn catalog.
-- `database/data/hus_source.json` là nguồn catalog HUS dùng bởi publisher. Không chứa hồ sơ sinh viên.
-- Không có tự động fallback sang JSON khi PostgreSQL lỗi. Muốn dùng JSON phải chọn rõ backend và cung cấp bộ catalog phù hợp.
+- Một biểu mẫu đăng nhập chung: sinh viên dùng tài khoản VNU, quản trị viên dùng tài khoản riêng.
+- Trang quản trị: Tổng quan (có công tắc bật/tắt module `lookup`, `recommendation`, `vnu_portal`), Chương trình đào tạo, Kiểm duyệt tài liệu, Tài khoản, Nhật ký kiểm toán, Báo lỗi beta, Thông báo.
+- Tạo tài khoản quản trị trên web (mật khẩu tạm hiện một lần, phải đổi khi đăng nhập) và đổi mật khẩu.
+- Xem nhật ký hoạt động của tài khoản; quản trị viên không mặc định xem bảng điểm người khác.
 
-Xem [lưu nhiều kế hoạch học kỳ](docs/SEMESTER_PLANS.md) trong tab Gợi ý kỳ tới.
+## Giới hạn
+
+- Gợi ý cá nhân chỉ mở khi bảng điểm đầy đủ, chương trình khớp và quy chế áp dụng được.
+- Không biết môn có mở trong học kỳ hay không; không xếp lịch hay xử lý trùng lớp.
+- Đăng nhập VNU qua connector, chưa phải OAuth/SSO chính thức; chưa có OCR bảng điểm; không tự đồng bộ VNU định kỳ.
+- API cá nhân dùng `/me/...`; `/profiles/...` cũ trả 410.
+- Không tự chuyển sang JSON khi PostgreSQL lỗi.
+
+## Vận hành
+
+- Triển khai Azure bằng workflow chạy tay [cd-azure.yml](.github/workflows/cd-azure.yml): migration, publish catalog, kiểm tra sức khỏe, lỗi thì rollback. Xem [hướng dẫn CD](docs/CD_AZURE_GUIDE.md).
+- [Sao lưu PostgreSQL hằng ngày và khôi phục](docs/POSTGRES_BACKUP.md).
+- Database và cách cài local: [LOCAL_SETUP.md](docs/LOCAL_SETUP.md), [HUS_RUNTIME.md](database/HUS_RUNTIME.md).
 
 ## Chạy và kiểm thử demo HUS RAG độc lập
 
@@ -84,6 +109,7 @@ hoặc máy nộp của tác giả. Kiểm một cấu hình nộp cụ thể l�
 | `database/` | HUS PostgreSQL, migration riêng, catalog builder/publisher, công cụ kiểm tra và hướng dẫn vận hành. |
 | `database/data/hus_source.json` | Export catalog HUS dùng để xây dựng và công bố các revision. |
 | `data/` | Mẫu metadata được giữ lại; không phải catalog runtime đầy đủ. |
+| `frontend/` | Giao diện React/TypeScript, CI kiểm riêng; chỉ được phục vụ khi bật `SERVE_REACT_FRONTEND`. |
 | `tests/` | Test được chia theo chức năng; xem [tests/README.md](tests/README.md). |
 | `docs/` | Đặc tả hệ thống, thiết kế dữ liệu và bằng chứng/kế hoạch kỹ thuật. |
 | `modules/` | Tài liệu phân chia trách nhiệm module; không phải bằng chứng rằng module đã hoàn thành. |
@@ -140,7 +166,7 @@ Model mặc định: `nvidia/nemotron-3-ultra-550b-a55b:free` qua Kilo/anonymous
 Mở <http://127.0.0.1:8000/>. `/health` kiểm tra tiến trình; `/ready` kiểm tra
 schema/catalog. Sau pull có migration mới, sao lưu DB rồi chạy
 `python -m database.tools.migrate upgrade`. Kiểm tra trạng thái DB trước khi
-chạy migration. Revision HUS mới nhất trong repository là `hus_20261209_14`.
+chạy migration. Revision HUS mới nhất trong repository là `hus_20261225_19`.
 Giữ nguyên cấu hình và khóa đã có; không seed/publish lại chỉ để chạy app.
 Worker VNU dùng Google Chrome chạy nền. Dùng một worker; restart/reload mất
 cookie VNU trong RAM. Tắt LLM bằng `RECOMMENDATION_LLM_ENABLED=false` nếu cần.
@@ -162,14 +188,17 @@ hoặc restart worker trong cùng môi trường bị chặn sẽ không giải 
 Lệnh kiểm tra thất bại sẽ dừng trước khi mở server và không đổi cấu hình hay dữ liệu.
 
 
-## Kiểm thử và kiểm tra dữ liệu
+## Kiểm thử và bằng chứng
 
 ```powershell
-python -m pytest -q -m "not postgres and not hus_postgres and not full_catalog_acceptance"
+python -X utf8 tools/run_offline_tests.py -m "not postgres and not hus_postgres and not full_catalog_acceptance and not ui and not historical_eval"
 python -m ruff check .
 python -X utf8 tools/build_catalogs.py --check
 python -X utf8 tools/build_catalogs.py --check --root tests/support/fixtures/catalogs
+python -m pytest -q -m ui
 ```
+
+CI ([checks.yml](.github/workflows/checks.yml)) chạy kiểm thử offline, PostgreSQL, HUS PostgreSQL, giao diện, trang quản trị và `frontend/`. Kiểm tra trình duyệt `tests/frontend/check_*.py` chạy riêng, xem [hướng dẫn](tests/frontend/README.md). Bằng chứng theo từng bước nằm trong [kịch bản nghiệm thu](docs/KICH_BAN_DEMO_NGHIEM_THU.md).
 
 Test mặc định dùng fixture tổng hợp và không gọi dịch vụ AI hay mạng thật. Test PostgreSQL có marker `postgres`, cần `TEST_DATABASE_URL` và chỉ tạo/xóa schema ngẫu nhiên riêng. Test HUS có marker `hus_postgres`, cần `HUS_TEST_DATABASE_URL` trỏ tới HUS Docker `ai07` trên loopback: một nhóm test tạo rồi xóa database tạm, nhóm kiểm tra schema ghi dữ liệu tổng hợp trong transaction và rollback. Không dùng URL Neon hoặc database production cho test. Acceptance test cần nguồn catalog đã được review có thể được bỏ qua nếu chưa truyền `--full-catalog-root`.
 
@@ -183,6 +212,8 @@ Test mặc định dùng fixture tổng hợp và không gọi dịch vụ AI ha
 - `/admin/overview`, `/admin/metrics/health`, `/admin/recommendations/preview`: dashboard, tình trạng vận hành và preview chỉ dùng hồ sơ tổng hợp.
 - `/admin/programs`, `/admin/courses`, `/admin/catalog-revisions/*`: xem chương trình, import/kiểm tra revision, xem diff và quản lý duyệt/công bố.
 - `/admin/crawler/documents/*`: quản lý và kiểm duyệt tài liệu học thuật.
+- `/admin/modules`: công tắc module.
+- `/me/recommendation-chat*`, `/me/password`: cuộc trò chuyện gợi ý môn; đổi mật khẩu quản trị.
 - `/admin/announcements/*`, `/admin/audit-logs`, `/admin/users/*`: thông báo, nhật ký kiểm toán và tài khoản. Các route admin yêu cầu quyền admin; xem schema OpenAPI để biết phương thức và payload cụ thể.
 - `POST /advisor/chat`: tư vấn trong phạm vi sản phẩm.
 - `/hus/config`, `/hus/chat`, `/hus/retrieve`, `/hus/questions`, `/hus/sources/{source_id}`: tra cứu và mở nguồn HUS. API `/hus/chat/history` yêu cầu phiên tài khoản.
@@ -193,6 +224,7 @@ Test mặc định dùng fixture tổng hợp và không gọi dịch vụ AI ha
 - [HUS runtime, migration và rollback](database/HUS_RUNTIME.md)
 - [Kiến trúc và hành vi sản phẩm](docs/SYSTEM_SPECIFICATION.md)
 - [Thiết kế database](docs/DATABASE_DESIGN.md)
+- [Lưu nhiều kế hoạch học kỳ](docs/SEMESTER_PLANS.md) · [Khôi phục review tài liệu](docs/DOCUMENT_REVIEW_RESTORE_POLICY.md)
 - [Đặc tả metadata catalog](docs/COURSE_METADATA_SPECIFICATION.md)
 - [Checklist nền tảng](docs/CODEBASE_CHECKLIST.md)
 - [Quyết định kiến trúc HUS/legacy](docs/adr/0001-hus-runtime-and-rollback.md)

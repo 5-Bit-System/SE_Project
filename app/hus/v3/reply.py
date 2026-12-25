@@ -29,6 +29,7 @@ from app.hus.v3.contracts import (
     Scope,
     ToolResult,
 )
+from app.hus.v3.english import checkable
 from app.hus.v3.tools_text import HARDNESS_NOTE
 
 _PLACEHOLDER = re.compile(r"\{\{KQ(\d+)\}\}")
@@ -87,6 +88,7 @@ def problems(text: str, results: list[ToolResult], scope: Scope) -> list[str]:
         *_unknown_codes(body, results, scope),
         *_unsupported_numbers(body, results, scope),
         *_wrong_credits(body, results, scope),
+        *_wrong_total(body, results, scope),
         *_wrong_verdict(body, results),
         *_course_content_claims(body, results),
         *_leaks(text, results),
@@ -137,6 +139,8 @@ def _is_label(body: str, start: int, number: str, series: dict[str, dict[str, st
 
 def _unsupported_numbers(body: str, results: list[ToolResult], scope: Scope) -> list[str]:
     allowed = _supported(results, scope)
+    if total := _credit_total(results, scope):
+        allowed["credits"].add(str(total[1]))
     series = series_titles(list(scope.table.courses.values()))
     return [
         f"number not in the data: {match[0]}"
@@ -186,6 +190,97 @@ def _result_line_says(results: list[ToolResult], code: str, number: str) -> bool
     """A result about another programme may give the course other credits on its own line."""
     return any(set(CODE.findall(line)) == {code} and number in _TIED["credits"].findall(line)
                for part in _sources_of(results) for line in part.split("\n"))
+
+
+# --- the total of several courses ---------------------------------------------
+# Code adds the credits itself; the model is told not to, and a sum of its own is in no data.
+
+_ASKS_TOTAL = re.compile(r"\b(?:tong|cong|gop|tat ca|total|altogether|combined|sum)\b")
+_NOT_A_SUM = re.compile(r"\b(?:khoi|toi thieu|tot nghiep|tiet|gio|con (?:lai|thieu)|graduat\w*|minimum|blocks?|hours?|remaining|left)\b")
+_HOW_MANY = re.compile(r"\b(\d{1,2}|hai|ba|bon|nam|sau) (?:mon|hoc phan)\b")
+_NUMBER_WORDS = {"hai": 2, "ba": 3, "bon": 4, "nam": 5, "sau": 6}
+_POINTS_BACK = re.compile(r"\b(?:do|nay|tren|ay|kia|vua)\b")
+_SAYS_TOTAL = re.compile(
+    r"tổng|(?<!\w)cộng(?!\w)(?! nghệ| đồng)|(?<!\w)(?:cả |các |hai |ba |bốn |\d+ )(?:môn|học phần)(?!.*(?<!\w)(?:đều|mỗi)(?!\w))",
+    re.IGNORECASE)
+_MAX_SUMMED = 12
+
+
+def _credit_total(results: list[ToolResult], scope: Scope) -> tuple[list[str], int] | None:
+    """The courses whose total the question asks for, all looked up in this turn, and their credits."""
+    asked = plain(scope.question)
+    if (not _ASKS_TOTAL.search(asked) or not re.search(r"\b(?:tin|credits?)\b", asked) or _NOT_A_SUM.search(asked)
+            or _about_another_programme(results, scope)):
+        return None
+    looked_up = list(dict.fromkeys(c for r in results if r.found for c in r.course_codes))
+    said = _HOW_MANY.search(asked)
+    count = (_NUMBER_WORDS.get(said[1]) or int(said[1])) if said else None
+    codes = [c for c in _courses_in(scope.question, scope) if c in scope.table.courses]
+    if len(codes) < 2 or count not in (None, len(codes)):  # "3 môn đó": the courses the model looked up again
+        if not (count or _POINTS_BACK.search(asked)) or count not in (None, len(looked_up)):
+            return None
+        codes = looked_up
+    if not 2 <= len(codes) <= _MAX_SUMMED or not set(codes) <= set(looked_up) or not set(codes) <= set(scope.table.courses):
+        return None
+    credits = [scope.table.courses[c].course.get("credits") for c in codes]
+    return None if None in credits else (codes, sum(credits))
+
+
+def _wrong_total(body: str, results: list[ToolResult], scope: Scope) -> list[str]:
+    """A total that is not the sum, even when the number stands somewhere else in the data."""
+    if not (total := _credit_total(results, scope)):
+        return []
+    required = str((scope.table.program or {}).get("credits_required"))
+    wrong = []
+    for segment in _segments(body):
+        stated = [n for n in _TIED["credits"].findall(segment) if n != required]
+        if stated and str(total[1]) not in stated and _SAYS_TOTAL.search(segment):
+            wrong += [f"wrong total of credits: {n}" for n in stated]
+    return wrong
+
+
+def _total_sentence(results: list[ToolResult], scope: Scope) -> str:
+    """"Tổng 2 môn là 8 tín chỉ: ...", each course with its own source."""
+    if not (total := _credit_total(results, scope)):
+        return ""
+    codes, credits = total
+    each = []
+    for code in codes:
+        number, result = next((n, r) for n, r in enumerate(results, 1) if r.found and code in r.course_codes)
+        line = next((line for line in result.block.split("\n") if f"({code})" in line), "")
+        mark = re.search(r"\[([1-9]\d*)\]", line)
+        each.append(f"{scope.table.name(code)} ({code}) {scope.table.courses[code].course['credits']} tín chỉ "
+                    f"{_slot(number, int(mark[1]) if mark else 1, results)}".rstrip())
+    return f"Tổng {len(codes)} môn là **{credits} tín chỉ**: {'; '.join(each)}."
+
+
+def _with_total(parts: list[_Part], results: list[ToolResult], scope: Scope) -> list[_Part]:
+    """The total of code opens the reply; the model's own sentence about it would only say it again."""
+    if not (sentence := _total_sentence(results, scope)):
+        return parts
+    total = str(_credit_total(results, scope)[1])
+    out: list[_Part] = [(sentence, -1)]
+    for text, number in parts:
+        if not number:
+            lines = []
+            for line in text.split("\n"):
+                # "- Mạng máy tính (MAT3506): 3 tín chỉ" is in the sentence of code already.
+                if _LIST_LINE.match(line) and _restates(
+                        _NUMBER_MARKER.sub("", _TIED["credits"].sub("", _SLOT.sub("", line))), sentence, scope, _LINE_WORDS):
+                    continue
+                said = _SENTENCE_END.split(line)
+                kept = [s for s in said
+                        if total not in _TIED["credits"].findall(checkable(s.replace("**", ""), scope.question))]
+                if len(kept) == len(said):
+                    lines.append(line)
+                elif rest := re.sub(rf"^(?:{_SLOT.pattern}\s*)+", "", " ".join(kept)).strip():
+                    lines.append(rest)
+            text = "\n".join(lines).strip()
+            if text.endswith(":"):  # nothing is left to announce
+                text = text.rpartition("\n")[0].strip()
+        if _SLOT.sub("", text).strip():
+            out.append((text, number))
+    return out
 
 
 def _verdict(text: str) -> bool | None:
@@ -939,6 +1034,7 @@ def build(text: str, results: list[ToolResult], scope: Scope) -> PipelineAnswer:
     text = _with_foreign_codes_marked(_model_markers(_markdown(_prepared_description(text, results)), results), results, scope)
     parts = _without_needless_lists(_with_missing(_placed(text, results), results), results, scope)
     parts = _without_second_verdict(_deduplicated(parts, results, scope), results, scope)
+    parts = _with_total(parts, results, scope)
     if note := _before_unsaid("\n".join(text for text, _ in parts), results, scope):
         parts.insert(0, (note, -1))
     if note := _choices_unsaid("\n".join(text for text, _ in parts), results):
@@ -971,4 +1067,5 @@ def without_model(results: list[ToolResult], scope: Scope, *, busy: bool = True)
                               warnings=list(dict.fromkeys(w for r in results for w in r.warnings)))
     cause = "đang bận nên chưa viết được câu trả lời" if busy else "chưa viết được câu trả lời cho câu này"
     lead = f"Trợ lý AI {cause}; dưới đây là dữ liệu đã tra được:"
-    return _answer([(lead, 0), *parts], results, scope, "extractive")
+    total = _total_sentence(results, scope)  # it answers the question, so there is nothing to excuse
+    return _answer([(total, -1) if total else (lead, 0), *parts], results, scope, "extractive")

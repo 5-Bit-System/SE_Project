@@ -7,6 +7,7 @@ from dataclasses import replace
 from typing import Any
 
 from app.hus.citations import CitationResolver
+from app.hus.diagnostics import MAJOR_LABELS
 from app.hus.f2_lookup import title_norm
 from app.hus.program_catalog import program_review_note
 from app.hus.v2.contracts import PipelineAnswer, QuestionFlag
@@ -50,6 +51,31 @@ def _unknown_lines(scope: Scope, names: list[str]) -> list[str]:
         hint = f" Môn có tên gần giống: {_labels(scope.table, near)}." if near else ""
         lines.append(f"Không có môn nào tên «{name}» trong chương trình {scope.table.program['major_name']}.{hint}")
     return lines
+
+
+_TYPED_CODE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{3}\d{4}[Ee]?(?![A-Za-z0-9])")
+
+
+def with_real_codes(question: str, scope: Scope) -> tuple[str, str]:
+    """The question with a code typed without, or with a needless, final E put right, and what to tell the student.
+
+    A code of this programme, one its conditions accept, or one of another programme the question names stays.
+    """
+    table, asked = scope.table, title_norm(question)
+    named = [scope.for_major(major).table for major, label in MAJOR_LABELS.items()
+             if major != scope.major and title_norm(label) in asked]
+    known = {*table.courses, *_outside(table), *(code for other in named for code in other.courses)}
+    notes: dict[str, str] = {}
+
+    def mend(match: re.Match[str]) -> str:
+        typed = match[0].upper()
+        real = typed[:-1] if typed.endswith("E") else f"{typed}E"
+        if typed in known or real not in table.courses:
+            return match[0]
+        notes[typed] = f"Mã đúng là {real} ({table.name(real)}), không phải {typed}."
+        return real
+
+    return _TYPED_CODE.sub(mend, question), " ".join(notes.values())
 
 
 # --- thong_tin_mon -----------------------------------------------------------

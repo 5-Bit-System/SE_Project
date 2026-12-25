@@ -1066,6 +1066,21 @@ def load_failure_never_starts_over(open_chat):
         assert chat.codes() == codes
 
 
+def switched_off_module_is_named(open_chat):
+    server = Server()
+    chat = open_chat(server)
+    chat.begin()
+    codes = chat.codes()
+    server.chat_mode = 'off'
+    chat.reload()
+    notice = chat.planner.locator('.rc-notice')
+    expect(notice).to_contain_text('Gợi ý môn học đang tạm tắt')
+    expect(notice).not_to_contain_text('Kiểm tra mạng')
+    server.chat_mode = 'ready'
+    chat.click(chat.planner.get_by_role('button', name=RETRY))
+    assert chat.codes() == codes
+
+
 def conflict_loads_the_newer_chat(open_chat):
     server = Server()
     chat = open_chat(server)
@@ -1345,7 +1360,7 @@ DESKTOP = (
     double_clicks_act_once, failed_calculation_changes_nothing, save_update_conflict_and_unconfirmed,
     save_from_the_chat_box, resume_after_reload, resume_restores_only_preference_questions,
     changed_transcript_recomputes, new_data_recalculates_the_later_terms, going_back_asks_what_became_new,
-    new_sign_in_keeps_the_conversation, start_over, load_failure_never_starts_over, conflict_loads_the_newer_chat,
+    new_sign_in_keeps_the_conversation, start_over, load_failure_never_starts_over, switched_off_module_is_named, conflict_loads_the_newer_chat,
     save_failure_retries_later, account_change_leaves_nothing, session_expiry_clears_the_screen, data_states,
     list_failure_and_empty_list, english, dark_contrast, keyboard_only, old_wizard_switch,
 )

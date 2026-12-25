@@ -17,6 +17,7 @@ from app.hus.diagnostics import MAJOR_LABELS
 from app.hus.text_utils import extract_course_codes
 from app.hus.v2.mentions import named_courses
 from app.hus.v2.model_call import timed_call
+from app.hus.v3 import english
 from app.hus.v3.contracts import Scope, ToolResult
 from app.hus.v3.toolset import TOOLS
 
@@ -84,7 +85,7 @@ def system_prompt(scope: Scope) -> str:
     return _SYSTEM.format(
         label=MAJOR_LABELS[scope.major], major=scope.major,
         groups="\n".join(f"- {key}: {rule['group_title']}" for key, rule in table.rules.items()),
-        courses="\n".join(f"- {code}: {c.course['course_name']}" for code, c in table.courses.items()))
+        courses="\n".join(f"- {code}: {c.course['course_name']}" for code, c in table.courses.items())) + english.instruction(scope.question)
 
 
 def run_agent(model: Any, *, scope: Scope, history: list[tuple[str, str]],

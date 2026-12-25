@@ -151,6 +151,57 @@ def _asks_missing_outcomes(question: str, chunks: list[RAGChunk]) -> bool:
         "chuan dau ra" in title_norm(_text(c)) for c in chunks)
 
 
+# A programme or a year the data does not hold. Tested on the question without accents.
+_VARIANTS = {"chat luong cao": "high_quality", "clc": "high_quality", "tai nang": "talent", "tien tien": "advanced"}
+_VARIANT_NAMES = {"high_quality": "chất lượng cao", "talent": "tài năng", "advanced": "tiên tiến"}
+_DATED = re.compile(r"\b(chat luong cao|clc|tai nang|tien tien|chuan|chuong trinh(?: dao tao)?|ctdt)(?: nam)? (20[0-2]\d)\b")
+_COMPARES = re.compile(r"\bso sanh\b|\bkhac (?:gi|nhau)\b")
+_SECTION_WORDS = {
+    "viec_lam": re.compile(r"\b(?:viec lam|ra truong (?:\w+ )?lam|co hoi nghe nghiep)\b"),
+    "muc_tieu": re.compile(r"\b(?:muc tieu|chuan dau ra)\b"),
+    "hoc_tiep": re.compile(r"\b(?:hoc tiep|sau dai hoc|nang cao trinh do)\b"),
+    "gioi_thieu": re.compile(r"\bgioi thieu\b"),
+}
+# Something a section of the documents does not answer, so the model has to read the whole question.
+_MORE_THAN_A_SECTION = re.compile(r"\b(?:tin chi|mon|hoc phan|hoc phi|(?<!chat )luong|ty le|ti le|bao nhieu|diem chuan)\b")
+
+
+def _missing_programmes(scope: Scope, chunks: list[RAGChunk], field: str) -> list[str]:
+    """What the question asks for and the data lacks, as words for the student."""
+    words = title_norm(scope.question)
+    held = {c.metadata.get("program_variant") for c in chunks if c.metadata.get("field") == field}
+    years = {str(c.metadata.get("program_version")) for c in chunks} | set(re.findall(r"20\d\d", scope.version)[-1:])
+    dated = {head: year for head, year in _DATED.findall(words)}
+    missing = []
+    for word, variant in _VARIANTS.items():
+        if re.search(rf"\b{word}\b", words) and variant not in held:
+            year = f" năm {dated[word]}" if word in dated else ""
+            missing.append(f"chương trình {_VARIANT_NAMES[variant]}{year}")
+    missing += [f"chương trình{' chuẩn' if head == 'chuan' else ''} năm {year}"
+                for head, year in dated.items() if head not in _VARIANTS and year not in years]
+    return list(dict.fromkeys(missing))
+
+
+def _missing_note(missing: list[str], scope: Scope) -> str:
+    if not missing:
+        return ""
+    start = f"Mình chưa có dữ liệu của {_listed(missing)} ngành {MAJOR_LABELS[scope.major]}"
+    if _COMPARES.search(title_norm(scope.question)):
+        return f"{start}, nên chưa so sánh được. Dưới đây chỉ là phần của chương trình chuẩn đang có."
+    return f"{start}. Nội dung dưới đây là của chương trình chuẩn đang có."
+
+
+def missing_programme_answer(scope: Scope) -> ToolResult | None:
+    """A question about one section of a programme or year not held: code answers, so the warning cannot be lost."""
+    words = title_norm(scope.question)
+    sections = [name for name, pattern in _SECTION_WORDS.items() if pattern.search(words)]
+    others = (title_norm(label) for major, label in MAJOR_LABELS.items() if major != scope.major)
+    if len(sections) != 1 or _MORE_THAN_A_SECTION.search(words) or any(label in words for label in others):
+        return None
+    result = program_text({"muc": sections[0]}, scope)
+    return result if result.found and result.origin_note else None
+
+
 def program_text(args: dict, scope: Scope) -> ToolResult:
     """Tool gioi_thieu_nganh: passages of one section of the faculty's documents."""
     args = args if isinstance(args, dict) else {}
@@ -162,7 +213,12 @@ def program_text(args: dict, scope: Scope) -> ToolResult:
     field = _FIELD_OF[section]
     name = MAJOR_LABELS[scope.major]
     chunks = list(scope.data.chunks("f1", major=scope.major))
-    passages = _selection(chunks, section, bool(_OTHER_PROGRAMME_RE.search(title_norm(scope.question))))
+    words = title_norm(scope.question)
+    held = {c.metadata.get("program_variant") for c in chunks if c.metadata.get("field") == field}
+    # Another programme's passages are read only when the one asked about is among them.
+    others = bool(_OTHER_PROGRAMME_RE.search(words)) and any(
+        re.search(rf"\b{word}\b", words) and variant in held for word, variant in _VARIANTS.items())
+    passages = _selection(chunks, section, others)
     if not any(c.metadata.get("field") == field for c in passages):
         return ToolResult(PROGRAM_TEXT, f"Dữ liệu ngành {name} không có phần {_SECTION_TITLES[field].lower()}.",
                           found=False, dataset="f1")
@@ -173,7 +229,7 @@ def program_text(args: dict, scope: Scope) -> ToolResult:
     return ToolResult(
         PROGRAM_TEXT, "\n\n".join(lines), block=_programme_block(passages, field, scope.major), dataset="f1",
         citations=[scope.resolver.chunk(c, _body(c), i) for i, c in enumerate(passages, 1)],
-        warnings=_warnings(passages))
+        warnings=_warnings(passages), origin_note=_missing_note(_missing_programmes(scope, chunks, field), scope))
 
 
 # F3: the courses

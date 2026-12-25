@@ -182,8 +182,8 @@ class Server:
             self.chat_reads.append(dict(query))
             if self.chat_mode == 'hold':
                 self.held_chat.append(route)
-            elif self.chat_mode == 'fail':
-                route.fulfill(status=503, json={'detail': 'temporary'})
+            elif self.chat_mode in ('fail', 'off'):
+                route.fulfill(status=503, json={'detail': 'temporary' if self.chat_mode == 'fail' else 'recommendation_disabled'})
             elif self.chat_mode == 'abort':
                 route.abort('failed')
             else:
