@@ -2,10 +2,10 @@
 /* The header gains a backdrop-filter (its own stacking context) and the page body
    is isolated, so keep the header above page content and its overlays. */
 .app-header { position: relative; z-index: 40; }
-/* Position the panel against the header container so it stays inside the viewport
-   even when the bell wraps to the left side of a narrow header. */
-.app-header .header-container { position: relative; }
-.announcement-bell { flex-shrink: 0; }
+/* The bell is the anchor: the panel opens directly beneath it, right-aligned to it
+   so the bell stays visible. On a narrow screen the edge clamp in announcements.js
+   keeps the panel inside the viewport; --announcement-panel-shift is that clamp. */
+.announcement-bell { position: relative; flex-shrink: 0; }
 .announcement-bell[hidden] { display: none; }
 .announcement-bell-btn {
   position: relative;
@@ -45,13 +45,16 @@
 .announcement-panel {
   position: absolute;
   top: calc(100% + 8px);
-  right: 16px;
+  right: 0;
   z-index: 60;
   display: flex;
   flex-direction: column;
   width: min(380px, calc(100vw - 32px));
   max-height: min(70dvh, 540px);
   overflow: hidden;
+  /* Only the viewport clamp shifts the panel; right: 0 keeps it under the bell. */
+  --announcement-panel-shift: 0px;
+  transform: translateX(var(--announcement-panel-shift));
   border: 1px solid var(--border-subtle, rgba(0, 0, 0, .12));
   border-radius: var(--radius-surface, 12px);
   background: var(--bg-card, #fff);
@@ -113,5 +116,4 @@ html:has(#announcement-reader[open]) { overflow: hidden; padding-right: var(--an
   .announcement-reader-head { gap: 10px; padding: 14px 14px 10px; }
   .announcement-reader-head h2 { font-size: 16px; }
   .announcement-reader-body { padding: 12px 14px 16px; }
-  .announcement-panel { left: 12px; right: 12px; width: auto; max-width: 360px; }
 }

@@ -84,9 +84,20 @@ def _check_state(browser, role, viewport, theme):
     page.locator("#announcement-panel").wait_for(state="visible")
     page.wait_for_function("document.querySelectorAll('#announcement-list .announcement-item').length === 2")
 
-    # The panel opens below the header, over the page body content, fully inside the viewport.
+    # The panel opens directly below the bell, right-aligned to it, never under the
+    # page content and always fully inside the viewport (clamped on narrow screens).
+    bell_box = bell.bounding_box()
     box = page.locator("#announcement-panel").bounding_box()
-    assert box and box["x"] >= 0 and box["x"] + box["width"] <= viewport["width"] + 0.5, box
+    assert bell_box and box, (bell_box, box)
+    bell_bottom = bell_box["y"] + bell_box["height"]
+    assert bell_bottom + 7 <= box["y"] <= bell_bottom + 9.5, f"panel is not under the bell: bell={bell_box} panel={box}"
+    assert box["x"] >= 0 and box["x"] + box["width"] <= viewport["width"] + 0.5, box
+    panel_right = box["x"] + box["width"]
+    bell_right = bell_box["x"] + bell_box["width"]
+    if box["x"] > 12.5 and panel_right < viewport["width"] - 11.5:
+        assert abs(panel_right - bell_right) <= 1, f"panel is not aligned with the bell: bell={bell_box} panel={box}"
+    else:
+        assert abs(box["x"] - 12) <= 1, f"clamped panel left the viewport margin: {box}"
     assert _top_is_panel(page), f"panel covered for {role}/{viewport}/{theme}"
     assert page.locator("#announcement-list .announcement-item").first.is_visible()
     folder = os.environ.get("ANNOUNCEMENT_SHOTS")
