@@ -455,8 +455,10 @@ def recalculations_start_with_the_reason(open_chat):
     chat.begin()
 
     def starts(reason, change):
-        before = len(worded(server))
+        before, codes = len(worded(server)), chat.codes()
         change()
+        if chat.codes() == codes:  # Nothing moved, so the bot says that instead of a reason for a change.
+            reason = 'Tôi xem lại rồi, danh sách vẫn giữ nguyên như cũ.'
         new = [message['text'] for message in worded(server)[before:]]
         assert new and new[0].startswith(reason), (reason, new)
         said = [' '.join(paragraphs(bots(chat).nth(at))) for at in range(bots(chat).count())]
