@@ -57,7 +57,7 @@ body[data-auth-state="workspace"]:has(#tab-recommend.active > #recommendation-pl
 #recommendation-planner :is(button, input, [tabindex]):focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 
 /* Toolbar */
-#recommendation-planner .rc-toolbar { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 42px; margin-bottom: 12px; }
+#recommendation-planner .rc-toolbar { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 42px; margin-bottom: 12px; padding: 8px 12px 8px 24px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-surface); box-shadow: var(--shadow-panel); }
 #recommendation-planner .rc-title { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; min-width: 0; }
 #recommendation-planner .rc-title h2 { font-size: var(--text-section); font-weight: 700; line-height: 1.35; }
 #recommendation-planner .rc-title small { color: var(--text-muted); font-size: var(--text-sm); }
@@ -214,7 +214,7 @@ body[data-auth-state="workspace"]:has(#tab-recommend.active > #recommendation-pl
   body[data-auth-state="workspace"]:has(#tab-recommend.active > #recommendation-planner:not([hidden])) .header-container { padding-block: 8px; gap: 8px; }
   body[data-auth-state="workspace"]:has(#tab-recommend.active > #recommendation-planner:not([hidden])) .workspace-sidebar { padding: 6px 8px; }
   body[data-auth-state="workspace"]:has(#tab-recommend.active > #recommendation-planner:not([hidden])) .sidebar-profile { display: none; }
-  #recommendation-planner .rc-toolbar { margin-bottom: 6px; min-height: 44px; }
+  #recommendation-planner .rc-toolbar { margin-bottom: 6px; min-height: 44px; padding: 4px 6px 4px 10px; }
 }
 
 @media (max-width: 520px) {
@@ -234,6 +234,18 @@ body[data-auth-state="workspace"]:has(#tab-recommend.active > #recommendation-pl
   #recommendation-planner .rc-footnote { font-size: 10px; }
 }
 
+@media (max-width: 389px) {
+  #recommendation-planner .rc-bar-btn { padding-inline: 8px; font-size: 12px; }
+}
+
+/* Too narrow for one line: the title sits above its two buttons. */
+@media (max-width: 365px) {
+  #recommendation-planner .rc-toolbar { flex-wrap: wrap; row-gap: 2px; padding: 6px 8px 4px; }
+  #recommendation-planner .rc-title { flex: 1 1 100%; flex-direction: row; }
+  #recommendation-planner .rc-bar { flex: 1 1 100%; }
+  #recommendation-planner .rc-bar-btn { flex: 1 1 0; }
+}
+
 @media (max-width: 380px) {
   #recommendation-planner .rc-foot { padding-inline: 6px; }
   #recommendation-planner :is(.rc-dock strong, .rc-dock .rc-link, .rc-dock .rc-quiet-btn) { font-size: 12px; }
@@ -241,7 +253,7 @@ body[data-auth-state="workspace"]:has(#tab-recommend.active > #recommendation-pl
 
 /* A phone on its side: dock and composer share one line so the conversation keeps its room. */
 @media (max-width: 1000px) and (max-height: 540px) {
-  #recommendation-planner .rc-toolbar { margin-bottom: 4px; }
+  #recommendation-planner .rc-toolbar { margin-bottom: 4px; padding-block: 0; }
   #recommendation-planner .rc-title { flex-direction: row; }
   #recommendation-planner .rc-log { padding-block: 8px; }
   #recommendation-planner .rc-foot { display: flex; align-items: center; gap: 10px; padding-block: 2px 4px; }
