@@ -3,8 +3,9 @@
    Message functions take the state as it is after the change they report. */
 import {constrainRecommendations, splitWarnings} from './recommendation-model.mjs';
 import * as planner from './recommendation-planner-model.mjs';
-import {capCredits, creditNote as creditLine} from './recommendation-chat-credits.mjs';
-import {creditsLeft, optionHint, stepName} from './recommendation-chat-guide.mjs';
+import {capCredits, creditNote as creditLine, LIGHT_TERM_CREDITS,
+  shortReason} from './recommendation-chat-credits.mjs';
+import {creditsLeft, optionHint, requiredLeft, stepName, thesisPlan} from './recommendation-chat-guide.mjs';
 import {inviteSentence, reasonText} from './recommendation-chat-reasons.mjs';
 
 export const KINDS = ['studying', 'track', 'path', 'priority', 'credits', 'topics', 'orientation'];
@@ -15,6 +16,8 @@ const LINKS = ['lookup', 'tools', 'profile', 'path'];
 const HIDDEN_TOPICS = new Set(['general_education', 'foreign_language']);
 const DEFAULT_CREDITS = 16;
 const LIGHT_MAX = 17;
+// The shared builder (recommendation-model.mjs) refuses fewer credits; the chosen number is put back afterwards.
+const BUILDER_MIN = 14;
 const MAX_BYTES = 120000;
 const MAX_MESSAGES = 200;
 
@@ -236,10 +239,42 @@ const labelOf = (ctx, item) => (english(ctx) && item?.name_en) || item?.name || 
 const trackName = (ctx, id) => labelOf(ctx, ctx.board?.selections?.tracks?.find(item => item.id === id));
 const pathName = (ctx, id) => labelOf(ctx, ctx.board?.selections?.paths?.find(item => item.id === id));
 
+/* ---------- prerequisites ---------- */
+
+// Only an internship insists on its prerequisites; any other course may be taken ahead of them.
+const isStrict = (ctx, code) => Boolean(rowsOf(ctx).get(code)?.strict_prerequisites);
+const clauseNames = (ctx, clauses) => clauses.map(clause => clause.map(code => nameFor(ctx, code)).join(say(ctx, ' hoặc ', ' or ')));
+
+// One sentence for a course whose prerequisites are neither passed nor being studied; '' otherwise.
+export function aheadNote(ctx, code) {
+  const unmet = planner.unmetClauses(ctx.board, code, studyingOf(ctx));
+  if (!unmet.length) return '';
+  const name = nameFor(ctx, code), missing = andList(ctx, clauseNames(ctx, unmet)), many = unmet.length > 1;
+  return isStrict(ctx, code)
+    ? say(ctx, `${name} cần qua ${missing} trước, bạn chưa qua ${many ? 'các môn đó' : 'môn đó'}.`,
+      `${name} needs a pass in ${missing} first, and you do not have ${many ? 'them' : 'it'} yet.`)
+    : say(ctx, `${name} thường học sau ${missing}, bạn chưa qua ${many ? 'các môn đó' : 'môn đó'}.`,
+      `${name} usually follows ${missing}, which you have not passed.`);
+}
+
+// The short line under a course of the studying question.
+function studyingSub(ctx, course) {
+  const parts = clauseNames(ctx, planner.missingClauses(course));
+  if (!parts.length) return course.code;
+  const missing = parts.length > 2
+    ? `${parts.slice(0, 2).join(', ')}${say(ctx, ` và ${parts.length - 2} môn khác`, ` and ${parts.length - 2} more`)}`
+    : andList(ctx, parts);
+  const note = course.strict_prerequisites ? say(ctx, `cần qua ${missing} trước`, `needs ${missing} first`)
+    : say(ctx, `thường học sau ${missing}`, `usually follows ${missing}`);
+  return `${course.code} · ${note}`;
+}
+
 /* ---------- questions ---------- */
 
+// What the system could propose by itself: it never places a course before its prerequisites.
 export function nextTermCodes(board, studying = []) {
-  return [...planner.boardRows(board).keys()].filter(code => !planner.addBlocker(board, code, {studying}));
+  return [...planner.boardRows(board).keys()].filter(code => !planner.addBlocker(board, code, {studying})
+    && !planner.unmetClauses(board, code, studying).length);
 }
 
 export function offered(ctx) {
@@ -285,13 +320,14 @@ export function questionOrder(ctx) {
   return order;
 }
 
-const creditChoices = ctx => [14, 16, 18].filter(n => n >= rangeOf(ctx).min && n <= rangeOf(ctx).max);
+const inRange = (ctx, numbers) => numbers.filter(n => n >= rangeOf(ctx).min && n <= rangeOf(ctx).max);
+const creditChoices = ctx => inRange(ctx, [14, 16, 18]);
 
 // Every number the programme allows, each with what it means for the rest of the studies.
 function creditSlider(ctx, hint) {
   const {min, max} = rangeOf(ctx);
   const numbers = Array.from({length: max - min + 1}, (_, index) => min + index);
-  return {min, max, marks: creditChoices(ctx), unit: say(ctx, 'tín chỉ', 'credits'),
+  return {min, max, marks: inRange(ctx, [10, 15, 20, 25, 30]), unit: say(ctx, 'tín chỉ', 'credits'),
     hints: Object.fromEntries(numbers.map(n => [n, optionHint('credits', String(n), hint)]))};
 }
 
@@ -301,12 +337,13 @@ export function questionSpec(kind, ctx) {
   const counts = list => Object.fromEntries(array(list).map(item => [item.id, new Set(array(item.codes).filter(code => pool.has(code))).size]));
   const lang = english(ctx) ? 'en' : 'vi';
   const hint = {lang, topicCounts: counts(ctx.options?.topics), orientationCounts: counts(ctx.options?.orientations),
-    remaining: creditsLeft(ctx.board, studyingOf(ctx))};
+    remaining: creditsLeft(ctx.board, studyingOf(ctx)),
+    thesis: thesisPlan(ctx.board, studyingOf(ctx), settingsOf(ctx).path)};
   const spec = (title, options, extra = {}) => ({kind, title, ...extra,
     options: options.map(option => { const sub = option.sub || optionHint(kind, option.id, hint); return sub ? {...option, sub} : option; })});
   if (kind === 'studying') {
     return spec(say(ctx, 'Kỳ này bạn đang học những môn nào?', 'Which courses are you taking this term?'),
-      planner.studyingCandidates(ctx.board).map(course => ({id: course.code, label: nameOf(ctx, course), sub: course.code})), {
+      planner.studyingCandidates(ctx.board).map(course => ({id: course.code, label: nameOf(ctx, course), sub: studyingSub(ctx, course)})), {
         hint: say(ctx, 'Chọn các môn đã đăng ký nhưng chưa có điểm. Môn bạn học xong đã được bỏ khỏi danh sách này.',
           'Choose the courses you registered for that have no grade yet. Courses you finished are already left out.'),
         multi: 30, find: true, none: say(ctx, 'Tôi không học môn nào', 'I am not taking any course'),
@@ -403,10 +440,10 @@ export function applyAnswer(settings, kind, value, ctx) {
   const orientation = id => ORIENTATIONS.includes(id) ? id : '';
   if (kind === 'priority') {
     const wanted = isObject(value) ? 'direction' : value;
-    if (wanted === 'light') Object.assign(next, {priority: 'balanced', light: true, credits: range.min, creditsTouched: true});
+    if (wanted === 'light') Object.assign(next, {priority: 'balanced', light: true, credits: LIGHT_TERM_CREDITS, creditsTouched: true});
     else if (planner.PRIORITIES.includes(wanted)) {
       // The low budget belonged to the light term the student just gave up.
-      if (next.light && next.credits === range.min) Object.assign(next, {creditsTouched: false,
+      if (next.light && next.credits === LIGHT_TERM_CREDITS) Object.assign(next, {creditsTouched: false,
         credits: Math.min(range.max, DEFAULT_CREDITS)});
       next.light = false;
       next.priority = wanted;
@@ -457,16 +494,26 @@ function withChoices(payload, settings) {
     explicit_fields: explicit}};
 }
 
+// The chat lets the student choose the whole 10–30 range, so the server is told not to cut at the usual frame.
+function built(context, build) {
+  const {credits} = context.settings;
+  const payload = build({...context, settings: {...context.settings, credits: Math.max(BUILDER_MIN, credits)}});
+  return {...payload, max_credits: credits, wide_credit_range: true,
+    form_input: {...payload.form_input, values: {...payload.form_input.values, target_credits: credits}}};
+}
+
 export function listPayload(ctx, extra) {
   const context = requestContext(ctx, extra);
   const first = context.settings.priority === 'graduation';
-  return {...capCredits(withChoices(planner.generatePayload(ctx.board, context), context.settings)),
+  const payload = built(context, at => planner.generatePayload(ctx.board, at));
+  return {...capCredits(withChoices(payload, context.settings)),
     required_first: first, solo_thesis: first ? 'keep_terms' : 'add_term'};
 }
 
 export function alternativesPayload(ctx, extra, change) {
   const context = requestContext(ctx, extra);
-  return {...withChoices(planner.alternativesPayload(ctx.board, context, change), context.settings), count: 3};
+  const payload = built(context, at => planner.alternativesPayload(ctx.board, at, change));
+  return {...withChoices(payload, context.settings), count: 3};
 }
 
 export function acceptList(result, ctx, {removed = [], studyingUsed} = {}) {
@@ -545,7 +592,7 @@ function replyFacts(ctx, event, {added = [], removed = [], later = []} = {}) {
     added: added.map(code).slice(0, 20), removed: removed.map(code).slice(0, 20), later: later.map(code).slice(0, 20),
     thesis: thesis && (event === 'first' || moved) ? (list.some(course => course.code === thesis) ? 'now' : 'later') : ''};
 }
-const factWords = ctx => ({course: code => nameFor(ctx, code), topic: id => topicLabel(ctx, id), orientation: id => orientationLabel(ctx, id),
+const factWords = ctx => ({course: code => nameFor(ctx, code), strict: code => isStrict(ctx, code), topic: id => topicLabel(ctx, id), orientation: id => orientationLabel(ctx, id),
   group: id => {
     for (const row of rowsOf(ctx).values()) {
       const group = array(row.groups).find(item => item.id === id);
@@ -587,7 +634,9 @@ export function whyLine(course, ctx) {
   else base = say(ctx, 'Môn trong chương trình của bạn', 'A course in your curriculum');
   const before = needed(ctx, course);
   if (before.length) {
-    base += say(ctx, `; cần qua ${someNames(ctx, before)} đang học`, `; needs a pass in ${someNames(ctx, before)}, taken now`);
+    base += isStrict(ctx, course.code)
+      ? say(ctx, `; cần qua ${someNames(ctx, before)} đang học`, `; needs a pass in ${someNames(ctx, before)}, taken now`)
+      : say(ctx, `; thường học sau ${someNames(ctx, before)} đang học`, `; usually follows ${someNames(ctx, before)}, taken now`);
   }
   return [base, ...fitParts(course, ctx)].join('; ');
 }
@@ -616,17 +665,27 @@ export function whyDetails(course, ctx) {
   const row = rowsOf(ctx).get(course.code);
   const before = needed(ctx, course);
   if (before.length) {
-    lines.push(say(ctx, `Bạn cần học qua ${names(ctx, before)} (đang học kỳ này) thì mới học được môn này.`,
-      `You can take it only after passing ${names(ctx, before)}, which you are taking now.`));
+    lines.push(isStrict(ctx, course.code)
+      ? say(ctx, `Bạn cần học qua ${names(ctx, before)} (đang học kỳ này) thì mới học được môn này.`,
+        `You can take it only after passing ${names(ctx, before)}, which you are taking now.`)
+      : say(ctx, `Môn này thường học sau ${names(ctx, before)} (đang học kỳ này).`,
+        `It usually follows ${names(ctx, before)}, which you are taking now.`));
   } else if (row && !planner.missingClauses(row).length) {
     lines.push(say(ctx, 'Bạn đã đủ điều kiện tiên quyết để đăng ký.', 'You meet its prerequisites.'));
   }
 
+  const ahead = aheadNote(ctx, course.code);
+  if (ahead) lines.push(ahead);
+
   const waiting = planner.waitingFor(ctx.board, course.code, unlocked(ctx, course));
-  const firm = waiting.filter(item => item.only);
+  const only = waiting.filter(item => item.only);
+  const firm = only.filter(item => isStrict(ctx, item.code));
   if (firm.length) {
     lines.push(say(ctx, `Phải qua môn này mới học được ${someNames(ctx, firm)}.`,
       `You must pass it before ${someNames(ctx, firm)}.`));
+  } else if (only.length) {
+    lines.push(say(ctx, `${upperFirst(someNames(ctx, only))} thường học sau môn này.`,
+      `${upperFirst(someNames(ctx, only))} usually ${only.length > 1 ? 'follow' : 'follows'} it.`));
   } else if (waiting.length) {
     lines.push(say(ctx, `Là một trong các môn mở đường cho ${someNames(ctx, waiting)}.`,
       `One of the courses that lead to ${someNames(ctx, waiting)}.`));
@@ -640,7 +699,8 @@ export function whyDetails(course, ctx) {
   }
 
   if (need) {
-    const peers = planner.groupPeers(ctx.board, course.code, need.id, {studying: studyingOf(ctx), list: listOf(ctx)});
+    const peers = planner.groupPeers(ctx.board, course.code, need.id, {studying: studyingOf(ctx), list: listOf(ctx)})
+      .filter(peer => !planner.unmetClauses(ctx.board, peer.code, studyingOf(ctx)).length);
     if (peers.length) {
       lines.push(say(ctx, `Môn cùng nhóm cũng học được kỳ tới: ${someNames(ctx, peers)}.`,
         `Also possible next term in this group: ${someNames(ctx, peers)}.`));
@@ -673,10 +733,9 @@ export function notListedWhy(code, ctx) {
       `${name} does not count toward your credit total, so I do not list it.`);
   }
   if (blocker === 'prerequisite') {
-    const missing = planner.missingClauses(row).filter(clause => !clause.some(item => studying.includes(item)))
-      .map(clause => clause.map(item => nameFor(ctx, item)).join(say(ctx, ' hoặc ', ' or ')));
-    return say(ctx, `${name} cần học xong ${missing.join(' và ')} trước. Môn học cùng kỳ không thay được môn tiên quyết.`,
-      `${name} needs ${missing.join(' and ')} first. A course taken in the same term does not count.`);
+    const missing = andList(ctx, clauseNames(ctx, planner.unmetClauses(ctx.board, code, studying)));
+    return say(ctx, `${name} là môn thực tập nên bạn cần qua ${missing} trước. Môn đang học kỳ này được tính, môn xếp cùng kỳ tới thì không.`,
+      `${name} is an internship, so you need a pass in ${missing} first. A course you are taking now counts; one planned for the same term does not.`);
   }
   if (blocker === 'group_full') {
     return say(ctx, `Nhóm tự chọn của ${name} đã đủ tín chỉ với các môn đang có trong danh sách.`,
@@ -689,6 +748,11 @@ export function notListedWhy(code, ctx) {
   if (ctx.removed?.includes(code)) {
     return say(ctx, `${name} học được kỳ tới, nhưng bạn đã bỏ môn này khỏi danh sách.`,
       `${name} is possible next term, but you removed it from the list.`);
+  }
+  const ahead = aheadNote(ctx, code);
+  if (ahead) {
+    return say(ctx, `${ahead} Tôi không tự đề xuất vì thứ tự đó, nhưng bạn vẫn thêm được.`,
+      `${ahead} I do not propose it by myself because of that order, but you can add it.`);
   }
   return say(ctx, `${name} học được kỳ tới. Tôi chưa đưa vào vì khi chấm điểm theo ưu tiên và số tín chỉ của bạn, các môn khác được chọn trước.`,
     `${name} is possible next term. It is not in the list because other courses came first when scored by your priority and credits.`);
@@ -703,10 +767,39 @@ function bot(text, {items = [], quiet = [], link} = {}) {
     ...(link ? {link} : {})};
 }
 
+// The unfinished thesis, when the list does not hold it.
+function thesisLeft(ctx) {
+  const thesis = thesisPlan(ctx.board, studyingOf(ctx), settingsOf(ctx).path);
+  return thesis && !listOf(ctx).some(course => course.code === thesis.code) ? thesis : null;
+}
+
+// Whether one more course could still be proposed next to the list.
+function hasOpenCourse(ctx, thesis) {
+  const studying = studyingOf(ctx), others = listOf(ctx).map(course => course.code);
+  return nextTermCodes(ctx.board, studying).some(code => !(ctx.removed || []).includes(code)
+    && thesis?.code !== code && !planner.addBlocker(ctx.board, code, {studying, others}));
+}
+
 // The number the student chose is a maximum. `edited`: they changed the list themselves.
+function creditFacts(ctx) {
+  const {credits} = settingsOf(ctx), thesis = thesisLeft(ctx), studying = studyingOf(ctx);
+  return {total: planner.totalCredits(listOf(ctx)), credits, left: creditsLeft(ctx.board, studying), thesis,
+    open: hasOpenCourse(ctx, thesis),
+    required: requiredLeft(ctx.board, [...studying, ...listOf(ctx).map(course => course.code)]) || 0};
+}
 function creditNote(ctx, edited = false) {
-  const {credits, creditsTouched} = settingsOf(ctx);
-  return creditLine({total: planner.totalCredits(listOf(ctx)), credits, touched: creditsTouched, edited, lang: english(ctx) ? 'en' : 'vi'});
+  return creditLine({...creditFacts(ctx), touched: settingsOf(ctx).creditsTouched, edited, lang: langOf(ctx)});
+}
+
+// The server's own lines about the credits still needed, the short list and the thesis kept back;
+// the credit note or an earlier turn says them better.
+const SAID_BETTER = /^(Bạn cần thêm ít nhất \d+ tín chỉ để đủ yêu cầu CTĐT|At least \d+ more credits are needed|Phương án có \d+ tín chỉ, ít hơn mức|This plan has \d+ credits, below the \d+–\d+ credits you chose|\S+: (Khóa luận nên học một mình|The graduation thesis is best taken alone))/;
+const withoutSaid = warnings => warnings.filter(text => !SAID_BETTER.test(text));
+// The waiting thesis alone never explains a short list that still has room for other courses.
+const ONLY_THESIS = /^(Phương án có .* Lý do: khóa luận [\w, ]+ chưa được xếp trong kỳ này|This plan has .* because the graduation thesis [\w, ]+ is not scheduled this term)\.$/;
+function creditLines(ctx, warnings) {
+  const explained = ['finished', 'thesis', 'only_thesis'].includes(shortReason(creditFacts(ctx)));
+  return {note: creditNote(ctx), warnings: explained ? withoutSaid(warnings) : warnings.filter(text => !ONLY_THESIS.test(text))};
 }
 
 function noMatchNote(ctx) {
@@ -738,8 +831,9 @@ function studyingNote(ctx) {
 }
 
 export function firstMessage(ctx, {warnings = [], alerts = [], empty = []} = {}) {
-  const quiet = [...emptyLines(ctx, empty).slice(0, 2), creditNote(ctx), noMatchNote(ctx),
-    ...[...warnings, ...alertLines(ctx, alerts)].slice(0, 5), studyingNote(ctx)];
+  const credit = creditLines(ctx, warnings);
+  const quiet = [...emptyLines(ctx, empty).slice(0, 2), credit.note, noMatchNote(ctx),
+    ...[...credit.warnings, ...alertLines(ctx, alerts)].slice(0, 5), studyingNote(ctx)];
   if (listOf(ctx).length) return reasoned(ctx, 'first', {}, {quiet});
   return bot(say(ctx, 'Tôi chưa chọn được môn nào cho kỳ tới.', 'I could not pick any course for next term.'), {quiet});
 }
@@ -777,10 +871,14 @@ export function recomputedMessage(ctx, {before = [], reason = '', warnings = [],
   const explains = text => notKept.some(course => text.includes(course.code));
   const lost = notKept.length ? [`${say(ctx, 'Không giữ được môn bạn chọn', 'Could not keep your course')}: ${names(ctx, notKept)}.`,
     ...warnings.filter(explains).slice(0, 2)] : [];
+  // An unchanged list was explained already: its credit sentences are not said again.
+  const unchanged = listOf(ctx).length > 0 && !added.length && !removed.length;
+  const others = warnings.filter(text => !explains(text));
+  const credit = unchanged ? {note: '', warnings: withoutSaid(others)} : creditLines(ctx, others);
   const message = reasoned(ctx, 'recomputed', {added, removed, later: pushedOut(ctx, before)}, {lead: reason,
     quiet: [...emptyLines(ctx, empty).slice(0, 2), ...lost,
-      creditNote(ctx), noMatchNote(ctx),
-      ...[...warnings.filter(text => !explains(text)), ...alertLines(ctx, alerts)].slice(0, 4)],
+      credit.note, noMatchNote(ctx),
+      ...[...credit.warnings, ...alertLines(ctx, alerts)].slice(0, 4)],
   });
   // Nothing moved, or nothing is left: there is no reason to write about.
   if (!listOf(ctx).length || !(added.length || removed.length)) delete message.reply;
@@ -789,8 +887,12 @@ export function recomputedMessage(ctx, {before = [], reason = '', warnings = [],
 
 function assumeNote(ctx, course) {
   const before = needed(ctx, course);
-  return before.length ? say(ctx, `Giả định bạn qua ${names(ctx, before)} đang học; nếu trượt thì chưa đăng ký được.`,
-    `Assumes you pass ${names(ctx, before)}, taken now; if not, you cannot register for it yet.`) : '';
+  if (!before.length) return '';
+  return isStrict(ctx, course.code)
+    ? say(ctx, `Giả định bạn qua ${names(ctx, before)} đang học; nếu trượt thì chưa đăng ký được.`,
+      `Assumes you pass ${names(ctx, before)}, taken now; if not, you cannot register for it yet.`)
+    : say(ctx, `Thường học sau ${names(ctx, before)}, môn bạn đang học.`,
+      `Usually follows ${names(ctx, before)}, which you are taking now.`);
 }
 
 // The student changed the list by hand: the prepared sentence already says what changed.
@@ -804,10 +906,17 @@ export function swapped(ctx, a, b) {
 }
 
 export function dropped(ctx, a) {
-  const course = asCourse(ctx, a), opens = unlocked(ctx, course).length;
+  const course = asCourse(ctx, a), later = unlocked(ctx, course), opens = later.length;
+  const firm = later.filter(item => isStrict(ctx, item.code));
+  const usual = !opens ? ''
+    : firm.length === opens ? say(ctx, `Có ${opens} môn khác cần môn này làm tiên quyết.`,
+      `${courseWord(ctx, opens)} ${opens > 1 ? 'list' : 'lists'} it as a prerequisite.`)
+    : [say(ctx, `Có ${opens} môn khác thường học sau môn này.`,
+      `${courseWord(ctx, opens)} usually ${opens > 1 ? 'follow' : 'follows'} it.`),
+    firm.length ? say(ctx, `Riêng ${names(ctx, firm)} bắt buộc phải qua môn tiên quyết trước.`,
+      `${names(ctx, firm)} can only be taken once the prerequisites are passed.`) : ''].filter(Boolean).join(' ');
   return reasoned(ctx, 'dropped', {removed: [course], later: isRequired(course) ? [course] : []}, {
-    quiet: [opens ? say(ctx, `Có ${opens} môn khác cần môn này làm tiên quyết.`,
-      `${courseWord(ctx, opens)} ${opens > 1 ? 'list' : 'lists'} it as a prerequisite.`) : ''],
+    quiet: [usual],
   });
 }
 
@@ -836,8 +945,11 @@ export function explainOne(code, ctx) {
   const listed = listOf(ctx).find(course => course.code === code);
   const course = listed || (!blockerNow(ctx, code) && planner.toCourse(rowsOf(ctx).get(code), ctx.board));
   if (!course) return bot(notListedWhy(code, ctx));
-  return bot(listed ? `${nameOf(ctx, course)}: ${whyLine(course, ctx)}.` : notListedWhy(code, ctx),
-    {items: whyDetails(course, ctx).map(text => ({text}))});
+  const text = listed ? `${nameOf(ctx, course)}: ${whyLine(course, ctx)}.` : notListedWhy(code, ctx);
+  const ahead = aheadNote(ctx, code);
+  // The answer above may already carry the prerequisite sentence.
+  return bot(text, {items: whyDetails(course, ctx).filter(line => !(ahead && line === ahead && text.includes(ahead)))
+    .map(line => ({text: line}))});
 }
 
 export function resumed(ctx) {
@@ -860,7 +972,7 @@ export function cardView(ctx, blockerOf) {
       meta: `${course.code} · ${creditWord(ctx, course.credits)}`,
       why: whyLine(course, ctx),
       kept: own.includes(course.code),
-      warn: [assumeNote(ctx, course), blockerOf?.(course)
+      warn: [assumeNote(ctx, course), aheadNote(ctx, course.code), blockerOf?.(course)
         ? say(ctx, 'Hiện chưa lưu được môn này. Hãy bỏ hoặc đổi môn khác.', 'This course cannot be saved now. Remove or swap it.')
         : ''].filter(Boolean).join(' '),
     })),

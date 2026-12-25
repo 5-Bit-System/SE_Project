@@ -20,7 +20,7 @@ const GROUPS = {app: ['Ứng dụng Khoa học dữ liệu', 'Data Science appli
 const WAYS = {theory: ['Lý thuyết', 'Theory'], practice: ['Thực hành', 'Practice'], research: ['Nghiên cứu', 'Research']};
 const wordsFor = lang => {
   const get = table => id => table[id]?.[lang === 'en' ? 1 : 0] ?? id;
-  return {course: get(NAMES), topic: get(TOPICS), group: get(GROUPS), orientation: get(WAYS)};
+  return {course: get(NAMES), topic: get(TOPICS), group: get(GROUPS), orientation: get(WAYS), strict: id => id === 'INT1'};
 };
 
 const course = (code, kind, extra = {}) => ({code, kind, group: '', topics: [], orientation: false, needs: [], opens: [], ...extra});
@@ -103,7 +103,15 @@ for (const [label, value] of Object.entries(CASES)) {
 const vi = key => reasonText(CASES[key], wordsFor('vi'), 'vi');
 const en = key => reasonText(CASES[key], wordsFor('en'), 'en');
 assert.match(vi('sample'), /ra trường đúng hạn.*Cả ba đều thiên về thực hành/s);
-assert.match(vi('sample'), /qua Quản trị dữ liệu lớn/);
+assert.match(vi('sample'), /bạn cần qua Quản trị dữ liệu lớn trong kỳ này thì mới đăng ký được/);
+assert.match(en('sample'), /you can only register for Data Science Internship once you have passed/);
+// An ordinary course only usually follows another one.
+assert.match(vi('added'), /Riêng Tính toán song song thường học sau Quản trị dữ liệu lớn, môn bạn đang học kỳ này/);
+assert.match(en('added'), /Parallel Computing usually follows Big Data Management/);
+for (const key of ['added', 'needsMany']) {
+  assert.doesNotMatch(vi(key), /mới đăng ký|cần qua/);
+  assert.doesNotMatch(en(key), /only register|once you have passed/);
+}
 assert.match(vi('sample'), /Khóa luận tôi để dành cho kỳ cuối\./);
 assert.match(vi('graduationSix'), /và vài môn nữa/);
 assert.doesNotMatch(vi('graduationSix'), /Thống kê ứng dụng|Cơ sở dữ liệu/);

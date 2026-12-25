@@ -26,8 +26,8 @@ VIETNAMESE = re.compile('[À-ỹ]')
 # The fixture's board has 55 of 120 credits; B200 (3 credits) is ticked as being studied.
 # Terms needed for the other 62 credits, by credits per term.
 TERMS = {'14': 5, '16': 4, '18': 4}
-# The programme's limits (120 credits) and the marks of the credits slider between them.
-MARKS = ['14', '16', '18', '22']
+# The marks of the credits slider, from the fewest to the most a student may choose.
+MARKS = ['10', '15', '20', '25', '30']
 # Text of a node without its decorative marks or hints.
 OWN_TEXT = """(node, drop) => { const copy = node.cloneNode(true);
     copy.querySelectorAll(drop).forEach(item => item.remove());

@@ -312,14 +312,14 @@ def slider_opens_at_the_default_within_the_limits(open_chat):
     chat.expect_question('credits')
     expect(slider(chat)).to_have_value('16')
     expect(number(chat)).to_have_text('16')
-    expect(slider(chat)).to_have_attribute('min', '14')
-    expect(slider(chat)).to_have_attribute('max', '22')
+    expect(slider(chat)).to_have_attribute('min', '10')
+    expect(slider(chat)).to_have_attribute('max', '30')
     expect(chat.question().locator('[data-t="option"]')).to_have_count(0)
     expect(chat.question().locator('[data-t="other"]')).to_be_hidden()
     expect(chat.question().locator('[data-t="other-send"]')).to_be_hidden()
     expect(button(chat, 'done')).to_have_text('Tiếp tục')
     facts_say(chat, 16)
-    for value in (14, 17, 22, 19):
+    for value in (10, 14, 17, 22, 30, 19):
         slider(chat).fill(str(value))
         expect(number(chat)).to_have_text(str(value))
         facts_say(chat, value)
@@ -328,9 +328,9 @@ def slider_opens_at_the_default_within_the_limits(open_chat):
     chat.click(button(chat, 'credits-minus'))
     chat.click(button(chat, 'credits-minus'))
     facts_say(chat, 18)
-    chat.click(chat.question().locator('[data-t="credits-mark"][data-v="22"]'))
+    chat.click(chat.question().locator('[data-t="credits-mark"][data-v="30"]'))
     expect(button(chat, 'credits-plus')).to_be_disabled()
-    facts_say(chat, 22)
+    facts_say(chat, 30)
     # Sliding alone answers nothing.
     chat.expect_question('credits')
     assert server.variants == [], server.variants
@@ -373,8 +373,8 @@ def slider_by_keyboard_only(open_chat):
     chat = open_chat(server)
     to_credits(chat)
     tab_to(chat, slider(chat))
-    for key, value in (('End', 22), ('Home', 14), ('ArrowRight', 15), ('ArrowUp', 16), ('ArrowRight', 17),
-                       ('ArrowRight', 18), ('ArrowRight', 19), ('ArrowLeft', 18)):
+    for key, value in (('End', 30), ('Home', 10), ('ArrowRight', 11), ('ArrowUp', 12), ('ArrowRight', 13),
+                       ('ArrowRight', 14), ('ArrowRight', 15), ('ArrowLeft', 14)):
         chat.page.keyboard.press(key)
         expect(number(chat)).to_have_text(str(value))
         facts_say(chat, value)
@@ -383,7 +383,7 @@ def slider_by_keyboard_only(open_chat):
     chat.page.keyboard.press('Enter')
     chat.expect_question('topics')
     chat.stop()
-    assert server.variants[-1]['max_credits'] == 18, server.variants[-1]
+    assert server.variants[-1]['max_credits'] == 14, server.variants[-1]
 
 
 def slider_again_inside_the_chat(open_chat):
@@ -409,7 +409,7 @@ def slider_again_inside_the_chat(open_chat):
     box = slider(chat).bounding_box()
     chat.page.mouse.click(box['x'] + box['width'] - 3, box['y'] + box['height'] / 2)
     chat.settle()
-    expect(number(chat)).to_have_text('22')
+    expect(number(chat)).to_have_text('30')
     assert not has_focus(chat.composer), 'focus jumped to the message box'
     assert len(server.variants) == sent, 'recalculated before the button'
     chat.credits(15)
@@ -456,7 +456,7 @@ def slider_fits(chat, where):
                     failures.append((at, name, 'low', box))
             shown = chat.question().locator('[data-t="credits-mark"]:visible').evaluate_all(
                 'nodes => nodes.map(n => n.dataset.v)')
-            if shown != ['14', '16', '18', '22']:
+            if shown != ['10', '15', '20', '25', '30']:
                 failures.append((at, 'marks', shown))
     return failures
 

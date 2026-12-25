@@ -25,9 +25,9 @@ def main():
             course('D301', 'Môn tự chọn minh họa', 3, requirement_type='elective', groups=[group]),
             course('E400', '<img src=x onerror=alert(1)>', 4),
             course('F500', 'Môn nối tiếp không được lưu', 3, planning_eligible=False,
-                   eligibility_basis='available_prerequisites'),
+                   eligibility_basis='study_ahead', prerequisite_clauses=[['B200']]),
             course('G600', 'Môn nối tiếp của B200', 3, requirement_type='required',
-                   planning_eligible=True, eligibility_basis='available_prerequisites',
+                   planning_eligible=False, eligibility_basis='study_ahead',
                    prerequisite_clauses=[['B200']])]
     metadata = {row['code']: {**row, 'prerequisites': [['A100']],
                 'prerequisite_status': 'verified', 'source_status': 'verified'} for row in rows}

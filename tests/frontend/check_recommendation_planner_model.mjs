@@ -7,17 +7,21 @@ const group = {id: 'g', name: 'Nhóm', required_credits: 3, earned_credits: 0};
 const board = {program_id: 'p', context_revision: 'r', plan_basis: 'b', can_plan: true, courses: {
   completed: [row('DONE')],
   eligible: [row('A'), row('G1', {groups: [group]}), row('G2', {groups: [group]}),
-    row('LATER', {eligibility_basis: 'available_prerequisites', prerequisite_clauses: [['A']]}),
+    row('LATER', {eligibility_basis: 'study_ahead', planning_eligible: false, prerequisite_clauses: [['A']]}),
     row('REVIEW', {planning_eligible: false})],
   blocked: [row('NEXT', {reasons: needs(['A', 'X'])}), row('CHAIN', {reasons: needs(['NEXT'])}),
-    row('OTHER', {reasons: [{kind: 'track_mismatch'}]})],
+    row('OTHER', {reasons: [{kind: 'track_mismatch'}]}),
+    row('INTERN', {strict_prerequisites: true, reasons: needs(['A'])})],
 }};
 
 // Availability follows the rules the server applies on save.
 const blocker = (code, options) => model.addBlocker(board, code, options);
 assert.equal(blocker('A'), null);
-assert.equal(blocker('NEXT'), 'prerequisite');
-assert.equal(blocker('NEXT', {others: ['A']}), 'prerequisite', 'a course of the same plan never unlocks');
+assert.equal(blocker('NEXT'), null, 'the student may study ahead');
+assert.equal(blocker('LATER'), null);
+assert.equal(blocker('INTERN'), 'prerequisite');
+assert.equal(blocker('INTERN', {others: ['A']}), 'prerequisite', 'a course of the same plan never unlocks');
+assert.equal(blocker('INTERN', {studying: ['A']}), null, 'studied now');
 assert.equal(blocker('NEXT', {studying: ['A']}), null);
 assert.equal(blocker('LATER', {studying: ['A']}), null);
 assert.equal(blocker('A', {studying: ['A']}), 'studying');
@@ -28,9 +32,12 @@ assert.equal(blocker('OTHER'), 'unavailable');
 assert.equal(blocker('G2', {others: ['G1']}), 'group_full');
 assert.equal(model.fullGroupCode(board, ['G1', 'G2']), 'G2');
 assert.equal(model.addBlocker({...board, can_plan: false}, 'A'), 'unavailable');
-assert.deepEqual(model.studyingCandidates(board).map(course => course.code), ['A', 'G1', 'G2', 'REVIEW']);
+assert.deepEqual(model.studyingCandidates(board).map(course => course.code),
+  ['A', 'G1', 'G2', 'REVIEW', 'LATER', 'NEXT', 'CHAIN', 'INTERN']);
+assert.deepEqual(model.unmetClauses(board, 'INTERN'), [['A']]);
+assert.deepEqual(model.unmetClauses(board, 'INTERN', ['A']), []);
 assert.deepEqual(model.assumedInProgress(board, ['CHAIN'], ['NEXT', 'A']).sort(), ['A', 'NEXT']);
-assert.deepEqual(model.unlockedBy(board, 'A').map(course => course.code).sort(), ['LATER', 'NEXT']);
+assert.deepEqual(model.unlockedBy(board, 'A').map(course => course.code).sort(), ['INTERN', 'LATER', 'NEXT']);
 
 // The visible reason counts what the group lacks after the courses taken now.
 assert.deepEqual(model.groupNeed(board, {code: 'G1'}), {id: 'g', name: 'Nhóm', name_en: null, credits: 3, taking: 0});
@@ -60,7 +67,7 @@ assert.equal(model.shortAfterSwap(swapBoard, {code: 'A', requirement_type: 'elec
 // NEXT accepts A or X, CHAIN only NEXT: only the second may be called a must.
 const waits = code => model.waitingFor(board, code, model.unlockedBy(board, code)).map(item => [item.code, item.only]);
 assert.deepEqual(waits('NEXT'), [['CHAIN', true]]);
-assert.deepEqual(waits('A'), [['LATER', true], ['NEXT', false]]);
+assert.deepEqual(waits('A'), [['LATER', true], ['INTERN', true], ['NEXT', false]]);
 assert.deepEqual(model.waitingFor(board, 'A', [{code: 'UNKNOWN'}]).map(item => item.only), [false]);
 // Peers are the courses of the group that could really be taken instead.
 const peers = options => model.groupPeers(board, 'G1', 'g', options).map(course => course.code);
@@ -88,7 +95,8 @@ assert.deepEqual(model.listDiff(list, added.list).added, []);
 assert.deepEqual(model.listDiff(list, dropped.list).removed.map(c => c.code), ['A']);
 
 // Settings and payloads.
-assert.deepEqual(model.creditRange(127), {min: 14, max: 23});
+assert.deepEqual(model.creditRange(127), {min: 10, max: 30, usualMin: 11, usualMax: 23});
+assert.deepEqual(model.creditRange(undefined), {min: 10, max: 30, usualMin: null, usualMax: null});
 assert.deepEqual([17, 18, 21].map(model.workloadFor), ['light', 'moderate', 'heavy']);
 assert.deepEqual(model.previousTerm({year: 2026, semester: 2}), {year: 2026, semester: 1});
 assert.deepEqual(model.previousTerm({year: 2026, semester: 1}), {year: 2025, semester: 2});

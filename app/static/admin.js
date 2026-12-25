@@ -2197,7 +2197,11 @@
     'auth.totp_backup_codes_regenerated': ['Tạo lại mã dự phòng 2FA', '2FA backup codes regenerated'],
     'auth.revoke_session': ['Thu hồi phiên', 'Session revoked'],
     'auth.revoke_other_sessions': ['Thu hồi các phiên khác', 'Other sessions revoked'],
-    'auth.change_password': ['Đổi mật khẩu', 'Password changed']
+    'auth.change_password': ['Đổi mật khẩu', 'Password changed'],
+    'auth.password_reset_requested': ['Yêu cầu mã đặt lại mật khẩu', 'Password reset code requested'],
+    'auth.password_reset_completed': ['Đặt lại mật khẩu qua email', 'Password reset by email'],
+    'auth.password_reset_server': ['Đặt lại mật khẩu từ máy chủ', 'Password reset from server'],
+    'auth.password_reset_failed': ['Đặt lại mật khẩu thất bại', 'Password reset failed']
   };
   const auditText = pair => pair[window.workspaceI18n?.language === 'en' ? 1 : 0];
 

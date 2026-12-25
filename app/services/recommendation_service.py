@@ -5,6 +5,7 @@ from math import ceil
 
 from app.academic_policies import gpa_gates
 from app.models import (
+    BlockedReason,
     Catalog,
     Course,
     CourseRef,
@@ -16,6 +17,7 @@ from app.models import (
     RecommendationResponse,
     RecommendedCourse,
 )
+from app.prerequisite_policy import may_study_ahead
 from app.progress import counts_toward_total
 from app.recommendation.explanation import (
     LLMPlanExplainer,
@@ -1136,6 +1138,14 @@ def _select_optimal_bundle(
     return best_chosen
 
 
+def _study_ahead_reason(course: Course, reasons: list[BlockedReason], is_en: bool) -> str:
+    clauses = [clause for reason in reasons for clause in reason.missing_prerequisites]
+    joined = (" and " if is_en else " và ").join((" or " if is_en else " hoặc ").join(c) for c in clauses)
+    if is_en:
+        return f"Taken ahead at your request: {course.code} usually follows {joined}."
+    return f"Học vượt theo lựa chọn của bạn: {course.code} thường học sau {joined}."
+
+
 def _above_maximum_warning(requested: int, limit: int, is_en: bool) -> str:
     if is_en:
         return (
@@ -1193,6 +1203,7 @@ def _prepare_recommendation_context(
     cumulative_gpa4: float | None = None,
     require_ready_intent: bool = True,
     max_courses_override: int | None = None,
+    listed_codes: set[str] | None = None,
 ) -> _PreparedRecommendation:
     if resolve_program_id(request.program_id) != catalog.program.program_id:
         raise ValueError("Ngành đã chọn không khớp catalog")
@@ -1229,7 +1240,10 @@ def _prepare_recommendation_context(
     effective_tolerance = 0 if is_hard_text_cap else request.credit_tolerance
     # Kỳ cuối được vượt trần chỉ khi phần còn thiếu học hết được trong kỳ; 30 vẫn là trần của API.
     # Tổ hợp chọn ra không học hết thì _score_and_select_bundle chọn lại theo trần thường.
-    normal_max = min(30, main_term_credit_frame(catalog.program.total_credits)[1])
+    normal_max = (
+        30 if request.wide_credit_range
+        else min(30, main_term_credit_frame(catalog.program.total_credits)[1])
+    )
     credit_ceiling = 30
     remaining_credits = compute_remaining_obligations(
         catalog, effective_passed, request.selected_track_id, request.selected_graduation_path_id
@@ -1264,6 +1278,17 @@ def _prepare_recommendation_context(
         for c in eligibility.eligible_courses
         if counts_toward_total(catalog, c) and c.code not in in_progress and c.code not in excluded
     ]
+    # Môn sinh viên tự chọn được học trước tiên quyết; hệ thống không tự đề xuất môn như vậy.
+    student_choice = (pinned_requested | (listed_codes or set())) - in_progress - excluded
+    for blocked in eligibility.blocked_courses:
+        course = course_by_code[blocked.code]
+        if (
+            course.code in student_choice
+            and counts_toward_total(catalog, course)
+            and may_study_ahead(course, blocked.reasons)
+        ):
+            candidates.append(course)
+            eligibility_reasons_by_code[course.code] = [_study_ahead_reason(course, blocked.reasons, is_en)]
 
     course_type_only = (
         preference.course_type
@@ -2225,15 +2250,14 @@ def _score_and_select_bundle(
         chosen_evals = select_bundle(prepared)
         if prepared.intent.max_credits > normal_max:
             warnings.append(_above_maximum_warning(prepared.intent.max_credits, normal_max, is_en))
-    # Khóa luận đi cùng nhiều nhất một môn: để dành khi các môn còn lại đủ lập một kỳ riêng.
+    # Khóa luận đi cùng nhiều nhất một môn: để dành khi các môn còn lại đủ lập một kỳ riêng, kể cả khi
+    # mức tín chỉ sinh viên chọn đủ chứa hết phần còn thiếu. Muốn gộp thì sinh viên tự thêm.
     thesis = next((ev.course.code for ev in chosen_evals if is_thesis_course(ev.course)), None)
-    finishing = prepared.transcript_ctx.finishes_next_term
     if (
         thesis
         and request.solo_thesis
         and request.target_remaining_terms != 1
         and thesis not in prepared.valid_pinned
-        and not (finishing and request.solo_thesis == "keep_terms")
         and sum(ev.course.code != thesis and not ev.is_improvement for ev in chosen_evals) >= 2
     ):
         others = select_bundle(prepared, held=thesis)
@@ -2497,6 +2521,7 @@ def explain_selected_bundle(
         cumulative_gpa4=cumulative_gpa4,
         require_ready_intent=False,
         max_courses_override=max(request.limit, len(dedup_codes)),
+        listed_codes=set(dedup_codes),
     )
 
     ineligible = [code for code in dedup_codes if code not in prepared.active_by_code]
@@ -2581,6 +2606,7 @@ def recommend_alternatives(
         cumulative_gpa4=cumulative_gpa4,
         require_ready_intent=False,
         max_courses_override=max(request.limit, len(listed) + 1),
+        listed_codes=set(listed),
     )
     kept = [code for code in listed if code != replace_code]
     kept_credits = sum(course_by_code[code].credits for code in kept)

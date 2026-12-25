@@ -86,11 +86,15 @@ _ADMIN_SECURITY_EVENTS = {
     "revoke_session": "Administrator session revoked",
     "revoke_other_sessions": "Other administrator sessions revoked",
     "change_password": "Administrator password changed",
+    "password_reset_requested": "Password reset code requested",
+    "password_reset_completed": "Administrator password reset with an emailed code",
+    "password_reset_server": "Administrator password reset from the server",
 }
-# These have no known account, and only the administrator sign-in form writes them.
+# These have no known account. Only the administrator sign-in and password reset forms write them.
 _ADMIN_LOGIN_FAILURES = {
     "login_failed": "Administrator sign-in failed",
     "login_2fa_failed": "Administrator two-factor sign-in failed",
+    "password_reset_failed": "Administrator password reset failed",
 }
 
 

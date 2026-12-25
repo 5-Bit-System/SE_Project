@@ -7,7 +7,7 @@ const group = {id: 'elective', required_credits: 3, earned_credits: 0};
 const course = (code, credits = 3, extra = {}) => ({code, credits, name: `Catalog ${code}`, groups: [], counted_in_total: true, ...extra});
 const board = {program_id: 'invented', courses: {eligible: [course('A'), course('B', 3, {groups: [group]}),
   course('C', 3, {groups: [group]}), course('EXCLUDED', 2, {counted_in_total: false}),
-  course('FOLLOW', 3, {planning_eligible: false, eligibility_basis: 'available_prerequisites'})]}};
+  course('FOLLOW', 3, {planning_eligible: false, eligibility_basis: 'study_ahead', prerequisite_clauses: [['A']]})]}};
 const answers = {credits: 20, directionLabel: 'Invented interest', goal: 'Invented goal', workload: 'moderate', track: '', path: ''};
 const payload = recommendationPayload(board, answers, 'balanced', 'invented-revision');
 assert.equal(payload.max_credits, 20);
@@ -113,13 +113,13 @@ assert.equal(recommendationPayload(board, {...answers, confirmedDeadline: true, 
 assert.equal(recommendationPayload(board, {...answers, confirmedDeadline: true, cohort: '68', targetYear: 2027, targetSemester: 1}, 'balanced', 'rev', {now: autumnNow}).target_remaining_terms, 2);
 assert.equal(recommendationPayload(board, {...answers, confirmedDeadline: true, cohort: '68', targetYear: 2027, targetSemester: 2}, 'balanced', 'rev', {now: autumnNow}).target_remaining_terms, 3);
 
-// A prerequisite must be finished in an earlier term, even when both are recommended.
+// An automatic suggestion never places a course in the same term as its prerequisite.
 const coBoard = {
   program_id: 'co-test',
   courses: {
     eligible: [
       course('PRE', 3),
-      course('DEP', 3, {planning_eligible: true, eligibility_basis: 'available_prerequisites', prerequisite_clauses: [['PRE']]}),
+      course('DEP', 3, {planning_eligible: false, eligibility_basis: 'study_ahead', prerequisite_clauses: [['PRE']]}),
     ],
   },
 };
@@ -132,14 +132,25 @@ assert.deepEqual(sameTerm.rows.map(row => row.code), ['PRE']);
 assert.equal(sameTerm.credits, 3);
 assert.deepEqual(sameTerm.omitted, ['DEP']);
 assert.equal(sameTerm.planExplanation, null);
+// The student's own choice (pinned) may be taken ahead of its prerequisite.
+const chosenAhead = constrainRecommendations({credit_tolerance: 0,
+  recommendations: [{code: 'DEP', is_pinned: true}, {code: 'PRE'}]}, coBoard, 20);
+assert.deepEqual(chosenAhead.rows.map(row => row.code), ['DEP', 'PRE']);
+assert.deepEqual(chosenAhead.assumedInProgress, []);
+// An internship is refused until its prerequisite is passed or being studied, pinned or not.
+const internBoard = {courses: {eligible: [course('PRE')], blocked: [course('INTERN', 3, {strict_prerequisites: true,
+  reasons: [{kind: 'missing_prerequisites', missing_prerequisites: [['PRE']]}]})]}};
+const pinnedIntern = {recommendations: [{code: 'INTERN', is_pinned: true}]};
+assert.deepEqual(constrainRecommendations(pinnedIntern, internBoard, 20).rows, []);
+assert.deepEqual(constrainRecommendations(pinnedIntern, internBoard, 20, ['PRE']).rows.map(row => row.code), ['INTERN']);
 
 // A prerequisite in progress now counts for next term; the in-progress course is not planned again.
 const studyingBoard = {
   courses: {
     eligible: [
       course('GT2', 4),
-      course('GT3', 2, {planning_eligible: false, eligibility_basis: 'available_prerequisites', prerequisite_clauses: [['GT2']]}),
-      course('NEEDS_BOTH', 3, {planning_eligible: false, eligibility_basis: 'available_prerequisites', prerequisite_clauses: [['GT2'], ['GT3']]}),
+      course('GT3', 2, {planning_eligible: false, eligibility_basis: 'study_ahead', prerequisite_clauses: [['GT2']]}),
+      course('NEEDS_BOTH', 3, {planning_eligible: false, eligibility_basis: 'study_ahead', prerequisite_clauses: [['GT2'], ['GT3']]}),
     ],
     blocked: [course('AFTER_GT2', 3, {reasons: [{kind: 'missing_prerequisites', missing_prerequisites: [['GT2']]}]}),
       course('OTHER_TRACK', 3, {reasons: [{kind: 'track_mismatch'}, {kind: 'missing_prerequisites', missing_prerequisites: [['GT2']]}]})],

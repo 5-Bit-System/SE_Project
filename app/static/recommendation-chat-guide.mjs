@@ -1,6 +1,9 @@
 /* Words and numbers around the question screen: steps, option hints, known facts, answers. No DOM, no network.
    Contract section F. Every function accepts missing or odd data and leaves out what it cannot tell. */
 
+import {placeableSentence} from './recommendation-chat-credits.mjs';
+import {creditRange} from './recommendation-planner-model.mjs';
+
 const pick = (lang, pair) => lang === 'en' ? pair[1] : pair[0];
 const array = value => Array.isArray(value) ? value : [];
 
@@ -36,14 +39,19 @@ const PRIORITY_HINTS = {
     'I weigh required courses, topics and workload together.'],
 };
 
+// Terms needed at `each` credits a term; a thesis that waits for its own term is counted apart.
+const termsFor = (left, each, thesis) => thesis?.held ? Math.ceil(thesis.rest / each) + 1 : Math.ceil(left / each);
+
 // `remaining`: credits still needed to graduate, so each size of term can say how long the rest takes.
-export function optionHint(kind, id, {lang, topicCounts, orientationCounts, remaining} = {}) {
+// `thesis`: what thesisPlan() returns.
+export function optionHint(kind, id, {lang, topicCounts, orientationCounts, remaining, thesis} = {}) {
   if (kind === 'priority') return Object.hasOwn(PRIORITY_HINTS, id) ? pick(lang, PRIORITY_HINTS[id]) : '';
   if (kind === 'credits') {
     const credits = Number(id);
     if (!Number.isFinite(credits) || credits < 3 || credits > 30) return '';
     if (!Number.isFinite(remaining) || remaining <= 0) return '';
-    const terms = Math.ceil(remaining / credits);
+    if (credits > (thesis?.held ? thesis.rest : remaining)) return placeableSentence({left: remaining, thesis}, lang);
+    const terms = termsFor(remaining, credits, thesis);
     return pick(lang, [`Cần khoảng ${terms} kỳ để đủ tín chỉ`, `About ${terms} ${terms === 1 ? 'term' : 'terms'} to finish your credits`]);
   }
   const counts = kind === 'topics' ? topicCounts : kind === 'orientation' ? orientationCounts : null;
@@ -65,7 +73,7 @@ export function creditsLeft(board, studying) {
 }
 
 // Required courses of this student not completed and not being studied; null when the board cannot tell.
-function requiredLeft(board, studying) {
+export function requiredLeft(board, studying) {
   const {eligible, blocked} = board?.courses || {};
   if (!Array.isArray(eligible) || !Array.isArray(blocked)) return null;
   // The server marks courses of another track or graduation path in the reasons of a blocked row.
@@ -82,6 +90,28 @@ function requiredLeft(board, studying) {
     if (rows.some(row => codes.has(row.code))) return null;
   }
   return new Set(rows.map(row => row.code).filter(code => !array(studying).includes(code))).size;
+}
+
+const isThesisRow = row => row?.requirement_type === 'graduation' && /kh(óa|oá) luận|thesis/i.test(row.name || '');
+
+// The unfinished thesis of the chosen graduation option; null when there is none or the data cannot tell.
+// `held`: it takes a last term of its own, because what is left beside it is more than one course
+// and enough to fill a term (the same rule as the server's).
+export function thesisPlan(board, studying, path) {
+  const left = creditsLeft(board, studying);
+  const chosen = path || board?.progress?.selected_graduation_path_id;
+  const codes = array(array(board?.selections?.paths).find(item => item?.id === chosen)?.course_codes);
+  const rows = [...array(board?.courses?.eligible), ...array(board?.courses?.blocked)]
+    .filter(row => row && !array(studying).includes(row.code) && row.counted_in_total !== false
+      && !array(row.reasons).some(reason => OTHER_BRANCH.includes(reason?.kind)));
+  const thesis = rows.find(row => codes.includes(row.code) && isThesisRow(row));
+  if (!thesis || !Number.isFinite(thesis.credits) || !(left >= thesis.credits)) return null;
+  const rest = left - thesis.credits;
+  const largest = Math.max(0, ...rows.filter(row => row !== thesis).map(row => row.credits || 0));
+  const single = rest <= largest && (requiredLeft(board, studying) ?? 0) < 2;
+  const {usualMin} = creditRange(board.progress?.total?.required_credits);
+  return {code: thesis.code, credits: thesis.credits, rest,
+    held: rest > 0 && !single && (usualMin === null || rest >= usualMin)};
 }
 
 export function knownFacts({board, credits, studying, lang} = {}) {
@@ -102,7 +132,7 @@ export function knownFacts({board, credits, studying, lang} = {}) {
   const each = Number(credits);
   const open = creditsLeft(board, studying);
   if (valid && open > 0 && Number.isFinite(each) && each > 0) {
-    const terms = Math.ceil(open / each);
+    const terms = termsFor(open, each, thesisPlan(board, studying));
     facts.push({id: 'terms', label: pick(lang, ['Ước tính còn lại', 'Estimate of what is left']),
       value: pick(lang, [`Khoảng ${terms} kỳ nếu học ${each} tín chỉ mỗi kỳ`,
         `About ${terms} ${terms === 1 ? 'term' : 'terms'} at ${each} credits a term`])});

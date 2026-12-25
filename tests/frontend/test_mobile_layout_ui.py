@@ -250,7 +250,7 @@ def course_board():
         return [{"code": f"{prefix}{n}", "name": f"Môn {prefix}{n}", "name_en": None, "credits": 3,
                  "requirement_type": "required", "counted_in_total": True, "groups": [], "reasons": [],
                  "suggested": False, **extra} for n in range(count)]
-    follow_up = {"eligibility_basis": "available_prerequisites", "prerequisite_clauses": [["DONE39"]]}
+    follow_up = {"eligibility_basis": "study_ahead", "prerequisite_clauses": [["DONE39"]]}
     return {**transcript(1), "/me/course-status": {
         "status": "ready", "can_plan": True, "context_revision": "synthetic", "blocking_reasons": [],
         "catalog_status": "verified", "selections": {}, "prerequisite_courses": {},

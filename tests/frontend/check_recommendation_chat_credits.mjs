@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {capCredits, creditNote, inviteFill, pickInvite} from '../../app/static/recommendation-chat-credits.mjs';
+import {capCredits, creditFrameNote, creditNote, inviteFill, LIGHT_TERM_CREDITS, pickInvite, proposalMax} from '../../app/static/recommendation-chat-credits.mjs';
 
 /* capCredits */
 const payload = Object.freeze({credits: 18, credit_tolerance: 2, topics: ['a']});
@@ -52,4 +52,33 @@ assert.equal(pickInvite(candidates, {total: 17, max: 20, listed}).code, 'LATER')
 assert.equal(pickInvite(candidates, {total: 18, max: 20, listed}), null);
 assert.equal(pickInvite(candidates, {total: 16, max: 30}).code, 'IN', 'no listed');
 for (const odd of [null, undefined, {}, 'abc', []]) assert.equal(pickInvite(odd, {total: 1, max: 30, listed}), null);
+/* creditFrameNote and proposalMax */
+const range = {min: 10, max: 30, usualMin: 11, usualMax: 24};
+assert.equal(creditFrameNote(25, range, 'vi'), 'Quy chế thường cho 11–24 tín chỉ một kỳ, bạn nhớ hỏi trường trước khi đăng ký.');
+assert.match(creditFrameNote(10, range, 'en'), /11–24 credits/);
+for (const credits of [11, 16, 24, undefined]) assert.equal(creditFrameNote(credits, range, 'vi'), '');
+assert.equal(creditFrameNote(30, {min: 10, max: 30, usualMin: null, usualMax: null}, 'vi'), '');
+assert.deepEqual([16, 24, 27].map(credits => proposalMax(range, credits)), [24, 24, 27]);
+assert.equal(proposalMax({max: 30, usualMax: null}, 16), 30);
+assert.equal(LIGHT_TERM_CREDITS, 14);
+
+/* The reasons for a list below the chosen number. */
+const short = extra => creditNote({total: 10, credits: 24, touched: true, lang: 'vi', left: 40, ...extra});
+assert.equal(short({left: 10}), 'Bạn chỉ còn 10 tín chỉ nữa là đủ chương trình, nên kỳ tới không cần học tới 24.');
+assert.match(short({left: 0}), /đã đủ tín chỉ của chương trình/);
+assert.match(short({open: false}), /không còn môn nào khác mở được/);
+// Surplus electives fill the credits, but a required course or the thesis is still missing: not finished.
+assert.doesNotMatch(short({left: 10, required: 1}), /đủ chương trình/);
+assert.equal(short({left: 13, total: 17, credits: 30, open: false, thesis: {held: false, rest: 6, credits: 7}}),
+  'Các môn khác bạn còn thiếu đã nằm trong danh sách, còn khóa luận 7 tín chỉ để riêng kỳ cuối, nên kỳ tới chỉ xếp 17.');
+assert.match(short(), /không ghép được đúng 24/);
+const thesis = {held: true, rest: 15, credits: 7};
+for (const credits of [24, 30]) {
+  assert.equal(creditNote({total: 15, credits, touched: true, lang: 'vi', left: 22, thesis}),
+    'Bạn còn 22 tín chỉ, trong đó khóa luận 7 để riêng kỳ cuối, nên kỳ tới chỉ xếp 15.');
+}
+// Courses come whole, so the list may end a little above what is needed: the sentence gives its real total.
+assert.match(creditNote({total: 16, credits: 30, touched: true, lang: 'vi', left: 22, thesis}), /nên kỳ tới chỉ xếp 16\.$/);
+assert.equal(creditNote({total: 15, credits: 15, touched: true, lang: 'vi', left: 22, thesis}), '');
+assert.match(creditNote({total: 9, credits: 10, touched: true, lang: 'vi', left: 22, thesis}), /không ghép được đúng 10/);
 console.log('recommendation chat credits: OK');

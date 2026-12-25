@@ -27,6 +27,18 @@ body[data-auth-state="workspace"] #system-auth, body[data-auth-state="admin"] #s
 .auth-card form > button[type="submit"] { width: 100%; margin-top: 24px; }
 .auth-card p { color: var(--text-muted); font-size: 13px; line-height: 1.8; }
 .auth-hint { margin-top: 12px; }
+.auth-card .auth-text-button { border: 0; border-radius: 6px; background: none; color: var(--accent-primary); min-height: 32px; padding: 4px 2px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.auth-card .auth-text-button:hover:enabled { text-decoration: underline; }
+.auth-card .auth-text-button:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.auth-card .auth-text-button:disabled { opacity: .6; cursor: default; }
+#auth-reset-hint { margin: 0 0 12px; font-size: 12px; line-height: 1.6; }
+#auth-reset-password-hint { margin: 6px 0 0; font-size: 12px; line-height: 1.6; }
+#auth-forgot-password { display: block; margin: 4px 0 0 auto; }
+.auth-reset-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin-top: 10px; }
+/* The short landscape sign-in form is a grid: the link shares the password label's row. */
+@media (max-height: 500px) and (min-width: 650px) and (max-width: 900px) {
+  #auth-login-form > #auth-forgot-password { grid-column: 2; grid-row: 2; justify-self: end; align-self: end; margin: 0; min-height: 24px; padding-block: 0; }
+}
 .system-account-actions button { font: inherit; cursor: pointer; border: 1px solid var(--border-subtle); border-radius: 7px; padding: 8px 12px; background: var(--soft-surface); color: var(--text-main); font-size: 12px; }
 #auth-notice:not(:empty) { padding: 8px 12px; margin: 0 0 14px; border-radius: 8px; background: var(--info-bg); }
 #auth-notice.is-error { background: var(--warning-bg); }

@@ -60,12 +60,17 @@ def test_analysis_3_waits_for_analysis_2(program_id):
     catalog = CATALOGS[program_id]
     second, third = ANALYSIS[program_id]
     first = next(c for c in catalog.courses if c.code == second).prerequisites[0]
-    pinned = [second, third]
+    # The system never proposes Analysis 3 together with Analysis 2 ...
     for response in _variants(
-        catalog, passed_course_codes=first, pinned_course_codes=pinned
+        catalog, passed_course_codes=first, pinned_course_codes=[second]
     ).values():
         codes = {item.code for item in response.recommendations}
         assert second in codes and third not in codes
+    # ... the student may, by pinning both: it is not an internship.
+    for response in _variants(
+        catalog, passed_course_codes=first, pinned_course_codes=[second, third]
+    ).values():
+        assert {second, third} <= {item.code for item in response.recommendations}
     for extra in ({"passed_course_codes": [*first, second]},
                   {"passed_course_codes": first, "in_progress_course_codes": [second]}):
         for response in _variants(catalog, pinned_course_codes=[third], **extra).values():

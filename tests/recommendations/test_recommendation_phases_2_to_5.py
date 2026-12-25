@@ -251,9 +251,11 @@ def test_phase2_pinned_courses_forced_and_infeasible_pin_warns():
     assert "G" in by_code
     assert by_code["G"].is_pinned is True
 
-    # Infeasible pins: unknown/blocked course C (B not passed) and over-budget pins.
+    # Infeasible pins: blocked internship C (B not passed) and over-budget pins.
+    strict = _phase2_catalog()
+    next(c for c in strict.courses if c.code == "C").name = "Thực tập C"
     infeasible = recommend(
-        catalog,
+        strict,
         RecommendationRequest(
             program_id="phase2_demo",
             passed_course_codes=[],
@@ -379,6 +381,9 @@ def test_phase3_explain_selected_bundle_skips_search_and_validates(monkeypatch):
 
     with pytest.raises(ValueError):
         explain_selected_bundle(catalog, req, ["UNKNOWN999"])
+    # C usually follows B: the student may take it ahead, unless it is an internship.
+    assert explain_selected_bundle(catalog, req, ["C"])
+    next(c for c in catalog.courses if c.code == "C").name = "Thực tập C"
     with pytest.raises(ValueError):
         explain_selected_bundle(catalog, req, ["C"])  # B not completed or in bundle
 
@@ -615,15 +620,27 @@ def test_phase4_api_variants_explain_study_intent_base_plans_and_improvements(
     assert exp_payload["explanation_source"] == "deterministic_fallback"
     assert "2 courses" in exp_payload["headline"]
 
-    bad_explain = client.post(
-        "/me/recommendations/explain",
-        json={
-            "program_id": "khdl",
-            "expected_revision": ready_context["revision"],
-            "course_codes": ["AND101"],  # requires MAT2400
-        },
-    )
-    assert bad_explain.status_code == 422
+    ahead_body = {
+        "program_id": "khdl",
+        "expected_revision": ready_context["revision"],
+        "course_codes": ["AND101"],  # requires MAT2400
+    }
+    # An ordinary course may be taken ahead; an internship may not.
+    assert client.post("/me/recommendations/explain", json=ahead_body).status_code == 200
+    reviewed = academic.load_catalog
+
+    def with_internship(program_id):
+        catalog = reviewed(program_id).model_copy(deep=True)
+        next(c for c in catalog.courses if c.code == "AND101").name = "Thực tập AND101"
+        return catalog
+
+    with monkeypatch.context() as patch:
+        patch.setattr(academic, "load_catalog", with_internship)
+        # The renamed course changes the catalogue, so the context has a new revision.
+        changed = client.get("/me/academic-context?program_id=khdl").json()
+        bad_explain = client.post("/me/recommendations/explain",
+                                  json={**ahead_body, "expected_revision": changed["revision"]})
+        assert bad_explain.status_code == 422, bad_explain.text
 
     # 5. POST /me/recommendations with base_plan_ids + include_improvements.
     # ready_context has PHI1006 graded 'D' (improvable!) and MAT2505 eligible (unlocks THESIS101).

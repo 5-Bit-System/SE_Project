@@ -208,7 +208,7 @@ def test_course_board_returns_disjoint_states_from_verified_server_context(clien
     assert set(data['plan']['course_codes']) <= sets[1]
     assert data['plan']['offering_status'] == 'unknown'
     conditional = {course['code'] for course in data['courses']['eligible']
-                   if course['eligibility_basis'] == 'available_prerequisites'}
+                   if course['eligibility_basis'] == 'study_ahead'}
     assert 'THESIS101' in conditional
     assert not conditional & set(data['plan']['course_codes'])
     strict = client.get('/me/eligibility?program_id=khdl&' + selections).json()
@@ -252,7 +252,7 @@ def test_course_board_requires_track_and_path_before_suggesting_a_bundle(client,
     assert data['can_plan'] is False
     assert {row['code'] for row in data['courses']['eligible']} == {
         'MAT2505', 'PEC1008', 'MAT2400', 'ELECT101', 'ELECT102',
-        'AND101', 'MAT3399', 'THESIS101', 'THESIS102', 'OR101', 'CONFLICT101'}
+        'AND101', 'MAT3399', 'THESIS101', 'THESIS102', 'OR101', 'CONFLICT101', 'EXT101'}
     assert data['plan']['course_codes'] == []
     assert [course['code'] for course in data['courses']['completed']] == ['PHI1006']
     assert set(data['blocking_reasons']) == {
@@ -285,7 +285,7 @@ def test_pending_results_and_map_sequences_do_not_promote_completed_facts(
         assert row['planning_eligible'] is False
     if code == 'MAT2505':
         following = next(row for row in result['courses']['eligible'] if row['code'] == 'THESIS101')
-        assert following['eligibility_basis'] == 'available_prerequisites'
+        assert following['eligibility_basis'] == 'study_ahead'
         assert following['prerequisite_clauses'] == [['MAT2505']]
         assert 'THESIS101' not in result['plan']['course_codes']
     strict = client.get('/me/academic-context?program_id=khdl').json()
@@ -307,6 +307,6 @@ def test_unmapped_result_pauses_bundle_but_preserves_independently_resolved_cour
     assert [row['code'] for row in result['courses']['completed']] == ['PHI1006']
     assert {row['code'] for row in result['courses']['eligible']} == {
         'MAT2505', 'PEC1008', 'MAT2400', 'ELECT101', 'ELECT102',
-        'AND101', 'MAT3399', 'THESIS101', 'OR101', 'CONFLICT101'}
+        'AND101', 'MAT3399', 'THESIS101', 'OR101', 'CONFLICT101', 'EXT101'}
     assert result['plan']['course_codes'] == []
     assert result['review_items'][0]['code'] == 'UNMAPPED001'

@@ -148,9 +148,11 @@ class AcademicOperation(AcademicQuery):
     base_plan_ids: list[str] = Field(default_factory=list, max_length=10)
     language: Literal["vi", "en"] = "vi"
     use_shared_intent: bool = Field(default=False, strict=True)
-    # Chỉ chatbot "Gợi ý kỳ tới" bật hai cờ này; mặc định giữ cách chọn cũ.
+    # Chỉ chatbot "Gợi ý kỳ tới" bật ba cờ này; mặc định giữ cách chọn cũ.
     required_first: bool = Field(default=False, strict=True)
     solo_thesis: Literal["keep_terms", "add_term"] | None = None
+    # Sinh viên tự kéo thanh 10–30 tín chỉ, nên trần khung học kỳ chính chỉ còn là lời nhắc trên trang.
+    wide_credit_range: bool = Field(default=False, strict=True)
 
 
 class VariantsOperation(AcademicOperation):
@@ -988,6 +990,7 @@ def _build_recommendation_request(
             "preference", "ranking_weights", "include_narrative",
             "thesis_min_gpa4", "allow_co_enrollment",
             "include_improvements", "language", "required_first", "solo_thesis",
+            "wide_credit_range",
         }),
         goal=enhancements["goal"],
         form_input=enhancements["form_input"],
