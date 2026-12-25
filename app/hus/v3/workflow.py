@@ -109,6 +109,15 @@ class V3Nodes:
         req = HUSQuestion.model_validate(state["request"])
         scope = Scope(self.base.data, self.base.citation_resolver, req.major, state["version"], req.question,
                       req.allow_generated_reference)
+        question, note = tools_courses.with_real_codes(req.question, scope)
+        if not note:
+            return self._answer(state, req, scope)
+        # Everything below, the model included, reads the right code; the chat history keeps what was typed.
+        req, scope = req.model_copy(update={"question": question}), replace(scope, question=question)
+        found = self._answer(state | {"request": state["request"] | {"question": question}}, req, scope)
+        return found | {"reply": f"{note}\n\n{found['reply']}"}
+
+    def _answer(self, state: HUSV2State, req: HUSQuestion, scope: Scope) -> dict[str, Any]:
 
         def run_tool(name: str, args: dict[str, Any]) -> ToolResult:
             if name == PREREQUISITES:
