@@ -1,6 +1,7 @@
 
 """Admin console API endpoints with strict role-based authorization."""
 
+import asyncio
 import logging
 from typing import Any
 
@@ -50,6 +51,7 @@ from app.curriculum.rule_service import (
     validate_prerequisite_rules,
 )
 from app.integrations.daotao.store import engine
+from app.services import module_switches
 from app.services.admin_insights import collect_admin_insights
 from app.services.admin_overview import AdminOverviewResponse, get_admin_overview
 from app.services.operational_metrics import get_operational_health
@@ -192,6 +194,38 @@ async def get_metrics_health(request: Request, window: str = "24h") -> dict[str,
     if window not in {"1h", "24h", "7d", "all"}:
         window = "24h"
     return get_operational_health(window=window)
+
+
+class ModuleSwitchRequest(BaseModel):
+    enabled: bool = Field(strict=True)
+    reason: str = Field(min_length=3, max_length=300, pattern=r'\S')
+
+
+@router.get("/modules")
+async def list_modules(request: Request) -> dict[str, Any]:
+    """Return the on/off switch and automatic-protection state of each optional module."""
+    principal = await require_account(request)
+    if principal.get("role") != "admin":
+        raise HTTPException(403, "forbidden")
+    return {"modules": await asyncio.to_thread(module_switches.overview)}
+
+
+@router.put("/modules/{module_id}")
+async def switch_module(request: Request, module_id: str, payload: ModuleSwitchRequest) -> dict[str, Any]:
+    principal = await require_account(request)
+    if principal.get("role") != "admin":
+        raise HTTPException(403, "forbidden")
+    if module_id not in module_switches.MODULES:
+        raise HTTPException(404, "module_not_found")
+    try:
+        await asyncio.to_thread(
+            module_switches.set_enabled, module_id, payload.enabled,
+            reason=payload.reason.strip(), actor_id=principal.get("account_id"),
+        )
+    except Exception as exc:
+        logger.error("Module switch failed: %s", type(exc).__name__)
+        raise HTTPException(503, "module_switch_failed") from None
+    return {"modules": await asyncio.to_thread(module_switches.overview)}
 
 
 @router.post("/recommendations/preview")

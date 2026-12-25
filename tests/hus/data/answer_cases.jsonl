@@ -1,0 +1,76 @@
+{"major": "mathematics", "turns": [{"q": "đại số đại cương cần học trước môn nào"}, {"q": "học xong đstt2 rồi thì đăng ký đc chưa", "start": "Được"}]}
+{"major": "mathematics_informatics", "turns": [{"q": "e hoc xong gt1 gt2 gt3 r, chua hoc ptvp, dk giai tich so dc ko", "start": "Chưa"}, {"q": "con pt dao ham rieng thi sao", "start": "Được"}]}
+{"major": "mathematics_informatics", "turns": [{"q": "toán tin khóa k68 tổng cần bao nhiêu tín"}, {"q": "gồm thể dục với quốc phòng chưa", "has": ["không"]}, {"q": "thế tiếng anh B1 thì sao", "has": ["có tính vào tổng"]}]}
+{"major": "computer_science", "turns": [{"q": "tiếng anh b1 có được tính tín chỉ vào chương trình không", "has": ["có tính vào tổng"]}]}
+{"major": "data_science", "turns": [{"q": "môn nào trong ngành cần xstk mà không cần gì khác", "has": ["MAT3386", "MAT3387", "MAT3388", "MAT3389", "MAT3395"]}, {"q": "mấy môn đó tự chọn hết à", "codes_sub": ["MAT3386", "MAT3387", "MAT3388", "MAT3389", "MAT3395", "MAT3533"]}, {"q": "thuộc nhóm nào", "has": ["V.2.3"]}]}
+{"major": "mathematics", "turns": [{"q": "mon giai tich so 1 can lap trinh gi, c++ dc ko"}, {"q": "e hoc julia va ptvp roi thi du chua", "start": "Được"}]}
+{"major": "mathematics", "turns": [{"q": "mon giai tich so 1 can lap trinh gi, c++ dc ko", "has": ["C/C++"], "not": ["Dữ liệu của trường chưa có"]}]}
+{"major": "mathematics", "turns": [{"q": "môn nào nhiều tín nhất, ko tính khóa luận với quốc phòng", "has": ["MAT2302", "MAT2303"], "not": ["**CME1000**"]}]}
+{"major": "computer_science", "turns": [{"q": "Môn bắt buộc nào không cần môn tiên quyết trong khối V.1 ạ?"}, {"q": "Thế môn nào cần nhiều môn tiên quyết nhất khối đó?", "has": ["MAT1206E"]}]}
+{"major": "mathematics", "turns": [{"q": "ko cần tiên quyết mà bắt buộc thì có những môn nào", "n": 12}, {"q": "tổng số tín của mấy môn đó", "has": ["43"]}, {"q": "trừ mấy môn đại cương ra thì còn gì", "codes": ["MAT2300", "MAT2302", "MAT2315", "MAT3302"]}]}
+{"major": "computer_science", "turns": [{"q": "nganh minh co nhung mon tu chon nao 2 tc thoi", "codes": ["HUS1022", "HUS1023", "MAT1208", "MAT3519", "MAT3558", "MAT3560"]}, {"q": "trong do mon nao can hoc lap trinh co ban truoc", "codes": ["MAT3519", "MAT3558", "MAT3560"]}, {"q": "con lai thi can gi", "codes": ["HUS1022", "HUS1023", "MAT1208"]}]}
+{"major": "data_science", "turns": [{"q": "mỗi nhóm tự chọn phải học tối thiểu bao nhiêu tín"}, {"q": "cộng lại là bao nhiêu", "has": ["28"]}]}
+{"major": "mathematics_informatics", "turns": [{"q": "mat2405 mở ra môn nào"}, {"q": "mấy môn đó môn nào bắt buộc", "codes": ["MAT2406"]}]}
+{"major": "computer_science", "turns": [{"q": "e hoc xong oop voi csdl roi thi dk dc nhung mon tu chon nao", "has": ["MAT3542"], "not": ["MAT3562E", "MAT3563"]}]}
+{"major": "computer_science", "turns": [{"q": "cho mình chuỗi môn phải học trước để tới được Xử lí ngôn ngữ tự nhiên", "has": ["4 môn"]}, {"q": "mình học xong giải tích 1 rồi thì còn thiếu mấy môn nữa", "has": ["3 môn"]}]}
+{"major": "mathematics", "turns": [{"q": "định hướng toán ứng dụng có môn 3 tín nào"}, {"q": "cho 5 môn thôi", "n": 5}, {"q": "trong 5 môn đó môn nào cần xác suất 1", "has": ["MAT3322"], "not": ["**MAT3324**"]}]}
+{"major": "computer_science", "turns": [{"q": "tốt nghiệp thì ngoài khóa luận còn cách nào, liệt kê môn và tiên quyết", "has": ["MAT1203", "MAT3377"], "not": ["Bạn muốn hỏi"]}]}
+{"major": "computer_science", "turns": [{"q": "khoi ky nang phan mem phai hoc may mon", "has": ["2 môn"]}]}
+{"major": "mathematics", "turns": [{"q": "có bao nhiêu môn 5 tín", "n": 9}]}
+{"major": "mathematics", "turns": [{"q": "k65 học chương trình này đúng ko", "has": ["ông"], "not": ["Bảng chương trình đào tạo không có"]}]}
+{"major": "mathematics", "turns": [{"q": "định hướng nào có nhiều môn hơn, cơ học hay toán lý thuyết", "has": ["lý thuyết"]}]}
+{"major": "mathematics_informatics", "turns": [{"q": "cam on b nha, chuc ngu ngon", "not": ["ngoài phạm vi"]}]}
+{"major": "computer_science", "turns": [{"q": "học kỳ 1 nên đăng ký môn gì", "has": ["học kỳ"]}]}
+{"major": "computer_science", "turns": [{"q": "mật mã và an toàn dữ liệu cần học gì trước"}, {"q": "e mới có đstt thôi", "start": "Chưa"}, {"q": "thế thêm lập trình python nữa thì sao", "start": "Được", "has": ["Python"]}]}
+{"major": "data_science", "turns": [{"q": "chuẩn đầu ra ngành này", "has": ["chưa có danh sách chuẩn đầu ra"]}]}
+{"major": "computer_science", "turns": [{"q": "bot chán ghê"}, {"q": "thôi được rồi, AI học trước gì", "has": ["MAT1206E"]}, {"q": "ML thì sao", "has": ["MAT3533", "MAT2323"]}]}
+{"major": "mathematics", "turns": [{"q": "giải tích mấy tc"}, {"q": "số 2"}, {"q": "thế còn số 3, cần học gì trước"}, {"q": "ý mình là đại số tuyến tính cơ", "has": ["MAT3339"]}]}
+{"major": "computer_science", "turns": [{"q": "so sánh học máy với khai phá dữ liệu giúp mình"}, {"q": "cái nào bắt buộc", "codes": ["MAT3533"]}, {"q": "môn còn lại cần qua môn gì trước", "has": ["MAT3534", "MAT3507", "MAT2323"]}, {"q": "ok", "not": ["MAT3534"]}]}
+{"major": "mathematics", "turns": [{"q": "đại số tuyến tính 2 cần gì trước"}, {"q": "thế 1 thì sao", "has": ["MAT2300"]}, {"q": "môn kia mấy tín", "has": ["MAT2301"]}]}
+{"major": "mathematics_informatics", "turns": [{"q": "ngành toán tin học những gì", "not": ["Bạn đang chọn"]}]}
+{"major": "computer_science", "turns": [{"q": "bạn là ai v", "has": ["trợ lý"]}]}
+{"major": "mathematics_informatics", "turns": [{"q": "tối ưu hóa cho vài câu tự kiểm tra đi"}, {"q": "đáp án câu 1 là gì", "has": ["không có đáp án"]}]}
+{"major": "computer_science", "turns": [{"q": "thể dục thì mấy tín, có tính gpa ko", "has": ["4 tín chỉ", "GPA"]}]}
+{"major": "data_science", "turns": [{"q": "học máy là gì"}, {"q": "thi cuối kỳ hay ra dạng gì", "has": ["Chưa có thông tin đã xác minh"]}]}
+{"major": "data_science", "turns": [{"q": "cảm ơn nha", "not": ["ngoài phạm vi"]}]}
+{"major": "data_science", "turns": [{"q": "học máy có cần giải tích số ko", "has": ["hông"], "not": ["còn thiếu"]}]}
+{"major": "mathematics_informatics", "turns": [{"q": "mon nao trong dinh huong tinh toan khoa hoc ko co tien quyet", "start": "Không có môn nào"}]}
+{"major": "computer_science", "turns": [{"q": "V.2.2 gồm những môn gì", "n": 13}, {"q": "trong do cai nao ko can hoc may", "n": 10}, {"q": "cho e xin 3 mon thoi", "n": 3}]}
+{"major": "mathematics", "turns": [{"q": "rot gt2 thi ko hoc dc nhung mon nao", "has": ["MAT2304", "MAT3301"]}, {"q": "con ptvp thi sao", "has": ["MAT2307"], "not": ["**MAT2304**"]}]}
+{"major": "data_science", "turns": [{"q": "e thich AI thi co mon tu chon nao", "has": ["MAT3508"]}, {"q": "có những môn nào về thống kê", "has": ["MAT2323", "MAT3387"]}, {"q": "cai nao trong do bat buoc", "has": ["MAT2323"], "not": ["MAT3387"]}]}
+{"major": "computer_science", "turns": [{"q": "học máy cần học gì trước", "has": ["MAT2323"]}, {"q": "con thi giac may tinh", "has": ["MAT3562E", "MAT2400"]}, {"q": "khai phá dữ liệu học những gì", "has": ["MAT3534"]}, {"q": "còn học máy", "has": ["MAT3533"]}, {"q": "mấy tín", "has": ["3 tín chỉ"]}]}
+{"major": "computer_science", "turns": [{"q": "cho mình xem mấy môn 2 tín chỉ bắt buộc của ngành", "n": 8}, {"q": "trong đó môn nào phải học triết trước", "codes": ["PEC1008", "PHI1002"]}, {"q": "thế còn lại cộng là bao nhiêu tín", "n": 6, "has": ["12 tín chỉ"]}]}
+{"major": "computer_science", "turns": [{"q": "mon nao can csdl", "has": ["MAT1204", "MAT1206E", "MAT3374", "MAT3534", "MAT3542"]}, {"q": "vay rot csdl thi nhung mon do sao", "has": ["cả 5 môn"]}, {"q": "con rot oop", "has": ["Lập trình hướng đối tượng", "MAT3541E", "MAT1208"], "not": ["Được, nếu"]}]}
+{"major": "computer_science", "turns": [{"q": "hoc xong ctdl vs xstk thi dk dc khai pha du lieu chua", "start": "Chưa đủ"}, {"q": "thế tìm kiếm thông tin thì sao", "start": "Được"}, {"q": "học xong 2 môn đó mở thêm đc những môn nào nữa", "has": ["Khai phá dữ liệu", "Tìm kiếm thông tin"], "not": ["bạn đã học đủ"]}]}
+{"major": "computer_science", "turns": [{"q": "e muốn lấy xử lý ngôn ngữ tự nhiên thì phải qua những môn nào, kể cả chuỗi", "has": ["MAT2501", "MAT2502", "MAT2323", "MAT3533"]}, {"q": "cái nào trong chuỗi đó học đầu tiên", "has": ["Giải tích 1"]}, {"q": "tổng mấy tín cả chuỗi", "has": ["15 tín chỉ", "18 tín chỉ"]}]}
+{"major": "computer_science", "turns": [{"q": "tự chọn AI với phần mềm cần bao nhiêu tc"}, {"q": "liệt kê môn trong đó mà ko dính tới học máy", "n": 10, "not": ["MAT3561E"]}, {"q": "cho 4 môn thôi", "n": 4}]}
+{"major": "data_science", "turns": [{"q": "mấy môn bắt buộc ngành cần xstk trước", "codes": ["MAT3379", "MAT3533"]}, {"q": "học xong xstk rồi thì đăng ký đc hết mấy môn đó luôn chưa", "has": ["MAT3533", "1 trong 2 môn", "Phân tích hồi quy"]}]}
+{"major": "data_science", "turns": [{"q": "e rớt lập trình cơ bản thì kỳ sau còn đăng ký đc môn chuyên ngành nào ko", "has": ["MAT3533", "vẫn học được"], "not": ["**MAT3378**"]}, {"q": "toán rời rạc thì sao", "has": ["Toán rời rạc"]}, {"q": "thế học máy", "has": ["Học máy"], "not": ["tham khảo"]}]}
+{"major": "data_science", "turns": [{"q": "gdtc, quốc phòng, tiếng anh cái nào tính vào 127 tín", "has": ["không tính vào tổng", "có tính vào tổng"], "not": ["Trong các học phần trên"]}]}
+{"major": "data_science", "turns": [{"q": "thực tập thực tế cần học gì", "has": ["MAT1202", "MAT3507", "MAT3378"], "not": ["AI soạn"]}]}
+{"major": "mathematics", "turns": [{"q": "định hướng ứng dụng có môn xác suất thống kê nào", "codes": ["MAT3321", "MAT3322", "MAT3370", "MAT3452"]}, {"q": "mấy môn đó cần học gì trước", "n": 4}, {"q": "nếu e mới qua xác suất 1 thì dk đc môn nào trong số đó", "has": ["MAT3370", "Còn thiếu"]}]}
+{"major": "mathematics", "turns": [{"q": "học xong giải tích 3 với ptvp thì đk được những môn nào", "has": ["MAT2306"]}, {"q": "còn ptđhr 1 thì sao", "has": ["Phương trình đạo hàm riêng 1"]}]}
+{"major": "mathematics", "turns": [{"q": "python voi c++ cai nao nhieu tin hon", "start": "Bằng nhau", "codes": ["MAT2316", "MAT2318"]}]}
+{"major": "mathematics", "turns": [{"q": "dinh huong co hoc muon hoc co hoc chat long thi phai hoc gi truoc", "has": ["MAT3423"]}, {"q": "cả chuỗi từ đầu luôn", "has": ["1. "]}, {"q": "còn lý thuyết đàn hồi", "has": ["Lý thuyết đàn hồi"]}, {"q": "2 môn đó có chung tiên quyết nào", "codes": ["MAT2306", "MAT3423"]}]}
+{"major": "mathematics_informatics", "turns": [{"q": "nganh toan tin co mon nao 4 tin bat buoc", "has": ["MAT3514", "PES1000"]}, {"q": "trừ đại số tuyến tính với giải tích ra", "codes": ["MAT2314", "MAT2404", "MAT2406", "MAT3500", "MAT3507", "MAT3514", "PES1000"]}, {"q": "trong do mon nao ko co tien quyet", "codes": ["MAT3500", "PES1000"]}, {"q": "tong tin cac mon con lai", "n": 5, "has": ["20 tín chỉ"]}]}
+{"major": "mathematics_informatics", "turns": [{"q": "nhóm V.2.2 có môn nào ko cần học máy với ko cần xác suất", "codes": ["MAT3148", "MAT3323", "MAT3369"]}, {"q": "thị giác máy tính thì sao", "start": "Không"}]}
+{"major": "mathematics_informatics", "turns": [{"q": "e xong đstt1, gt1, lập trình cơ bản rồi thì kỳ tới học đc gì"}, {"q": "còn nếu thêm toán rời rạc", "has": ["MAT3456", "MAT3509"], "not": ["Mới học xong Toán rời rạc"]}]}
+{"major": "mathematics_informatics", "turns": [{"q": "giải tích số khác gì giải tích số nâng cao, cái nào trước", "has": ["Giải tích số phải học trước Giải tích số nâng cao"]}]}
+{"major": "mathematics_informatics", "turns": [{"q": "học ngành này ra trường bao nhiêu tín, khoá k66 có áp dụng ko", "has": ["132"], "not": ["##"]}]}
+{"major": "mathematics_informatics", "turns": [{"q": "mon nao can ctdl"}, {"q": "con mon nao can oop"}, {"q": "mon nao can ca hai", "start": "Không có học phần nào"}]}
+{"major": "computer_science", "turns": [{"q": "chao ban, ban la ai vay", "start": "Mình là trợ lý"}, {"q": "ctdl bao nhieu tc v", "has": ["4"]}, {"q": "hoc xong no thi mo dc nhung mon nao", "has": ["MAT3148", "MAT3552E", "MAT1204", "MAT3535", "MAT3538"]}]}
+{"major": "computer_science", "turns": [{"q": "học xong cấu trúc dữ liệu thì mở ra những môn nào", "codes": ["MAT3148", "MAT3552E"], "has": ["MAT1204", "MAT3535", "MAT3538"]}]}
+{"major": "computer_science", "turns": [{"q": "gt1 với đstt môn nào khó hơn", "has": ["không có đánh giá"]}, {"q": "cả 2 môn đó mở ra môn gì chung ko", "codes": ["MAT2403"]}]}
+{"major": "computer_science", "turns": [{"q": "đstt với gt1 thì môn nào là tiên quyết chung của môn khác", "codes": ["MAT2403"]}]}
+{"major": "computer_science", "turns": [{"q": "gt1 khó ko", "has": ["không có đánh giá"]}, {"q": "môn kia là gì ấy nhỉ, à đstt, so 2 môn giúp mình", "has": ["Đại số tuyến tính", "Giải tích 1"]}]}
+{"major": "data_science", "turns": [{"q": "trong chương trình có những môn nào dạy phân tích dữ liệu", "has": ["MAT3379", "MAT3398", "HUS1023"]}]}
+{"major": "mathematics", "turns": [{"q": "đại số tuyến tính học gì"}, {"q": "số 1 thôi", "has": ["MAT2300"]}, {"q": "còn số 2 thì sao", "has": ["MAT2301"]}, {"q": "hai môn đó môn nào nhiều tín hơn", "start": "Bằng nhau"}, {"q": "cho mình 5 câu tự kiểm tra môn kia", "has": ["Đại số tuyến tính 1 hay Đại số tuyến tính 2"]}]}
+{"major": "data_science", "turns": [{"q": "csdl với ctdl mỗi môn mấy tín, cần học gì trước", "has": ["MAT3507", "MAT3514"]}, {"q": "môn nào mở ra nhiều môn hơn", "start": "Cơ sở dữ liệu mở ra nhiều"}, {"q": "vậy chọn cái đó, cho mình lộ trình ôn", "has": ["MAT3507"]}]}
+{"major": "mathematics", "turns": [{"q": "ko làm khoá luận thì học môn gì thay", "has": ["MAT4071"]}, {"q": "môn đầu tiên đó cần gì trước ko", "has": ["MAT4071"], "not": ["CME1000"]}]}
+{"major": "data_science", "turns": [{"q": "môn tin sinh học thuộc khối nào", "has": ["V.2.4"]}, {"q": "mình học toán rời rạc có cần trước ko", "start": "Không"}]}
+{"major": "mathematics", "turns": [{"q": "mình chọn 2 môn thay thế khoá luận, mỗi môn cần học gì trước", "codes": ["MAT4071", "MAT4072", "MAT3362", "MAT3422"]}]}
+{"major": "data_science", "turns": [{"q": "đstt", "has": ["MAT2400"]}, {"q": "à ngành mình chỉ có 1 môn đstt thôi đúng k", "codes": ["MAT2400"]}]}
+{"major": "data_science", "turns": [{"q": "so sánh học máy với khai phá dữ liệu giúp e"}, {"q": "môn kia cần học gì trước"}, {"q": "thế nên học môn nào trước", "has": ["không cần học trước nhau"]}]}
+{"major": "computer_science", "turns": [{"q": "môn an toàn máy tính mấy tín", "has": ["MAT3373E"]}, {"q": "nó có phải tiếng anh ko", "has": ["không ghi môn"]}]}
+{"major": "mathematics_informatics", "turns": [{"q": "giai tich so hoc gi, may tin, can gi truoc", "has": ["Phương trình vi phân", "Lập trình cơ bản"], "not": ["Mình mới trả lời hai ý"]}]}
+{"major": "mathematics", "turns": [{"q": "đại số tuyến tính 1 với 2 môn nào nhiều tc hơn", "start": "Bằng nhau", "codes": ["MAT2300", "MAT2301"]}]}

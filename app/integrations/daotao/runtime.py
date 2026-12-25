@@ -10,10 +10,13 @@ import sys
 import time
 from dataclasses import dataclass, field
 
+from app.integrations.daotao.breaker import CircuitBreaker, classify
 from app.integrations.daotao.session_state import MAX_INPUT_BYTES, validated_cookies
 from app.integrations.daotao.snapshot import PortalFailure
+from app.services.module_switches import is_enabled
 
 slots = asyncio.Semaphore(2)
+breaker = CircuitBreaker()
 sessions = {}
 jobs = {}
 tasks = set()
@@ -147,7 +150,35 @@ def new_session(owner, subject, generation, cookies=None):
     return token
 
 
+def breaker_status():
+    """Read-only snapshot for operators; holds no account data."""
+    return breaker.status()
+
+
 async def collect(credentials):
+    """Run one worker, failing fast while the VNU portal keeps failing for everyone."""
+    if not await asyncio.to_thread(is_enabled, "vnu_portal"):
+        raise PortalFailure("vnu_portal_disabled")
+    ticket = breaker.acquire()
+    if ticket is None:
+        raise PortalFailure("vnu_circuit_open")
+    outcome = code = None  # Stays None on cancellation, which only releases a trial.
+    try:
+        result = await _run_worker(credentials)
+        outcome = True
+        return result
+    except PortalFailure as exc:
+        code = str(exc)
+        outcome = classify(code, getattr(exc, "stage", None), getattr(exc, "kind", None))
+        raise
+    except OSError:  # The worker process could not be started or reaped.
+        outcome, code = False, "worker_failed"
+        raise
+    finally:
+        breaker.finish(ticket, outcome, code)
+
+
+async def _run_worker(credentials):
     body = json.dumps(credentials).encode("utf-8")
     if len(body) > MAX_INPUT_BYTES:
         raise PortalFailure("portal_state_invalid")
@@ -197,7 +228,9 @@ async def collect(credentials):
                 stage = stage if isinstance(stage, str) and stage in WORKER_STAGES else "unknown"
                 kind = kind if isinstance(kind, str) and kind in WORKER_KINDS else "unknown"
                 logger.warning("Portal worker stage=%s code=%s kind=%s", stage, code, kind)
-                raise PortalFailure(code)
+                failure = PortalFailure(code)
+                failure.stage, failure.kind = stage, kind
+                raise failure
             if "cookies" in result:
                 try:
                     result["cookies"] = validated_cookies(result["cookies"])

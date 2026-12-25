@@ -14,8 +14,10 @@ from app.auth.repository import engine
 from app.auth.security import password_hash
 from app.auth.settings import ROOT, settings
 
-ACCOUNTS = [('admin@sohoctap.test', 'admin', 'Local administrator'),
-            ('student@sohoctap.test', 'student', 'Local student')]
+ACCOUNTS = [
+    ('admin', 'admin@sohoctap.test', 'admin', 'Local administrator'),
+    ('student', 'student@sohoctap.test', 'student', 'Local student'),
+]
 
 
 def seed(output):
@@ -33,21 +35,25 @@ def seed(output):
     try:
         with engine().begin() as conn:
             conn.execute(text('SELECT pg_advisory_xact_lock(18107025)'))
-            for email, role, name in ACCOUNTS:
+            for username, email, role, name in ACCOUNTS:
                 prior = conn.execute(text('SELECT * FROM accounts WHERE email_normalized=:email'), {'email': email}).mappings().one_or_none()
                 if prior:
                     if not prior['seeded_for_dev'] or prior['role'] != role:
                         raise RuntimeError('Seed identity conflicts with an existing account')
+                    # Ensure username is set correctly for existing admin account
+                    if role == 'admin' and prior['username'] != 'admin':
+                        conn.execute(text('UPDATE accounts SET username=:username WHERE id=:id'),
+                                     {'username': username, 'id': prior['id']})
                     continue
                 account_id, password = str(uuid.uuid4()), secrets.token_urlsafe(24)
                 conn.execute(text("""INSERT INTO accounts
                     (username,id,email,email_normalized,display_name,password_hash,role,
                      email_verified_at,seeded_for_dev,must_change_password)
                     VALUES(:username,:id,:email,:email,:name,:password,:role,now(),true,true)"""),
-                             {'username': 'local:' + account_id, 'id': account_id, 'email': email,
+                             {'username': username, 'id': account_id, 'email': email,
                               'name': name, 'password': password_hash(password), 'role': role})
                 created.append(email)
-                values.append(f'{role}: {email}\nTemporary password: {password}\n')
+                values.append(f'{role}: {username} / {email}\nTemporary password: {password}\n')
             if values:
                 with output.open('x', encoding='utf-8') as private:
                     if os.name == 'nt':

@@ -1,6 +1,61 @@
 /* UI copy only. Source course names, personal input and chat replies are preserved. */
 (() => {
   const en = {
+    "Hỏi đáp chương trình & môn học": "Programme & course Q&A",
+    "ⓘ Dữ liệu trích xuất từ QĐ ban hành CTĐT ĐHKHTN (QĐ 3565, 3567, 3568, 3569). Đối chiếu PDF gốc trong phần dẫn chứng.": "ⓘ Data extracted from the HUS curriculum decisions (QĐ 3565, 3567, 3568, 3569). Check the original PDF in the sources.",
+    "Ngành đang tra cứu": "Programme being looked up",
+    // Official English names, as printed in the programme decisions.
+    "Khoa học máy tính và thông tin": "Computer and Information Science",
+    "Khoa học dữ liệu": "Data Science",
+    "Toán học": "Mathematics",
+    "Toán tin": "Mathematics and Computer Science",
+    "Phiên bản dữ liệu": "Data version",
+    "Đang tải danh sách ngành…": "Loading programmes…",
+    "Đang tải…": "Loading…",
+    "Hội thoại tra cứu": "Lookup conversation",
+    "Câu hỏi của bạn": "Your question",
+    "Gửi câu hỏi": "Send question",
+    "Đang trả lời": "Answering",
+    "Đang kiểm tra dữ liệu HUS…": "Checking HUS data…",
+    "Hỗ trợ tra cứu mã môn, tên môn viết tắt (GT1, ĐSTT, CSDL, TTNT…), tín chỉ, tiên quyết và tài liệu PDF quyết định gốc.": "Look up course codes, abbreviated course names (GT1, ĐSTT, CSDL, TTNT…), credits, prerequisites and the original decision PDFs.",
+    "Chưa có đoạn chat": "No chats yet",
+    "Không tải được lịch sử.": "Could not load history.",
+    "Chưa có dữ liệu": "No data yet",
+    "Vui lòng đăng nhập để sử dụng trợ lý tra cứu HUS.": "Please sign in to use the HUS lookup assistant.",
+    "Vui lòng đăng nhập lại để sử dụng trợ lý tra cứu HUS.": "Please sign in again to use the HUS lookup assistant.",
+    "Đang tìm thông tin trong dữ liệu của ngành đã chọn…": "Searching the data of the selected programme…",
+    "Đã phản hồi hội thoại.": "Replied.",
+    "Cần làm rõ câu hỏi; xem hướng dẫn trong phản hồi.": "Your question needs clarifying; see the reply.",
+    "Trợ lý đang bận. Bạn gửi lại câu hỏi sau ít phút.": "The assistant is busy. Please send your question again in a few minutes.",
+    "Chưa có thông tin đủ căn cứ trong phạm vi đã chọn.": "Not enough grounded information in the selected scope.",
+    "Đã đối chiếu nguồn. Điều kiện tiên quyết vẫn chưa rõ.": "Sources checked. The prerequisite is still unclear.",
+    "Đã trả lời từng ý; xem ghi chú nguồn trong mỗi phần.": "Each part was answered; see the source notes in each.",
+    "AI trả lời bằng kiến thức chung, chưa có trong dữ liệu tra cứu.": "Answered from AI general knowledge, not from the lookup data.",
+    "Đã trả lời theo đề cương, tài liệu của Khoa.": "Answered from Faculty syllabi and documents.",
+    "Kiến thức tham khảo từ AI.": "AI reference knowledge.",
+    "Đã trả lời theo bảng chương trình đào tạo của ngành đã chọn.": "Answered from the curriculum table of the selected programme.",
+    "Trợ lý AI HUS đã trả lời dựa trên nguồn đã kiểm chứng.": "The HUS AI assistant answered from verified sources.",
+    "Đã trả lời theo phạm vi dữ liệu đã chọn.": "Answered within the selected data scope.",
+    "Tra cứu HUS đang tạm dừng. Các chức năng khác vẫn dùng bình thường. Vui lòng thử lại sau.": "HUS lookup is paused. Other features work as usual. Please try again later.",
+    "Tra cứu HUS đang tạm dừng. Các chức năng khác vẫn dùng bình thường. Vui lòng tải lại trang sau ít phút.": "HUS lookup is paused. Other features work as usual. Please reload in a few minutes.",
+    "Không nhận được câu trả lời. Bạn có thể nhập và gửi lại câu hỏi.": "No answer received. You can type and send the question again.",
+    "Không tải được cấu hình dữ liệu HUS. Kiểm tra máy chủ rồi tải lại trang.": "Could not load the HUS data configuration. Check the server and reload.",
+    "Dữ liệu chưa sẵn sàng": "Data not ready",
+    "Không tải được": "Could not load",
+    "Bạn": "You",
+    "Dẫn chứng": "Sources",
+    "kiến thức AI": "AI knowledge",
+    "Nguồn dữ liệu": "Data source",
+    "TỆP": "FILE",
+    "NGUỒN": "SOURCE",
+    "Nội dung tham khảo do AI sinh; không phải nguồn chính thức.": "AI-generated reference content; not an official source.",
+    "Chưa có liên kết nguồn khả dụng.": "No source link available.",
+    "Trang chương trình trên website Khoa": "Programme page on the Faculty website",
+    "đã kiểm duyệt": "reviewed",
+    "đã kiểm duyệt nội dung": "content reviewed",
+    "đã kiểm duyệt bản văn bản": "text version reviewed",
+    "chưa xác minh": "not verified",
+    "tài liệu chính thức của Khoa": "official Faculty document",
     "Hồ sơ VNU": "VNU profile",
     "Chương trình tham khảo": "Reference program",
     "Bảng điểm được lấy từ VNU và lưu theo tài khoản của bạn.": "Your transcript is retrieved from VNU and saved under your account.",
@@ -37,7 +92,6 @@
     "Dữ liệu cho kế hoạch": "Data for your study plan",
     "Dữ liệu nhập tay và hội thoại chỉ dùng trong phiên. Hồ sơ VNU được lưu riêng theo tài khoản.": "Manual data and chat stay in this session. Your VNU profile is saved separately under your account.",
     "Dữ liệu nhập tay chỉ giữ trong phiên. Hồ sơ VNU được quản lý riêng.": "Manual data stays in this session. Your VNU profile is managed separately.",
-    "Kết quả đã ghi nhận, những lựa chọn phía trước.": "Your recorded results. Your next choices.",
     "Ghi nhận học phần": "Record courses",
     "Các chỉ số kế hoạch sử dụng dữ liệu nhập tay của chương trình đang chọn.": "Planning metrics use manually entered data for your selected program.",
     "Xem hồ sơ VNU": "View VNU profile",
@@ -77,7 +131,6 @@
     "Gợi ý kỳ tới": "Next semester",
     "Chọn môn theo mục tiêu": "Choose courses for your goals",
     "Tra cứu thông tin": "Information lookup",
-    "Hỏi đáp chương trình & môn học": "Curriculum & course Q&A",
     "Hỏi đáp học vụ HUS": "HUS academic Q&A",
     "Danh mục câu hỏi gợi ý": "Suggested questions",
     "Câu hỏi gợi ý": "Suggested questions",
@@ -289,6 +342,8 @@
     "Môn có một phần từ khóa trùng với mục tiêu đã nhập.": "This course matches some keywords in your goal.",
     "Catalog hiện chưa có metadata đủ để xác định điểm phù hợp cụ thể cho preference này.": "The curriculum does not yet contain enough metadata to determine a specific fit for this preference.",
     "Catalog hiện chưa có metadata đủ để xác định mức độ phù hợp cụ thể cho lựa chọn này.": "The curriculum does not yet contain enough metadata to determine a specific fit for these preferences.",
+    "Bạn chưa nêu sở thích; môn này được chọn theo tiến độ chương trình.": "You have not stated any preference; this course was chosen for curriculum progress.",
+    "Môn này không trùng sở thích bạn đã nêu; được chọn theo tiến độ chương trình.": "This course does not match your stated preferences; it was chosen for curriculum progress.",
     "Có nội dung liên quan một phần tới mục tiêu và cấu trúc chương trình.": "Partially aligns with your goals and curriculum structure.",
     "Đã qua kiểm tra điều kiện tiên quyết và quy tắc chương trình.": "Satisfies recorded prerequisites and curriculum rules.",
     "Ưu tiên học lại học phần chưa đạt ở lần học trước (điểm F).": "Retake priority: previous attempt did not pass (grade F).",
@@ -312,7 +367,7 @@
   try { if (localStorage.getItem(storageKey) === "en") language = "en"; } catch { /* Optional preference. */ }
   const originals = new WeakMap();
   const attributes = new WeakMap();
-  const skip = 'script,style,textarea,[data-course-code],.course-code-name,.table-course-code,#portal-dialog,#tab-gpa,[data-gpa-en],#curriculum-reference,.portal-source,.portal-transcript-table td,.source-profile-value,#catalog-name-text,.chat-message:not([data-ui-copy]),[data-llm-narrative]';
+  const skip = 'script,style,textarea,[data-course-code],.course-code-name,.table-course-code,#portal-dialog,#tab-gpa,[data-gpa-en],#curriculum-reference,.portal-source,.portal-transcript-table td,.source-profile-value,#catalog-name-text,.chat-message:not([data-ui-copy]),.rag-message-text:not([data-ui-copy]),.lookup-session-title,[data-llm-narrative]';
 
   const topicEn = {
     "Trí tuệ nhân tạo": "Artificial Intelligence",
@@ -398,6 +453,12 @@
     const value = source.trim();
     if (Object.hasOwn(en, value)) return source.replace(value, en[value]);
     const rules = [
+      [/^(\d+) đoạn chat$/, '$1 chats'],
+      [/^ngành (.+)\.$/, (_, name) => `programme ${translate(name)}.`],
+      [/^Đã tải lịch sử hội thoại (.+)\.$/, (_, name) => `Loaded chat history for ${translate(name)}.`],
+      [/^Trạng thái nguồn: (.+)$/, (_, state) => 'Source status: ' + translate(state)],
+      [/^Trang (\d+)$/, 'Page $1'],
+      [/^Trích dẫn nguồn (\[\d+\])$/, 'Source citation $1'],
       [/^(\d+) (?:môn|học phần)$/, '$1 courses'],
       [/^(\d+) Đề xuất$/, '$1 recommendations'],
       [/^(\d+) (?:TC|Tín chỉ|tín chỉ)$/, '$1 credits'],
@@ -471,6 +532,23 @@
       [/^Cân đối tải học kỳ ở mức (\d+)\/(\d+) TC\.$/, 'Balances semester load at $1/$2 cr.'],
       [/^Đủ điều kiện: (.+) Phù hợp: (.+?) Tiến độ bảng điểm: (.+)$/, (_, eligible, fit, signals) => `Eligibility: ${translate(eligible)} Fit: ${translate(fit)} Progress impact: ${signals.split('. ').filter(Boolean).map(s => translate(s.endsWith('.') ? s : s + '.')).join(' ')}`],
       [/^Đủ điều kiện: (.+) Phù hợp: (.+)$/, (_, eligible, fit) => `Eligibility: ${translate(eligible)} Fit: ${translate(fit)}`],
+      [/^Mục tiêu (\d+) tín chỉ vượt mức tối đa (\d+) tín chỉ của một học kỳ chính \(Điều 21\.1 Quy chế 3626\/QĐ-ĐHQGHN\); hệ thống đã giảm mục tiêu còn \d+ tín chỉ\.$/, 'Your target of $1 credits exceeds the maximum of $2 credits for a main term (Article 21.1, Regulation 3626/QĐ-ĐHQGHN); it has been lowered to $2 credits.'],
+      [/^Còn ít nhất (\d+) tín chỉ trong (\d+) học kỳ tới hạn tốt nghiệp bạn đặt, tức khoảng (\d+) tín chỉ mỗi kỳ, vượt mức tối đa (\d+) tín chỉ của một học kỳ chính\. Hạn này không kịp; cần ít nhất (\d+) học kỳ\. Hãy chọn hạn tốt nghiệp muộn hơn\.$/, 'At least $1 credits remain with $2 term(s) before your graduation goal, about $3 credits per term, above the maximum of $4 credits for a main term. This goal cannot be met; at least $5 terms are needed. Choose a later graduation term.'],
+      [/^Còn ít nhất (\d+) tín chỉ trong (\d+) học kỳ tới hạn tốt nghiệp bạn đặt, tức khoảng (\d+) tín chỉ mỗi kỳ, cao hơn mức (\d+) tín chỉ bạn chọn\. Hãy tăng lên \d+ tín chỉ mỗi kỳ, hoặc chọn hạn tốt nghiệp còn ít nhất (\d+) học kỳ\.$/, 'At least $1 credits remain with $2 term(s) before your graduation goal, about $3 credits per term, above your chosen $4 credits. Raise the term load to $3 credits, or allow at least $5 terms.'],
+      [/^Cần học (\S+) \(.+\) ngay kỳ tới mới kịp hạn tốt nghiệp bạn đặt, vì đây là lối duy nhất mở khóa một môn bắt buộc\. Môn này nằm ngoài nhóm tự chọn bạn đã đủ tín chỉ nên hệ thống không tự xếp; hãy hỏi Khoa cách đăng ký\.$/, '$1 must be taken next term to keep your graduation goal: it is the only way to unlock a required course. It is outside an elective group you have already completed, so it is not added automatically; ask your Faculty how to register.'],
+      [/^Chuỗi môn tiên quyết bắt đầu từ (\S+) cần (\d+) học kỳ liên tiếp, trong khi hạn tốt nghiệp bạn đặt còn (\d+) học kỳ\. Hạn này không kịp\. Hãy chọn hạn tốt nghiệp muộn hơn\.$/, 'The prerequisite chain starting at $1 needs $2 consecutive terms, but your graduation goal leaves $3. This goal cannot be met. Choose a later graduation term.'],
+      [/^Phương án có (\d+) tín chỉ, ít hơn mức (\d+)–(\d+) tín chỉ bạn chọn\. Lý do: (.+)\.$/, (_, total, low, high, causes) => `This plan has ${total} credits, below the ${low}–${high} credits you chose, because ${causes.split('; ').map(cause => cause
+        .replace(/^khóa luận (.+) chưa được xếp trong kỳ này$/, 'the graduation thesis $1 is not scheduled this term')
+        .replace(/^bạn đã loại (.+)$/, 'you excluded $1')
+        .replace(/^bạn chỉ chọn một loại học phần$/, 'only one course type is allowed')
+        .replace(/^giới hạn (\d+) môn$/, 'the plan is limited to $1 courses')
+        .replace(/^chỉ có (\d+) môn đủ điều kiện.*$/, 'only $1 courses can be taken and still count toward the curriculum')).join('; ')}.`],
+      [/^Hệ thống hiểu bạn quan tâm (.+) nhưng chưa chắc bạn muốn học hay bỏ môn này; hãy kiểm tra lại lựa chọn\.$/, 'Your note mentions $1, but it is unclear whether you want to take or skip it; please check your selection.'],
+      [/^Chưa áp dụng số (\d+) (tín chỉ|môn) trong ghi chú; hãy nhập giới hạn ở biểu mẫu nếu bạn muốn đặt (?:mức|số môn) tối đa\.$/, (_, value, unit) => `The figure ${value} ${unit === 'môn' ? 'courses' : 'credits'} in your note was not applied; enter a limit in the form if you want a maximum.`],
+      [/^Hệ thống chưa có dữ liệu về (.+) nên chưa xét được yêu cầu này; hãy kiểm tra trên cổng đăng ký\.$/, (_, topics) => `The system has no data on ${topics
+        .replace('giờ học', 'class times').replace('thời khóa biểu', 'timetable clashes').replace('giảng viên', 'lecturers')
+        .replace('phòng học', 'classrooms').replace('lịch thi', 'exam schedules').replace('sĩ số', 'class sizes')}, so this request was not considered; check the registration portal.`],
+      [/^Phương án có (\d+) tín chỉ tính vào khung học kỳ, thấp hơn mức tối thiểu (\d+) tín chỉ của một học kỳ chính \(Điều 21\.1 Quy chế 3626\/QĐ-ĐHQGHN\); đăng ký dưới mức này cần được đơn vị đào tạo đồng ý\.( Nguyên nhân là hiện chỉ có ít học phần đủ điều kiện học trong kỳ\.)?$/, (_, count, low, cause) => `This plan has ${count} credits toward the term load, below the regulatory minimum of ${low} credits for a main term (Article 21.1, Regulation 3626/QĐ-ĐHQGHN); registering below it requires approval from the training unit.${cause ? ' The cause is that only a few courses can currently be taken this term.' : ''}`],
       [/^Đủ điều kiện học cùng kỳ với học phần tiên quyết (.+)\.$/, 'Eligible to co-enroll in the same term with prerequisite(s) $1.'],
       [/^Học song hành cùng học phần tiên quyết (.+) trong học kỳ này\.$/, 'Co-enrolled in the same term alongside prerequisite(s) $1.'],
       [/^(⚠️\s*)?Chưa hoàn thành môn tiên quyết: (.+)$/, (_, icon, codes) => `${icon || ''}Missing prerequisites: ${codes.replaceAll(' hoặc ', ' or ')}`],

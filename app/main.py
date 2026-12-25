@@ -11,7 +11,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -21,9 +21,13 @@ from app.api.auth import router as auth_router
 from app.api.beta_feedback import router as beta_feedback_router
 from app.api.hus import router as hus_router
 from app.api.portal import router as portal_router
+from app.api.recommendation_chat import router as recommendation_chat_router
+from app.api.recommendation_roadmap import router as recommendation_roadmap_router
 from app.api.routes import router as api_router
 from app.config import get_settings
 from app.errors import StorageDataError, StorageUnavailable
+from app.services.module_switches import require_module
+from app.services.module_switches import reset as reset_module_switches
 from app.services.operational_metrics import classify_route_group, metrics_recorder
 
 logger = logging.getLogger(__name__)
@@ -58,7 +62,17 @@ _readiness_state: dict[str, Any] = _initial_readiness_state()
 
 
 def get_readiness_state() -> dict[str, Any]:
-    return deepcopy(_readiness_state)
+    from app.services.hus_service import runtime_status
+
+    state = deepcopy(_readiness_state)
+    # Lookup can fail or recover after startup, so report what the loader last saw.
+    loaded, value = runtime_status()
+    hus_rag = state["subsystems"]["hus_rag"]
+    if loaded is False:
+        hus_rag.update(ready=False, warmed=False, skipped=False, release_id=None, detail=value)
+    elif loaded and not hus_rag["ready"]:
+        hus_rag.update(ready=True, warmed=True, release_id=value, detail=None)
+    return state
 
 
 def warmup_hus_rag() -> dict[str, Any]:
@@ -109,6 +123,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     _readiness_state.clear()
     _readiness_state.update(_initial_readiness_state())
     startup_t0 = time.perf_counter()
+    reset_module_switches()
 
     check_storage_ready()
     _readiness_state["subsystems"]["storage"]["ready"] = True
@@ -150,9 +165,10 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                 "skipped": False,
                 "warmup_ms": 0.0,
                 "release_id": None,
-                "detail": type(exc).__name__,
+                "detail": getattr(exc, "error_type", type(exc).__name__),
             }
-            raise
+            # Lookup only: the rest of the app must still start.
+            logger.error("HUS RAG warmup failed; Lookup is unavailable (%s)", type(exc).__name__)
     else:
         _readiness_state["subsystems"]["hus_rag"] = {
             "ready": True,
@@ -231,8 +247,10 @@ app.include_router(auth_router)
 app.include_router(beta_feedback_router)
 app.include_router(portal_router)
 app.include_router(academic_router)
+app.include_router(recommendation_chat_router)
+app.include_router(recommendation_roadmap_router)
 app.include_router(admin_router)
-app.include_router(hus_router)
+app.include_router(hus_router, dependencies=[Depends(require_module("lookup"))])
 
 
 @app.middleware("http")
@@ -279,7 +297,8 @@ async def portal_boundary(request: Request, call_next):
             duration_ms=duration_ms,
         )
     if protected:
-        response.headers["Cache-Control"] = "no-store"
+        private = path.startswith("/me/recommendation-chat")
+        response.headers["Cache-Control"] = "private, no-store" if private else "no-store"
         response.headers["Pragma"] = "no-cache"
     elif request.url.path == "/":
         response.headers["Cache-Control"] = "no-store"
@@ -428,12 +447,15 @@ def ready() -> dict[str, str]:
 def ready_details() -> JSONResponse:
     state = get_readiness_state()
     is_ready = bool(state.get("ready"))
+    # "ready" means the core app can serve; a broken optional module shows up as "degraded".
+    degraded = is_ready and not all(item["ready"] for item in state["subsystems"].values())
     return JSONResponse(
         status_code=200 if is_ready else 503,
         headers={"Cache-Control": "no-store"},
         content={
-            "status": "ready" if is_ready else "not_ready",
+            "status": "degraded" if degraded else "ready" if is_ready else "not_ready",
             "ready": is_ready,
+            "degraded": degraded,
             "startup_ms": state.get("startup_ms", 0.0),
             "subsystems": state.get("subsystems", {}),
         },

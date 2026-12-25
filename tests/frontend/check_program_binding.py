@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 from tests.frontend.auth_fixture import session_payload
-from tests.frontend.presentation_fixture import common_route
+from tests.frontend.presentation_fixture import click_header_control, common_route
 
 
 def main():
@@ -106,7 +106,7 @@ def main():
         assert root.get_by_role('heading', name='Eligibility', exact=True).count() == 1
         page.set_viewport_size({"width": 390, "height": 950})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.locator('[data-language-choice="vi"]').click()
+        click_header_control(page, '[data-language-choice="vi"]')
         output = Path("backups/automatic_curriculum_20261113")
         output.mkdir(parents=True, exist_ok=True)
         page.screenshot(path=str(output / "automatic-mobile.png"), full_page=True)

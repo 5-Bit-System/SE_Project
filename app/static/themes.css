@@ -218,3 +218,8 @@ button, input, textarea, select { color: inherit; }
     border: 2px solid Highlight;
   }
 }
+
+/* iOS zooms the page when a focused field has text below 16px. */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px !important; }
+}

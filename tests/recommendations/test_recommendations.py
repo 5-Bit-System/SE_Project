@@ -1,4 +1,6 @@
 
+import pytest
+
 from app.catalog import list_catalogs
 from app.models import Catalog, ChoiceGroup, Course, Program, RecommendationRequest
 from app.rules import eligible_courses
@@ -39,6 +41,7 @@ def test_prerequisite_and_or_and_group_quota():
     assert {course.code for course in eligible_courses(catalog, {"A", "B", "E"}, 18)} == {"C", "D"}
 
 
+@pytest.mark.usefixtures("toy_catalog_without_credit_frame")
 def test_untrusted_ranker_cannot_add_foreign_or_duplicate_courses():
     class BadRanker:
         def rank(self, candidates, goal):
@@ -54,6 +57,7 @@ def test_untrusted_ranker_cannot_add_foreign_or_duplicate_courses():
     assert sum(item.credits for item in response.recommendations) <= 6
 
 
+@pytest.mark.usefixtures("toy_catalog_without_credit_frame")
 def test_ranker_failure_uses_safe_fallback():
     class BrokenRanker:
         def rank(self, candidates, goal):
@@ -126,6 +130,7 @@ def test_probabilistic_soft_similarity_and_softmax():
     assert probs[0] > probs[1] > probs[2]
 
 
+@pytest.mark.usefixtures("toy_catalog_without_credit_frame")
 def test_credit_band_plus_minus_two_and_hard_cap_distinction():
     cat = Catalog(
         program=Program(
@@ -290,6 +295,7 @@ def test_human_readable_fit_reason_and_group_names():
     assert RankingWeights() is not None
 
 
+@pytest.mark.usefixtures("toy_catalog_without_credit_frame")
 def test_thesis_is_heavily_penalized_when_not_in_final_semester():
     from app.models import GraduationPath, GraduationSelection, RankingWeights, StructuredPreference
     from app.recommendation.scoring import compute_transcript_context, transcript_need_score
@@ -560,6 +566,7 @@ def test_same_semester_co_enrollment_khmtt_107_and_constraints():
             res = recommend(
                 khmtt,
                 RecommendationRequest(
+            allow_co_enrollment=True,
                     program_id=khmtt.program.program_id,
                     passed_course_codes=passed_107,
                     max_credits=20,
@@ -588,6 +595,7 @@ def test_same_semester_co_enrollment_khmtt_107_and_constraints():
     final_res = recommend(
         khmtt,
         RecommendationRequest(
+            allow_co_enrollment=True,
             program_id=khmtt.program.program_id,
             passed_course_codes=passed_122,
             max_credits=20,
@@ -604,6 +612,7 @@ def test_same_semester_co_enrollment_khmtt_107_and_constraints():
     tight = recommend(
         khmtt,
         RecommendationRequest(
+            allow_co_enrollment=True,
             program_id=khmtt.program.program_id,
             passed_course_codes=passed_107,
             max_credits=3,
@@ -617,6 +626,7 @@ def test_same_semester_co_enrollment_khmtt_107_and_constraints():
     assert "MAT1207" not in [item.code for item in tight.recommendations]
 
 
+@pytest.mark.usefixtures("toy_catalog_without_credit_frame")
 def test_co_enrollment_bnb_optimal_when_dependent_scores_higher_and_blocks_unsafe():
     from app.models import GraduationPath, GraduationSelection, StructuredPreference
 
@@ -689,7 +699,7 @@ def test_co_enrollment_bnb_optimal_when_dependent_scores_higher_and_blocks_unsaf
         RecommendationRequest(
             program_id="co_bnb", max_credits=6, credit_tolerance=0,
             target_remaining_terms=3, selected_graduation_path_id="P1",
-            preference=pref, limit=5,
+            preference=pref, limit=5, allow_co_enrollment=True,
         ),
     )
     codes6 = [item.code for item in res6.recommendations]
@@ -704,7 +714,7 @@ def test_co_enrollment_bnb_optimal_when_dependent_scores_higher_and_blocks_unsaf
         RecommendationRequest(
             program_id="co_bnb", max_credits=3, credit_tolerance=0,
             target_remaining_terms=3, selected_graduation_path_id="P1",
-            preference=pref, limit=5,
+            preference=pref, limit=5, allow_co_enrollment=True,
         ),
     )
     assert "MAT1207" not in [item.code for item in res3.recommendations]

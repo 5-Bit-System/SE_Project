@@ -80,7 +80,8 @@ def main():
         assert page.locator("#portal-heading").inner_text() == "Academic profile"
         assert "Môn giả lập" in page.locator("#portal-table").inner_text()
         page.locator("#tab-btn-dashboard").click()
-        assert "Study dashboard" in page.locator("#dashboard-content").inner_text()
+        assert page.locator("#tab-dashboard > h2").text_content() == "Study dashboard"
+        assert page.locator("#tab-dashboard .workspace-page-header").count() == 0
         page.set_viewport_size({"width": 390, "height": 900})
         for panel in ("tab-btn-dashboard", "tab-btn-profile", "tab-btn-gpa", "tab-btn-rules", "tab-btn-recommend", "tab-btn-lookup"):
             page.locator(f"#{panel}").click()
@@ -91,7 +92,7 @@ def main():
         page.locator("#tab-btn-dashboard").click()
         assert page.locator('#tab-transcript, #dashboard-manual-plan').count() == 0
         page.locator("#tab-btn-profile").click()
-        assert page.locator("#portal-identity").inner_text() == "synthetic-only"
+        assert page.locator("#portal-profile .profile-facts").is_visible()
         assert not errors, errors
         browser.close()
     print("Workspace: VNU dashboard/profile isolation, navigation, filters, VI/EN, themes/mobile passed")

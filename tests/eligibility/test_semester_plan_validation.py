@@ -6,6 +6,7 @@ from app.academic_context import AcademicContextError
 from app.models import Course
 from app.services.course_status_service import (
     course_board,
+    course_board_display,
     reviewed_course_board,
     validate_plan_courses,
 )
@@ -16,12 +17,10 @@ def test_valid_bundle_uses_server_credits_and_keeps_selected_courses_unpassed(cu
     board = course_board(curriculum, context('A'))
     rows = validate_plan_courses(board, ['B', 'X'], 5)
     assert sum(row['credits'] for row in rows) == 5
-    for orphan in (['C'], ['C', 'X']):
+    # C requires B, so it cannot be planned in the same term as B.
+    for codes in (['C'], ['C', 'X'], ['C', 'B']):
         with pytest.raises(AcademicContextError, match='course_unavailable'):
-            validate_plan_courses(board, orphan, 20)
-    co_rows = validate_plan_courses(board, ['C', 'B'], 20)
-    assert [row['code'] for row in co_rows] == ['C', 'B']
-    assert sum(row['credits'] for row in co_rows) == 6
+            validate_plan_courses(board, codes, 20)
     assert [row['code'] for row in board['courses']['completed']] == ['A']
 
 
@@ -92,7 +91,7 @@ def test_defaults_cannot_be_saved_across_global_planning_gates(curriculum, gate,
         validate_plan_courses(board, codes, 20)
 
 
-def test_khmtt_co_enrolled_plan_validates_and_rejects_orphan():
+def test_khmtt_plan_rejects_a_prerequisite_taken_in_the_same_term():
     import json
 
     from app.config import PROJECT_ROOT
@@ -121,11 +120,49 @@ def test_khmtt_co_enrolled_plan_validates_and_rejects_orphan():
     raw_board = course_board(khmtt, context(*passed_107), max_credits=20, selected_graduation_path_id='V.3.1')
     display_board = course_board_display(raw_board)
 
-    # Dependent MAT1207 before prerequisite MAT3374 succeeds on both raw board (used by save_plan) and display view.
+    # MAT1207 requires MAT3374, which is not finished yet (used by save_plan and the display view).
     for target in (raw_board, display_board):
-        saved = validate_plan_courses(
-            target, ['MAT1207', 'MAT3374', 'MAT3373E', 'MAT3538', 'MAT3561E'], 20
-        )
-        assert sum(row['credits'] for row in saved) == 15
         with pytest.raises(AcademicContextError, match='semester_plan_course_unavailable'):
-            validate_plan_courses(target, ['MAT1207', 'MAT3373E'], 20)
+            validate_plan_courses(target, ['MAT1207', 'MAT3374', 'MAT3373E'], 20)
+        saved = validate_plan_courses(target, ['MAT3374', 'MAT3538', 'MAT3561E'], 20)
+        assert [row['code'] for row in saved] == ['MAT3374', 'MAT3538', 'MAT3561E']
+
+
+def test_follow_up_of_an_in_progress_course_can_be_saved(curriculum):  # noqa: F811
+    board = course_board(curriculum, context('A'))  # C requires B
+    for target in (board, course_board_display(board)):
+        rows = validate_plan_courses(target, ['C', 'E1'], 20, ['B'])
+        assert [row['code'] for row in rows] == ['C', 'E1']
+        assert rows[0]['assumed_in_progress'] == ['B']
+        assert 'assumed_in_progress' not in rows[1]
+
+
+@pytest.mark.parametrize(('codes', 'in_progress'), [
+    (['C'], []),                # prerequisite neither completed nor in progress
+    (['C'], ['X']),             # an unrelated course in progress unlocks nothing
+    (['C', 'B'], []),           # prerequisite only in the same plan
+    (['B', 'C'], ['B']),        # an in-progress course cannot be planned again
+    (['C'], ['NOT-A-COURSE']),  # bogus code
+    (['X'], ['C']),             # cannot be taking a course whose prerequisite is unmet
+])
+def test_in_progress_claims_are_checked(curriculum, codes, in_progress):  # noqa: F811
+    board = course_board(curriculum, context('A'))
+    with pytest.raises(AcademicContextError, match='course_unavailable'):
+        validate_plan_courses(board, codes, 20, in_progress)
+
+
+def test_saved_plan_reports_the_in_progress_courses_it_rests_on():
+    from datetime import datetime
+
+    from app.api.academic import SemesterPlanInput
+    from app.services.semester_plan_service import serialize
+
+    now = datetime(2026, 12, 1)
+    row = {'id': 1, 'account_id': 2, 'created_at': now, 'updated_at': now,
+           'courses': [{'code': 'C', 'assumed_in_progress': ['B']}, {'code': 'X'}]}
+    assert serialize(row)['in_progress_course_codes'] == ['B']
+    body = {'title': 't', 'academic_year_start': 2026, 'semester': 2,
+            'course_codes': ['C'], 'expected_basis': 'a' * 64}
+    assert SemesterPlanInput(**body).in_progress_course_codes == []
+    with pytest.raises(ValueError):
+        SemesterPlanInput(**body, in_progress_course_codes=['B'] * 31)

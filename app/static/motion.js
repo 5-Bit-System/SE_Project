@@ -104,6 +104,7 @@
       indicator.style.width = `${selected.offsetWidth}px`;
       indicator.style.height = `${selected.offsetHeight}px`;
       indicator.style.transform = `translate(${selected.offsetLeft}px, ${selected.offsetTop}px)`;
+      navigation.scrollLeft = selected.offsetLeft - (navigation.clientWidth - selected.offsetWidth) / 2;
       navigation.dataset.motionReady = 'true';
     });
   }
@@ -126,12 +127,12 @@
     if (!book) return;
     const panel = document.querySelector('.tab-panel.active');
     const area = document.querySelector('.workspace-body').getBoundingClientRect();
-    const heading = panel?.querySelector('.dashboard-heading, .portal-top, .course-status-heading, h2');
+    const heading = panel?.querySelector('h2');
     const notice = {bottom: heading?.getBoundingClientRect().top ?? area.top};
     book.dataset.visible = 'false'; book.dataset.paused = 'true';
     if (innerWidth <= 800 || !panel || bookSettling) return;
     const protectedRects = [];
-    const surfaces = 'button,input,select,textarea,table,progress,.workspace-surface,.profile-login-layout,.profile-identity-strip,.profile-facts,.portal-table-scroll,.academic-readiness,.course-status-summary,.course-status-columns,.course-status-toolbar,.semester-plans,.course-status-notice,.course-program-confirmation,.course-review-items,.reference-program-grid,.reference-selectors,.reference-facts,.reference-plan,.reference-source-issues,.reference-scope,.reference-error,.rec-conversation,.rec-roadmap,.rec-results-heading';
+    const surfaces = 'button,input,select,textarea,table,progress,.workspace-surface,.analytics-topbar,.analytics-kpis,#portal-status,.profile-login-layout,.profile-facts,.portal-table-scroll,.academic-readiness,.course-status-summary,.course-status-columns,.course-status-toolbar,.semester-plans,.course-status-notice,.course-program-confirmation,.course-review-items,.reference-program-grid,.reference-selectors,.reference-facts,.reference-plan,.reference-source-issues,.reference-scope,.reference-error,.rec-conversation,.rec-roadmap,.rec-results-heading';
     panel.querySelectorAll(surfaces).forEach(node => {
       if (node.getClientRects().length) protectedRects.push(node.getBoundingClientRect());
     });
@@ -341,44 +342,14 @@
     }
   });
   const sceneParts = {
-    'tab-dashboard': '.dashboard-heading, .analytics-topbar, .analytics-kpis > *, .analytics-grid > section',
-    'portal-dialog': '.portal-top, .profile-identity-strip, .profile-facts, .profile-login-layout, .profile-transcript-card',
-    'tab-gpa': '.gpa-heading, .gpa-gates, #gpa-form, .gpa-results, .gpa-improvement',
-    'tab-rules': '.course-mode-controls, .course-status-heading, .reference-heading, .course-status-toolbar, .course-status-column, .reference-selectors, .reference-plan',
+    'tab-dashboard': '.analytics-topbar, .analytics-kpis > *, .analytics-grid > section',
+    'portal-dialog': '.profile-facts, .profile-login-layout, .profile-transcript-card',
+    'tab-gpa': '.gpa-source-row, .gpa-gates, #gpa-form, .gpa-results, .gpa-improvement',
+    'tab-rules': '.course-mode-controls, .reference-heading, .course-status-toolbar, .course-status-column, .reference-selectors, .reference-plan',
     'tab-recommend': '.rec-question, .rec-results-heading, .rec-roadmap, .rec-existing-tools',
     'tab-lookup': '.lookup-topbar, .lookup-workspace',
   };
   let lastPanel, bookSettling = false, transitionRevision = 0;
-  let sharedSource, sharedFade;
-  const sharedMark = '[data-motion-shared="gpa"]';
-  document.addEventListener('workspace:before-navigate', event => {
-    sharedSource = null;
-    const from = document.documentElement.dataset.view;
-    if (reduced.matches || document.hidden || ![from, event.detail].includes('tab-gpa')) return;
-    if (![from, event.detail].includes('tab-dashboard')) return;
-    const glyph = document.getElementById(from)?.querySelector(sharedMark);
-    const box = glyph?.getBoundingClientRect();
-    if (box?.width && box.bottom > 0 && box.top < innerHeight) sharedSource = {box, clone: glyph.cloneNode(true)};
-  });
-  function moveGpaMark(panel) {
-    const source = sharedSource;
-    sharedSource = null;
-    if (!source || reduced.matches || document.hidden) return null;
-    const destination = panel.querySelector(sharedMark);
-    const box = destination?.getBoundingClientRect();
-    if (!box?.width || box.bottom < 0 || box.top > innerHeight) return null;
-    const {box: start, clone} = source;
-    clone.removeAttribute('data-motion-shared');
-    clone.classList.add('gpa-motion-ghost');
-    Object.assign(clone.style, {left: `${start.left}px`, top: `${start.top}px`, width: `${start.width}px`, height: `${start.height}px`});
-    document.body.append(clone);
-    const timing = {duration: compact.matches ? 270 : 420};
-    const transform = `translate(${box.left - start.left}px, ${box.top - start.top}px) scale(${box.width / start.width})`;
-    const flight = animate(clone, [{transform: 'none', opacity: 1}, {transform, opacity: 1, offset: .75}, {transform, opacity: 0}], timing);
-    keepTransient(clone, flight);
-    sharedFade = animate(destination, [{opacity: 0}, {opacity: 0, offset: .75}, {opacity: 1}], timing);
-    return flight;
-  }
   let sceneAnimations = [];
   const scrollReveals = new IntersectionObserver(entries => {
     for (const {target, isIntersecting} of entries) {
@@ -388,13 +359,13 @@
       if (entrance) sceneAnimations.push(entrance);
     }
   }, {threshold: .05});
-  function slideScene(panel, parts, direction, flight) {
+  function slideScene(panel, parts, direction) {
     if (reduced.matches || document.hidden) return [];
     const visible = parts.filter(node => {
       const {width, height, top, bottom} = node.getBoundingClientRect();
-      return width && height && top < innerHeight && bottom > 0 && (!flight || !node.querySelector(sharedMark));
+      return width && height && top < innerHeight && bottom > 0;
     });
-    const targets = visible.length || flight ? visible : [panel];
+    const targets = visible.length ? visible : [panel];
     const mobile = compact.matches;
     const motion = {
       transform: `translate(${direction * (mobile ? 7 : 20)}px, ${mobile ? 6 : 9}px)`,
@@ -412,7 +383,6 @@
     sceneAnimations.forEach(animation => animation.cancel());
     numberAnimations.forEach(stop => stop());
     scrollReveals.disconnect();
-    sharedFade?.cancel();
     clearTransientFeedback(); positionBook();
     const direction = panelOrder.indexOf(id) < panelOrder.indexOf(lastPanel) ? -1 : 1;
     lastPanel = id;
@@ -420,29 +390,27 @@
     if (!panel) return;
     bookSettling = true;
     const revision = ++transitionRevision;
-    const flight = moveGpaMark(panel);
     const parts = [...panel.querySelectorAll(sceneParts[id] || ':scope > header')];
     if (!reduced.matches) parts.forEach(node => {
       if (node.getClientRects().length && node.getBoundingClientRect().top >= innerHeight) scrollReveals.observe(node);
     });
     sceneAnimations = [];
     if (initial && id === 'tab-dashboard') {
-      const targets = panel.querySelectorAll('.dashboard-heading, .analytics-toolbar, .analytics-grid > section, .portal-top, .profile-login-layout, .course-mode-controls, .course-status-heading, .reference-heading, .academic-readiness');
+      const targets = panel.querySelectorAll('.analytics-toolbar, .analytics-grid > section, .profile-login-layout, .course-mode-controls, .reference-heading, .academic-readiness');
       [...targets].filter(node => node.getClientRects().length && node.offsetHeight).slice(0, 5).forEach((node, index) => {
         const entrance = animate(node, [{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}],
           {duration: 420, delay: index * 60, fill: 'backwards'});
         if (entrance) sceneAnimations.push(entrance);
       });
     } else if (!initial) {
-      sceneAnimations = slideScene(panel, parts, direction, flight);
+      sceneAnimations = slideScene(panel, parts, direction);
     } else {
-      sceneAnimations = revealGroup(parts.filter(node => !flight || !node.querySelector(sharedMark)), id === 'tab-lookup' ? 'pop' : 'lift');
-      if (!sceneAnimations.length && !flight) {
+      sceneAnimations = revealGroup(parts, id === 'tab-lookup' ? 'pop' : 'lift');
+      if (!sceneAnimations.length) {
         const entrance = reveal(panel);
         if (entrance) sceneAnimations.push(entrance);
       }
     }
-    if (flight) sceneAnimations.push(flight);
     Promise.allSettled(sceneAnimations.map(animation => animation.finished)).then(() => {
       if (revision === transitionRevision) { bookSettling = false; positionBook(); }
     });

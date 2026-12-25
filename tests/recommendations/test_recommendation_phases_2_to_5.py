@@ -188,6 +188,7 @@ def test_phase2_in_progress_excluded_unlocks_downstream_and_warns():
         assert item.match_score_pct == int(round(item.score * 100))
 
 
+@pytest.mark.usefixtures("toy_catalog_without_credit_frame")
 def test_phase2_improvement_courses_eligible_and_rank_below_f_retakes():
     catalog = _phase2_catalog()
     res = recommend(
@@ -902,6 +903,9 @@ def test_phase5_evaluation_harness_passes_constraints_and_all_4_graduation_sims(
 
     # 5-axis quantitative scorecard & 4 university years x 4 verified HUS majors matrix.
     assert report["all_axes_passed"] is True
+    goal_fit = report["axes"]["preference_personalization"]["metrics"]
+    assert 0.95 <= goal_fit["goal_fit_ratio"] <= 1.0
+    assert goal_fit["goal_fit_avg"] <= goal_fit["goal_fit_max"] + 1e-9
     assert 0.0 < report["overall_5axis_score"] <= 1.0
     assert set(report["axes"].keys()) == set(EVALUATION_AXES)
     for axis_key in EVALUATION_AXES:

@@ -2,9 +2,7 @@
 #portal-dialog { width: min(1080px, calc(100% - 24px)); max-height: 90dvh; box-sizing: border-box; padding: clamp(16px, 3vw, 32px); border: 1px solid var(--border-medium); border-radius: 18px; background: var(--bg-surface); color: var(--text-main); font-family: inherit; }
 #portal-dialog::backdrop { background: #101a32a6; }
 #portal-dialog [hidden] { display: none !important; }
-.portal-top, .portal-actions, .portal-password-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.portal-top { justify-content: space-between; border-bottom: 2px solid var(--border-focus); padding-bottom: 12px; }
-.portal-top h2 { font-size: clamp(1.3rem, 3vw, 1.8rem); margin: 0; }
+.portal-actions, .portal-password-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .portal-button { font: inherit; color: var(--text-main); background: var(--bg-input); border: 1px solid var(--border-medium); border-radius: 8px; padding: 10px 16px; cursor: pointer; }
 .portal-button:disabled { opacity: .6; cursor: not-allowed; }
 .portal-button:focus-visible, #portal-dialog input:focus-visible, .portal-table-scroll:focus-visible { outline: 3px solid var(--border-focus); outline-offset: 3px; }
@@ -13,9 +11,17 @@
 #portal-login input { font: inherit; box-sizing: border-box; width: 100%; min-width: 0; padding: 12px; border: 1px solid var(--border-medium); border-radius: 8px; background: var(--bg-input); color: var(--text-main); }
 .portal-password-row input { flex: 1 1 200px; }
 #portal-submit { margin-top: 20px; }
-#portal-status { min-height: 1.5em; overflow-wrap: anywhere; }
+#portal-status:not(.sr-only) {
+  margin: 0 0 16px; padding: 12px 16px; overflow-wrap: anywhere;
+  border: 1px solid var(--border-medium); border-radius: 10px;
+  background: var(--bg-surface); color: var(--text-main); font-size: var(--text-sm); line-height: 1.5;
+}
+#portal-status[data-feedback="error"] { border-color: var(--border-focus); background: var(--warning-bg); }
+/* Stay in the accessibility tree while empty, so the next message is announced. */
+#portal-status:empty { margin: 0; padding: 0; border: 0; }
+#portal-status:is([data-feedback="loading"], [data-feedback="success"]):not(.sr-only) { padding-left: 44px; }
+#portal-status > .status-motion-icon { top: 13px; left: 14px; }
 #portal-profile > p { color: var(--text-muted); }
-#portal-identity { font-size: 1.2rem; font-weight: 600; color: var(--text-main) !important; }
 .portal-source { white-space: pre-wrap; overflow-wrap: anywhere; }
 #portal-summary { padding: 16px 0; border-block: 1px solid var(--border-subtle); margin-bottom: 20px; }
 .portal-table-scroll { max-height: 52dvh; overflow: auto; border: 1px solid var(--border-subtle); border-radius: 8px; }

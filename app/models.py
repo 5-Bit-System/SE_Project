@@ -165,13 +165,16 @@ class RecommendationRequest(BaseModel):
     form_input: FormInput | None = None
     include_narrative: bool = Field(default=False, strict=True)
     thesis_min_gpa4: float | None = Field(default=None, ge=0.01, le=4.0)
-    allow_co_enrollment: bool = Field(default=True, strict=True)
+    allow_co_enrollment: bool = Field(default=False, strict=True)
     in_progress_course_codes: list[str] = Field(default_factory=list, max_length=30)
     improvement_course_codes: list[str] = Field(default_factory=list, max_length=30)
     include_improvements: bool = Field(default=False, strict=True)
     pinned_course_codes: list[str] = Field(default_factory=list, max_length=20)
     excluded_course_codes: list[str] = Field(default_factory=list, max_length=50)
     language: Literal["vi", "en"] = "vi"
+    # Chỉ chatbot "Gợi ý kỳ tới" bật hai cờ này; mặc định giữ cách chọn cũ.
+    required_first: bool = Field(default=False, strict=True)
+    solo_thesis: Literal["keep_terms", "add_term"] | None = None
 
 
 class WhatIfRequest(RecommendationRequest):
@@ -192,6 +195,12 @@ class PlanExplanation(BaseModel):
     explanation_source: Literal["deterministic_fallback", "llm_grounded"] = "deterministic_fallback"
 
 
+class CourseRef(BaseModel):
+    code: str
+    name: str
+    name_en: str | None = None
+
+
 class RecommendedCourse(BaseModel):
     code: str
     name: str
@@ -209,6 +218,16 @@ class RecommendedCourse(BaseModel):
     fit_reason: str = "Chưa có dữ liệu đủ để xác định mức độ phù hợp chi tiết."
     source_status: str = "unknown"
     offering_status: str = "unknown"
+    name_en: str | None = None
+    requirement_type: str | None = None
+    # Tên nhóm tự chọn của môn; None với môn không phải tự chọn.
+    group_name: str | None = None
+    # Môn đang học mà tiên quyết của môn này đang dựa vào (chưa đạt thật).
+    needs_in_progress: list[CourseRef] = Field(default_factory=list)
+    # Môn chưa học trong hướng đã chọn mà môn này mở khóa trực tiếp.
+    unlocks: list[CourseRef] = Field(default_factory=list)
+    # Môn có thuộc hướng học đã chọn không; None khi chưa chọn hướng hoặc môn thiếu dữ liệu chủ đề.
+    fits_direction: bool | None = None
 
 
 class PrerequisiteAlertCourse(BaseModel):

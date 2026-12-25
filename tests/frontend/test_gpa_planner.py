@@ -7,7 +7,7 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect, sync_playwright
 
 from tests.frontend.auth_fixture import EMPTY_PROFILE, session_payload
-from tests.frontend.presentation_fixture import common_route
+from tests.frontend.presentation_fixture import click_header_control, common_route
 
 pytestmark = pytest.mark.ui
 
@@ -354,7 +354,7 @@ def test_gpa_improvement_three_states_what_if_and_i18n(responsive):
             select_m1.select_option("C")
             expect(select_m1).to_be_focused()
             expect(row_m1).to_contain_text("Đã ghim: C")
-            page.locator('button[data-language-choice="en"]').click()
+            click_header_control(page, 'button[data-language-choice="en"]')
             expect(row_m1.locator(".gpa-course-field-label").last).to_have_text("What-if grade")
             assert not errors
             browser.close()

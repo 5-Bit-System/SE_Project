@@ -71,23 +71,11 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
   gap: 8px 14px;
   flex-wrap: wrap;
   min-height: 0;
-  margin: 0;
+  margin: 0 0 12px;
   padding: 0;
 }
 
-#tab-lookup .lookup-topbar-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
 
-#tab-lookup .lookup-topbar h2 {
-  font-size: clamp(22px, 1.8vw, 25px);
-  line-height: 1.25;
-  margin: 0;
-}
 
 #tab-lookup .lookup-scope-pill {
   display: inline-flex;
@@ -527,6 +515,7 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
 }
 
 #tab-lookup .lookup-messages {
+  position: relative; /* keeps the hidden labels inside this scroll area */
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
@@ -1134,10 +1123,6 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
     gap: 6px;
   }
 
-  #tab-lookup .lookup-topbar-title {
-    justify-content: space-between;
-  }
-
   #tab-lookup .lookup-context {
     width: 100%;
     justify-content: flex-start;
@@ -1191,7 +1176,7 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
   }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 520px), (max-width: 1000px) and (max-height: 540px) {
   body[data-auth-state="workspace"]:has(#tab-lookup.active) .sub-header-bar {
     display: none;
   }
@@ -1210,47 +1195,9 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
     padding: 6px 8px;
   }
 
+  /* The active tab names the page and the picker names the program, so the chat gets that space. */
   body[data-auth-state="workspace"]:has(#tab-lookup.active) .sidebar-profile {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 0 2px 5px;
-    margin-bottom: 5px;
-  }
-
-  body[data-auth-state="workspace"]:has(#tab-lookup.active) .sidebar-profile span {
     display: none;
-  }
-
-  body[data-auth-state="workspace"]:has(#tab-lookup.active) .sidebar-profile strong {
-    font-size: 12px;
-    line-height: 1.2;
-  }
-
-  body[data-auth-state="workspace"]:has(#tab-lookup.active) .nav-tabs {
-    display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    gap: 4px;
-    scrollbar-width: none;
-  }
-
-  body[data-auth-state="workspace"]:has(#tab-lookup.active) .tab-btn {
-    flex: 0 0 auto;
-    width: auto;
-    min-width: auto;
-    min-height: 34px;
-    padding: 5px 9px;
-  }
-
-  body[data-auth-state="workspace"]:has(#tab-lookup.active) .tab-label {
-    white-space: nowrap;
-    font-size: 12px;
-  }
-
-  #tab-lookup .lookup-topbar h2 {
-    font-size: 22px;
   }
 
   #tab-lookup .lookup-toolbar-btn,
@@ -1270,17 +1217,27 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
   }
 }
 
-/* Short viewport fallback so chat never crushes below usable height */
-@media (max-height: 540px) {
+/* Wide but short windows keep the full header, so the page scrolls instead of crushing the chat. */
+@media (min-width: 1001px) and (max-height: 540px) {
   body[data-auth-state="workspace"]:has(#tab-lookup.active) {
-    height: auto;
-    max-height: none;
-    min-height: 100dvh;
-    overflow: auto;
+    overflow-y: auto;
   }
 
+  body[data-auth-state="workspace"]:has(#tab-lookup.active) .main-content,
+  body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body,
+  #tab-lookup.active {
+    flex: 1 0 auto;
+    height: auto;
+    overflow: visible;
+  }
+
+  body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-sidebar {
+    max-height: calc(100dvh - 90px);
+  }
+
+  /* A fixed basis keeps long conversations scrolling inside the chat. */
   #tab-lookup .lookup-workspace {
-    min-height: 360px;
+    flex: 1 0 220px;
   }
 }
 

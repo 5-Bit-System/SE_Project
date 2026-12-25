@@ -24,7 +24,8 @@ from app.schemas.hus import (
     HUSRetrievalBundle,
 )
 from app.services import hus_service
-from app.services.hus_service import HUSRAGRuntime, get_hus_runtime
+from app.services.hus_service import HUSRAGRuntime, HUSRuntimeUnavailable, get_hus_runtime
+from app.services.lookup_turns import LookupBusy
 
 LOGGER = logging.getLogger(__name__)
 router = APIRouter(prefix="/hus", tags=["hus"])
@@ -50,9 +51,12 @@ def current_runtime() -> HUSRAGRuntime:
         ):
             return hus_api_mod.get_hus_runtime()
         return hus_service.get_hus_runtime()
+    except HUSRuntimeUnavailable:
+        # Already logged once by the loader; do not log every request during the retry delay.
+        raise HTTPException(503, "hus_unavailable") from None
     except (RAGDataError, OSError, ValueError) as exc:
         LOGGER.warning("HUS runtime unavailable: %s", redact_api_key(str(exc), ""))
-        raise HTTPException(503, "Dữ liệu hỏi đáp chưa sẵn sàng.") from None
+        raise HTTPException(503, "hus_unavailable") from None
 
 
 async def _resolve_account_id(request: Request) -> str:
@@ -85,10 +89,14 @@ async def reply(
     response.headers["Cache-Control"] = "no-store"
     account_id = await _resolve_account_id(request)
     try:
-        runtime = current_runtime()
-        result = await asyncio.to_thread(
-            runtime.chat, payload, account_id=account_id, conversation_id=conversation_id
-        )
+        runtime = await asyncio.to_thread(current_runtime)
+        try:
+            result = await hus_service.TURNS.run(
+                runtime.chat, payload, account_id=account_id, conversation_id=conversation_id
+            )
+        except LookupBusy as exc:
+            LOGGER.warning("Lookup turned a question away: %s", exc)
+            return hus_service.busy_reply(payload)
         if result.hus_answer and result.hus_answer.diagnostic:
             log_block(result.hus_answer.diagnostic)
         return result
@@ -104,7 +112,8 @@ async def list_chat_sessions(
 ) -> list[HUSChatSessionSummary]:
     response.headers["Cache-Control"] = "no-store"
     account_id = await _resolve_account_id(request)
-    return await asyncio.to_thread(current_runtime().list_sessions, account_id, major=major)
+    runtime = await asyncio.to_thread(current_runtime)
+    return await asyncio.to_thread(runtime.list_sessions, account_id, major=major)
 
 
 @router.get("/chat/history", response_model=HUSChatHistoryResponse)
@@ -117,7 +126,7 @@ async def get_chat_history(
     response.headers["Cache-Control"] = "no-store"
     account_id = await _resolve_account_id(request)
     try:
-        runtime = current_runtime()
+        runtime = await asyncio.to_thread(current_runtime)
         messages = await asyncio.to_thread(
             runtime.get_history, account_id, major=major, conversation_id=conversation_id
         )
@@ -136,7 +145,7 @@ async def delete_chat_history(
     response.headers["Cache-Control"] = "no-store"
     account_id = await _resolve_account_id(request)
     try:
-        runtime = current_runtime()
+        runtime = await asyncio.to_thread(current_runtime)
         await asyncio.to_thread(runtime.clear_history, account_id, major=major, conversation_id=conversation_id)
         return {"status": "cleared"}
     except ValueError as exc:
@@ -153,7 +162,7 @@ async def retrieve(
     response.headers["Cache-Control"] = "no-store"
     await _resolve_account_id(request)
     try:
-        runtime = current_runtime()
+        runtime = await asyncio.to_thread(current_runtime)
         return await asyncio.to_thread(runtime.retrieve_context, payload, top_k=top_k)
     except RAGDataError:
         raise HTTPException(503, "Dữ liệu hỏi đáp chưa sẵn sàng.") from None

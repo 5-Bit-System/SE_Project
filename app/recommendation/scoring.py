@@ -58,6 +58,8 @@ class TranscriptContext:
     path_prereq_codes: set[str] = field(default_factory=set)
     remaining_total_credits: int | None = None
     target_remaining_terms: int | None = None
+    # Không khai hạn tốt nghiệp nhưng phần còn thiếu học hết được trong kỳ tới.
+    finishes_next_term: bool = False
     unpassed_required_credits: int = 0
     unpassed_required_unlockers: int = 0
     unmet_group_credits: int = 0
@@ -393,7 +395,13 @@ def early_thesis_reason(
         if ctx.remaining_total_credits is not None
         else 0
     )
-    if non_thesis_remaining >= 12 and ctx.unpassed_non_grad_credits >= 12:
+    # Kỳ tới là kỳ cuối và phần còn lại vừa một kỳ: hoãn khóa luận là lỡ hạn.
+    last_term = ctx.finishes_next_term or (
+        ctx.target_remaining_terms == 1
+        and ctx.remaining_total_credits is not None
+        and ctx.remaining_total_credits <= 30
+    )
+    if not last_term and non_thesis_remaining >= 12 and ctx.unpassed_non_grad_credits >= 12:
         if is_en:
             return (
                 "Graduation thesis is normally taken in the final semester near program completion; "
@@ -426,6 +434,16 @@ def early_thesis_reason(
             "hiện còn chuỗi học phần bắt buộc tiên quyết cần hoàn thành trước."
         )
     return None
+
+
+def solo_thesis_reason(language: str = "vi") -> str:
+    """Lý do để dành khóa luận khi các môn khác đủ lập một kỳ riêng."""
+    if language == "en":
+        return (
+            "The graduation thesis is best taken alone or with at most one other course, "
+            "so it is kept for a later semester."
+        )
+    return "Khóa luận nên học một mình hoặc cùng nhiều nhất một môn, nên để dành cho kỳ sau."
 
 
 def gpa_thesis_advisory(
@@ -523,11 +541,13 @@ def transcript_need_score(
             )
     elif course.requirement_type == "required":
         req_score = 0.92
-        signals.append(
-            "Uncompleted required course in the curriculum."
-            if is_en
-            else "Học phần bắt buộc còn thiếu trong chương trình đào tạo."
-        )
+        # Môn D/D+ học cải thiện đã qua rồi, không còn thiếu.
+        if course.code not in ctx.improvement_codes:
+            signals.append(
+                "Uncompleted required course in the curriculum."
+                if is_en
+                else "Học phần bắt buộc còn thiếu trong chương trình đào tạo."
+            )
     elif course.requirement_type == "elective":
         req_score = 0.08
     else:
@@ -649,6 +669,30 @@ def softmax_probabilities(scores: list[float], temperature: float = 0.25) -> lis
     return [round(val / total, 4) for val in exps]
 
 
+def matched_topics(course: Course, preference: StructuredPreference) -> list[str]:
+    searchable = _searchable_text(course, _metadata(course))
+    return [
+        topic
+        for topic in preference.interest_topics
+        if topic in (course.topics or []) or topic.casefold().replace("_", " ") in searchable
+    ]
+
+
+def fits_direction(course: Course, preference: StructuredPreference) -> bool | None:
+    """Môn có thuộc hướng đã chọn không; None khi không đủ dữ liệu để nói."""
+    if not preference.interest_topics and not preference.orientation:
+        return None
+    if matched_topics(course, preference):
+        return True
+    if preference.orientation and course.orientation:
+        if _orientation_similarity(preference.orientation, course.orientation) >= 0.99:
+            return True
+    known = (preference.interest_topics and course.topics) or (
+        preference.orientation and course.orientation
+    )
+    return False if known else None
+
+
 def fit_reason(
     course: Course,
     preference: StructuredPreference,
@@ -658,10 +702,8 @@ def fit_reason(
     is_en = language == "en"
     metadata = _metadata(course)
     matches: list[str] = []
-    searchable = _searchable_text(course, metadata)
-    for topic in preference.interest_topics:
-        if topic in (course.topics or []) or topic.casefold().replace("_", " ") in searchable:
-            matches.append(format_topic_label(topic, lang=language))
+    for topic in matched_topics(course, preference):
+        matches.append(format_topic_label(topic, lang=language))
     if matches:
         if is_en:
             return f"Matches your interest topics: {', '.join(matches)}."
@@ -703,10 +745,18 @@ def fit_reason(
         if is_en:
             return f"Belongs to your preferred {req_label} course type."
         return f"Thuộc nhóm học phần {req_label} đúng theo ưu tiên của bạn."
-    if score > 0:
+    stated = (
+        preference.interest_topics or preference.career_paths or preference.orientation
+        or preference.difficulty or preference.workload or preference.course_type
+    )
+    if not stated:
         if is_en:
-            return "Partially related to your study goal and curriculum structure."
-        return "Có nội dung liên quan một phần tới mục tiêu và cấu trúc chương trình."
+            return "You have not stated any preference; this course was chosen for curriculum progress."
+        return "Bạn chưa nêu sở thích; môn này được chọn theo tiến độ chương trình."
+    if course.topics or course.career_paths or course.orientation:
+        if is_en:
+            return "This course does not match your stated preferences; it was chosen for curriculum progress."
+        return "Môn này không trùng sở thích bạn đã nêu; được chọn theo tiến độ chương trình."
     if is_en:
         return "Insufficient catalog metadata to determine a specific preference match."
     return "Catalog hiện chưa có metadata đủ để xác định mức độ phù hợp cụ thể cho lựa chọn này."

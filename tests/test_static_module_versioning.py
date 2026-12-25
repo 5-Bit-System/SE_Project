@@ -57,3 +57,13 @@ def test_static_module_cache_control_headers() -> None:
     unversioned = client.get("/static/recommendation-model.mjs")
     assert unversioned.status_code == 200
     assert unversioned.headers.get("cache-control") == "no-cache"
+
+
+def test_chat_script_styles_and_modules_are_versioned() -> None:
+    html = TestClient(app).get("/").text
+    for name in ("recommendation-chat.js", "recommendation-chat.css"):
+        assert f'/static/{name}?v={_expected_revision(name)}"' in html
+    payload = json.loads(re.search(r'<script type="importmap">(.*?)</script>', html, re.DOTALL).group(1))
+    for module in ("recommendation-planner-model.mjs", "recommendation-chat-model.mjs",
+                   "recommendation-chat-view.mjs"):
+        assert payload["imports"][f"/static/{module}"] == f"/static/{module}?v={_expected_revision(module)}"

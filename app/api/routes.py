@@ -15,6 +15,7 @@ from app.schemas.eligibility import EligibilityRequest, EligibilityResult
 from app.schemas.profile import ProfileDetail, ProfileSummary, TranscriptSummary
 from app.schemas.recommendation import RecommendationRequest, RecommendationResponse, WhatIfRequest
 from app.services.advisor_service import chat_advisor
+from app.services.module_switches import require_module
 from app.services.operational_metrics import metrics_recorder
 from app.services.recommendation_service import recommend
 from app.transcript import StudentTranscript
@@ -146,7 +147,7 @@ def profile_transcript_summary(profile_id: str) -> TranscriptSummary:
         _raise_domain_error(exc)
 
 
-@router.post("/recommendations", response_model=RecommendationResponse, dependencies=[Depends(verified_account)])
+@router.post("/recommendations", response_model=RecommendationResponse, dependencies=[Depends(verified_account), Depends(require_module("recommendation"))])
 def recommendations(request: RecommendationRequest) -> RecommendationResponse:
     t0 = time.perf_counter()
     try:
@@ -175,7 +176,7 @@ def recommendations(request: RecommendationRequest) -> RecommendationResponse:
         _raise_domain_error(exc)
 
 
-@router.post("/recommendations/what-if", response_model=RecommendationResponse, dependencies=[Depends(verified_account)])
+@router.post("/recommendations/what-if", response_model=RecommendationResponse, dependencies=[Depends(verified_account), Depends(require_module("recommendation"))])
 def recommendations_what_if(request: WhatIfRequest) -> RecommendationResponse:
     """Xep hang lai tren eligibility vua tinh, chi thay preference/weights."""
     try:
@@ -250,7 +251,7 @@ def check_eligibility(request: EligibilityRequest) -> EligibilityResult:
         _raise_domain_error(exc)
 
 
-@router.post("/advisor/chat", response_model=AdvisorResponse, dependencies=[Depends(verified_account)])
+@router.post("/advisor/chat", response_model=AdvisorResponse, dependencies=[Depends(verified_account), Depends(require_module("recommendation"))])
 def advisor_chat_endpoint(request: AdvisorRequest) -> AdvisorResponse:
     try:
         catalog = load_catalog(request.program_id)

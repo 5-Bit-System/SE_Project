@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 from tests.frontend.check_course_status import course
-from tests.frontend.presentation_fixture import common_route, open_plan_tools
+from tests.frontend.presentation_fixture import click_header_control, common_route, open_plan_tools
 
 
 def book_clearance(page):
@@ -20,7 +20,7 @@ def book_clearance(page):
       if(!visible)return {visible:false,overlaps:[]};
       const hits=[],overlaps=r=>r.width>0 && r.height>0 && box.left<r.right && box.right>r.left && box.top<r.bottom && box.bottom>r.top;
       const panel=document.querySelector('.tab-panel.active');
-      panel.querySelectorAll('button,input,select,textarea,table,progress,.workspace-surface,.academic-readiness,.profile-identity-strip').forEach(n=>{
+      panel.querySelectorAll('button,input,select,textarea,table,progress,.workspace-surface,.academic-readiness').forEach(n=>{
         if(n.getClientRects().length && overlaps(n.getBoundingClientRect()))hits.push(n.id||n.className||n.tagName);
       });
       const walker=document.createTreeWalker(panel,NodeFilter.SHOW_TEXT);
@@ -90,7 +90,7 @@ def main():
           Element.prototype.animate=function(frames,options){studyCalls.push({target:this.className?.baseVal||this.className,
             course:this.dataset?.planCourse,duration:options.duration});return original.call(this,frames,options);};})();""")
         page.route("**/*", intercept)
-        page.goto("http://127.0.0.1:8000/?ui=study-desk#dashboard")
+        page.goto("http://127.0.0.1:8000/?ui=study-desk#recommend")
         page.wait_for_function("document.querySelector('.study-book').dataset.visible === 'true'")
         page.wait_for_timeout(650)
         assert page.locator(".study-book").count() == 1
@@ -112,10 +112,12 @@ def main():
         assert len({row["transform"] for row in samples}) >= 4
         observed_elapsed = time.monotonic() - start
         leaf = page.locator(".book-turning-leaf")
+        # This page can be shorter than the window; make room to scroll the book out of view.
+        page.evaluate("document.body.style.paddingBottom='1600px'")
         page.evaluate("scrollTo(0,document.body.scrollHeight)")
         page.wait_for_function("document.querySelector('.study-book').dataset.paused === 'true'")
         assert leaf.evaluate("n=>getComputedStyle(n).animationPlayState==='paused'")
-        page.evaluate("scrollTo(0,0)")
+        page.evaluate("document.body.style.paddingBottom='';scrollTo(0,0)")
 
         # Keyboard and pointer ripple coordinates; repeated activation is bounded and cleaned.
         nav = page.locator("#tab-btn-profile")
@@ -138,7 +140,7 @@ def main():
         for width in (1440, 1024, 390):
             page.set_viewport_size({"width": width, "height": 900})
             for theme in ("light", "dark"):
-                page.locator(f'[data-theme-choice="{theme}"]').click()
+                click_header_control(page, f'[data-theme-choice="{theme}"]')
                 for route in ("dashboard", "profile", "rules", "recommend"):
                     page.locator(f"#tab-btn-{route}").click()
                     page.wait_for_timeout(300)
@@ -150,26 +152,38 @@ def main():
                         assert page.locator(".study-book").evaluate("n=>getComputedStyle(n).display==='none'")
                     page.evaluate("scrollTo(0,0)")
                     page.screenshot(path=str(evidence / f"{route}-{theme}-{width}.png"), animations="disabled")
-                    page.locator('[data-language-choice="en"]').click()
+                    click_header_control(page, '[data-language-choice="en"]')
                     page.wait_for_timeout(80)
                     english = book_clearance(page)
                     assert not english['overlaps'], (width, theme, route, english)
-                    page.locator('[data-language-choice="vi"]').click()
+                    click_header_control(page, '[data-language-choice="vi"]')
                     page.wait_for_timeout(80)
         page.set_viewport_size({"width": 1440, "height": 900})
-        page.locator('[data-theme-choice="light"]').click()
+        click_header_control(page, '[data-theme-choice="light"]')
         page.locator("#tab-btn-recommend").click()
+        # The chat has its own list, so the panel stays empty until a saved plan is opened.
         open_plan_tools(page)
-        page.wait_for_selector('[data-plan-course="TEST-A"]')
-        assert page.locator('.course-status-columns input[type=checkbox]').count() == 0
-        page.wait_for_selector('[data-plan-course="TEST-B"]')
-        page.locator('[data-plan-course="TEST-A"] button').click()
-        page.wait_for_selector('.plan-exit-ghost')
-        assert page.locator('.plan-exit-ghost').first.evaluate("n=>n.inert && n.getAttribute('aria-hidden')==='true'")
-        assert page.evaluate("studyCalls.some(x=>x.course==='TEST-B' && x.duration===220)")
-        assert "4 / 20" in page.locator('.course-status-summary > div:nth-child(2) strong').inner_text()
-        page.wait_for_timeout(300)
-        assert page.locator('.plan-exit-ghost').count() == 0
+        assert page.locator('#recommendation-planner').get_attribute('hidden') is None
+        assert page.locator('#recommendation-workspace').is_hidden()
+        assert page.locator('[data-plan-course]').count() == 0
+        for old_wizard in (False, True):
+            if old_wizard:
+                page.goto("http://127.0.0.1:8000/?ui=study-desk&planner=old#recommend")
+                open_plan_tools(page)
+                assert page.locator('#recommendation-workspace').is_visible()
+            page.locator('#course-planning-panel').get_by_role('button', name='Lấy lại gợi ý', exact=True).click()
+            page.wait_for_selector('[data-plan-course="TEST-A"]')
+            assert page.locator('.course-status-columns input[type=checkbox]').count() == 0
+            page.wait_for_selector('[data-plan-course="TEST-B"]')
+            page.evaluate("studyCalls.length = 0")
+            page.locator('[data-plan-course="TEST-A"] button').click()
+            page.wait_for_selector('.plan-exit-ghost')
+            assert page.locator('.plan-exit-ghost').first.evaluate("n=>n.inert && n.getAttribute('aria-hidden')==='true'")
+            assert page.evaluate("studyCalls.some(x=>x.course==='TEST-B' && x.duration===220)")
+            budget = page.locator('#course-credit-budget').input_value()
+            assert f"4 / {budget}" in page.locator('.course-status-summary > div:nth-child(2) strong').inner_text()
+            page.wait_for_timeout(300)
+            assert page.locator('.plan-exit-ghost').count() == 0
         page.locator("#tab-btn-rules").click()
         search = page.locator('#course-status-board input[type=search]')
         search.fill('NO-MATCH-SYNTHETIC')
@@ -214,7 +228,7 @@ def main():
         page.wait_for_timeout(50)
         assert page.locator('.book-turning-leaf').evaluate("n=>n.getAnimations().length===0")
         assert page.locator('.control-ripple').count() == 0
-        assert page.locator('#tab-dashboard .dashboard-heading').evaluate("n=>getComputedStyle(n).opacity==='1'")
+        assert page.locator('#tab-dashboard .analytics-topbar').evaluate("n=>getComputedStyle(n).opacity==='1'")
         for _ in range(12):
             page.locator('#tab-btn-profile').click()
             page.locator('#tab-btn-dashboard').click()
@@ -227,7 +241,7 @@ def main():
             video.save_as(str(evidence / 'study-desk-preview.webm'))
         detail = browser.new_page(viewport={"width": 1440, "height": 900}, device_scale_factor=3)
         detail.route('**/*', intercept)
-        detail.goto('http://127.0.0.1:8000/#dashboard')
+        detail.goto('http://127.0.0.1:8000/#recommend')
         detail.wait_for_function("document.querySelector('.study-book').dataset.visible==='true'")
         detail.locator('.study-book *').evaluate_all('nodes=>nodes.forEach(n=>n.getAnimations().forEach(a=>a.pause()))')
         transforms = []

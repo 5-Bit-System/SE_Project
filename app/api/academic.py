@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -34,6 +34,7 @@ from app.auth.dependencies import COOKIE, optional_account, require_account
 from app.auth.dependencies import call as auth_call
 from app.catalog import load_catalog
 from app.catalog_contracts import digest
+from app.curriculum_names import english_name
 from app.integrations.daotao import runtime, store
 from app.models import RankingWeights, RecommendationRequest, StructuredPreference
 from app.program_bindings import ProgramBindingError, resolved_program, source_binding
@@ -63,6 +64,7 @@ from app.services.course_status_service import (
     course_board_display,
     reviewed_course_board,
 )
+from app.services.module_switches import require_module
 from app.services.operational_metrics import measured_consultation, metrics_recorder
 from app.services.recommendation_service import recommend
 from app.services.study_intent_service import WORKLOAD_RANGES, resolve_study_intent
@@ -70,12 +72,15 @@ from app.services.study_intent_service import WORKLOAD_RANGES, resolve_study_int
 try:
     from app.services.recommendation_service import (
         explain_selected_bundle,
+        recommend_alternatives,
         recommend_variants,
     )
 except ImportError:
     explain_selected_bundle = None  # type: ignore[assignment]
+    recommend_alternatives = None  # type: ignore[assignment]
     recommend_variants = None  # type: ignore[assignment]
 
+RECOMMENDATION_SWITCH = [Depends(require_module("recommendation"))]
 router = APIRouter()
 # Server-reviewed policies only; no route accepts a policy or review flag from a student.
 
@@ -134,7 +139,7 @@ class AcademicOperation(AcademicQuery):
     reset_intent: bool = Field(default=False, strict=True)
     include_narrative: bool = Field(default=False, strict=True)
     thesis_min_gpa4: float | None = Field(default=None, ge=0.01, le=4.0)
-    allow_co_enrollment: bool = Field(default=True, strict=True)
+    allow_co_enrollment: bool = Field(default=False, strict=True)
     in_progress_course_codes: list[str] = Field(default_factory=list, max_length=30)
     improvement_course_codes: list[str] = Field(default_factory=list, max_length=30)
     include_improvements: bool = Field(default=False, strict=True)
@@ -143,6 +148,9 @@ class AcademicOperation(AcademicQuery):
     base_plan_ids: list[str] = Field(default_factory=list, max_length=10)
     language: Literal["vi", "en"] = "vi"
     use_shared_intent: bool = Field(default=False, strict=True)
+    # Chỉ chatbot "Gợi ý kỳ tới" bật hai cờ này; mặc định giữ cách chọn cũ.
+    required_first: bool = Field(default=False, strict=True)
+    solo_thesis: Literal["keep_terms", "add_term"] | None = None
 
 
 class VariantsOperation(AcademicOperation):
@@ -161,6 +169,19 @@ class VariantsOperation(AcademicOperation):
 
 class ExplainOperation(AcademicOperation):
     course_codes: list[str] = Field(min_length=1, max_length=20)
+
+
+class AlternativesOperation(AcademicOperation):
+    course_codes: list[str] = Field(default_factory=list, max_length=20)
+    replace_code: str | None = Field(default=None, min_length=1, max_length=30)
+    fill_credits: int | None = Field(default=None, ge=1, le=30, strict=True)
+    count: int = Field(default=3, ge=1, le=5, strict=True)
+
+    @model_validator(mode="after")
+    def validate_target(self) -> AlternativesOperation:
+        if (self.replace_code is None) == (self.fill_credits is None):
+            raise ValueError("alternatives_target_invalid")
+        return self
 
 
 def parse_query(request: Request) -> AcademicQuery:
@@ -348,10 +369,11 @@ async def course_status(request: Request):
         request, query, saved, source_session=value,
         preview_unverified_metadata=True,
     )
-    paths = [dict(path.model_dump(), prerequisite_alerts=[])
+    paths = [dict(path.model_dump(), name_en=english_name(path.name), prerequisite_alerts=[])
              for path in catalog.program.graduation_selection.paths]
     selections = {
-        "tracks": [track.model_dump() for track in catalog.program.track_selection.tracks],
+        "tracks": [dict(track.model_dump(), name_en=english_name(track.name))
+                   for track in catalog.program.track_selection.tracks],
         "paths": paths,
         "track_required": catalog.program.track_selection.mode == "exactly_one_track",
         "path_required": catalog.program.graduation_selection.mode == "exactly_one_path",
@@ -965,7 +987,7 @@ def _build_recommendation_request(
             "limit", "selected_track_id", "selected_graduation_path_id",
             "preference", "ranking_weights", "include_narrative",
             "thesis_min_gpa4", "allow_co_enrollment",
-            "include_improvements", "language",
+            "include_improvements", "language", "required_first", "solo_thesis",
         }),
         goal=enhancements["goal"],
         form_input=enhancements["form_input"],
@@ -979,7 +1001,7 @@ def _build_recommendation_request(
     )
 
 
-@router.post("/me/recommendations")
+@router.post("/me/recommendations", dependencies=RECOMMENDATION_SWITCH)
 @measured_consultation('recommendation')
 async def recommendations(request: Request):
     query, catalog, context, passed, saved = await _operation_with_saved(request)
@@ -1014,10 +1036,11 @@ async def recommendations(request: Request):
     payload = result.model_dump(mode="json")
     if enhancements["extra_warnings"]:
         payload["warnings"] = list(dict.fromkeys([*enhancements["extra_warnings"], *payload["warnings"]]))
-    return {**payload, "context_revision": context["revision"]}
+    return {**payload, "context_revision": context["revision"],
+            "in_progress_course_codes": internal.in_progress_course_codes}
 
 
-@router.post("/me/recommendations/variants")
+@router.post("/me/recommendations/variants", dependencies=RECOMMENDATION_SWITCH)
 @measured_consultation('recommendation')
 async def recommendations_variants(request: Request):
     query, catalog, context, passed, saved = await _operation_with_saved(
@@ -1072,10 +1095,11 @@ async def recommendations_variants(request: Request):
         if enhancements["extra_warnings"]:
             item_payload["warnings"] = list(dict.fromkeys([*enhancements["extra_warnings"], *item_payload["warnings"]]))
         variants_payload[name] = item_payload
-    return {"context_revision": context["revision"], "variants": variants_payload}
+    return {"context_revision": context["revision"], "variants": variants_payload,
+            "in_progress_course_codes": internal.in_progress_course_codes}
 
 
-@router.post("/me/recommendations/explain")
+@router.post("/me/recommendations/explain", dependencies=RECOMMENDATION_SWITCH)
 async def recommendations_explain(request: Request):
     query, catalog, context, passed, saved = await _operation_with_saved(
         request, model_cls=ExplainOperation
@@ -1120,6 +1144,50 @@ async def recommendations_explain(request: Request):
     }
 
 
+@router.post("/me/recommendations/alternatives", dependencies=RECOMMENDATION_SWITCH)
+async def recommendations_alternatives(request: Request):
+    query, catalog, context, passed, saved = await _operation_with_saved(
+        request, model_cls=AlternativesOperation
+    )
+    value = await session(request) if query.use_shared_intent else None
+    enhancements = await _resolve_student_enhancements(
+        request, query, catalog, context, passed, saved, value
+    )
+    failed_codes = sorted(
+        outcome["code"] for outcome in context.get("outcomes", [])
+        if outcome.get("state") == "not_completed"
+    )
+    cumulative_gpa4 = _extract_official_gpa4(saved.get("snapshot"))
+    internal = _build_recommendation_request(
+        query, catalog, passed, failed_codes, enhancements
+    )
+    extractor, _ = configured_adapters(catalog)
+    if recommend_alternatives is None:
+        raise HTTPException(503, "recommendation_alternatives_unavailable")
+    replace_code = (
+        query.replace_code.strip().upper() if query.replace_code is not None else None
+    )
+    try:
+        alternatives = await asyncio.to_thread(
+            recommend_alternatives,
+            catalog,
+            internal,
+            _dedupe_codes(query.course_codes),
+            replace_code=replace_code,
+            fill_credits=query.fill_credits,
+            count=query.count,
+            preference_extractor=extractor,
+            cumulative_gpa4=cumulative_gpa4,
+        )
+    except ValueError:
+        raise HTTPException(422, "invalid_academic_request") from None
+    await ensure_current(request, query, context)
+    return {
+        "context_revision": context["revision"],
+        "alternatives": [item.model_dump(mode="json") for item in alternatives],
+    }
+
+
 @router.get("/me/study-intent")
 async def get_study_intent(request: Request):
     value = await session(request)
@@ -1141,14 +1209,14 @@ async def get_study_intent(request: Request):
     }
 
 
-@router.post("/me/recommendations/what-if")
+@router.post("/me/recommendations/what-if", dependencies=RECOMMENDATION_SWITCH)
 async def what_if(request: Request):
     # A ready context alone is not a baseline. No fabricated what-if comparison.
     await operation(request)
     raise HTTPException(409, "academic_baseline_not_available")
 
 
-@router.post("/me/advisor/chat")
+@router.post("/me/advisor/chat", dependencies=RECOMMENDATION_SWITCH)
 async def advisor(request: Request):
     query, catalog, context, passed = await operation(request)
     if not query.message.strip():
@@ -1193,6 +1261,7 @@ class SemesterPlanInput(BaseModel):
     selected_track_id: str | None = Field(default=None, max_length=100)
     selected_graduation_path_id: str | None = Field(default=None, max_length=100)
     course_codes: list[str] = Field(max_length=100)
+    in_progress_course_codes: list[str] = Field(default_factory=list, max_length=30)
     expected_basis: str = Field(pattern=r'^[a-f0-9]{64}$')
     expected_version: int | None = Field(default=None, ge=1, strict=True)
 

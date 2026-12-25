@@ -22,7 +22,15 @@ def config() -> Config:
 
 def rollback_beta(config: Config) -> None:
     """Rewind only the beta revision marker; the additive tables keep their data."""
-    previous, beta = "hus_20261105_13", "hus_20261209_14"
+    _rewind(config, "hus_20261105_13", "hus_20261209_14")
+
+
+def rollback_chat(config: Config) -> None:
+    """Undo the conversation table after a failed deploy; the migration refuses when a chat is saved."""
+    _rewind(config, "hus_20261210_18", "hus_20261225_19")
+
+
+def _rewind(config: Config, previous: str, expected: str) -> None:
     engine = connect()
     try:
         with engine.begin() as conn:
@@ -31,8 +39,8 @@ def rollback_beta(config: Config) -> None:
             ).get_current_revision()
             if current == previous:
                 return
-            if current != beta:
-                raise RuntimeError("Refusing to rewind a non-beta migration revision")
+            if current != expected:
+                raise RuntimeError(f"Refusing to rewind {current}: expected {expected}")
             config.attributes["connection"] = conn
             command.downgrade(config, previous)
     finally:
@@ -42,7 +50,7 @@ def rollback_beta(config: Config) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Migrate the HUS database")
-    parser.add_argument("action", choices=("upgrade", "current", "heads", "rollback-beta"))
+    parser.add_argument("action", choices=("upgrade", "current", "heads", "rollback-beta", "rollback-chat"))
     args = parser.parse_args()
     load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
     cfg = config()
@@ -50,6 +58,8 @@ def main() -> None:
         command.upgrade(cfg, "head")
     elif args.action == "rollback-beta":
         rollback_beta(cfg)
+    elif args.action == "rollback-chat":
+        rollback_chat(cfg)
     elif args.action == "current":
         command.current(cfg)
     else:

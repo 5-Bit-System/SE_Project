@@ -132,6 +132,53 @@ def password_hash(value, *, identifiers=()):
     return hasher.hash(value)
 
 
+_ADMIN_USERNAME_RE = re.compile(r'^[A-Za-z0-9._-]{3,64}$')
+_TEMP_PWD_UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+_TEMP_PWD_LOWER = 'abcdefghijkmnopqrstuvwxyz'
+_TEMP_PWD_DIGITS = '23456789'
+_TEMP_PWD_SYMBOLS = '!@#$%^&*-_'
+_TEMP_PWD_ALL = _TEMP_PWD_UPPER + _TEMP_PWD_LOWER + _TEMP_PWD_DIGITS + _TEMP_PWD_SYMBOLS
+
+
+def validate_admin_username(value: str) -> str:
+    """Validate an optional administrator login username.
+
+    Sign-in sends an administrator username to the local password check and never to VNU, so a
+    username made of digits could lock out the student who has that number.
+    """
+    if not isinstance(value, str):
+        raise AuthFailure('invalid_username', 400)
+    cleaned = value.strip()
+    lowered = cleaned.lower()
+    if (not _ADMIN_USERNAME_RE.fullmatch(cleaned)
+            or not any(ch.isalpha() for ch in cleaned)
+            or lowered.startswith(('vnu:', 'local:'))):
+        raise AuthFailure('invalid_username', 400)
+    return cleaned
+
+
+def generate_temporary_password(length: int = 20, *, identifiers=()) -> str:
+    """Generate a cryptographically random temporary admin password (>= 16 chars) meeting VĐ3."""
+    target_len = max(16, int(length))
+    rng = secrets.SystemRandom()
+    for _ in range(20):
+        chars = [
+            *(secrets.choice(_TEMP_PWD_UPPER) for _ in range(2)),
+            *(secrets.choice(_TEMP_PWD_LOWER) for _ in range(2)),
+            *(secrets.choice(_TEMP_PWD_DIGITS) for _ in range(2)),
+            *(secrets.choice(_TEMP_PWD_SYMBOLS) for _ in range(2)),
+            *(secrets.choice(_TEMP_PWD_ALL) for _ in range(target_len - 8)),
+        ]
+        rng.shuffle(chars)
+        candidate = ''.join(chars)
+        try:
+            validate_password_strength(candidate, identifiers=identifiers)
+            return candidate
+        except AuthFailure:
+            continue
+    raise RuntimeError('Failed to generate compliant temporary password')
+
+
 def password_matches(encoded, value):
     try:
         return hasher.verify(encoded or DUMMY, value)

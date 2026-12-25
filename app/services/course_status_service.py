@@ -1,6 +1,7 @@
 """Source-owned course states and constrained views of independently resolved facts."""
 
 from app.academic_context import AcademicContextError, require_ready
+from app.curriculum_names import english_name
 from app.models import Catalog, Course
 from app.progress import calculate_progress, counts_toward_total
 from app.rules import evaluate_eligibility
@@ -47,7 +48,7 @@ def course_board_display(board: dict) -> dict:
     Excluded credits are omitted from all three columns. Planning-only review
     gates do not turn an otherwise eligible course red. Missing prerequisite
     AND/OR clauses are then followed through the available column. Display-only
-    rows never become completed facts or permission to save a same-term bundle.
+    rows never become completed facts or permission to plan them this term.
     """
     if not board.get("courses"):
         return board
@@ -56,14 +57,6 @@ def course_board_display(board: dict) -> dict:
     available = {row["code"] for row in rows["eligible"]}
     pending = {item["code"] for item in board.get("review_items", [])
                if item["state"] == "unresolved"}
-    plannable = {
-        row["code"]
-        for row in rows["eligible"]
-        if board.get("can_plan") is not False
-        and row.get("planning_eligible", True)
-        and not row.get("result_pending")
-        and row["code"] not in pending
-    }
     kept = []
     for row in rows["blocked"]:
         # These rows passed the source/prerequisite/track/quota rule engine and
@@ -88,15 +81,10 @@ def course_board_display(board: dict) -> dict:
             if (reasons and all(reason["kind"] == "missing_prerequisites" for reason in reasons)
                     and clauses and all(any(code in available for code in clause)
                                         for clause in clauses)):
-                can_coplan = (
-                    board.get("can_plan") is not False
-                    and row["code"] not in pending
-                    and not row.get("result_pending")
-                    and all(any(code in plannable for code in clause) for clause in clauses)
-                )
                 promoted.append({**row, "reasons": [], "suggested": False,
                                  "eligibility_basis": "available_prerequisites",
-                                 "planning_eligible": can_coplan,
+                                 # A prerequisite must be finished in an earlier term.
+                                 "planning_eligible": False,
                                  "result_pending": row["code"] in pending,
                                  "prerequisite_clauses": clauses})
             else:
@@ -106,7 +94,6 @@ def course_board_display(board: dict) -> dict:
         rows["eligible"].extend(promoted)
         rows["blocked"] = remaining
         available.update(row["code"] for row in promoted)
-        plannable.update(row["code"] for row in promoted if row["planning_eligible"])
     rows["eligible"].sort(key=lambda row: (
         row["requirement_type"] not in {"required", "required_excluded"}, row["code"]))
     result = {**board, "courses": rows}
@@ -168,7 +155,8 @@ def _assemble_board(catalog: Catalog, passed: set[str], context_revision: str,
             "code": course.code, "name": course.name, "name_en": course.name_en,
             "credits": course.credits, "requirement_type": course.requirement_type,
             "counted_in_total": counts_toward_total(catalog, course),
-            "groups": [group.model_dump(mode="json") for group in memberships],
+            "groups": [{**group.model_dump(mode="json"), "name_en": english_name(group.name)}
+                       for group in memberships],
             "reasons": [reason.model_dump(mode="json")
                         for reason in blocked[course.code].reasons] if state == "blocked" else [],
             "eligibility_basis": _default_eligibility_basis(catalog, course)
@@ -277,79 +265,66 @@ def reviewed_course_board(catalog: Catalog, context: dict, max_credits: int = 20
     return view
 
 
-def validate_plan_courses(board: dict, codes: list[str], budget: int) -> list[dict]:
-    """Validate the whole bundle including acyclic same-term prerequisite co-enrollment."""
+def _missing_clauses(row: dict) -> list[list[str]]:
+    """Prerequisite clauses a board row still needs beyond completed courses."""
+    if row.get('eligibility_basis') == 'available_prerequisites':
+        return row.get('prerequisite_clauses') or []
+    return [clause for reason in row.get('reasons') or []
+            if reason.get('kind') == 'missing_prerequisites'
+            for clause in reason.get('missing_prerequisites', [])]
+
+
+def _in_progress_courses(board: dict, codes: list[str]) -> set[str]:
+    """Check courses claimed as in progress: each must be one the student could be taking."""
+    rows = {row['code']: row for state in ('eligible', 'blocked')
+            for row in board['courses'].get(state, [])}
+    completed = {row['code'] for row in board['courses'].get('completed', [])}
+    claimed = {code.strip().upper() for code in codes} - completed
+    if claimed - rows.keys():
+        raise AcademicContextError('semester_plan_course_unavailable')
+    # In-progress courses may rest on each other when they come from earlier saved plans.
+    reached: set[str] = set()
+    while True:
+        more = {code for code in claimed - reached
+                if all(reached.intersection(clause) for clause in _missing_clauses(rows[code]))}
+        if not more:
+            break
+        reached |= more
+    if claimed - reached:
+        raise AcademicContextError('semester_plan_course_unavailable')
+    return claimed
+
+
+def validate_plan_courses(board: dict, codes: list[str], budget: int,
+                          in_progress: list[str] | None = None) -> list[dict]:
+    """Validate the whole bundle; prerequisites must be completed or currently in progress."""
     if board.get('status') not in {'ready', 'partial'} or board.get('can_plan') is False:
         raise AcademicContextError('semester_plan_not_ready')
     if len(codes) != len(set(codes)):
         raise AcademicContextError('semester_plan_duplicate_course')
-    pending = {
-        item['code']
-        for item in board.get('review_items', [])
-        if item.get('state') == 'unresolved'
+    studying = _in_progress_courses(board, in_progress or [])
+    pending = {item['code'] for item in board.get('review_items', [])
+               if item.get('state') == 'unresolved'}
+    available = {
+        row['code']: row
+        for row in board['courses']['eligible']
+        if row.get('planning_eligible', True)
+        and row.get('eligibility_basis') != 'available_prerequisites'
     }
-    base_available: dict[str, dict] = {}
-    co_eligible: dict[str, tuple[dict, list[list[str]]]] = {}
-    for row in board['courses']['eligible']:
-        if not row.get('planning_eligible', True):
-            continue
-        if row.get('eligibility_basis') == 'available_prerequisites':
-            clauses = row.get('prerequisite_clauses') or []
-            if (
-                row.get('counted_in_total', True)
-                and not row.get('result_pending')
-                and row['code'] not in pending
-                and clauses
-            ):
-                co_eligible[row['code']] = (row, clauses)
-        else:
-            base_available[row['code']] = row
-    for row in board['courses'].get('blocked', []):
-        if (
-            row['code'] in base_available
-            or row['code'] in co_eligible
-            or not row.get('counted_in_total', True)
-            or row.get('result_pending')
-            or row['code'] in pending
-        ):
-            continue
-        reasons = row.get('reasons') or []
-        if not reasons or any(reason.get('kind') != 'missing_prerequisites' for reason in reasons):
-            continue
-        clauses = [
-            clause
-            for reason in reasons
-            for clause in reason.get('missing_prerequisites', [])
-        ]
-        if clauses:
-            co_eligible[row['code']] = (row, clauses)
-
-    available = {**base_available, **{code: row for code, (row, _) in co_eligible.items()}}
-    if set(codes) - available.keys():
+    # Follow-ups of in-progress courses; another course of this plan never counts.
+    unlocked = set()
+    for state in ('eligible', 'blocked'):
+        for row in board['courses'].get(state, []):
+            clauses = _missing_clauses(row)
+            if (clauses and all(studying.intersection(clause) for clause in clauses)
+                    and all(reason.get('kind') == 'missing_prerequisites'
+                            for reason in row.get('reasons') or [])
+                    and row.get('counted_in_total', True)
+                    and not row.get('result_pending') and row['code'] not in pending):
+                available[row['code']] = row
+                unlocked.add(row['code'])
+    if set(codes) - (available.keys() - studying):
         raise AcademicContextError('semester_plan_course_unavailable')
-
-    reached = {
-        code
-        for code in codes
-        if code in base_available
-        and base_available[code].get('counted_in_total', True)
-        and not base_available[code].get('result_pending')
-        and code not in pending
-    }
-    co_pending = [code for code in codes if code in co_eligible]
-    while co_pending:
-        next_pending = []
-        progressed = False
-        for code in co_pending:
-            _, clauses = co_eligible[code]
-            if all(any(req in reached for req in clause) for clause in clauses):
-                reached.add(code)
-                progressed = True
-            else:
-                next_pending.append(code)
-        if not progressed:
-            raise AcademicContextError('semester_plan_course_unavailable')
-        co_pending = next_pending
 
     selected, used = [], {}
     for code in codes:
@@ -359,6 +334,8 @@ def validate_plan_courses(board: dict, codes: list[str], budget: int) -> list[di
                           >= group['required_credits'] for group in groups):
             raise AcademicContextError('semester_plan_group_full')
         selected.append({key: row[key] for key in ('code', 'name', 'name_en', 'credits')})
+        if code in unlocked:
+            selected[-1]['assumed_in_progress'] = sorted(studying)
         for group in groups:
             used[group['id']] = used.get(group['id'], 0) + row['credits']
     if sum(row['credits'] for row in selected) > budget:

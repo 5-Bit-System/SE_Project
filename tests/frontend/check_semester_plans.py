@@ -9,10 +9,14 @@ from playwright.sync_api import expect, sync_playwright
 
 from tests.frontend.auth_fixture import session_payload
 from tests.frontend.check_course_status import course
-from tests.frontend.presentation_fixture import open_plan_tools
+from tests.frontend.presentation_fixture import (
+    click_header_control,
+    empty_chat_route,
+    open_plan_tools,
+)
 
 
-def main():
+def main(old_wizard):
     static = Path(__file__).resolve().parents[2] / 'app/static'
     saved, errors = [], []
     board_reads = []
@@ -33,6 +37,8 @@ def main():
             route.fulfill(json=auth)
         elif path == '/me/profile':
             route.fulfill(json=source)
+        elif empty_chat_route(route):
+            return
         elif path == '/me/course-status':
             board_reads.append(request.url)
             if parse_qs(urlsplit(request.url).query).get('selected_track_id') == ['retired-track']:
@@ -71,10 +77,17 @@ def main():
             page = browser.new_page(viewport={'width': 1440, 'height': 1000})
             page.route('**/*', intercept)
             page.on('pageerror', lambda error: errors.append(str(error)))
-            page.goto('http://127.0.0.1:8000/#recommend')
+            page.goto(f"http://127.0.0.1:8000/{'?planner=old' if old_wizard else ''}#recommend")
             open_plan_tools(page)
             page.wait_for_selector('#semester-plan-form')
             page.locator('#semester-plan-title').fill('HK1 — Phương án A')
+            if not old_wizard:
+                # The chat has its own list, so a new alternative starts empty until asked.
+                assert page.locator('#recommendation-planner').get_attribute('hidden') is None
+                assert page.locator('#recommendation-workspace').is_hidden()
+                assert page.locator('[data-plan-course]').count() == 0
+                page.get_by_role('button', name='Lấy lại gợi ý', exact=True).click()
+                expect(page.locator('[data-plan-course]')).to_have_count(2)
             assert page.locator('.course-status-columns input[type=checkbox]').count() == 0
             page.locator('[data-plan-course="TEST-A"] button').click()
             restore = page.get_by_role('button', name='Lấy lại gợi ý', exact=True)
@@ -130,7 +143,7 @@ def main():
             evidence = Path('backups/local_runtime/semester-plans')
             evidence.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(evidence / 'mobile.png'), full_page=True)
-            page.locator('[data-language-choice=en]').click()
+            click_header_control(page, '[data-language-choice=en]')
             assert page.locator('#semester-plans').get_by_text('Saved semester plans', exact=True).is_visible()
             page.on('dialog', lambda dialog: dialog.accept())
             page.locator('#semester-plans').get_by_role('button', name='Delete alternative', exact=True).click()
@@ -146,8 +159,9 @@ def main():
             assert not errors, errors
         finally:
             browser.close()
-    print('PASS: create, reload, multiple plans, stale warning, mobile, EN, delete and logout cleanup')
+    print(f"PASS ({'previous wizard' if old_wizard else 'suggestion chat'}): create, reload, multiple plans, stale warning, mobile, EN, delete and logout cleanup")
 
 
 if __name__ == '__main__':
-    main()
+    for old_wizard in (True, False):
+        main(old_wizard)
