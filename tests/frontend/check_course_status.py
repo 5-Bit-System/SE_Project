@@ -50,7 +50,7 @@ def main(old_wizard):
                                 groups=[group], eligibility_basis="no_prerequisites",
                                 result_pending=True),
                          course("TEST-F", "Synthetic follow-up",
-                                eligibility_basis="available_prerequisites",
+                                eligibility_basis="study_ahead", planning_eligible=False,
                                 prerequisite_clauses=[["TEST-E1"]])],
             "blocked": [course("TEST-C", "Synthetic blocked", reasons=[{
                 "kind": "missing_prerequisites", "missing_prerequisites": [
@@ -58,6 +58,9 @@ def main(old_wizard):
                         course("TEST-D", "Synthetic unknown", reasons=[
                             {"kind": "prerequisite_unknown", "missing_prerequisites": []},
                             {"kind": "course_source_unverified", "missing_prerequisites": []}]),
+                        course("TEST-I", "Synthetic internship", strict_prerequisites=True, reasons=[{
+                            "kind": "missing_prerequisites",
+                            "missing_prerequisites": [["TEST-E2"]]}]),
                         course("HIDDEN-BLOCKED", "Excluded blocked", counted_in_total=False)],
         },
         "progress": {
@@ -137,7 +140,7 @@ def main(old_wizard):
         page.goto(f"http://127.0.0.1:8000/{'?planner=old' if old_wizard else ''}#rules")
         root = page.locator('#course-status-board')
         planner = page.locator('#course-planning-panel')
-        total = '3 / 6 TC' if old_wizard else '3 / 14 TC'
+        total = '3 / 6 TC' if old_wizard else '3 / 10 TC'
         page.wait_for_selector('[data-course-code="TEST-A"]')
 
         def emit_source():
@@ -150,14 +153,19 @@ def main(old_wizard):
         assert root.locator('[data-course-code="TEST-A2"] .course-status-improvable').inner_text() == 'Có thể cải thiện (D/D+)'
         assert 'Học phần đạt điểm D/D+; theo quy chế VNU, có thể đăng ký học cải thiện để nâng GPA.' in root.locator('[data-course-code="TEST-A2"]').inner_text()
         assert root.locator('.course-state-eligible .course-status-card').count() == 3
-        assert root.locator('.course-state-blocked .course-status-card').count() == 2
+        assert root.locator('.course-state-blocked .course-status-card').count() == 3
         assert root.locator('.course-state-eligible h3').inner_text().startswith('Có thể học')
         assert root.locator('.course-status-columns input[type=checkbox]').count() == 0
         for code in ('TEST-B', 'HIDDEN-DONE', 'HIDDEN-BLOCKED'):
             assert root.locator(f'[data-course-code="{code}"]').count() == 0
-        assert 'Tiên quyết nằm trong nhóm Có thể học: (TEST-E1: <img src=x onerror=alert(1)>)' in root.locator('[data-course-code="TEST-F"]').inner_text()
+        assert 'Môn này thường học sau <img src=x onerror=alert(1)>.' in root.locator('[data-course-code="TEST-F"]').inner_text()
         assert root.locator('[data-course-code="TEST-F"] .course-status-reasons strong').inner_text() == '<img src=x onerror=alert(1)>'
-        assert 'Cần hoàn thành các môn tiên quyết trước' in root.locator('[data-course-code="TEST-F"]').inner_text()
+        assert 'Cần hoàn thành các môn tiên quyết trước' not in root.inner_text()
+        assert root.locator('[data-course-code="TEST-F"] .course-status-ahead').inner_text() == 'Học vượt'
+        assert root.locator('.course-status-ahead').count() == 1
+        assert root.locator('.course-state-eligible .course-status-card').last.get_attribute('data-course-code') == 'TEST-F'
+        internship = root.locator('[data-course-code="TEST-I"]').inner_text()
+        assert 'Môn thực tập, cần qua trước: Synthetic alternative.' in internship
         dependent = root.locator('[data-course-code="TEST-F"]')
         prerequisite = root.locator('[data-course-code="TEST-E1"]')
         dependent.hover()
@@ -195,8 +203,8 @@ def main(old_wizard):
         page.locator('#course-credit-budget').fill('6')
         planner.get_by_role('button', name='Áp dụng', exact=True).click()
         if not old_wizard:
-            # The chat accepts 14 credits or more, and leaves the panel empty until asked.
-            page.wait_for_function("document.querySelector('#course-credit-budget').value === '14'")
+            # The chat accepts 10 credits or more, and leaves the panel empty until asked.
+            page.wait_for_function("document.querySelector('#course-credit-budget').value === '10'")
             assert page.evaluate("document.activeElement?.dataset.courseStatusFocus") == 'budget'
             assert planner.locator('[data-plan-course]').count() == 0
             planner.get_by_role('button', name='Lấy lại gợi ý', exact=True).click()
@@ -207,6 +215,12 @@ def main(old_wizard):
             assert page.evaluate("document.activeElement?.dataset.courseStatusFocus") == 'budget'
         assert planner.locator('[data-plan-course="TEST-E1"]').count() == 1
         assert planner.locator('[data-plan-course="TEST-F"]').count() == 0
+        draft = "codes => window.workspacePlanning.useDraft({codes, title: 'Ahead', year: 2026, semester: 1})"
+        assert page.evaluate(draft, ['TEST-I']) is False
+        assert page.evaluate(draft, ['TEST-E1', 'TEST-F']) is True
+        assert 'Học vượt, thường học sau <img' in planner.locator('[data-plan-course="TEST-F"]').inner_text()
+        assert 'Cần kiểm tra' not in planner.locator('[data-plan-course="TEST-F"]').inner_text()
+        planner.locator('[data-plan-course="TEST-F"] button').click()
         page.locator('#tab-btn-rules').click()
         root.locator('input[type=search]').fill('TEST-C')
         assert root.locator('.course-status-card').count() == 1
@@ -218,7 +232,7 @@ def main(old_wizard):
         root.locator('input[type=search]').fill('NO-MATCH')
         assert search_status.inner_text() == 'Không có môn phù hợp.'
         root.locator('input[type=search]').fill('')
-        assert search_status.inner_text() == 'Đã xóa tìm kiếm. Hiện 7 môn.'
+        assert search_status.inner_text() == 'Đã xóa tìm kiếm. Hiện 8 môn.'
         page.locator('#tab-btn-recommend').click()
         planner.locator('.course-status-toolbar select').nth(0).select_option('synthetic-track')
         page.wait_for_function("document.activeElement?.dataset.courseStatusFocus === 'track'")
@@ -229,7 +243,9 @@ def main(old_wizard):
         assert root.get_by_role('heading', name='Eligibility', exact=True).count() == 1
         assert root.locator('.course-status-columns input[type=checkbox]').count() == 0
         assert 'Available to study' in root.locator('.course-state-eligible h3').inner_text()
-        assert 'Complete those prerequisites before taking this course.' in root.locator('[data-course-code="TEST-F"]').inner_text()
+        assert 'This course usually comes after <img src=x onerror=alert(1)>.' in root.locator('[data-course-code="TEST-F"]').inner_text()
+        assert root.locator('[data-course-code="TEST-F"] .course-status-ahead').inner_text() == 'Study ahead'
+        assert 'Internship, pass these first: Synthetic alternative.' in root.locator('[data-course-code="TEST-I"]').inner_text()
         assert 'Progress by blocks and credit groups' in planner.locator('.course-status-progress-breakdown').inner_text()
         assert 'Blocks and groups can overlap' in planner.locator('.course-status-progress-breakdown').inner_text()
         assert '(TEST-B: Synthetic required EN or TEST-OR) and (TEST-AND: Prerequisite outside columns EN)' in root.inner_text()
@@ -242,7 +258,7 @@ def main(old_wizard):
         assert root.locator('[data-course-code="TEST-A"] .course-status-improvable').count() == 0
         assert root.locator('[data-course-code="TEST-A2"] .course-status-improvable').inner_text() == 'Improvable (D/D+)'
         assert 'Completed with grade D/D+; under VNU policy, you may retake to improve your GPA.' in root.locator('[data-course-code="TEST-A2"]').inner_text()
-        assert root.locator('.course-status-search-results').inner_text() == 'Search cleared. Showing 7 courses.'
+        assert root.locator('.course-status-search-results').inner_text() == 'Search cleared. Showing 8 courses.'
         click_header_control(page, '[data-language-choice="vi"]')
         mode = 'paused'
         root.get_by_role('button', name='Cập nhật', exact=True).click()
@@ -262,7 +278,7 @@ def main(old_wizard):
         mode = 'failed'
         root.get_by_role('button', name='Cập nhật', exact=True).click()
         page.wait_for_function("document.querySelector('#course-status-board').textContent.includes('Chưa tải được kết quả')")
-        assert root.locator('.course-status-card').count() == 7
+        assert root.locator('.course-status-card').count() == 8
         assert planner.locator('[data-plan-course="TEST-E1"]').count() == 1
         assert planner.locator('#semester-plan-form button[type=submit]').is_disabled()
         assert planner.get_by_role('button', name='Lấy lại gợi ý', exact=True, include_hidden=True).is_disabled()

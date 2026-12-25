@@ -1,4 +1,4 @@
-"""Bundle validation uses synthetic courses and never opens prerequisites within a plan."""
+"""Bundle validation on synthetic courses: only an internship insists on its prerequisites."""
 
 import pytest
 
@@ -10,18 +10,23 @@ from app.services.course_status_service import (
     reviewed_course_board,
     validate_plan_courses,
 )
-from tests.eligibility.test_course_status import context, curriculum, pending_context  # noqa: F401
+from tests.eligibility.test_course_status import context, curriculum, internship, pending_context  # noqa: F401
 
 
 def test_valid_bundle_uses_server_credits_and_keeps_selected_courses_unpassed(curriculum):  # noqa: F811
     board = course_board(curriculum, context('A'))
     rows = validate_plan_courses(board, ['B', 'X'], 5)
     assert sum(row['credits'] for row in rows) == 5
-    # C requires B, so it cannot be planned in the same term as B.
+    # C usually follows B; as an ordinary course it may be taken ahead of it or with it.
+    for codes in (['C'], ['C', 'X'], ['C', 'B']):
+        assert [row['code'] for row in validate_plan_courses(board, codes, 20)] == codes
+    assert [row['code'] for row in board['courses']['completed']] == ['A']
+    # An internship requiring B cannot be planned without it, not even in the same term as B.
+    internship(curriculum, 'C')
+    strict = course_board(curriculum, context('A'))
     for codes in (['C'], ['C', 'X'], ['C', 'B']):
         with pytest.raises(AcademicContextError, match='course_unavailable'):
-            validate_plan_courses(board, codes, 20)
-    assert [row['code'] for row in board['courses']['completed']] == ['A']
+            validate_plan_courses(strict, codes, 20)
 
 
 @pytest.mark.parametrize(('codes', 'budget', 'error'), [
@@ -58,9 +63,10 @@ def test_paused_plan_cannot_be_saved_even_when_empty():
         validate_plan_courses({'status': 'partial', 'can_plan': False}, [], 20)
 
 
-def test_reviewed_defaults_can_be_saved_without_satisfying_downstream_courses(curriculum):  # noqa: F811
+@pytest.mark.parametrize('strict', [False, True], ids=['ordinary', 'internship'])
+def test_reviewed_defaults_can_be_saved_without_satisfying_downstream_courses(curriculum, strict):  # noqa: F811
     curriculum.courses.append(Course(
-        code='FOLLOWUP', name='Synthetic follow-up', credits=3, block='major',
+        code='FOLLOWUP', name='Thực tập follow-up' if strict else 'Synthetic follow-up', credits=3, block='major',
         prerequisites=[['E1']], prerequisite_status='verified', source_status='verified',
     ))
     pending = pending_context()
@@ -70,8 +76,11 @@ def test_reviewed_defaults_can_be_saved_without_satisfying_downstream_courses(cu
     assert sum(row['credits'] for row in rows) == 5
     assert [row['code'] for row in board['courses']['completed']] == ['A']
     assert board['progress']['total']['earned_credits'] == 3
-    with pytest.raises(AcademicContextError, match='course_unavailable'):
-        validate_plan_courses(board, ['E1', 'FOLLOWUP'], 20)
+    if strict:
+        with pytest.raises(AcademicContextError, match='course_unavailable'):
+            validate_plan_courses(board, ['E1', 'FOLLOWUP'], 20)
+    else:
+        assert validate_plan_courses(board, ['E1', 'FOLLOWUP'], 20)
     assert next(row for row in board['courses']['blocked']
                 if row['code'] == 'FOLLOWUP')['reasons'][0]['missing_prerequisites'] == [['E1']]
     assert next(row for row in pending['outcomes'] if row['code'] == 'E1')['state'] == 'unresolved'
@@ -91,7 +100,7 @@ def test_defaults_cannot_be_saved_across_global_planning_gates(curriculum, gate,
         validate_plan_courses(board, codes, 20)
 
 
-def test_khmtt_plan_rejects_a_prerequisite_taken_in_the_same_term():
+def test_khmtt_plan_takes_an_ordinary_course_ahead_but_not_the_internship():
     import json
 
     from app.config import PROJECT_ROOT
@@ -120,12 +129,19 @@ def test_khmtt_plan_rejects_a_prerequisite_taken_in_the_same_term():
     raw_board = course_board(khmtt, context(*passed_107), max_credits=20, selected_graduation_path_id='V.3.1')
     display_board = course_board_display(raw_board)
 
-    # MAT1207 requires MAT3374, which is not finished yet (used by save_plan and the display view).
+    # MAT1207 requires MAT3374, which is not finished yet: an ordinary course, so both fit one term.
     for target in (raw_board, display_board):
-        with pytest.raises(AcademicContextError, match='semester_plan_course_unavailable'):
-            validate_plan_courses(target, ['MAT1207', 'MAT3374', 'MAT3373E'], 20)
-        saved = validate_plan_courses(target, ['MAT3374', 'MAT3538', 'MAT3561E'], 20)
-        assert [row['code'] for row in saved] == ['MAT3374', 'MAT3538', 'MAT3561E']
+        saved = validate_plan_courses(target, ['MAT1207', 'MAT3374', 'MAT3373E'], 20)
+        assert [row['code'] for row in saved] == ['MAT1207', 'MAT3374', 'MAT3373E']
+
+    # MAT3374 is the internship and needs MAT3507: the same term is not enough.
+    without = [code for code in passed_107 if code != 'MAT3507']
+    raw_board = course_board(khmtt, context(*without), max_credits=20, selected_graduation_path_id='V.3.1')
+    for target in (raw_board, course_board_display(raw_board)):
+        for codes in (['MAT3374'], ['MAT3507', 'MAT3374']):
+            with pytest.raises(AcademicContextError, match='semester_plan_course_unavailable'):
+                validate_plan_courses(target, codes, 20)
+        assert validate_plan_courses(target, ['MAT3374'], 20, ['MAT3507'])
 
 
 def test_follow_up_of_an_in_progress_course_can_be_saved(curriculum):  # noqa: F811
@@ -143,12 +159,21 @@ def test_follow_up_of_an_in_progress_course_can_be_saved(curriculum):  # noqa: F
     (['C', 'B'], []),           # prerequisite only in the same plan
     (['B', 'C'], ['B']),        # an in-progress course cannot be planned again
     (['C'], ['NOT-A-COURSE']),  # bogus code
-    (['X'], ['C']),             # cannot be taking a course whose prerequisite is unmet
 ])
 def test_in_progress_claims_are_checked(curriculum, codes, in_progress):  # noqa: F811
+    internship(curriculum, 'C')
     board = course_board(curriculum, context('A'))
     with pytest.raises(AcademicContextError, match='course_unavailable'):
         validate_plan_courses(board, codes, 20, in_progress)
+
+
+@pytest.mark.parametrize('strict', [False, True], ids=['ordinary', 'internship'])
+def test_a_course_in_progress_is_a_fact_even_with_unmet_prerequisites(curriculum, strict):  # noqa: F811
+    if strict:
+        internship(curriculum, 'C')
+    board = course_board(curriculum, context('A'))  # C requires B
+    for target in (board, course_board_display(board)):
+        assert [row['code'] for row in validate_plan_courses(target, ['E1'], 20, ['C'])] == ['E1']
 
 
 def test_saved_plan_reports_the_in_progress_courses_it_rests_on():

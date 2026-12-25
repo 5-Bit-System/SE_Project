@@ -240,12 +240,18 @@
     const known = new Map([...(activePlan?.courses || []), ...(board?.courses?.blocked || []),
       ...(board?.courses?.eligible || [])].map(course => [course.code, course]));
     const validCodes = reachablePlanCodes(board, chosen);
+    const lookup = courseLookupFor(board), taking = new Set(studying);
     chosen.forEach(code => {
       const course = known.get(code), row = el('li');
       row.dataset.planCourse = code;
       const valid = validCodes.has(code);
       const assumed = valid && missingClauses(course || {}).flat().filter(item => studying.includes(item));
-      row.append(el('span', `${code} · ${course?.name || ''} · ${credits(course?.credits || 0)}${valid ? '' : copy(' — Cần kiểm tra', ' — Needs review')}${assumed?.length ? copy(` — giả định đạt môn đang học ${assumed.join(', ')}`, ` — assumes you pass in-progress ${assumed.join(', ')}`) : ''}`));
+      const unmet = unmetClauses(course || {}, taking);
+      const internship = !valid && course?.strict_prerequisites && unmet.length;
+      const label = el('span', `${code} · ${course?.name || ''} · ${credits(course?.credits || 0)}${valid || internship ? '' : copy(' — Cần kiểm tra', ' — Needs review')}${assumed?.length ? copy(` — giả định đạt môn đang học ${assumed.join(', ')}`, ` — assumes you pass in-progress ${assumed.join(', ')}`) : ''}`);
+      if (internship) label.append(copy(' — Cần qua trước: ', ' — Pass these first: '), prerequisiteNames(unmet, lookup));
+      else if (valid && unmet.length) label.append(copy(' — Học vượt, thường học sau ', ' — Study ahead, usually after '), prerequisiteNames(unmet, lookup));
+      row.append(label);
       const remove = el('button', copy('Bỏ môn', 'Remove'), 'text-action'); remove.type = 'button'; remove.disabled = planBusy;
       remove.setAttribute('aria-label', `${copy('Bỏ', 'Remove')} ${code}`);
       remove.onclick = () => {
@@ -279,7 +285,7 @@
   }
   const states = ['completed', 'eligible', 'blocked'];
   const titles = () => [copy('Đã hoàn thành', 'Completed'), copy('Có thể học', 'Available to study'), copy('Chưa thể học', 'Blocked')];
-  const subtitles = () => [copy('Đã đạt / được công nhận tín chỉ', 'Passed / credits recognized'), copy('Môn có thể học và các môn nối tiếp theo tiên quyết', 'Available courses and their prerequisite sequences'), copy('Xem điều kiện cần hoàn thành', 'See the requirements still unmet')];
+  const subtitles = () => [copy('Đã đạt / được công nhận tín chỉ', 'Passed / credits recognized'), copy('Môn đủ điều kiện ở trên, môn học vượt ở dưới', 'Ready courses first, courses taken ahead below'), copy('Xem điều kiện cần hoàn thành', 'See the requirements still unmet')];
   const el = (tag, text, cls) => {
     const node = document.createElement(tag);
     if (text !== undefined) node.textContent = text;
@@ -337,23 +343,55 @@
 
   // Prerequisite clauses a board course still needs beyond completed courses.
   function missingClauses(course) {
-    if (course.eligibility_basis === 'available_prerequisites') return course.prerequisite_clauses || [];
+    if (course.eligibility_basis === 'study_ahead') return course.prerequisite_clauses || [];
     return (course.reasons || []).filter(reason => reason.kind === 'missing_prerequisites')
       .flatMap(reason => reason.missing_prerequisites || []);
   }
 
+  // Prerequisites neither passed nor being studied.
+  function unmetClauses(course, taking) {
+    return missingClauses(course).filter(clause => !clause.some(code => taking.has(code)));
+  }
+
+  function courseLookupFor(targetBoard) {
+    const lookup = new Map(Object.entries(targetBoard?.prerequisite_courses || {}));
+    states.forEach(state => (targetBoard?.courses?.[state] || []).forEach(course => {
+      if (!lookup.has(course.code)) lookup.set(course.code, course);
+    }));
+    return lookup;
+  }
+
+  const courseTitle = (course, code) =>
+    (window.workspaceI18n.language === 'en' && course?.name_en ? course.name_en : course?.name) || code;
+
+  // "A và B", "A hoặc B": names only, for the short study-ahead and internship lines.
+  function prerequisiteNames(clauses, courseLookup) {
+    const fragment = document.createDocumentFragment();
+    clauses.forEach((group, clauseIndex) => {
+      if (clauseIndex) fragment.append(copy(' và ', ' and '));
+      const wrap = clauses.length > 1 && group.length > 1;
+      if (wrap) fragment.append('(');
+      group.forEach((code, index) => {
+        if (index) fragment.append(copy(' hoặc ', ' or '));
+        fragment.append(el('strong', courseTitle(courseLookup.get(code), code)));
+      });
+      if (wrap) fragment.append(')');
+    });
+    return fragment;
+  }
+
   function reachablePlanCodes(targetBoard, codes, inProgress = studying) {
-    // A prerequisite must be completed or in progress; the same term does not count.
+    // Studying ahead is allowed; only an internship needs its prerequisites passed or in progress.
     const taking = new Set(inProgress);
     const rows = [...(targetBoard?.courses?.eligible || []), ...(targetBoard?.courses?.blocked || [])];
     const allowed = new Set(rows.filter(course => {
       if (course.counted_in_total === false || taking.has(course.code)) return false;
       const clauses = missingClauses(course);
-      if (!clauses.length) return course.planning_eligible !== false && !course.reasons?.length
-        && course.eligibility_basis !== 'available_prerequisites';
+      if (!clauses.length) return course.planning_eligible !== false && !course.reasons?.length;
+      if (course.strict_prerequisites && unmetClauses(course, taking).length) return false;
       return targetBoard.can_plan !== false && !course.result_pending
-        && !(course.reasons || []).some(reason => reason.kind !== 'missing_prerequisites')
-        && clauses.every(clause => clause.some(code => taking.has(code)));
+        && !(targetBoard.review_items || []).some(item => item.code === course.code && item.state === 'unresolved')
+        && !(course.reasons || []).some(reason => reason.kind !== 'missing_prerequisites');
     }).map(course => course.code));
     return new Set([...(codes || [])].filter(code => allowed.has(code)));
   }
@@ -379,6 +417,8 @@
     const meta = el('div', undefined, 'course-status-meta');
     const labels = {required: copy('Bắt buộc', 'Required'), elective: copy('Tự chọn', 'Elective'), required_excluded: copy('Bắt buộc', 'Required'), graduation: copy('Tốt nghiệp', 'Graduation')};
     meta.append(el('span', credits(course.credits), 'course-status-badge'), el('span', labels[course.requirement_type] || '', 'course-status-badge'));
+    const ahead = state === 'eligible' && course.eligibility_basis === 'study_ahead';
+    if (ahead) meta.append(el('span', copy('Học vượt', 'Study ahead'), 'course-status-badge course-status-ahead'));
     if (course.is_retake) meta.append(el('span', copy('Học lại (điểm F)', 'Retake (grade F)'), 'course-status-badge course-status-retake'));
     if (course.is_improvable === true) meta.append(el('span', copy('Có thể cải thiện (D/D+)', 'Improvable (D/D+)'), 'course-status-badge course-status-improvable'));
     node.append(meta);
@@ -388,7 +428,10 @@
     }
     if (state === 'blocked') course.reasons.forEach(reason => {
       const item = el('li');
-      if (reason.kind === 'missing_prerequisites') {
+      if (reason.kind === 'missing_prerequisites' && course.strict_prerequisites) {
+        item.append(copy('Môn thực tập, cần qua trước: ', 'Internship, pass these first: '),
+          prerequisiteNames(reason.missing_prerequisites, courseLookup), '.');
+      } else if (reason.kind === 'missing_prerequisites') {
         item.append(copy('Chưa đạt môn tiên quyết: ', 'Missing prerequisite: '),
           prerequisiteLabels(reason.missing_prerequisites, courseLookup));
       } else item.textContent = blockedReason(reason);
@@ -397,10 +440,9 @@
     if (state === 'eligible') {
       const basis = course.eligibility_basis;
       const availability = el('li');
-      if (basis === 'available_prerequisites') {
-        availability.append(copy('Tiên quyết nằm trong nhóm Có thể học: ', 'Prerequisites are in Available to study: '),
-          prerequisiteLabels(course.prerequisite_clauses || [], courseLookup),
-          copy('. Cần hoàn thành các môn tiên quyết trước khi học môn này.', '. Complete those prerequisites before taking this course.'));
+      if (ahead) {
+        availability.append(copy('Môn này thường học sau ', 'This course usually comes after '),
+          prerequisiteNames(course.prerequisite_clauses || [], courseLookup), '.');
       } else availability.textContent = basis === 'no_prerequisites'
           ? copy('Có thể học theo mặc định: môn không có điều kiện tiên quyết.', 'Available by default: this course has no prerequisites.')
           : basis === 'requested_default'
@@ -436,10 +478,7 @@
   function renderColumns() {
     const folded = matchMedia('(max-width: 650px)').matches;
     const columns = el('div', undefined, 'course-status-columns');
-    const courseLookup = new Map(Object.entries(board?.prerequisite_courses || {}));
-    states.forEach(state => (board?.courses?.[state] || []).forEach(course => {
-      if (!courseLookup.has(course.code)) courseLookup.set(course.code, course);
-    }));
+    const courseLookup = courseLookupFor(board);
     states.forEach((state, index) => {
       const section = el('section', undefined, `course-status-column course-state-${state}`);
       const header = el('header');
@@ -594,7 +633,7 @@
     }
     if (!ready || loading || failed || board?.status === 'partial') {
       const notice = el('div', undefined, 'course-status-notice'); notice.setAttribute('role', 'status');
-      notice.append(el('p', !source ? copy('Đăng nhập VNU để kiểm tra dữ liệu học tập của bạn.', 'Sign in with VNU to check your academic data.') : loading ? copy('Đang đối chiếu điều kiện học…', 'Checking your course requirements…') : failed ? copy('Chưa tải được kết quả. Vui lòng thử cập nhật lại.', 'Results could not be loaded. Please try refreshing.') : board?.preview_only ? copy('Đây là bản xem trước theo bảng điểm và khung hiện có. Thông tin khung hoặc môn học chưa xác minh nên chưa thể lập kế hoạch. Môn nối tiếp vẫn cần hoàn thành tiên quyết trước khi học.', 'This preview uses the current transcript and curriculum data. Unverified curriculum or course details prevent planning. Complete prerequisites before taking follow-up courses.') : board?.status === 'partial' ? copy('Đã phân loại phần dữ liệu đối chiếu được. Chỉ hiển thị môn tính tín chỉ tích lũy. Các môn nối tiếp trong nhóm Có thể học vẫn cần hoàn thành tiên quyết trước; kết quả chưa rõ không được tính là đã hoàn thành.', 'Reviewed results are shown. Only courses counting toward earned credits are shown. Available prerequisite sequences still require completing prerequisites first; unresolved results do not count as completed.') : copy('Chưa đủ dữ liệu để phân loại chính xác các môn của bạn.', 'More verified data is needed to classify your courses.')));
+      notice.append(el('p', !source ? copy('Đăng nhập VNU để kiểm tra dữ liệu học tập của bạn.', 'Sign in with VNU to check your academic data.') : loading ? copy('Đang đối chiếu điều kiện học…', 'Checking your course requirements…') : failed ? copy('Chưa tải được kết quả. Vui lòng thử cập nhật lại.', 'Results could not be loaded. Please try refreshing.') : board?.preview_only ? copy('Đây là bản xem trước theo bảng điểm và khung hiện có. Thông tin khung hoặc môn học chưa xác minh nên chưa thể lập kế hoạch.', 'This preview uses the current transcript and curriculum data. Unverified curriculum or course details prevent planning.') : board?.status === 'partial' ? copy('Đã phân loại phần dữ liệu đối chiếu được. Chỉ hiển thị môn tính tín chỉ tích lũy; kết quả chưa rõ không được tính là đã hoàn thành.', 'Reviewed results are shown. Only courses counting toward earned credits are shown; unresolved results do not count as completed.') : copy('Chưa đủ dữ liệu để phân loại chính xác các môn của bạn.', 'More verified data is needed to classify your courses.')));
       if (source && !loading) {
         const reasons = board?.blocking_reasons || [...(source.snapshot?.completeness !== 'complete' ? ['source_incomplete'] : [])];
         const list = el('ul'); [...new Set(reasons.map(reasonText))].forEach(text => list.append(el('li', text))); notice.append(list);
@@ -677,7 +716,7 @@
     if (source) planningRoot.append(renderSavedPlans(ready));
     const error = el('p', planError, 'course-plan-error'); error.setAttribute('role', 'status'); planningRoot.append(error);
     root.append(renderColumns());
-    root.append(el('p', board?.preview_only ? copy('Màu trong bản xem trước phản ánh dữ liệu hiện có, chưa xác nhận điều kiện học chính thức. Không dùng kết quả này để đăng ký môn; hãy xác nhận khung và quy định với nhà trường.', 'Preview colors reflect the available data and do not confirm official eligibility. Do not use this result to register; confirm the curriculum and rules with the university.') : copy('Màu vàng gồm môn có thể học và các môn nối tiếp khi tiên quyết nằm trong cùng nhóm. Vẫn cần hoàn thành tiên quyết trước khi học môn nối tiếp; chưa xác nhận lịch mở lớp.', 'Yellow includes available courses and sequences whose prerequisites are in this group. Complete prerequisites before taking follow-up courses; course offerings are not confirmed.'), 'course-status-note'));
+    root.append(el('p', board?.preview_only ? copy('Màu trong bản xem trước phản ánh dữ liệu hiện có, chưa xác nhận điều kiện học chính thức. Không dùng kết quả này để đăng ký môn; hãy xác nhận khung và quy định với nhà trường.', 'Preview colors reflect the available data and do not confirm official eligibility. Do not use this result to register; confirm the curriculum and rules with the university.') : copy('Màu vàng gồm môn đủ điều kiện và môn học vượt. Riêng môn thực tập phải qua môn tiên quyết trước. Chưa xác nhận lịch mở lớp.', 'Yellow includes ready courses and courses you can take ahead. Only internships require passing prerequisites first. Course offerings are not confirmed.'), 'course-status-note'));
     placeRecovery();
     document.dispatchEvent(new CustomEvent('workspace:planning-state', {detail: planningSnapshot()}));
   }

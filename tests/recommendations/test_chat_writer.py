@@ -263,7 +263,7 @@ def test_the_prompt_has_no_student_data():
     assert set(data) == {"event", "priority", "topics", "orientation", "thesis", "courses",
                          "added", "removed", "later"}
     assert {key for row in data["courses"] for key in row} <= {
-        "code", "name", "claims", "group", "topics", "needs", "opens"}
+        "code", "name", "claims", "group", "topics", "needs", "follows", "opens"}
 
 
 @pytest.mark.parametrize("language", ["vi", "en"])
@@ -276,3 +276,81 @@ def test_each_event_has_its_own_task(language):
         assert (tasks["change"] in prompt) == (event != "first")
         assert tasks["no_priority"] not in prompt
     assert tasks["no_priority"] in chat_writer.build_prompt(facts(language=language, priority=""))
+
+
+# MAT3399 is an ordinary course after MAT3533; MAT3381 is the internship after MAT3378.
+ORDINARY = {
+    "vi": ("Xử lí ngôn ngữ tự nhiên và học sâu thường học sau Học máy.",
+           ["Xử lí ngôn ngữ tự nhiên và học sâu học sau Học máy.",
+            "Xử lí ngôn ngữ tự nhiên và học sâu thường cần Học máy trước.",
+            "Xử lí ngôn ngữ tự nhiên và học sâu thường phải qua Học máy.",
+            "Xử lí ngôn ngữ tự nhiên và học sâu thường học sau Học máy, qua rồi mới đăng ký được."]),
+    "en": ("Natural Language Processing usually follows Machine Learning.",
+           ["Natural Language Processing follows Machine Learning.",
+            "You usually need Machine Learning for Natural Language Processing.",
+            "Natural Language Processing usually follows Machine Learning, which you must pass.",
+            "You usually register for Natural Language Processing after Machine Learning."]),
+}
+
+
+def _ahead(language):
+    courses = [dict(item) for item in FIRST["courses"]]
+    courses[3]["needs"] = ["MAT3533"]
+    built = facts(courses=courses, language=language)
+    names = {code: built.names[code] for code in ("MAT3399", "MAT3533")}
+    good, bad = ORDINARY[language]
+    english = {"Xử lí ngôn ngữ tự nhiên và học sâu": names["MAT3399"], "Học máy": names["MAT3533"],
+               "Natural Language Processing": names["MAT3399"], "Machine Learning": names["MAT3533"]}
+
+    def named(text):
+        for word, name in english.items():
+            if word in text:
+                text = text.replace(word, name, 1)
+        return text
+
+    return built, named(good), [named(text) for text in bad]
+
+
+@pytest.mark.parametrize("language", ["vi", "en"])
+def test_an_ordinary_course_usually_follows_and_is_never_a_condition(language):
+    built, good, bad = _ahead(language)
+    base = copy.deepcopy(GOOD if language == "vi" else GOOD_EN)["paragraphs"]
+
+    def answer(text, claims):
+        data = {"paragraphs": copy.deepcopy(base)}
+        data["paragraphs"][-1].append(sentence(text, ["MAT3399", "MAT3533"], claims))
+        return chat_writer.write_reply(built, ask=lambda prompt: json.dumps(data, ensure_ascii=False))
+
+    assert good in answer(good, ["follows"])
+    for text, claims in [(good, ["needs_pass"]), *[(text, ["follows"]) for text in bad],
+                         *[(text, ["needs_pass"]) for text in bad]]:
+        reply = answer(text, claims)
+        assert reply is not None and text not in reply, (text, claims)
+
+
+def test_the_internship_is_not_described_as_merely_following():
+    text = "Thực tập thực tế về Khoa học dữ liệu thường học sau Quản trị dữ liệu lớn."
+    data = one(text, ["MAT3381", "MAT3378"], ["follows"])
+    assert run(data) == run(GOOD)
+
+
+def test_the_prompt_tells_a_condition_from_the_usual_order():
+    built, _, _ = _ahead("vi")
+    rows = {row["code"]: row for row in
+            json.loads(chat_writer.build_prompt(built).splitlines()[-2])["courses"]}
+    assert "needs" in rows["MAT3381"] and "needs_pass" in rows["MAT3381"]["claims"]
+    assert "follows" not in rows["MAT3381"]
+    assert "follows" in rows["MAT3399"] and "follows" in rows["MAT3399"]["claims"]
+    assert "needs" not in rows["MAT3399"] and "needs_pass" not in rows["MAT3399"]["claims"]
+
+
+def test_only_an_internship_is_said_to_be_unlocked():
+    courses = [course("MAT3533", opens=["MAT3399"])]
+    built = facts(courses=courses, thesis="")
+
+    def checked(text):
+        return chat_writer._check_sentence(built, text, {"opens"}, [])
+
+    pair = f"{built.names['MAT3533']} {{}} {built.names['MAT3399']}."
+    assert checked(pair.format("mở đường cho"))
+    assert checked(pair.format("mở khóa")) is None

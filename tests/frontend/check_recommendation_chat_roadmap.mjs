@@ -121,4 +121,7 @@ for (const lang of ['vi', 'en']) {
   assert.deepEqual(message.quiet, [about({}, lang).note, about({}, lang).thesis.text]);
   assert.equal(roadmapMessage({state: 'ready', data, lang}).quiet.length, 1);
 }
+// The wide credit range reaches the roadmap and tells its answers apart.
+assert.equal(request({wide_credit_range: true}).wide_credit_range, true);
+assert.notEqual(roadmapKey(request({wide_credit_range: true})), key);
 console.log('recommendation chat roadmap: ok');

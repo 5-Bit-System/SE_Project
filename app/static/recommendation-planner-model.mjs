@@ -2,7 +2,8 @@
 import {recommendationPayload, variantsPayload} from './recommendation-model.mjs';
 
 export const PRIORITIES = ['balanced', 'graduation', 'direction'];
-const MIN_CREDITS = 14;
+// What the student may choose. The usual frame of a main term is narrower and is only a reminder.
+const MIN_CREDITS = 10, MAX_CREDITS = 30;
 const SELECTION_BLOCKERS = new Set(['track_selection_required', 'graduation_selection_required']);
 
 // The term being studied now is the one just before the term being planned.
@@ -12,8 +13,9 @@ export function previousTerm({year, semester}) {
 
 export function creditRange(requiredCredits) {
   const total = Number(requiredCredits);
-  const max = Number.isFinite(total) && total > 0 ? Math.floor(3 * total / 16) : 22;
-  return {min: MIN_CREDITS, max: Math.max(MIN_CREDITS, Math.min(30, max))};
+  const known = Number.isFinite(total) && total > 0;
+  return {min: MIN_CREDITS, max: MAX_CREDITS,
+    usualMin: known ? Math.ceil(total / 12) : null, usualMax: known ? Math.floor(3 * total / 16) : null};
 }
 export const workloadFor = credits => credits <= 17 ? 'light' : credits <= 20 ? 'moderate' : 'heavy';
 
@@ -39,7 +41,7 @@ export function boardRows(board) {
 }
 
 export function missingClauses(course) {
-  if (course?.eligibility_basis === 'available_prerequisites') return course.prerequisite_clauses || [];
+  if (course?.eligibility_basis === 'study_ahead') return course.prerequisite_clauses || [];
   return (course?.reasons || []).filter(reason => reason.kind === 'missing_prerequisites')
     .flatMap(reason => reason.missing_prerequisites || []);
 }
@@ -51,12 +53,18 @@ export function planningBlocked(board) {
     && (board.blocking_reasons || []).some(reason => !SELECTION_BLOCKERS.has(reason));
 }
 
-// Courses the student could be attending now: nothing left to finish before them.
+// Courses the student could be attending now. The school lets students study ahead, so an unmet
+// prerequisite never hides one; it only comes after the courses that have nothing left to finish.
 export function studyingCandidates(board) {
+  const ahead = course => Number(missingClauses(course).length > 0);
   return [...boardRows(board).values()].filter(course => course.counted_in_total !== false
-    && !missingClauses(course).length
     && (course.reasons || []).every(reason => reason.kind === 'academic_review_required'
-      || reason.kind === 'missing_prerequisites'));
+      || reason.kind === 'missing_prerequisites'))
+    .sort((a, b) => ahead(a) - ahead(b));
+}
+// Prerequisites of `code` neither passed nor being studied; only a reminder unless the course is strict.
+export function unmetClauses(board, code, studying = []) {
+  return missingClauses(boardRows(board).get(code)).filter(clause => !clause.some(item => studying.includes(item)));
 }
 
 export function plannedStudying(savedPlans, term) {
@@ -118,13 +126,12 @@ export function addBlocker(board, code, {studying = [], others = []} = {}) {
   if (board.can_plan === false || course.counted_in_total === false) return 'unavailable';
   const clauses = missingClauses(course);
   if (clauses.length) {
-    // Only courses being studied now can stand in; another course of the same plan never does.
-    if (!clauses.every(clause => clause.some(item => studying.includes(item)))) return 'prerequisite';
+    // Only an internship insists on its prerequisites, and only courses being studied now can stand in.
+    if (course.strict_prerequisites && unmetClauses(board, code, studying).length) return 'prerequisite';
     const pending = (board.review_items || []).some(item => item.code === code && item.state === 'unresolved');
     if (course.result_pending || pending
         || (course.reasons || []).some(reason => reason.kind !== 'missing_prerequisites')) return 'unavailable';
-  } else if (course.planning_eligible === false || course.eligibility_basis === 'available_prerequisites'
-      || course.reasons?.length) {
+  } else if (course.planning_eligible === false || course.reasons?.length) {
     return 'unavailable';
   }
   return fullGroupCode(board, [...others, code]) === code ? 'group_full' : null;

@@ -176,8 +176,15 @@ def test_add_term_keeps_the_thesis_for_its_own_term():
     assert len(others) >= 2 and len(others) < len(today)
     assert sum(c.credits for c in others) >= main_term_credit_frame(catalog.program.total_credits)[0]
 
+    # Everything left fits 24 credits, and the thesis still keeps a term of its own.
     _, same, _ = _recommend(PASSED, solo_thesis="keep_terms")
-    assert same == today
+    assert not any(is_thesis_course(course) for course in same)
+    assert {c.code for c in others} <= {c.code for c in same}
+    # With a one-term deadline, or a thesis the student pins, it stays.
+    for extra in ({"target_remaining_terms": 1},
+                  {"pinned_course_codes": [c.code for c in today if is_thesis_course(c)]}):
+        _, kept, _ = _recommend(PASSED, solo_thesis="keep_terms", **extra)
+        assert any(is_thesis_course(course) for course in kept)
 
     _, held, response = _recommend(PASSED, solo_thesis="add_term")
     assert not any(is_thesis_course(course) for course in held)

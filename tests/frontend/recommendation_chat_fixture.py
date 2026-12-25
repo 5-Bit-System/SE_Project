@@ -120,6 +120,8 @@ SENTENCES = {
     'thêm pháp luật': act('add', codes=['M120']),
     'thêm lập trình song song': act('add', codes=['P140']),
     'thêm khai thác dữ liệu': act('add', codes=['K100']),
+    'thêm thực tập': act('add', codes=['R150']),
+    'mình đang học cơ sở dữ liệu và quản trị dữ liệu lớn': act('choose', ids=['B200', 'G600']),
     'vì sao tối ưu hóa': act('why', codes=['H700']),
     'vì sao quản trị dữ liệu lớn': act('why', codes=['G600']),
     'vì sao khai thác dữ liệu': act('why', codes=['K100']),
@@ -266,6 +268,7 @@ class Server:
         topics = ((payload or {}).get('form_input') or {}).get('values', {}).get('interest_topics') or []
         return {'code': code, 'name': row['name'], 'name_en': row['name_en'], 'credits': 3,
                 'reason': TECHNICAL, 'match_score_pct': 80,
+                'is_pinned': code in (payload or {}).get('pinned_course_codes', []),
                 'requirement_type': row['requirement_type'],
                 'group_name': GROUP['name'] if row['groups'] else None,
                 'fits_direction': any(code in TOPICS.get(topic, ('', '', ()))[2] for topic in topics) if topics else None,
@@ -280,7 +283,7 @@ class Server:
         for code in [*payload.get('pinned_course_codes', []), *ORDER]:
             if code in chosen or code in excluded or code in studying:
                 continue
-            if code == 'G600' and 'B200' not in studying:
+            if code == 'G600' and 'B200' not in studying and code not in payload.get('pinned_course_codes', []):
                 continue
             if ROWS[code]['groups']:
                 if grouped:

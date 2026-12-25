@@ -232,7 +232,7 @@ export function normalizePlanExplanation(raw, omittedCodes = []) {
 
 // Prerequisite clauses a board course still needs beyond completed courses.
 function missingClauses(course) {
-  if (course.eligibility_basis === 'available_prerequisites') return course.prerequisite_clauses || [];
+  if (course.eligibility_basis === 'study_ahead') return course.prerequisite_clauses || [];
   return (course.reasons || []).filter(reason => reason.kind === 'missing_prerequisites')
     .flatMap(reason => reason.missing_prerequisites || []);
 }
@@ -240,18 +240,21 @@ function missingClauses(course) {
 export function constrainRecommendations(response, board, budget, inProgress = []) {
   const studying = new Set(inProgress);
   const available = new Map();
+  // Courses only the student may put in a list: ahead of their prerequisites, never automatic.
+  const ahead = new Set();
   const boardCourses = new Map();
   for (const course of [...(board?.courses?.eligible || []), ...(board?.courses?.blocked || [])]) {
     boardCourses.set(course.code, course);
     if (course.counted_in_total === false || studying.has(course.code)) continue;
     const clauses = missingClauses(course);
     if (clauses.length) {
-      // A prerequisite must be completed or in progress; the same term does not count.
+      // An internship needs its prerequisites passed or in progress; other courses may be taken ahead.
+      const follows = clauses.every(clause => clause.some(code => studying.has(code)));
       if (board.can_plan === false || course.result_pending === true
-          || !clauses.every(clause => clause.some(code => studying.has(code)))
+          || (!follows && course.strict_prerequisites)
           || (course.reasons || []).some(reason => reason.kind !== 'missing_prerequisites')) continue;
-    } else if (course.planning_eligible === false || course.eligibility_basis === 'available_prerequisites'
-        || course.reasons?.length) continue;
+      if (!follows) ahead.add(course.code);
+    } else if (course.planning_eligible === false || course.reasons?.length) continue;
     available.set(course.code, course);
   }
   const completed = new Map();
@@ -266,7 +269,7 @@ export function constrainRecommendations(response, board, budget, inProgress = [
   for (const recommendation of recommendations) {
     const isImprovement = recommendation?.is_improvement === true;
     const course = available.get(recommendation.code) || (isImprovement ? completed.get(recommendation.code) : undefined);
-    if (!course || seen.has(course.code)) continue;
+    if (!course || seen.has(course.code) || (ahead.has(course.code) && !recommendation.is_pinned)) continue;
     seen.add(course.code);
     const groups = isImprovement ? [] : (course.groups || []).filter(group => Number.isFinite(group.required_credits));
     if (finalCredits + course.credits > maxBudget || (groups.length && groups.every(group =>

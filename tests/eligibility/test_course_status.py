@@ -204,7 +204,14 @@ def test_map_hides_excluded_courses_from_every_column(curriculum, state, exclusi
     assert board == before
 
 
-def test_map_follows_available_prerequisite_chains_without_completing_or_planning_them(curriculum):
+def internship(curriculum, *codes):
+    """Rename courses so that they insist on their prerequisites."""
+    for course in curriculum.courses:
+        if course.code in codes:
+            course.name = f"Thực tập {course.code}"
+
+
+def test_map_offers_ordinary_courses_ahead_without_completing_or_suggesting_them(curriculum):
     curriculum.courses.append(Course(
         code="CHAIN", name="Synthetic follow-up", credits=3, block="major",
         prerequisites=[["C"]], prerequisite_status="verified", source_status="verified"))
@@ -213,7 +220,7 @@ def test_map_follows_available_prerequisite_chains_without_completing_or_plannin
     view = course_board_display(board)
     available = {row["code"]: row for row in view["courses"]["eligible"]}
     assert {"B", "C", "CHAIN"} <= available.keys()
-    assert available["C"]["eligibility_basis"] == "available_prerequisites"
+    assert available["C"]["eligibility_basis"] == "study_ahead"
     assert available["C"]["prerequisite_clauses"] == [["B"]]
     assert available["C"]["planning_eligible"] is False
     assert available["CHAIN"]["prerequisite_clauses"] == [["C"]]
@@ -224,13 +231,27 @@ def test_map_follows_available_prerequisite_chains_without_completing_or_plannin
     assert view["plan"]["course_codes"] == ["B", "E1"]
     assert view["plan"]["suggested_credits"] == 6
     for candidate in (board, view):
-        # Same-term prerequisite bundles are rejected, whatever the order.
+        # The student may take them ahead of, or together with, their prerequisites.
+        for codes in (["C"], ["CHAIN"], ["B", "CHAIN"], ["C", "B"], ["CHAIN", "C", "B"]):
+            assert [row["code"] for row in validate_plan_courses(candidate, codes, 20)] == codes
+    assert board == before
+    assert course_board_display(view) == view
+
+
+def test_map_keeps_internships_blocked_and_out_of_same_term_bundles(curriculum):
+    curriculum.courses.append(Course(
+        code="CHAIN", name="Synthetic follow-up", credits=3, block="major",
+        prerequisites=[["C"]], prerequisite_status="verified", source_status="verified"))
+    internship(curriculum, "C", "CHAIN")
+    board = course_board(curriculum, context("A"))
+    view = course_board_display(board)
+    assert {"C", "CHAIN"} <= {row["code"] for row in view["courses"]["blocked"]}
+    assert not {"C", "CHAIN"} & {row["code"] for row in view["courses"]["eligible"]}
+    for candidate in (board, view):
         for codes in (["C"], ["CHAIN"], ["B", "CHAIN"], ["B", "C"], ["C", "B"], ["CHAIN", "C", "B"]):
             with pytest.raises(AcademicContextError, match="course_unavailable"):
                 validate_plan_courses(candidate, codes, 20)
         assert [row["code"] for row in validate_plan_courses(candidate, ["B"], 20)] == ["B"]
-    assert board == before
-    assert course_board_display(view) == view
 
 
 @pytest.mark.parametrize("reviewed", [False, True])
@@ -248,19 +269,28 @@ def test_map_refills_suggestions_after_excluded_courses_release_the_budget(curri
     assert course_board_display(view) == view
 
 
-def test_map_requires_every_and_clause_but_accepts_either_or_alternative(curriculum):
-    for code, prerequisites in (
-        ("OR", [["D", "B"]]), ("AND", [["B"], ["D"]]),
-        ("FOREIGN", [["OUTSIDE"]]), ("LOOP1", [["LOOP2"]]),
-        ("LOOP2", [["LOOP1"]]), ("SELF", [["SELF"]]),
-    ):
+@pytest.mark.parametrize("strict", [False, True], ids=["ordinary", "internship"])
+def test_map_requires_every_and_clause_but_accepts_either_or_alternative(curriculum, strict):
+    added = {"OR": [["D", "B"]], "AND": [["B"], ["D"]], "FOREIGN": [["OUTSIDE"]],
+             "LOOP1": [["LOOP2"]], "LOOP2": [["LOOP1"]], "SELF": [["SELF"]]}
+    for code, prerequisites in added.items():
         curriculum.courses.append(Course(
             code=code, name=code, credits=3, block="major", prerequisites=prerequisites,
             prerequisite_status="verified", source_status="verified"))
-    view = course_board_display(course_board(curriculum, context("A")))
-    assert "OR" in {row["code"] for row in view["courses"]["eligible"]}
-    assert {"AND", "FOREIGN", "LOOP1", "LOOP2", "SELF", "D"} <= {
-        row["code"] for row in view["courses"]["blocked"]}
+    if strict:
+        internship(curriculum, *added)
+    board = course_board(curriculum, context("A"))
+    view = course_board_display(board)
+    state = "blocked" if strict else "eligible"
+    assert set(added) <= {row["code"] for row in view["courses"][state]}
+    # An unknown prerequisite is not something to study ahead of.
+    assert "D" in {row["code"] for row in view["courses"]["blocked"]}
+    if strict:
+        assert validate_plan_courses(board, ["OR"], 20, ["B"])
+        for codes, studying in ((["AND"], ["B"]), (["OR"], []), (["FOREIGN"], ["B"])):
+            with pytest.raises(AcademicContextError, match="course_unavailable"):
+                validate_plan_courses(board, codes, 20, studying)
+        assert validate_plan_courses(board, ["AND"], 20, ["B", "D"])
 
 
 @pytest.mark.parametrize("blocker", ["source", "unknown", "conflict", "quota", "catalog"])
@@ -280,14 +310,23 @@ def test_map_does_not_override_other_blocking_rules(curriculum, blocker):
     assert "C" in {row["code"] for row in view["courses"]["blocked"]}
 
 
-def test_map_hiding_excluded_default_does_not_seed_its_dependents(curriculum):
+@pytest.mark.parametrize("strict", [False, True], ids=["ordinary", "internship"])
+def test_map_hiding_excluded_default_does_not_seed_its_dependents(curriculum, strict):
     curriculum.courses.append(Course(
         code="FOLLOWX", name="After excluded course", credits=3, block="major",
         prerequisites=[["X"]], prerequisite_status="verified", source_status="verified"))
+    if strict:
+        internship(curriculum, "FOLLOWX")
     view = course_board_display(course_board(curriculum, context("A")))
-    assert "FOLLOWX" in {row["code"] for row in view["courses"]["blocked"]}
+    if strict:
+        assert "FOLLOWX" in {row["code"] for row in view["courses"]["blocked"]}
+    else:
+        row = next(row for row in view["courses"]["eligible"] if row["code"] == "FOLLOWX")
+        assert row["eligibility_basis"] == "study_ahead"
+        assert row["prerequisite_clauses"] == [["X"]]
     completed = course_board_display(course_board(curriculum, context("A", "X")))
-    assert "FOLLOWX" in {row["code"] for row in completed["courses"]["eligible"]}
+    row = next(row for row in completed["courses"]["eligible"] if row["code"] == "FOLLOWX")
+    assert row.get("eligibility_basis") != "study_ahead"
 
 
 def test_map_pending_results_and_global_pause_remain_separate_from_reachability(curriculum):
@@ -301,11 +340,11 @@ def test_map_pending_results_and_global_pause_remain_separate_from_reachability(
                                  selection_blockers=["graduation_selection_required"])
     view = course_board_display(board)
     available = {row["code"]: row for row in view["courses"]["eligible"]}
-    assert available["FOLLOW"]["eligibility_basis"] == "available_prerequisites"
+    assert available["FOLLOW"]["eligibility_basis"] == "study_ahead"
     assert available["FOLLOW"]["result_pending"] is True
     assert available["B"]["eligibility_basis"] == "completed_prerequisites"
     assert available["B"]["result_pending"] is True
-    assert available["C"]["eligibility_basis"] == "available_prerequisites"
+    assert available["C"]["eligibility_basis"] == "study_ahead"
     assert view["can_plan"] is False
     assert view["plan"]["course_codes"] == []
     assert not any(row["suggested"] for row in available.values())
@@ -339,9 +378,15 @@ def test_planning_review_never_shrinks_the_available_prerequisite_sequence(curri
     assert course_board_display(view) == view
     if gate == "pending":
         assert view["can_plan"] is True
-        for combo in (["B"], ["C"], ["B", "C"]):
+        for combo in (["B"], ["B", "C"]):
             with pytest.raises(AcademicContextError, match="course_unavailable"):
                 validate_plan_courses(view, combo, 20)
+        # C is an ordinary course, so it may be taken ahead of B.
+        assert [row["code"] for row in validate_plan_courses(view, ["C"], 20)] == ["C"]
+        internship(curriculum, "C")
+        strict = course_board_display(reviewed_course_board(curriculum, pending))
+        with pytest.raises(AcademicContextError, match="course_unavailable"):
+            validate_plan_courses(strict, ["C"], 20)
         with pytest.raises(AcademicContextError, match="course_unavailable"):
             validate_plan_courses(board, ["B", "C"], 20)
     else:
