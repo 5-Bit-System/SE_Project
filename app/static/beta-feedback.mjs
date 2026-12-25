@@ -7,6 +7,7 @@ const vi = {
   title:'Báo lỗi beta', subtitle:'Báo cáo từ toàn hệ thống', report:'Gửi báo cáo',
   introduction:'Gặp lỗi khi dùng Sổ học tập? Gửi mô tả và ảnh cho admin để nhóm kiểm tra.',
   page:'Trang gặp lỗi', description:'Mô tả lỗi', placeholder:'Bạn đã thao tác gì và lỗi xảy ra như thế nào?',
+  required:'Hãy nhập mô tả lỗi.',
   files:'Ảnh đính kèm', choose:'Thêm ảnh', drop:'Chọn, kéo thả hoặc dán ảnh vào đây',
   limits:'Tối đa 3 ảnh PNG, JPG hoặc WebP, 5 MB mỗi ảnh.',
   privacy:'Vui lòng che mật khẩu, mã sinh viên và thông tin riêng tư trong ảnh.',
@@ -28,6 +29,7 @@ const en = {
   title:'Beta feedback', subtitle:'Reports from across the system', report:'Send report',
   introduction:'Found a problem in Study Notebook? Send the details and screenshots to an administrator.',
   page:'Affected page', description:'Describe the problem', placeholder:'What did you do, and what went wrong?',
+  required:'Please describe the problem.',
   files:'Attachments', choose:'Add images', drop:'Choose, drag and drop, or paste images here',
   limits:'Up to 3 PNG, JPEG, or WebP images, 5 MB each.',
   privacy:'Please hide passwords, student IDs, and other personal details in screenshots.',
@@ -230,7 +232,7 @@ export function mountBetaStudent(host, options) {
     event.preventDefault();
     if (busy || confirmation) return;
     const description = input.value.trim();
-    if (!description) { input.focus(); return; }
+    if (!description) { status.textContent = t.required; input.focus(); return; }
     busy = true;
     close.disabled = cancel.disabled = send.disabled = choose.disabled = input.disabled = true;
     renderThumbs();
