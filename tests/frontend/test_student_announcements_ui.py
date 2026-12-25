@@ -50,12 +50,17 @@ def notices(verified_client, fake_accounts, monkeypatch):
 def open_dashboard(notices):
     """Open the static dashboard; `state` counts calls and can fail the next one."""
     student = notices[2]
-    state = {"calls": [], "fail_once": False, "errors": []}
+    state = {"calls": [], "fail_once": False, "errors": [], "background": [], "session_background": [],
+             "expired": False}
 
     def intercept(route):
         url = urlsplit(route.request.url)
         if url.path == "/academic/announcements":
             state["calls"].append(url.query)
+            state["background"].append(route.request.headers.get("x-background-refresh"))
+            if state["expired"]:
+                route.fulfill(status=401, json={"detail": "authentication_required"})
+                return
             if state["fail_once"]:
                 state["fail_once"] = False
                 route.fulfill(status=503, json={"detail": "storage_unavailable"})
@@ -64,6 +69,7 @@ def open_dashboard(notices):
             assert response.headers["cache-control"] == "private, no-store"
             route.fulfill(status=response.status_code, json=response.json())
         elif url.path == "/auth/session":
+            state["session_background"].append(route.request.headers.get("x-background-refresh"))
             response = student.get(url.path)
             route.fulfill(status=response.status_code, json=response.json())
         elif url.path.startswith("/me/") and url.path != "/me/sessions":
@@ -77,8 +83,10 @@ def open_dashboard(notices):
         except PlaywrightError:
             browser = playwright.chromium.launch(channel="chrome", headless=True)
 
-        def open_page(viewport=DESKTOP):
+        def open_page(viewport=DESKTOP, *, clock=False):
             page = browser.new_page(viewport=viewport, reduced_motion="reduce")
+            if clock:
+                page.clock.install()
             page.on("pageerror", lambda error: state["errors"].append(str(error)))
             page.route("**/*", intercept)
             with page.expect_response("**/academic/announcements?audience=students"):
@@ -275,3 +283,129 @@ def test_bell_and_reading_window_fit_a_phone(notices, open_dashboard):
     expect(page.locator("#announcement-reader")).to_be_visible()
     assert fits("#announcement-reader")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+FETCH = "**/academic/announcements?audience=students"
+
+
+def set_hidden(page, hidden):
+    page.evaluate("""hidden => {
+        Object.defineProperty(document, 'hidden', {configurable: true, get: () => hidden});
+        document.dispatchEvent(new Event('visibilitychange'));
+    }""", hidden)
+
+
+def tick(page, time="05:00"):
+    with page.expect_response(FETCH):
+        page.clock.fast_forward(time)
+
+
+def test_bell_reloads_every_five_minutes_and_only_counts_after_input(notices, open_dashboard):
+    create, _, _ = notices
+    open_page, state = open_dashboard
+    create("Tin thứ nhất")
+    page = open_page(clock=True)
+    count = page.locator("#announcement-bell-count")
+    expect(count).to_have_text("1")
+
+    create("Tin thứ hai")
+    page.clock.fast_forward("04:00")
+    assert len(state["calls"]) == 1
+    tick(page, "01:00")
+    expect(count).to_have_text("2")
+    assert state["background"][-1] == "1"  # Nothing was touched since the page loaded.
+
+    for act in (lambda: page.keyboard.press("Shift"), lambda: page.mouse.click(5, 300),
+                lambda: page.mouse.wheel(0, 200)):
+        act()
+        page.wait_for_timeout(100)  # The wheel event arrives a frame later.
+        tick(page)
+        assert state["background"][-1] is None
+        tick(page)
+        assert state["background"][-1] == "1"
+    # Scripted scrolling and clicks are not the user.
+    page.evaluate("window.scrollTo(0, 100); document.body.click()")
+    tick(page)
+    assert state["background"][-1] == "1"
+
+    # A hidden tab asks nothing; coming back after more than five minutes reloads at once.
+    calls = len(state["calls"])
+    set_hidden(page, True)
+    create("Tin thứ ba")
+    page.clock.fast_forward("17:00")
+    page.wait_for_timeout(200)
+    assert len(state["calls"]) == calls
+    with page.expect_response(FETCH):
+        set_hidden(page, False)
+        page.clock.run_for(10)
+    expect(count).to_have_text("3")
+    assert len(state["calls"]) == calls + 1 and state["background"][-1] == "1"
+    assert state["session_background"][-1] == "1"  # The return to the tab does not renew.
+
+    # A short absence does not reload, and repeated switching leaves one timer.
+    for _ in range(3):
+        set_hidden(page, True)
+        set_hidden(page, False)
+    page.clock.run_for(1000)
+    assert len(state["calls"]) == calls + 1
+    tick(page)
+    page.wait_for_timeout(200)
+    assert len(state["calls"]) == calls + 2
+
+
+def test_timed_reload_keeps_the_open_panel_and_is_silent_when_it_fails(notices, open_dashboard):
+    create, _, _ = notices
+    open_page, state = open_dashboard
+    for number in range(6):
+        create(f"Tin số {number}", LONG_CONTENT)
+    page = open_page(clock=True)
+    open_bell(page)
+    items = page.locator("#announcement-list .announcement-item")
+    more = row(page, "Tin số 2").locator(".announcement-more")
+    more.focus()
+    more.evaluate("""node => { const list = node.closest('ul'), row = node.closest('li');
+        list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top + 20; }""")
+    listing = page.locator("#announcement-list")
+    assert listing.evaluate("list => list.scrollTop") > 0
+    place = more.bounding_box()["y"]
+
+    create("Tin mới nhất")
+    tick(page)
+    expect(items).to_have_count(7)
+    expect(more).to_be_focused()
+    assert abs(more.bounding_box()["y"] - place) <= 1
+
+    state["fail_once"] = True
+    tick(page)
+    page.wait_for_timeout(200)
+    expect(page.locator("#announcement-empty")).to_be_hidden()
+    expect(items).to_have_count(7)
+    create("Tin sau lỗi")
+    tick(page)
+    expect(items).to_have_count(8)
+
+    # The open reading window stays as it is, and its row can take the focus back.
+    more.click()
+    body = page.locator("#announcement-reader .announcement-reader-body")
+    scrolled = body.evaluate("node => (node.scrollTop = 200)")
+    create("Tin khi đang đọc")
+    tick(page)
+    expect(items).to_have_count(9)
+    expect(page.locator("#announcement-reader-title")).to_have_text("Tin số 2")
+    assert body.evaluate("node => node.scrollTop") == scrolled
+    page.keyboard.press("Escape")
+    expect(more).to_be_focused()
+
+
+def test_expired_timed_reload_shows_the_sign_in_page_and_stops(notices, open_dashboard):
+    open_page, state = open_dashboard
+    page = open_page(clock=True)
+    state["expired"] = True
+    tick(page)
+    expect(page.locator("#auth-login-form")).to_be_visible()
+    expect(page.locator("#auth-notice")).to_have_text("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.")
+    expect(page.locator("#announcement-bell")).to_be_hidden()
+    calls = len(state["calls"])
+    page.clock.fast_forward("30:00")
+    page.wait_for_timeout(200)
+    assert len(state["calls"]) == calls

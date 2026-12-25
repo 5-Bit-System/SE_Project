@@ -11,6 +11,9 @@
   let request = null;
   let failed = false;
   let reading = null; // The notice open in the reading window.
+  const refreshEvery = 5 * 60 * 1000;
+  let timer = 0;
+  let triedAt = 0;
 
   try {
     const stored = JSON.parse(localStorage.getItem(readKey) || '[]');
@@ -159,7 +162,33 @@
       fillReader();
     }
   };
+  // A new list under an open panel keeps the reader's place and focus.
+  const renderInPlace = () => {
+    const list = $('announcement-list');
+    const idAt = row => row?.dataset.announcementId;
+    const rowOf = id => [...list.children].find(row => idAt(row) === id);
+    const top = list.getBoundingClientRect().top;
+    const anchor = list.scrollTop > 0 && [...list.children].find(row => row.getBoundingClientRect().bottom > top);
+    const offset = anchor && anchor.getBoundingClientRect().top - top;
+    const active = document.activeElement;
+    const focused = list.contains(active) && {id: idAt(active.closest('li')), tag: active.tagName};
+    renderList();
+    const kept = anchor && rowOf(idAt(anchor));
+    if (kept) list.scrollTop += kept.getBoundingClientRect().top - top - offset;
+    if (focused) {
+      const again = rowOf(focused.id)?.querySelector(focused.tag === 'A' ? 'a' : '.announcement-more:not([hidden])');
+      (again || $('announcement-bell-btn')).focus({preventScroll: true});
+    }
+  };
+  // One timer at most, and none while the tab is hidden or nobody is signed in.
+  const schedule = () => {
+    clearTimeout(timer);
+    const account = window.systemAuth?.account;
+    if (!account || account.must_change_password || document.hidden) return;
+    timer = setTimeout(() => void load(true, true), Math.max(0, triedAt + refreshEvery - Date.now()));
+  };
   const clear = () => {
+    clearTimeout(timer);
     request?.abort();
     request = null;
     announcements = [];
@@ -170,7 +199,8 @@
     status(false);
     renderList();
   };
-  const load = async force => {
+  // `quiet` is the timer's reload: a failure is not shown and an unchanged list is not redrawn.
+  const load = async (force, quiet = false) => {
     const account = window.systemAuth?.account;
     if (!account || account.must_change_password) { clear(); return; }
     const scope = account.account_id || '';
@@ -182,8 +212,13 @@
     request?.abort();
     const controller = new AbortController();
     request = controller;
+    triedAt = Date.now();
+    schedule();
+    const before = JSON.stringify([announcements, failed]);
     try {
-      const response = await fetch(api, {credentials: 'same-origin', cache: 'no-store', signal: controller.signal});
+      const response = await fetch(api, {credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
+        headers: window.systemAuth.autoHeaders?.()});
+      if (response.status === 401 && request === controller) window.systemAuth.expire?.('session_expired');
       if (!response.ok) throw new Error('announcements_unavailable');
       const data = await response.json();
       if (request !== controller) return;
@@ -193,12 +228,13 @@
       failed = false;
     } catch {
       // The previous list stays readable; the panel says that it could not be refreshed.
-      if (request === controller) failed = true;
+      if (request === controller && !quiet) failed = true;
     } finally {
       if (request === controller) {
         request = null;
         status(true);
-        renderList();
+        if (!quiet) renderList();
+        else if (JSON.stringify([announcements, failed]) !== before) renderInPlace();
       }
     }
   };
@@ -253,7 +289,9 @@
   document.addEventListener('workspace:account-change', event => {
     if (event.detail) void load(false); else clear();
   });
-  // A notice published while the page is open reaches the badge on the next page change.
+  // Returning to the tab reloads at once when the last try is more than five minutes old.
+  document.addEventListener('visibilitychange', schedule);
+  // A notice published while the page is open also reaches the badge on the next page change.
   document.addEventListener('workspace:navigate', () => {
     if (loadedFor && Date.now() - loadedAt > 60000) void load(true);
   });
