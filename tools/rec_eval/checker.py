@@ -148,6 +148,19 @@ def takeable(curriculum: Curriculum, case: StudentCase) -> set[str]:
                     for clause in row.prerequisites)}
 
 
+def _studied_together(curriculum: Curriculum, completed: Set[str], codes: set[str],
+                      course: PlanCourse, row: CourseRow, unmet: list) -> bool:
+    """One level: every unmet clause names a partner whose own prerequisites are done."""
+    if normalize("NFC", row.name).casefold().startswith(("thực tập", "khóa luận")):
+        return False
+    partners = {
+        code for code in set(course.studied_with) & codes - {row.code}
+        if code in curriculum.by_code and curriculum.by_code[code].prerequisites is not None
+        and all(completed.intersection(c) for c in curriculum.by_code[code].prerequisites)
+    }
+    return all(partners.intersection(clause) for clause in unmet)
+
+
 def requested_max(case: StudentCase) -> int:
     return case.target_credits + case.credit_tolerance
 
@@ -256,9 +269,9 @@ def check_plan(curriculum: Curriculum, case: StudentCase, plan: Plan) -> list[Vi
         else:
             completed = rules.completed
             unmet = [clause for clause in row.prerequisites if not completed.intersection(clause)]
-            # A course may not share a term with its prerequisite (project owner).
-            # A prerequisite in progress now counts as done for the next term.
-            if unmet:
+            # A course may not share a term with its prerequisite (project owner), except one the
+            # plan marks studied_with. A prerequisite in progress now counts as done.
+            if unmet and not _studied_together(curriculum, completed, codes, course, row, unmet):
                 rule = ("prerequisite_same_term"
                         if any((codes - {code}).intersection(clause) for clause in unmet)
                         else "prerequisite_missing")

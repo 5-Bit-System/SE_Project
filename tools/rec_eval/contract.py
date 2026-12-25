@@ -113,6 +113,7 @@ class PlanCourse:
     code: str
     name: str
     credits: int
+    studied_with: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

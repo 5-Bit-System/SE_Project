@@ -4,6 +4,7 @@ Run: python -B -m tests.frontend.check_chat_questions [desktop|phone] [scenario 
 All data is intercepted and invented (see recommendation_chat_fixture).
 """
 
+import os
 import re
 import sys
 
@@ -14,14 +15,16 @@ from tests.frontend.recommendation_chat_fixture import (
     BLOCKED,
     ELIGIBLE,
     checked,
+    missing,
+    named,
     run,
     studying_server,
     wait_until,
 )
 
-KINDS = ['studying', 'priority', 'credits', 'topics', 'orientation']
-NAMES_VI = ['Đang học', 'Ưu tiên', 'Tín chỉ', 'Chủ đề', 'Kiểu học']
-NAMES_EN = ['Studying', 'Priority', 'Credits', 'Topics', 'Study style']
+KINDS = ['studying', 'path', 'priority', 'credits', 'topics', 'orientation']
+NAMES_VI = ['Đang học', 'Tốt nghiệp', 'Ưu tiên', 'Tín chỉ', 'Chủ đề', 'Kiểu học']
+NAMES_EN = ['Studying', 'Graduation', 'Priority', 'Credits', 'Topics', 'Study style']
 VIETNAMESE = re.compile('[À-ỹ]')
 # The fixture's board has 55 of 120 credits; B200 (3 credits) is ticked as being studied.
 # Terms needed for the other 62 credits, by credits per term.
@@ -106,11 +109,14 @@ def steps(open_chat):
     _, chat = started(open_chat)
     assert_steps(chat, 'studying', [])
     chat.done()
+    chat.expect_question('path')
+    assert_steps(chat, 'path', ['studying'])
+    chat.choose('thesis')
     chat.expect_question('priority')
-    assert_steps(chat, 'priority', ['studying'])
+    assert_steps(chat, 'priority', ['studying', 'path'])
     chat.choose('balanced')
     chat.expect_question('credits')
-    assert_steps(chat, 'credits', ['studying', 'priority'])
+    assert_steps(chat, 'credits', ['studying', 'path', 'priority'])
     if step(chat, 'studying').is_visible():
         chat.click(step(chat, 'studying'))
         chat.expect_question('studying')
@@ -142,6 +148,7 @@ def press_earlier(chat, kind):
 def go_back_by_step(open_chat):
     server, chat = started(open_chat)
     chat.done()
+    chat.pass_path()
     chat.choose('balanced')
     chat.credits(16)
     chat.expect_question('topics')
@@ -174,6 +181,7 @@ def facts(open_chat):
     # Nothing is subtracted before the studying question is answered: ceil(65 / 16).
     expect(fact(chat, 'terms')).to_contain_text('Khoảng 5 kỳ nếu học 16 tín chỉ mỗi kỳ')
     chat.done()
+    chat.pass_path()
     expect(fact(chat, 'terms')).to_contain_text('Khoảng 4 kỳ nếu học 16 tín chỉ mỗi kỳ')  # ceil(62 / 16)
     chat.choose('balanced')
     chat.credits(14)
@@ -190,6 +198,8 @@ def answers(open_chat):
     _, chat = started(open_chat)
     words = {'studying': label_of(chat, 'B200')}
     chat.done()
+    words['path'] = label_of(chat, 'thesis')
+    chat.choose('thesis')
     words['priority'] = label_of(chat, 'balanced')
     chat.choose('balanced')
     slider(chat).fill('18')
@@ -218,6 +228,7 @@ def hint(chat, value):
 def hints(open_chat):
     server, chat = started(open_chat)
     chat.done()
+    chat.pass_path()
     chat.expect_question('priority')
     texts = {value: hint(chat, value) for value in chat.options()}
     assert list(texts) == ['graduation', 'direction', 'light', 'balanced'], texts
@@ -241,6 +252,7 @@ def hints(open_chat):
 
     _, chat = started(open_chat, without_totals())
     chat.done()
+    chat.pass_path()
     chat.choose('balanced')
     chat.expect_question('credits')
     assert marks(chat) == MARKS, marks(chat)
@@ -275,7 +287,7 @@ def assert_actions_fit(chat, width, height):
 def actions_bar(open_chat):
     _, chat = started(open_chat)
     sizes = ((1440, 900), (1536, 730)) if chat.size == 'desktop' else ((390, 844), (360, 740))
-    answer = {'studying': chat.done, 'priority': lambda: chat.choose('balanced'),
+    answer = {'studying': chat.done, 'path': chat.skip, 'priority': lambda: chat.choose('balanced'),
               'credits': lambda: chat.credits(16), 'topics': chat.skip, 'orientation': None}
     failures = []
     for kind, go_on in answer.items():
@@ -285,6 +297,67 @@ def actions_bar(open_chat):
                 assert_actions_fit(chat, width, height)
             except AssertionError as error:
                 failures.append(str(error)[:300])
+        chat.page.set_viewport_size({'width': sizes[0][0], 'height': sizes[0][1]})
+        chat.settle()
+        if go_on:
+            go_on()
+    assert not failures, '\n'.join(failures)
+
+
+# Enough real-length names to make the list scroll, some on two lines, some with a long reminder.
+LONG_NAMES = [
+    'Nhập môn an toàn máy tính', 'Thực tập thực tế phát triển phần mềm', 'Giải tích số', 'Tính toán song song',
+    'Một số vấn đề chọn lọc về Trí tuệ nhân tạo', 'Phân tích thống kê nhiều chiều', 'Phương pháp chọn mẫu dữ liệu',
+    'Tìm kiếm thông tin', 'Các hệ thống tri thức', 'Mật mã và an toàn dữ liệu', 'Phát triển ứng dụng web',
+    'Ngôn ngữ hình thức và ôtômat', 'Xử lí ngôn ngữ tự nhiên và ứng dụng',
+    'Một số vấn đề chọn lọc về thị giác máy tính', 'Các phương pháp tối ưu hóa trong học máy và ứng dụng thực tế',
+]
+LONG_BLOCKED = ['Công nghệ phần mềm', 'Phân tích và thiết kế hệ thống thông tin']
+# Text sticking out of its own option, and options lying over each other.
+OVERLAPS = """root => {
+  const options = [...root.querySelectorAll('.rc-options .rc-option')].filter(node => node.getClientRects().length);
+  const boxes = options.map(node => node.getBoundingClientRect());
+  const name = node => node.textContent.trim().slice(0, 40);
+  const out = options.filter((node, at) => [...node.querySelectorAll('span, small')].some(part => {
+    const box = part.getBoundingClientRect();
+    return box.height && (box.top < boxes[at].top - 1 || box.bottom > boxes[at].bottom + 1); })).map(name);
+  boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b, j) => {
+    if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) {
+      out.push(`${name(options[i])} / ${name(options[i + 1 + j])}`); } }));
+  return out;
+}"""
+
+
+def long_names(open_chat):
+    """Two-line options keep their full height when the list is taller than its scroll area."""
+    server = studying_server()
+    board = server.board
+
+    def crowded(query):
+        reply = board(query)
+        reply['courses']['eligible'] += [named(f'Z{at}', name) for at, name in enumerate(LONG_NAMES, 100)]
+        reply['courses']['blocked'] += [named(f'Z{at}', name, reasons=missing(['Z101'], ['Z104']))
+                                        for at, name in enumerate(LONG_BLOCKED, 200)]
+        return reply
+
+    server.board = crowded
+    _, chat = started(open_chat, server)
+    sizes = (((1920, 870), (1440, 900), (1536, 730), (1100, 700), (820, 600)) if chat.size == 'desktop'
+             else ((390, 844), (360, 740), (740, 360)))
+    answer = {'studying': chat.done, 'path': chat.skip, 'priority': lambda: chat.choose('balanced'),
+              'credits': lambda: chat.credits(16), 'topics': chat.skip, 'orientation': None}
+    failures = []
+    for kind, go_on in answer.items():
+        chat.expect_question(kind)
+        for width, height in sizes:
+            chat.page.set_viewport_size({'width': width, 'height': height})
+            chat.settle()
+            found = chat.question().evaluate(OVERLAPS)
+            if found:
+                failures.append(f'{kind} {width}x{height}: {found[:4]}')
+            shots = os.environ.get('QUESTION_SHOTS')
+            if shots:
+                chat.page.screenshot(path=os.path.join(shots, f'{kind}_{width}x{height}.png'))
         chat.page.set_viewport_size({'width': sizes[0][0], 'height': sizes[0][1]})
         chat.settle()
         if go_on:
@@ -311,6 +384,9 @@ def english(open_chat):
     assert_english(chat)
     expect(fact(chat, 'earned')).to_contain_text('55/120 credits')
     chat.done()
+    chat.expect_question('path')
+    assert_english(chat)
+    chat.pass_path()
     chat.expect_question('priority')
     assert_english(chat, chat.options())
     chat.choose('balanced')
@@ -327,6 +403,7 @@ def english(open_chat):
 def keyboard(open_chat):
     _, chat = started(open_chat)
     chat.done()
+    chat.pass_path()
     chat.choose('balanced')
     chat.expect_question('credits')
     target = step(chat, 'priority')
@@ -346,7 +423,7 @@ def keyboard(open_chat):
     wait_until(chat.page, lambda: chat.page.evaluate(inside), 'focus inside the reopened question')
 
 
-SCENARIOS = [steps, go_back_by_step, facts, answers, hints, actions_bar, english, keyboard]
+SCENARIOS = [steps, go_back_by_step, facts, answers, hints, actions_bar, long_names, english, keyboard]
 
 if __name__ == '__main__':
     run(SCENARIOS, ['desktop', 'phone'], 'Question screens', sys.argv[1:])

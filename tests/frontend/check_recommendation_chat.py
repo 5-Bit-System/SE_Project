@@ -12,6 +12,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect
 
+from app.recommendation.chat_interpreter import read_by_rules
 from tests.frontend.check_presentation import contrast
 from tests.frontend.presentation_fixture import click_header_control
 from tests.frontend.recommendation_chat_fixture import (
@@ -26,9 +27,11 @@ from tests.frontend.recommendation_chat_fixture import (
     NAMES,
     NOT_LINKED,
     NOT_UNDERSTOOD,
+    ORDER,
     PATHS,
     RESET_TITLE,
     RETRY,
+    ROWS,
     STUDYING_UNKNOWN,
     TECHNICAL,
     URL,
@@ -44,6 +47,7 @@ from tests.frontend.recommendation_chat_fixture import (
     studying_server,
     wait_until,
 )
+from tests.recommendations.test_chat_interpreter import catalog as interpreter_catalog
 
 SHOTS = Path('backups/recommendation_chat_browser')
 
@@ -110,14 +114,16 @@ def questions_in_order_and_payload(open_chat):
     assert not checked(chat.option('H700'))
     shot(chat, 'studying')
     chat.done()
+    chat.expect_question('path')
+    chat.choose('thesis')
 
     chat.expect_question('priority')
     intro_is_clean(chat)
     assert server.chat_writes and server.chat_writes[0]['expected_version'] is None
     assert chat.options() == ['graduation', 'direction', 'light', 'balanced'], chat.options()
     steps = chat.t('step').evaluate_all('nodes => nodes.map(n => [n.dataset.v, n.getAttribute("aria-current")])')
-    assert steps == [['studying', None], ['priority', 'step'], ['credits', None], ['topics', None], ['orientation', None]], steps
-    expect(chat.t('steps')).to_contain_text('Câu 2/5')
+    assert steps == [['studying', None], ['path', None], ['priority', 'step'], ['credits', None], ['topics', None], ['orientation', None]], steps
+    expect(chat.t('steps')).to_contain_text('Câu 3/6')
     shot(chat, 'priority')
     chat.choose('direction')
 
@@ -225,6 +231,7 @@ def skipped_studying_is_said(open_chat):
     chat.settle()
     chat.expect_question('studying')
     chat.skip()
+    chat.pass_path()
     chat.expect_question('priority')
     chat.stop()
     assert 'in_progress_course_codes' not in server.variants[-1], server.variants[-1]
@@ -262,6 +269,7 @@ def skip_light_and_track(open_chat):
     assert server.choice_requests[-1]['selected_track_id'] == 'track-a', server.choice_requests[-1]
     if chat.stage() == 'intro':
         expect(chat.t('steps')).to_contain_text(re.compile(r'Câu \d+/\d+'))
+        chat.pass_path()
         chat.expect_question('priority')
         chat.choose('light')
         chat.expect_question('topics')  # light already fixes the credits
@@ -270,6 +278,7 @@ def skip_light_and_track(open_chat):
         chat.skip()
     else:  # "Dừng hỏi" already stopped the preference questions.
         chat.click(chat.planner.get_by_role('button', name=CHIP_ASK, exact=True))
+        chat.pass_path()
         chat.expect_question('priority')
         chat.choose('light')
         chat.expect_question('topics')
@@ -305,6 +314,7 @@ def other_confirm_and_no_match(open_chat):
     chat.expect_question('studying')
     assert checked(chat.option('H700')) and checked(chat.option('I800'))
     chat.done()
+    chat.pass_path()
     chat.expect_question('priority')
     chat.other('zzz không rõ')
     chat.said(NOT_LINKED)
@@ -354,6 +364,7 @@ def typed_topic_counts_beyond_the_offered_ones(open_chat):
             assert chat.asking() in (None, 'topics', 'orientation'), chat.asking()
         if chat.asking() is None:
             chat.click(chat.planner.get_by_role('button', name=CHIP_ASK, exact=True))
+            chat.pass_path()
             chat.expect_question('priority')
         (chat.say if chat.stage() == 'chat' else chat.other)('muốn lập trình nhiều')
         chat.expect_question('confirm')
@@ -676,6 +687,99 @@ def all_required_list_says_so(open_chat):
     chat.said('môn bắt buộc bạn còn thiếu')
 
 
+def graduation_option_is_asked_and_shown(open_chat):
+    server = studying_server()
+    chat = open_chat(server)
+    chat.settle()
+    chat.expect_question('studying')
+    chat.done()
+    chat.expect_question('path')
+    assert chat.options() == ['thesis', 'courses'], chat.options()
+    assert checked(chat.option('thesis')) and not checked(chat.option('courses')), 'the option in use is marked'
+    chat.skip()
+    chat.expect_question('priority')
+    chat.stop()
+    assert server.variants[-1]['selected_graduation_path_id'] == 'thesis'
+    assert chat.choices()['path'] == f"{PATHS['thesis']} (mặc định)", chat.choices()
+    expect(chat.t('choices')).to_contain_text(f"{PATHS['thesis']} (mặc định)")
+    chat.edit('path')
+    chat.expect_question('path')
+    chat.choose('courses')
+    assert server.variants[-1]['selected_graduation_path_id'] == 'courses'
+    assert chat.choices()['path'] == PATHS['courses'], chat.choices()
+
+
+def named_course_answers_the_swap_question(open_chat):
+    server = Server()
+    server.sentences.update({
+        'lập trình song song': act('choose', ids=['P140']),
+        'thị giác máy tính': act('choose', ids=['D301']),
+        'đổi tối ưu hóa bằng lập trình song song': act('swap', codes=['H700'], **{'with': 'P140'}),
+    })
+    chat = open_chat(server)
+    chat.begin()
+    # A name that is not among the buttons is that course.
+    chat.swap('H700')
+    assert 'P140' not in chat.options(), chat.options()
+    chat.other('lập trình song song')
+    assert 'P140' in chat.codes() and 'H700' not in chat.codes(), chat.codes()
+    chat.undo()
+    # A topic word is asked about; saying no brings the question back.
+    before = server.state()['settings']
+    chat.swap('H700')
+    chat.other('muốn lập trình nhiều')
+    chat.expect_question('confirm')
+    assert server.state()['settings'] == before
+    chat.choose('no')
+    chat.expect_question('swap')
+    # A course that cannot come in says why, and the question stays.
+    chat.other('thị giác máy tính')
+    chat.said('Chưa đổi được Tối ưu hóa sang Thị giác máy tính. Nhóm tự chọn')
+    chat.expect_question('swap')
+    assert 'H700' in chat.codes() and server.state()['settings'] == before
+    chat.stop() if chat.question().locator('[data-t="stop"]').count() else chat.skip()
+    chat.say('đổi tối ưu hóa bằng lập trình song song')
+    assert 'P140' in chat.codes() and 'H700' not in chat.codes(), chat.codes()
+
+
+def production_swap_for_a_course_named_like_a_topic(open_chat):
+    """MAT3563 out, MAT1207 in, typed as a bare name; the real rules read the message."""
+    catalog = interpreter_catalog('cs')
+    extra = {'MAT3563': named('MAT3563', 'Một số vấn đề chọn lọc về thị giác máy tính'),
+             'MAT1207': named('MAT1207', 'Công nghệ phần mềm', reasons=missing(['MAT3374']))}
+    ROWS.update(extra)
+    ORDER.insert(0, 'MAT3563')
+    try:
+        server = Server()
+        board = server.board
+
+        def with_both(query):
+            reply = board(query)
+            reply['courses']['eligible'].append(extra['MAT3563'])
+            reply['courses']['blocked'].append(extra['MAT1207'])
+            return reply
+
+        def by_rules(route):
+            sent = route.request.post_data_json
+            action = read_by_rules(catalog, sent['message'], list_codes=sent['list_codes'], question=sent['question'])
+            route.fulfill(json={'action': action or act('unknown'), 'source': 'rules'})
+
+        server.board, server.answer_message = with_both, by_rules
+        chat = open_chat(server)
+        chat.begin()
+        before = server.state()['settings']
+        chat.swap('MAT3563')
+        assert 'MAT1207' not in chat.options(), chat.options()
+        chat.other('công nghệ phần mềm')
+        assert 'MAT1207' in chat.codes() and 'MAT3563' not in chat.codes(), chat.codes()
+        assert server.state()['settings'] == before, server.state()['settings']
+        chat.said('Công nghệ phần mềm thường học sau')
+    finally:
+        ORDER.remove('MAT3563')
+        for code in extra:
+            del ROWS[code]
+
+
 def typed_path_change_reopens_the_question(open_chat):
     server = Server()
     chat = open_chat(server)
@@ -707,6 +811,7 @@ def chip_asks_the_questions_in_the_chat(open_chat):
     chat.begin()
     calls = len(server.variants)
     chat.click(chat.planner.get_by_role('button', name=CHIP_ASK, exact=True))
+    chat.pass_path()
     chat.expect_question('priority')
     assert chat.stage() == 'chat'
     # Typed text while a question is open counts as its "Khác" answer.
@@ -728,6 +833,7 @@ def command_during_a_preference_question(open_chat):
     chat = open_chat(server)
     chat.begin()
     chat.click(chat.planner.get_by_role('button', name=CHIP_ASK, exact=True))
+    chat.pass_path()
     chat.expect_question('priority')
     chat.say('bỏ tối ưu hóa')  # typed
     assert 'H700' not in chat.codes()
@@ -942,6 +1048,9 @@ def resume_restores_only_preference_questions(open_chat):
     chat.reload()
     assert chat.asking() is None, chat.asking()
     chat.click(chat.planner.get_by_role('button', name=CHIP_ASK, exact=True).last)
+    chat.expect_question('path')
+    chat.choose('thesis')
+    chat.expect_question('priority')
     chat.choose('balanced')
     chat.expect_question('credits')
     chat.reload()
@@ -1206,6 +1315,8 @@ def english(open_chat):
     expect(chat.question()).to_contain_text(re.compile('taking', re.I))
     expect(chat.option('H700')).to_contain_text('English H700')
     chat.not_taking()
+    chat.expect_question('path')
+    chat.choose('thesis')
     chat.expect_question('priority')
     expect(chat.question().locator('[data-t="skip"]')).to_contain_text('Skip')
     chat.stop()
@@ -1277,6 +1388,8 @@ def studying_with_prerequisite_together(open_chat):
                 chat.option(code).click()
         assert checked(chat.option('B200')) and checked(chat.option('G600')), way
         chat.done()
+        chat.expect_question('path')
+        chat.choose('thesis')
         chat.expect_question('priority')
         chat.stop()
         assert server.variants[-1]['in_progress_course_codes'] == ['B200', 'G600'], server.variants[-1]
@@ -1517,6 +1630,8 @@ def keyboard_only(open_chat):
         chat.settle()
 
     press(chat.question().get_by_role('button', name=re.compile('Tôi không học môn nào')))
+    chat.expect_question('path')
+    press(chat.option('thesis'))
     chat.expect_question('priority')
     press(chat.option('balanced'))
     chat.expect_question('credits')
@@ -1553,6 +1668,8 @@ def old_wizard_switch(open_chat):
 
 DESKTOP = (
     questions_in_order_and_payload, nothing_answered, skipped_studying_is_said, skip_light_and_track,
+    graduation_option_is_asked_and_shown, named_course_answers_the_swap_question,
+    production_swap_for_a_course_named_like_a_topic,
     other_confirm_and_no_match, stop_keeps_earlier_answers, leaving_the_questions_resumes_them,
     typed_topic_counts_beyond_the_offered_ones, a_course_left_out_can_be_added, all_required_list_says_so,
     swap_with_alternatives, swap_without_alternatives_and_which, drop_fill_and_undo, kept_course_survives_recompute,

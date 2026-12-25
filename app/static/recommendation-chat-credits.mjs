@@ -75,11 +75,32 @@ export function shortReason({total, credits, left, thesis, open = true, required
   return open ? 'uneven' : 'closed';
 }
 
+// Why nothing else opens, when the courses still missing wait for another one. `strict`: it cannot be registered before.
+function waitingClause(rows, lang) {
+  const en = lang === 'en';
+  const and = items => items.join(en ? ' and ' : items.some(item => / và /i.test(item)) ? ' cùng ' : ' và ');
+  if (rows.length > 2) {
+    const others = rows.length - 2, named = `${rows[0].name}, ${rows[1].name}`;
+    return say(lang, `${named} và ${others} môn khác còn phải chờ học xong môn khác trước`,
+      `${named} and ${others} other ${others === 1 ? 'course' : 'courses'} still wait for other courses`);
+  }
+  const one = ({name, after, strict}, several) => strict
+    ? say(lang, `${name} chỉ đăng ký được sau khi qua ${after}`, `${name} can only be taken after passing ${after}`)
+    : say(lang, `${name} thường học sau ${after}`, `${name} usually ${several ? 'follow' : 'follows'} ${after}`);
+  const [first, second] = rows;
+  if (!second) return one(first);
+  if (first.after === second.after && !first.strict === !second.strict) {
+    return one({...first, name: and([first.name, second.name])}, true);
+  }
+  return say(lang, `${one(first)}, còn ${one(second)}`, `${one(first)}, and ${one(second)}`);
+}
+
 // `edited`: the student has just changed the list, so the total is their own doing and needs no reason.
 // `left`, `thesis` (the unfinished thesis, unless listed) and `open` (another course could still be listed)
-// tell the reasons for a short list apart.
+// tell the reasons for a short list apart. `waiting`: [{name, after, strict?}], the courses still missing that wait
+// for another one, with display names in the language of the reply.
 export function creditNote({total, credits, touched, edited = false, lang, left, thesis, open = true, required = 0,
-  taking = 0, told = false}) {
+  taking = 0, told = false, waiting}) {
   if (!total || !Number.isFinite(total) || !Number.isFinite(credits) || total === credits) return '';
   const gap = Math.abs(total - credits);
   // Without an answer the number is this page's default, not the student's choice.
@@ -107,11 +128,18 @@ export function creditNote({total, credits, touched, edited = false, lang, left,
         `With the courses you are taking now you have enough credits for the programme, so next term does not have to reach ${credits}.`);
   }
   if (reason === 'thesis') return placeableSentence({left, thesis, total, taking: studied}, lang);
-  if (reason === 'only_thesis') {
+  const waits = (Array.isArray(waiting) ? waiting : []).filter(row => row?.name && row?.after);
+  // With courses still waiting, "the list already holds the other courses" would not be true.
+  if (reason === 'only_thesis' && !waits.length) {
     return say(lang, `Các môn khác bạn còn thiếu đã nằm trong danh sách, còn khóa luận ${thesis.credits} tín chỉ để riêng kỳ cuối, nên kỳ tới chỉ xếp ${total}.`,
       `The list already holds the other courses you still need, and the thesis of ${creditWord(lang, thesis.credits)} is kept for your last term, so next term holds ${total}.`);
   }
-  if (reason === 'closed') {
+  if (reason === 'closed' || reason === 'only_thesis') {
+    if (waits.length) {
+      const why = waitingClause(waits, lang);
+      return say(lang, `Tổng là ${total} tín chỉ, thấp hơn ${gap} so với ${against}, vì ${why}.`,
+        `The total is ${creditWord(lang, total)}, ${gap} below ${against}, because ${why}.`);
+    }
     return say(lang,
       `Tổng là ${total} tín chỉ, thấp hơn ${gap} so với ${against}, vì tôi không còn môn nào khác mở được cho bạn trong kỳ tới.`,
       `The total is ${creditWord(lang, total)}, ${gap} below ${against}, because I have no other course open to you next term.`);

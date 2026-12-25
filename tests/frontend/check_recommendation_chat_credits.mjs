@@ -109,3 +109,30 @@ console.log('recommendation chat credits: OK');
   assert.ok(!breakdownSaid(undefined, {left: 7, taking: 15}, 'vi'));
 }
 console.log('recommendation chat breakdown: OK');
+
+/* Courses still missing that wait for another one. */
+{
+  const closed = extra => creditNote({total: 15, credits: 30, touched: true, lang: 'vi', left: 40, open: false, ...extra});
+  const old = 'Tổng là 15 tín chỉ, thấp hơn 15 so với mức bạn chọn, vì tôi không còn môn nào khác mở được cho bạn trong kỳ tới.';
+  for (const waiting of [undefined, null, [], [null], [{name: 'A'}]]) assert.equal(closed({waiting}), old);
+  const a = {name: 'Phân tích và thiết kế hệ thống thông tin', after: 'Công nghệ phần mềm'};
+  const b = {name: 'Học máy', after: 'Xác suất'};
+  const start = 'Tổng là 15 tín chỉ, thấp hơn 15 so với mức bạn chọn, vì ';
+  assert.equal(closed({waiting: [a]}), `${start}Phân tích và thiết kế hệ thống thông tin thường học sau Công nghệ phần mềm.`);
+  assert.equal(closed({waiting: [a, b]}),
+    `${start}Phân tích và thiết kế hệ thống thông tin thường học sau Công nghệ phần mềm, còn Học máy thường học sau Xác suất.`);
+  assert.equal(closed({waiting: [b, {name: 'Khai phá dữ liệu', after: 'Xác suất'}]}),
+    `${start}Học máy và Khai phá dữ liệu thường học sau Xác suất.`);
+  assert.equal(closed({waiting: [a, b, b, b]}),
+    `${start}Phân tích và thiết kế hệ thống thông tin, Học máy và 2 môn khác còn phải chờ học xong môn khác trước.`);
+  assert.equal(closed({waiting: [{...b, strict: true}]}), `${start}Học máy chỉ đăng ký được sau khi qua Xác suất.`);
+  assert.equal(closed({lang: 'en', waiting: [{name: 'Machine Learning', after: 'Probability'}]}),
+    'The total is 15 credits, 15 below the number you chose, because Machine Learning usually follows Probability.');
+  assert.match(closed({lang: 'en', waiting: [a, b, b]}), /and 1 other course still wait for other courses\.$/);
+  const thesis = {held: false, rest: 6, credits: 7};
+  assert.match(closed({thesis}), /khóa luận 7/);
+  assert.equal(closed({thesis, waiting: [b]}), `${start}Học máy thường học sau Xác suất.`);
+  // Only a closed list uses it.
+  assert.equal(closed({open: true, waiting: [a]}), closed({open: true}));
+}
+console.log('recommendation chat waiting courses: OK');

@@ -253,10 +253,21 @@ def test_concurrent_first_logins_share_identity_and_owner(system):
 def test_vnu_login_rate_limit_is_database_backed(system):
     from app.auth.settings import settings
 
-    client, _, _ = system
-    for _ in range(settings().vnu_login_rate_limit):
+    client, engine, _ = system
+    limit = settings().vnu_login_rate_limit
+
+    def attempt():
+        return client.post('/auth/vnu', json={'username': 'synthetic-vnu', 'password': 'private'}).status_code
+
+    for _ in range(limit):
         login(client)
-    assert client.post('/auth/vnu', json={'username': 'synthetic-vnu', 'password': 'private'}).status_code == 429
+    status = attempt()
+    with engine.connect() as conn:
+        windows = conn.execute(text('SELECT count(DISTINCT window_start) FROM auth_rate_limits')).scalar_one()
+    if status == 200 and windows > 1:
+        # The clock window turned over during the test, so the count started again.
+        status = next((code for code in (attempt() for _ in range(limit)) if code == 429), 200)
+    assert status == 429
 
 
 def test_unproven_worker_result_cannot_create_account(system):

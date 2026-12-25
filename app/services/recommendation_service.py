@@ -1,7 +1,9 @@
 import heapq
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from math import ceil
+from typing import NamedTuple
 
 from app.academic_policies import gpa_gates
 from app.models import (
@@ -1160,6 +1162,13 @@ def _above_maximum_warning(requested: int, limit: int, is_en: bool) -> str:
     )
 
 
+class StudyTogether(NamedTuple):
+    """The chat's rule from ``study_ahead``, passed in because it builds on this module."""
+
+    choose: Callable[..., dict[str, tuple[tuple[str, ...], ...]]]
+    waiting: Callable[..., list[str]]
+
+
 @dataclass
 class _PreparedRecommendation:
     intent: object
@@ -1699,6 +1708,7 @@ def _shortfall_warning(
     request: RecommendationRequest,
     prepared: _PreparedRecommendation,
     chosen_evals: list[_CandidateEval],
+    waiting: tuple[str, ...] = (),
 ) -> str | None:
     """Nói rõ khi phương án ít tín chỉ hơn mức sinh viên chọn, kèm nguyên nhân."""
     total = sum(ev.course.credits for ev in chosen_evals)
@@ -1730,11 +1740,16 @@ def _shortfall_warning(
             else f"giới hạn {prepared.max_courses} môn"
         )
     takeable = sum(c.credits for c in [*prepared.active_candidates, *excluded])
-    if not causes and request.required_first and takeable >= prepared.lower_credits:
+    if waiting:
+        # Tiên quyết mới là lý do thật, không nói chung chung.
+        causes.extend(waiting)
+    elif not causes and request.required_first and takeable >= prepared.lower_credits:
         causes.append(
             "required courses were put first" if is_en else "hệ thống xếp môn bắt buộc trước"
         )
-    if not causes or not prepared.course_type_only and takeable < prepared.lower_credits:
+    if not waiting and (
+        not causes or not prepared.course_type_only and takeable < prepared.lower_credits
+    ):
         causes.append(
             f"only {len(prepared.active_candidates)} courses can be taken and still count toward the curriculum"
             if is_en
@@ -1742,13 +1757,16 @@ def _shortfall_warning(
             if len(prepared.active_candidates) > len(chosen_evals)
             else f"chỉ có {len(prepared.active_candidates)} môn đủ điều kiện học trong kỳ"
         )
+    chosen = f"{prepared.lower_credits}–{prepared.upper_credits}"
+    if request.solo_thesis and prepared.lower_credits == prepared.upper_credits:
+        chosen = str(prepared.lower_credits)
     if is_en:
         return (
-            f"This plan has {total} credits, below the {prepared.lower_credits}–{prepared.upper_credits} "
+            f"This plan has {total} credits, below the {chosen} "
             f"credits you chose, because {'; '.join(causes)}."
         )
     return (
-        f"Phương án có {total} tín chỉ, ít hơn mức {prepared.lower_credits}–{prepared.upper_credits} "
+        f"Phương án có {total} tín chỉ, ít hơn mức {chosen} "
         f"tín chỉ bạn chọn. Lý do: {'; '.join(causes)}."
     )
 
@@ -1847,6 +1865,7 @@ def _finalize_selected_items(
     warnings: list[str],
     *,
     chosen_pinned: set[str],
+    waiting: tuple[str, ...] = (),
 ) -> tuple[list[RecommendedCourse], int, dict[str, list[str]]]:
     is_en = request.language == "en"
     selected_codes = {ev.course.code for ev in chosen_evals}
@@ -1943,7 +1962,7 @@ def _finalize_selected_items(
         )
         total += course.credits
 
-    shortfall = _shortfall_warning(catalog, request, prepared, chosen_evals)
+    shortfall = _shortfall_warning(catalog, request, prepared, chosen_evals, waiting)
     if shortfall:
         warnings.append(shortfall)
     below_minimum = _below_minimum_warning(catalog, request, prepared, chosen_evals)
@@ -2071,6 +2090,7 @@ def _score_and_select_bundle(
     plan_explainer: LLMPlanExplainer | None = None,
     allow_llm_explanation: bool = True,
     shown_codes: frozenset[str] = frozenset(),
+    study_together: StudyTogether | None = None,
 ) -> RecommendationResponse:
     is_en = request.language == "en"
     warnings = list(prepared.shared_warnings)
@@ -2274,6 +2294,29 @@ def _score_and_select_bundle(
             warnings.append(f"{thesis}: {reason}")
     chosen_evals.sort(key=lambda ev: (-utilities[ev.course.code], ev.course.code))
 
+    added: dict[str, tuple[tuple[str, ...], ...]] = {}
+    if study_together:
+        added = study_together.choose(
+            catalog, request, [ev.course.code for ev in chosen_evals], prepared
+        )
+    if added:
+        extra = [c for c in catalog.courses if c.code in added]
+        prepared = replace(
+            prepared,
+            active_candidates=[*prepared.active_candidates, *extra],
+            active_by_code={**prepared.active_by_code, **{c.code: c for c in extra}},
+            co_clauses_by_code={**prepared.co_clauses_by_code, **added},
+        )
+        for course in sorted(extra, key=lambda c: c.code):
+            ev = _evaluate_candidate(course, request, prepared, ranking_weights)
+            ev.probability = softmax_probabilities(
+                [*(e.total_score for e in eval_by_code.values()), ev.total_score]
+            )[-1]
+            chosen_evals.append(ev)
+        # Mục tiêu có thể đã hạ theo phần còn thiếu; mức sinh viên chọn vẫn là trần.
+        total_credits = sum(ev.course.credits for ev in chosen_evals)
+        prepared = replace(prepared, upper_credits=max(prepared.upper_credits, total_credits))
+
     selected_codes = {ev.course.code for ev in chosen_evals}
     if prepared.valid_pinned and not (prepared.valid_pinned <= selected_codes):
         if is_en:
@@ -2295,7 +2338,13 @@ def _score_and_select_bundle(
         chosen_evals,
         warnings,
         chosen_pinned=chosen_pinned,
+        waiting=tuple(study_together.waiting(
+            catalog, request, [ev.course.code for ev in chosen_evals], prepared
+        )) if study_together else (),
     )
+    for item in selected:
+        if item.code in added:
+            item.studied_with = co_enrolled_prereqs[item.code]
     assert total <= prepared.upper_credits and total <= 30 and len(selected) <= prepared.max_courses
 
     plan_explanation = _build_plan_explanation_for_bundle(
@@ -2342,6 +2391,7 @@ def recommend(
     what_if: bool = False,
     plan_explainer: LLMPlanExplainer | None = None,
     cumulative_gpa4: float | None = None,
+    study_together: StudyTogether | None = None,
 ) -> RecommendationResponse:
     prepared = _prepare_recommendation_context(
         catalog,
@@ -2390,6 +2440,7 @@ def recommend(
         what_if=what_if,
         plan_explainer=plan_explainer,
         allow_llm_explanation=True,
+        study_together=study_together,
     )
 
 

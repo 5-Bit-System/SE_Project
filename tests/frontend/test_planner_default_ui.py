@@ -47,7 +47,7 @@ def test_plain_address_opens_the_chat_and_builds_a_list(page):
     shows(page, new=True)
     planner = page.locator("#recommendation-planner")
     planner.get_by_role("button", name="Tôi không học môn nào").click()
-    planner.locator('[data-t="question"][data-q="priority"] [data-t="stop"]').click()
+    planner.locator('[data-t="question"][data-q="path"] [data-t="stop"]').click()
     expect(planner.locator('[data-t="list"] [data-t="row"]')).to_have_count(5)
     assert len(page.server.variants) == 1
 

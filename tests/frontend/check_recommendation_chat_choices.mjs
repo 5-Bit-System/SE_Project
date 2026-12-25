@@ -28,3 +28,12 @@ assert.deepEqual(english.toggle, {closed: 'Change', open: 'Close'});
 assert.deepEqual([english.rows[0].value, english.rows[0].actionLabel], ['Not chosen', 'Choose: Topics']);
 
 console.log('choices: ok');
+
+// The graduation option in use is shown and marked even when the student never chose it.
+{
+  const rows = [{kind: 'path', label: 'Tốt nghiệp', chosen: false, value: 'Học phần thay thế', short: ''}];
+  const shown = choicesView({rows, lang: 'vi'});
+  assert.equal(shown.rows[0].value, 'Học phần thay thế (mặc định)');
+  assert.match(shown.brief, /Học phần thay thế \(mặc định\)$/);
+  assert.equal(choicesView({rows: [{...rows[0], chosen: true}], lang: 'vi'}).brief, 'Học phần thay thế');
+}

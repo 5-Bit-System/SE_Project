@@ -307,6 +307,8 @@ def reasons_are_specific_and_name_assumptions(open_chat):
     expect(chat.row('G600')).to_contain_text(NAMES['B200'])
 
     chat.click(chat.planner.get_by_role('button', name=CHIP_ASK, exact=True).last)
+    chat.expect_question('path')
+    chat.choose('thesis')
     chat.expect_question('priority')
     chat.choose('direction')
     chat.expect_question('credits')

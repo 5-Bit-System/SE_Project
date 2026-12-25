@@ -712,11 +712,18 @@ class Chat:
         self.expect_question('studying')
         if not studying:
             self.not_taking()
+            self.pass_path()
             return
         for value in self.options():
             if checked(self.option(value)) != (value in studying):
                 self.option(value).click()
         self.done()
+        self.pass_path()
+
+    def pass_path(self):
+        """Skips the graduation-option question, which keeps the option already in use."""
+        if self.asking() == 'path':
+            self.skip()
 
     def begin(self, studying=()):
         """From the first question to the first list, with no preference answered."""
@@ -724,6 +731,7 @@ class Chat:
         self.answer_studying(studying)
         if self.asking() == 'track':
             self.choose('track-a')
+            self.pass_path()
         self.expect_question('priority')
         self.stop()
         expect(self.t('list')).to_have_count(1)
