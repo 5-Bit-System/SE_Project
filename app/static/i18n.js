@@ -1,6 +1,44 @@
 /* UI copy only. Source course names, personal input and chat replies are preserved. */
 (() => {
   const en = {
+    // Sign-in page, elective groups and graduation options (the English names match app/curriculum_names.py).
+    "Tính năng": "Features",
+    "Bảng điểm & GPA": "Transcript & GPA",
+    "Thống kê theo từng học kỳ": "Figures for each semester",
+    "Điều kiện tiên quyết": "Prerequisites",
+    "Lọc môn đủ điều kiện học tiếp": "Filter the courses you can take next",
+    "CTĐT": "CURRICULUM",
+    "Gợi ý & Trợ lý HUS": "Suggestions & HUS assistant",
+    "Xếp hạng môn và giải thích nguồn": "Ranked courses with their sources",
+    "4 ngành HUS": "4 HUS majors",
+    "Đóng bảng điểm": "Close transcript",
+    "Bảng điểm theo lựa chọn": "Transcript for the selection",
+    "Tóm tắt số liệu bảng điểm": "Transcript summary",
+    "Đóng thông báo": "Close announcement",
+    "Ngoại ngữ B1": "Foreign language (B1)",
+    "Ngoại ngữ B1: chọn một trong bảy": "Foreign language (B1): choose one of seven",
+    "Kiến thức theo lĩnh vực": "Knowledge of the field",
+    "Kỹ năng phần mềm": "Software skills",
+    "Kĩ năng phần mềm": "Software skills",
+    "Thống kê và Khai phá dữ liệu": "Statistics and data mining",
+    "Ứng dụng Khoa học dữ liệu": "Data science applications",
+    "Tự chọn về kỹ năng phần mềm": "Electives in software skills",
+    "Tự chọn về kĩ năng phần mềm": "Electives in software skills",
+    "Tự chọn về Khoa học máy tính": "Electives in computer science",
+    "Tự chọn về Thống kê và Khai phá dữ liệu": "Electives in statistics and data mining",
+    "Tự chọn về ứng dụng Khoa học dữ liệu": "Electives in data science applications",
+    "Tự chọn về trí tuệ nhân tạo và phát triển phần mềm": "Electives in artificial intelligence and software development",
+    "Nhóm ngành tự chọn; chọn 1 trong 4 học phần lập trình": "Major-group electives: choose one of four programming courses",
+    "Định hướng Toán lý thuyết": "Theoretical mathematics track",
+    "Định hướng Toán ứng dụng": "Applied mathematics track",
+    "Định hướng Cơ học": "Mechanics track",
+    "Học phần tự chọn định hướng Tin học": "Electives for the informatics track",
+    "Các học phần chuyên sâu và bổ trợ định hướng Tính toán khoa học": "Advanced and supporting courses for the scientific computing track",
+    "Khóa luận tốt nghiệp": "Graduation thesis",
+    "Các học phần thay thế khóa luận": "Courses replacing the thesis",
+    "Hai học phần thay thế khóa luận": "Two courses replacing the thesis",
+    "Hai học phần thay thế khóa luận định hướng Toán": "Two courses replacing the thesis (mathematics tracks)",
+    "Hai học phần thay thế khóa luận định hướng Cơ học": "Two courses replacing the thesis (mechanics track)",
     "Hỏi đáp chương trình & môn học": "Programme & course Q&A",
     "ⓘ Dữ liệu trích xuất từ QĐ ban hành CTĐT ĐHKHTN (QĐ 3565, 3567, 3568, 3569). Đối chiếu PDF gốc trong phần dẫn chứng.": "ⓘ Data extracted from the HUS curriculum decisions (QĐ 3565, 3567, 3568, 3569). Check the original PDF in the sources.",
     "Ngành đang tra cứu": "Programme being looked up",
@@ -374,6 +412,24 @@
   const originals = new WeakMap();
   const attributes = new WeakMap();
   const skip = 'script,style,textarea,[data-course-code],.course-code-name,.table-course-code,#portal-dialog,#tab-gpa,[data-gpa-en],#curriculum-reference,.portal-source,.portal-transcript-table td,.source-profile-value,#catalog-name-text,.chat-message:not([data-ui-copy]),.rag-message-text:not([data-ui-copy]),.lookup-session-title,[data-llm-narrative]';
+  // The admin console's copy and the places that hold typed or stored text (i18n-admin.js).
+  const extra = window.workspaceI18nAdmin || {en: {}, rules: () => [], userContent: [], ownText: [], byId: {}};
+  for (const [key, value] of Object.entries(extra.en)) if (!Object.hasOwn(en, key)) en[key] = value;
+  const userContent = extra.userContent.join(',');
+  const untouched = node => {
+    const record = originals.get(node);
+    const written = record && record.output === node.textContent ? record.source : node.textContent;
+    return node.parentElement.closest(skip)
+      || (userContent && node.parentElement.closest(userContent) && !extra.ownText.includes(written.trim()));
+  };
+  // Course names by code and by Vietnamese name, from the curriculum board the eligibility page shows.
+  const courseByCode = new Map(), courseByName = new Map();
+  // Preference words the suggestion assistant echoes back in one sentence.
+  const preferenceEn = {
+    'ra trường đúng hạn hoặc sớm': 'graduate on time or early', 'ra trường đúng hạn': 'graduate on time',
+    'cấu trúc dữ liệu & thuật toán': 'data structures & algorithms', 'trí tuệ nhân tạo': 'artificial intelligence',
+    'thực hành': 'practice', 'lý thuyết': 'theory'
+  };
 
   const topicEn = {
     "Trí tuệ nhân tạo": "Artificial Intelligence",
@@ -458,7 +514,16 @@
     if (language !== "en") return source;
     const value = source.trim();
     if (Object.hasOwn(en, value)) return source.replace(value, en[value]);
+    for (const [pattern, replacement] of extra.rules(translate)) {
+      if (pattern.test(value)) return source.replace(value, value.replace(pattern, replacement));
+    }
     const rules = [
+      [/^(?:HỌC KỲ|HỌC KÌ|Học kỳ) (\d+) ?- ?(\d{4}) ?- ?(\d{4})$/i, 'Semester $1, $2-$3'],
+      [/^Đã tạm hoãn (.+) \(Khóa luận tốt nghiệp\) khỏi gợi ý kỳ tới do bảng điểm hiện chưa ở giai đoạn tốt nghiệp cuối khóa\.$/, '$1 (graduation thesis) is left out of next term: your transcript has not reached the final graduation stage.'],
+      [/^Đã tạm hoãn (.+) \(Khóa luận tốt nghiệp\) khỏi gợi ý kỳ tới vì mục tiêu tốt nghiệp còn (\d+) học kỳ\.$/, '$1 (graduation thesis) is left out of next term: your graduation goal is still $2 terms away.'],
+      [/^Đang tính theo: (.+?); giả định bạn qua (\d+) môn đang học\.$/, (_, choice, n) => `Based on: ${translate(choice)}; assuming you pass the ${n} course(s) you are taking.`],
+      [/^Nếu học được (\d+) tín chỉ, bạn nên thêm (.+) \((\d+) tín chỉ\), là môn bắt buộc bạn chưa học\.$/, (_, total, name, n) => `If you can take ${total} credits, add ${courseByName.get(name) || name} (${n} credits), a required course you have not taken.`],
+      [/^Theo câu trả lời của bạn \((.+)\), kỳ tới bạn nên học (\d+) môn, (\d+) tín chỉ, trong đó có (\d+) môn bắt buộc\.$/, (_, said, courses, total, required) => `Based on your answers (${said.split(', ').map(item => preferenceEn[item.toLowerCase()] || translate(item)).join(', ')}), next term take ${courses} courses, ${total} credits, ${required} of them required.`],
       [/^(\d+) đoạn chat$/, '$1 chats'],
       [/^Xóa đoạn chat: (.+)$/, 'Delete chat: $1'],
       [/^ngành (.+)\.$/, (_, name) => `programme ${translate(name)}.`],
@@ -612,21 +677,21 @@
     const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      if (!node.parentElement || node.parentElement.closest(skip) || !node.textContent.trim()) continue;
+      if (!node.parentElement || untouched(node) || !node.textContent.trim()) continue;
       const record = originals.get(node);
       const source = record && node.textContent === record.output ? record.source : node.textContent;
-      const output = translate(source);
+      const output = (language === 'en' && extra.byId[node.parentElement.id]?.[source.trim()]) || translate(source);
       originals.set(node, {source, output});
       if (node.textContent !== output) node.textContent = output;
     }
-    document.querySelectorAll('[placeholder],[aria-label],[title],[data-prompt]').forEach(node => {
+    document.querySelectorAll('[placeholder],[aria-label],[title],[data-prompt],[data-label]').forEach(node => {
       if (node.closest('[data-course-code],#tab-gpa,.portal-transcript-table td,.chat-message:not([data-ui-copy])')) return;
       if (!attributes.has(node)) attributes.set(node, new Map());
-      for (const key of ['placeholder', 'aria-label', 'title', 'data-prompt']) {
+      for (const key of ['placeholder', 'aria-label', 'title', 'data-prompt', 'data-label']) {
         if (node.hasAttribute(key)) updateValue(node, node.getAttribute(key), attributes.get(node), key, value => node.setAttribute(key, value));
       }
     });
-    observer?.observe(document.body, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['placeholder', 'aria-label', 'title', 'data-prompt']});
+    observer?.observe(document.body, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['placeholder', 'aria-label', 'title', 'data-prompt', 'data-label']});
   }
 
   const sourceSummaryLabels = {
@@ -686,7 +751,16 @@
     return /^\d/.test(typed) ? fold(code).includes(typed) : fold(code).startsWith(typed);
   }
 
+  document.addEventListener('workspace:planning-state', event => {
+    for (const course of Object.values(event.detail?.board?.courses || {}).flat()) {
+      if (!course?.name_en) continue;
+      courseByCode.set(course.code, course.name_en);
+      courseByName.set(course.name, course.name_en);
+    }
+  });
+
   window.workspaceI18n = {
+    courseName: (code, name) => (language === 'en' && courseByCode.get(code)) || name,
     courseMatches,
     collectionReviewMessages,
     formatSourceSummary,

@@ -29,10 +29,11 @@
     document.getElementById('workspace-cohort-label').textContent = copy('Khóa học', 'Cohort');
     const empty = authenticated ? copy('Chưa có thông tin', 'Unavailable')
       : profilePending() ? copy('Đang tải…', 'Loading…') : copy('Chưa kết nối VNU', 'Not connected to VNU');
-    document.getElementById('workspace-program').textContent = sourceProgram || empty;
+    const program = sourceProgram && window.workspaceI18n.translate(sourceProgram);
+    document.getElementById('workspace-program').textContent = program || empty;
     document.getElementById('workspace-cohort').textContent = sourceCohort || empty;
     // Source labels are display information, not a reviewed catalog binding.
-    document.getElementById('catalog-name-text').textContent = sourceProgram || copy('Hồ sơ học tập VNU', 'VNU academic profile');
+    document.getElementById('catalog-name-text').textContent = program || copy('Hồ sơ học tập VNU', 'VNU academic profile');
   }
 
   function renderStatus() {
