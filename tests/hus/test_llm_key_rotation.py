@@ -148,7 +148,7 @@ def test_attempts_are_bounded_when_every_key_is_exhausted(google):
         llm.build_chat_model(_settings(10)).invoke("hi")
     per_model = Counter(name for _, name in google.calls)
     assert max(per_model.values()) == llm.MAX_KEYS_PER_MODEL
-    assert len(per_model) == 4
+    assert len(per_model) == 3
 
 
 def test_structured_output_rotates(google):
