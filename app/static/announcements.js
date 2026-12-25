@@ -68,9 +68,24 @@
   const dateOf = item => formatDate(item.effective_date || item.created_at);
   const contentOf = item => String(item.content || '').trim();
   const sourceLabel = () => copy('Nguồn văn bản', 'Source document');
+  // The panel is anchored under the bell by CSS. Clamp only its horizontal offset so
+  // it never leaves the viewport on narrow screens or when the bell wraps left.
+  const place = () => {
+    const panel = $('announcement-panel');
+    if (!panel || panel.hidden) return;
+    panel.style.setProperty('--announcement-panel-shift', '0px');
+    const rect = panel.getBoundingClientRect();
+    if (!rect.width) return;
+    const margin = 12;
+    let shift = 0;
+    if (rect.right > window.innerWidth - margin) shift = window.innerWidth - margin - rect.right;
+    else if (rect.left < margin) shift = margin - rect.left;
+    panel.style.setProperty('--announcement-panel-shift', `${Math.round(shift)}px`);
+  };
   // Only a visible panel has sizes, so this runs again whenever it is opened or resized.
   const measure = () => {
     if ($('announcement-panel').hidden) return;
+    place();
     const cut = element => element.scrollHeight - element.clientHeight > 1;
     for (const row of $('announcement-list').children) {
       row.querySelector('.announcement-more').hidden =
