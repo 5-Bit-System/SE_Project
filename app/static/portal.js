@@ -221,7 +221,7 @@
       return Number(year) * 10 + Number(semester);
     }
     const sorted = [...groups].sort((a, b) => termOrder(b[0]) - termOrder(a[0]));
-    const selected = requestedTerm ?? $('term').value, query = $('search').value.trim().toLocaleLowerCase();
+    const selected = requestedTerm ?? $('term').value, query = $('search').value;
     $('term').replaceChildren(new Option(t.allTerms, ''));
     sorted.forEach(([term]) => $('term').add(new Option(term, term)));
     $('term').value = [...groups.keys()].includes(selected) ? selected : '';
@@ -232,7 +232,7 @@
       const termYear = term.match(/(\d{4})\s*[-–]\s*(\d{4})/)?.slice(1).join('–');
       const rows = sourceRows.filter(row => (requestedLetter === null || String(row.letter ?? '').trim() === requestedLetter)
         && (!requestedYear || termYear === requestedYear)
-        && (!query || `${row.code} ${courseName(row)}`.toLocaleLowerCase().includes(query)));
+        && window.workspaceI18n.courseMatches(query, row.code, courseName(row)));
       if (!rows.length) return;
       shown += rows.length;
       const body = $('table').createTBody();
