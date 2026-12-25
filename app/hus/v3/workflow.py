@@ -26,7 +26,7 @@ from app.hus.v2.workflow import (
     _history,
     _older_cohort,
 )
-from app.hus.v3 import eligibility, tools_courses, tools_program, tools_text
+from app.hus.v3 import eligibility, english, tools_courses, tools_program, tools_text
 from app.hus.v3.agent import AgentOutcome, run_agent, write_again
 from app.hus.v3.comparison import without_two_curricula
 from app.hus.v3.contracts import (
@@ -101,7 +101,7 @@ class V3Nodes:
         """Only greetings, thanks and "bạn là ai" stop here; the model judges the scope of everything else."""
         found = self.by_code.guard(state)
         if found.get("route") == "basic":
-            return found
+            return found | {"reply": english.render(found["reply"], state["request"]["question"])}
         return found | {"route": None, "status": "answered", "diagnostic": None, "reply": "", "turns": [],
                         "field": None, "course_code": None, "group_key": None, "detected_courses": []}
 
@@ -182,8 +182,9 @@ class V3Nodes:
         return _state_of(prepared(result, scope), [result])
 
     def finish(self, state: HUSV2State) -> dict[str, Any]:
-        return {"messages": self.base._record_turn(
-            state, state["reply"], citations=state.get("citations") or [],
+        reply = english.render(state["reply"], state["request"]["question"])
+        return {"reply": reply, "messages": self.base._record_turn(
+            state, reply, citations=state.get("citations") or [],
             generation_mode=state.get("generation_mode"))}
 
 
@@ -260,7 +261,8 @@ def settle(outcome: AgentOutcome, scope: Scope) -> PipelineAnswer:
     if found or _REFUSES.search(outcome.text):  # otherwise a closing question asks what the student meant
         outcome.text = without_small_talk(outcome.text)
     outcome.text = with_school_site(outcome.text, scope.question)
-    wrong = problems(outcome.text, outcome.results, scope)
+    wrong = problems(english.checkable(outcome.text, scope.question), outcome.results, scope)
+    wrong += english.uncheckable(outcome.text, scope.question)
     if (not any(r.verdict for r in found) and eligibility.gives_verdict(outcome.text)
             and eligibility.asks_to_take(scope)):
         wrong.append("a verdict without a prerequisite check")
