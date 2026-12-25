@@ -55,6 +55,13 @@
 .course-status-badge.course-status-ahead { color: var(--text-main); background: transparent; border: 1px dashed var(--state-color); padding-block: 2px; font-weight: 600; }
 .course-status-reasons { font-size: var(--text-xs); padding-left: 16px; color: var(--text-muted); line-height: 1.65; }
 .course-status-reasons li + li { margin-top: 6px; }
+.course-status-updated { color: var(--text-muted); font-size: var(--text-sm); margin: -4px 0 12px; }
+.course-status-card[data-prerequisite-codes] { cursor: pointer; scroll-margin-block: 16px 160px; }
+/* Sticks to the bottom of the window without moving the cards; clicks on its words reach the card beneath. */
+.course-pin-bar { position: sticky; bottom: 12px; z-index: 5; pointer-events: none; }
+.course-pin-bar.is-pinned { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding: 10px 14px; background: var(--bg-card); border: 1px solid var(--border-medium); border-radius: 12px; box-shadow: var(--shadow-overlay); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.course-pin-bar p { min-width: 0; }
+.course-pin-bar .portal-button { flex-shrink: 0; margin: 0; min-height: 40px; pointer-events: auto; }
 .course-status-empty { padding: 18px 8px; font-size: var(--text-sm); color: var(--text-muted); text-align: center; }
 .course-plan-error { font-size: var(--text-sm); color: var(--state-red); margin-bottom: 14px; }
 .course-program-confirmation, .course-review-items { padding: 20px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-card); margin: 18px 0; font-size: var(--text-sm); line-height: 1.9; }
