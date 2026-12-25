@@ -121,3 +121,23 @@ def test_total_is_not_followed_by_the_same_courses_again(ask):
             "Bạn đăng ký theo thứ tự nào cũng được xem thêm nhé.")
     reply = ask(THREE[0], look_up(*THREE[1]), AIMessage(said)).reply
     assert reply.count("(MAT3506)") == 1 and "gồm:" not in reply and "xem thêm" in reply
+
+
+# --- the same two things asked in English (issue 285) ---
+
+def test_total_in_english(ask):
+    answer = ask("How many credits in total are Giải tích 1 and Giải tích 2?", look_up("MAT2501", "MAT2502"),
+                 AIMessage("They are 8 credits together."))
+    assert answer.reply.startswith("The 2 courses add up to **8 credits**: Giải tích 1 (MAT2501) 4 credits")
+    assert "Nguồn [2]" in answer.reply
+
+
+def test_wrong_total_in_english_is_not_shown(ask):
+    wrong = AIMessage("Together they are 9 credits in total.")
+    answer = ask("How many credits in total are Giải tích 1 and Giải tích 2?", look_up("MAT2501", "MAT2502"), wrong)
+    assert "9 credits" not in answer.reply and "**8 credits**" in answer.reply
+
+
+def test_mended_code_in_english(ask):
+    answer = ask("What is the course MAT3550 about, how many credits?", look_up("MAT3550E"), AIMessage("{{KQ1}}"))
+    assert answer.reply.startswith("The correct code is MAT3550E (") and "not MAT3550." in answer.reply

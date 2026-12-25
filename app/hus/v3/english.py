@@ -11,7 +11,7 @@ import re
 _ASKS_ENGLISH = re.compile(r"(?:bằng|bang) (?:tiếng|tieng) anh|\b(?:answer|reply|respond)\b[^.?!\n]*\bin english\b",
                            re.IGNORECASE)
 _ASKS_VIETNAMESE = re.compile(r"(?:bằng|bang) (?:tiếng|tieng) (?:việt|viet)|\bin vietnamese\b", re.IGNORECASE)
-_ACCENTED = re.compile(r"[à-ỹđ]", re.IGNORECASE)
+_ACCENTED = re.compile(r"[à-ỹ]")  # read on lower case; IGNORECASE would match "i" and "s" too
 # No "the", "can", "do", "me": each is also a Vietnamese word typed without accents.
 _ENGLISH_WORDS = frozenset(
     "how what which who where when why does are is many much should please tell list about need before required "
@@ -102,6 +102,8 @@ _SENTENCES = tuple((re.compile(pattern), replacement) for pattern, replacement i
     (r"Không có môn nào tên «([^»\n]+)» trong chương trình ([^.\n]+)\.", r"There is no course named «\1» in the \2 programme."),
     (r"Môn có tên gần giống:", "Courses with similar names:"),
     (r"\(học trước: ", "(prerequisites: "),
+    (r"Tổng (\d+) môn là \*\*(\d+) tín chỉ\*\*: ", r"The \1 courses add up to **\2 credits**: "),
+    (r"Mã đúng là (\w+ \([^\n]+?\)), không phải (\w+)\.", r"The correct code is \1, not \2."),
     (r"; học trước: ", "; prerequisites: "),
     (r", cần học trước: ", ", requires first: "),
     (r"(?<=prerequisites: )không(?![ \w])|(?<=prerequisites: )không có(?![ \w])", "none"),

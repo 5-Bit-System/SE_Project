@@ -194,8 +194,8 @@ def _result_line_says(results: list[ToolResult], code: str, number: str) -> bool
 # --- the total of several courses ---------------------------------------------
 # Code adds the credits itself; the model is told not to, and a sum of its own is in no data.
 
-_ASKS_TOTAL = re.compile(r"\b(?:tong|cong|gop|tat ca)\b")
-_NOT_A_SUM = re.compile(r"\b(?:khoi|toi thieu|tot nghiep|tiet|gio|con (?:lai|thieu))\b")
+_ASKS_TOTAL = re.compile(r"\b(?:tong|cong|gop|tat ca|total|altogether|combined|sum)\b")
+_NOT_A_SUM = re.compile(r"\b(?:khoi|toi thieu|tot nghiep|tiet|gio|con (?:lai|thieu)|graduat\w*|minimum|blocks?|hours?|remaining|left)\b")
 _HOW_MANY = re.compile(r"\b(\d{1,2}|hai|ba|bon|nam|sau) (?:mon|hoc phan)\b")
 _NUMBER_WORDS = {"hai": 2, "ba": 3, "bon": 4, "nam": 5, "sau": 6}
 _POINTS_BACK = re.compile(r"\b(?:do|nay|tren|ay|kia|vua)\b")
@@ -208,7 +208,7 @@ _MAX_SUMMED = 12
 def _credit_total(results: list[ToolResult], scope: Scope) -> tuple[list[str], int] | None:
     """The courses whose total the question asks for, all looked up in this turn, and their credits."""
     asked = plain(scope.question)
-    if (not _ASKS_TOTAL.search(asked) or not re.search(r"\btin\b", asked) or _NOT_A_SUM.search(asked)
+    if (not _ASKS_TOTAL.search(asked) or not re.search(r"\b(?:tin|credits?)\b", asked) or _NOT_A_SUM.search(asked)
             or _about_another_programme(results, scope)):
         return None
     looked_up = list(dict.fromkeys(c for r in results if r.found for c in r.course_codes))

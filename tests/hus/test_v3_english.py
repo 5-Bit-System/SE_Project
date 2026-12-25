@@ -21,6 +21,8 @@ def scope_of(data, question):
 
 
 @pytest.mark.parametrize("question", [
+    "I want to become an AI engineer, which electives should I choose?",
+    "Is this course required in this semester?",
     "How many credits do I need to graduate?",
     "What are the prerequisites of Cơ sở dữ liệu?",
     "Hãy trả lời bằng tiếng Anh: môn Cơ sở dữ liệu học gì?",

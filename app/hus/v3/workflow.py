@@ -22,11 +22,13 @@ from app.hus.v2.workflow import (
     OUT_OF_SCOPE,
     HUSV2State,
     V2Nodes,
+    _basic,
     _before_sources,
     _history,
     _older_cohort,
 )
 from app.hus.v3 import eligibility, english, tools_courses, tools_program, tools_text
+from app.hus.v3.advice import elective_advice
 from app.hus.v3.agent import AgentOutcome, run_agent, write_again
 from app.hus.v3.comparison import without_two_curricula
 from app.hus.v3.contracts import (
@@ -39,6 +41,7 @@ from app.hus.v3.contracts import (
     ToolResult,
 )
 from app.hus.v3.course_sources import source_for
+from app.hus.v3.redirects import page_reply
 from app.hus.v3.reply import (
     build,
     prepared,
@@ -102,6 +105,9 @@ class V3Nodes:
         found = self.by_code.guard(state)
         if found.get("route") == "basic":
             return found | {"reply": english.render(found["reply"], state["request"]["question"])}
+        req = HUSQuestion.model_validate(state["request"])
+        if reply := page_reply(req.question):
+            return _basic(found | {"status": "answered", "diagnostic": None}, req, reply)
         return found | {"route": None, "status": "answered", "diagnostic": None, "reply": "", "turns": [],
                         "field": None, "course_code": None, "group_key": None, "detected_courses": []}
 
@@ -136,8 +142,15 @@ class V3Nodes:
                 return _checked(result, scope.for_major(major if isinstance(major, str) else None))
             return result
 
+        if missing := tools_text.missing_programme_answer(scope):
+            return _state_of(prepared(missing, scope), [missing])
         if self.base.structured_model is None and self.backup_model is None:
             return self._by_code(state)
+        if advised := elective_advice(self.base.structured_model, scope):
+            answer, listed = advised
+            if _older_cohort(req.question):
+                answer.reply = _before_sources(answer.reply, OLDER_COHORT)
+            return _state_of(answer, [listed])
         outcome = AgentOutcome("", [], 0, "choose")
         if self.base.structured_model is not None:
             outcome = run_agent(self.base.structured_model, scope=scope, history=_history(state), run_tool=run_tool)
