@@ -587,6 +587,11 @@ body[data-auth-state="admin"] #system-header-controls:not([popover]) :is(#system
   #system-admin #admin-route-groups-table th{ white-space: normal; }
   #system-admin #admin-route-groups-table td[data-wide]{ min-width: 110px; }
 }
+@media (min-width: 761px) and (max-width: 880px){
+  #system-admin #admin-route-groups-table :is(th, td){ padding-inline: 4px; }
+  #system-admin #admin-route-groups-table .admin-rate-bar-wrap{ display: none; }
+  #system-admin #admin-route-groups-table td[data-wide]{ min-width: 96px; }
+}
 
 /* Phones: every table row is a card, each value under its column name. */
 @media (max-width: 760px){

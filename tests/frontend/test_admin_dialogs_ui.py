@@ -108,6 +108,7 @@ def test_course_names_follow_the_language_and_stay_text():
         expect(name.locator(".admin-sub-text")).to_have_text("Học phần <b>thử</b>")
         page.evaluate("document.querySelector('[data-language-choice=vi]').click()")
         expect(name.locator("strong")).to_have_text("Học phần <b>thử</b>")
+        page.locator("#admin-curriculum-detail-back").click()
         open_drafts(page)
         page.locator("#admin-revisions-tbody tr").first.get_by_role("button", name="So sánh").click()
         expect(page.locator(".diff-item-added")).to_contain_text("[SYN1000] Học phần <b>thử</b>")
