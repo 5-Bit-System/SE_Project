@@ -120,7 +120,7 @@ def main():
             page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
             page.locator('#auth-login-form').wait_for(state='visible')
             assert requests.count('/me/profile') == before
-            assert page.locator('#portal-identity').inner_text() == ''
+            assert page.locator('#portal-name').inner_text() == ''
             assert 'expired' in page.locator('#auth-notice').inner_text()
 
             for hold_key in ['hold_session','hold_profile']:
@@ -146,7 +146,7 @@ def main():
                 state[hold_key] = False
                 page.wait_for_timeout(100)
                 assert page.locator('#portal-profile').is_hidden()
-                assert page.locator('#portal-identity').inner_text() == ''
+                assert page.locator('#portal-name').inner_text() == ''
                 assert requests.count('/me/profile') == before
                 assert page.locator('#auth-notice').inner_text() == ''
             assert not errors, errors

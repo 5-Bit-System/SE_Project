@@ -22,7 +22,6 @@
 #portal-status:is([data-feedback="loading"], [data-feedback="success"]):not(.sr-only) { padding-left: 44px; }
 #portal-status > .status-motion-icon { top: 13px; left: 14px; }
 #portal-profile > p { color: var(--text-muted); }
-#portal-identity { font-size: 1.2rem; font-weight: 600; color: var(--text-main) !important; }
 .portal-source { white-space: pre-wrap; overflow-wrap: anywhere; }
 #portal-summary { padding: 16px 0; border-block: 1px solid var(--border-subtle); margin-bottom: 20px; }
 .portal-table-scroll { max-height: 52dvh; overflow: auto; border: 1px solid var(--border-subtle); border-radius: 8px; }

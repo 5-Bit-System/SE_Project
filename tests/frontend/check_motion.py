@@ -215,9 +215,9 @@ def main():
         assert page.locator("#tab-btn-profile").get_attribute("aria-selected") == "true"
         profile_slides = page.evaluate(
             "start => motionCalls.slice(start).filter(call => call.duration === 480)", profile_start)
-        assert profile_slides[0]["target"].startswith("profile-identity-strip")
+        assert profile_slides[0]["target"] == "profile-facts"
         assert profile_slides[0]["delay"] == 0
-        assert profile_slides[1]["target"] == "profile-facts"
+        assert profile_slides[1]["target"].startswith("profile-transcript-card")
         assert profile_slides[1]["delay"] == 52
         assert all(call["startTransform"] == "translate(20px, 9px)" for call in profile_slides)
         page.wait_for_function("animatedNumbers.has('portal-earned-credits')")

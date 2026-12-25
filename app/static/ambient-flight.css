@@ -174,12 +174,12 @@
 .ambient-background[data-paused="true"] :is(.ambient-violet, .ambient-cyan)::after { animation-play-state: paused; }
 
 /* A light tint keeps charts and text opaque while moving color shows through. */
-:is(:root, :root[data-theme="dark"]) :is(.analytics-kpi-card, .analytics-grid > .workspace-surface, .profile-identity-strip,
+:is(:root, :root[data-theme="dark"]) :is(.analytics-kpi-card, .analytics-grid > .workspace-surface,
     .course-status-column, .workspace-surface.gpa-planner, .rec-conversation, .rec-roadmap, .lookup-workspace.workspace-surface) {
   background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
 }
 @media (min-width: 801px) {
-  :is(.analytics-grid > .workspace-surface, .profile-identity-strip, .workspace-surface.gpa-planner, .rec-conversation, .rec-roadmap, .lookup-workspace) { backdrop-filter: blur(5px); }
+  :is(.analytics-grid > .workspace-surface, .workspace-surface.gpa-planner, .rec-conversation, .rec-roadmap, .lookup-workspace) { backdrop-filter: blur(5px); }
 }
 @media (max-width: 650px) {
   :is(.glide-network, .flight-gutter, .flight-far-left) { display: none; }

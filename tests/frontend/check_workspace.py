@@ -92,7 +92,7 @@ def main():
         page.locator("#tab-btn-dashboard").click()
         assert page.locator('#tab-transcript, #dashboard-manual-plan').count() == 0
         page.locator("#tab-btn-profile").click()
-        assert page.locator("#portal-identity").inner_text() == "synthetic-only"
+        assert page.locator("#portal-profile .profile-facts").is_visible()
         assert not errors, errors
         browser.close()
     print("Workspace: VNU dashboard/profile isolation, navigation, filters, VI/EN, themes/mobile passed")

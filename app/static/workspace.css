@@ -139,12 +139,7 @@ body[data-auth-state="workspace"] .sidebar-note { display: none; }
 .portal-delete:hover:enabled { background: var(--danger-bg); border-color: var(--accent-rose); }
 #portal-submit { width: 100%; color: #fff; background: var(--action-gradient); border: 0; }
 .profile-overview { padding: 16px 20px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-surface); box-shadow: var(--shadow-panel); }
-.profile-identity-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border-subtle); }
-.profile-account { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
-.profile-account > span { color: var(--text-muted); font-size: var(--text-xs); }
-#portal-identity { font-size: 16px; letter-spacing: -.2px; margin: 0; overflow-wrap: anywhere; }
-#portal-updated { color: var(--text-muted); font-size: var(--text-xs); margin-left: auto; }
-.profile-facts { display: grid; grid-template-columns: 1.2fr 2fr .5fr 1fr 1.3fr; grid-template-areas: "name program cohort credits gpa"; padding-top: 12px; gap: 12px 18px; }
+.profile-facts { display: grid; grid-template-columns: 1.2fr 2fr .5fr 1fr 1.3fr; grid-template-areas: "name program cohort credits gpa"; gap: 12px 18px; }
 .profile-facts > div { display: grid; grid-template-rows: 1fr auto; gap: 4px; min-width: 0; }
 .profile-fact-name { grid-area: name; }
 .profile-fact-program { grid-area: program; }
@@ -221,9 +216,6 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); opacity: 1; 
   #tab-dashboard .kpi-card { padding: 18px; }
   #tab-dashboard .kpi-title { font-size: 10px; }
   .profile-overview { padding: 12px 14px; }
-  .profile-identity-strip { gap: 8px 12px; }
-  .profile-account { flex: 1 1 140px; }
-  #portal-updated { flex-basis: 100%; order: 1; margin-left: 0; }
   .profile-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "name cohort" "program program" "credits gpa"; gap: 12px; }
   .profile-transcript-header { padding: 12px 14px; gap: 8px; }
   .profile-table-tools { grid-template-columns: 1fr; gap: 10px; }

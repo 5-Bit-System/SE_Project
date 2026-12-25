@@ -132,7 +132,7 @@
     book.dataset.visible = 'false'; book.dataset.paused = 'true';
     if (innerWidth <= 800 || !panel || bookSettling) return;
     const protectedRects = [];
-    const surfaces = 'button,input,select,textarea,table,progress,.workspace-surface,.analytics-topbar,.analytics-kpis,#portal-status,.profile-login-layout,.profile-identity-strip,.profile-facts,.portal-table-scroll,.academic-readiness,.course-status-summary,.course-status-columns,.course-status-toolbar,.semester-plans,.course-status-notice,.course-program-confirmation,.course-review-items,.reference-program-grid,.reference-selectors,.reference-facts,.reference-plan,.reference-source-issues,.reference-scope,.reference-error,.rec-conversation,.rec-roadmap,.rec-results-heading';
+    const surfaces = 'button,input,select,textarea,table,progress,.workspace-surface,.analytics-topbar,.analytics-kpis,#portal-status,.profile-login-layout,.profile-facts,.portal-table-scroll,.academic-readiness,.course-status-summary,.course-status-columns,.course-status-toolbar,.semester-plans,.course-status-notice,.course-program-confirmation,.course-review-items,.reference-program-grid,.reference-selectors,.reference-facts,.reference-plan,.reference-source-issues,.reference-scope,.reference-error,.rec-conversation,.rec-roadmap,.rec-results-heading';
     panel.querySelectorAll(surfaces).forEach(node => {
       if (node.getClientRects().length) protectedRects.push(node.getBoundingClientRect());
     });
@@ -343,7 +343,7 @@
   });
   const sceneParts = {
     'tab-dashboard': '.analytics-topbar, .analytics-kpis > *, .analytics-grid > section',
-    'portal-dialog': '.profile-identity-strip, .profile-facts, .profile-login-layout, .profile-transcript-card',
+    'portal-dialog': '.profile-facts, .profile-login-layout, .profile-transcript-card',
     'tab-gpa': '.gpa-source-row, .gpa-gates, #gpa-form, .gpa-results, .gpa-improvement',
     'tab-rules': '.course-mode-controls, .reference-heading, .course-status-toolbar, .course-status-column, .reference-selectors, .reference-plan',
     'tab-recommend': '.rec-question, .rec-results-heading, .rec-roadmap, .rec-existing-tools',

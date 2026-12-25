@@ -127,7 +127,6 @@ def main():
             route.fulfill(content_type="application/json", body=json.dumps(sample))
         page.wait_for_timeout(150)
         assert page.locator("#portal-table").inner_text() == ""
-        assert page.locator("#portal-identity").inner_text() == ""
         for field in ("name", "program", "cohort", "earned-credits", "gpa4"):
             assert page.locator(f"#portal-{field}").inner_text() == ""
         assert page.locator("#portal-profile").is_hidden()

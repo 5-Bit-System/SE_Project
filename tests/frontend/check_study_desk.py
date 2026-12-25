@@ -20,7 +20,7 @@ def book_clearance(page):
       if(!visible)return {visible:false,overlaps:[]};
       const hits=[],overlaps=r=>r.width>0 && r.height>0 && box.left<r.right && box.right>r.left && box.top<r.bottom && box.bottom>r.top;
       const panel=document.querySelector('.tab-panel.active');
-      panel.querySelectorAll('button,input,select,textarea,table,progress,.workspace-surface,.academic-readiness,.profile-identity-strip').forEach(n=>{
+      panel.querySelectorAll('button,input,select,textarea,table,progress,.workspace-surface,.academic-readiness').forEach(n=>{
         if(n.getClientRects().length && overlaps(n.getBoundingClientRect()))hits.push(n.id||n.className||n.tagName);
       });
       const walker=document.createTreeWalker(panel,NodeFilter.SHOW_TEXT);
