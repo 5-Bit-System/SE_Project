@@ -724,6 +724,38 @@ def _choices_unsaid(body: str, results: list[ToolResult]) -> str:
     return f"Lưu ý: trong các khối {'; '.join(unsaid)}. Tổng chương trình là {total} tín chỉ." if unsaid else ""
 
 
+# "X cần học trước môn nào" also reads as "before which courses does X come", and the model may tell only those.
+_ASKS_BEFORE = re.compile(
+    r"\bhoc truoc (?:(?:nhung|cac|may) )?(?:mon|hoc phan|gi)\b"
+    r"|\b(?:hoc|qua|xong|hoan thanh) (?:(?:nhung|cac|may) )?(?:(?:mon|hoc phan) )?(?:nao|gi) truoc\b"
+    r"|\b(?:tien quyet|hoc truoc) cua (?!(?:(?:nhung|cac|may) )?(?:mon|hoc phan) (?:nao|gi)\b)")
+_BEFORE_LINE = "- Môn phải học trước: "
+
+
+def _before_unsaid(body: str, results: list[ToolResult], scope: Scope) -> str:
+    """What to take before the one course asked about, when the model's text leaves it out."""
+    about = [(n, r) for n, r in enumerate(results, 1) if r.found and r.tool == COURSE_INFO and len(r.course_codes) == 1]
+    if len(about) != 1 or not _ASKS_BEFORE.search(title_norm(scope.question)):
+        return ""
+    number, result = about[0]
+    code, lines = result.course_codes[0], result.text.split("\n")
+    before = next((line.removeprefix(_BEFORE_LINE) for line in lines if line.startswith(_BEFORE_LINE)), "")
+    wanted = CODE.findall(before)
+    for line in body.split("\n"):
+        named = _courses_in(line, scope)
+        # "- Khai phá dữ liệu, cần học trước: ..." is about a later course, whatever it needs.
+        if _LIST_LINE.match(line) and named and named[0] not in {code, *wanted}:
+            continue
+        if set(named).intersection(wanted):
+            return ""
+    if not wanted:
+        return ""
+    conditions, marker = before.partition(" [")[::2]
+    name = lines[0].removeprefix("Môn ").partition(", mã ")[0]
+    told = f"Để học {name} ({code}), bạn cần học trước: {conditions}."
+    return re.sub(r"\[([1-9]\d*)\]", lambda m: _slot(number, int(m[1]), results), f"{told} [{marker}" if marker else told)
+
+
 def _numbered(body: str, results: list[ToolResult]) -> tuple[str, list[Any]]:
     """Global [n] in order of first use, and the citations they point to."""
     numbers: dict[tuple[int, int], int] = {}
@@ -774,6 +806,8 @@ def build(text: str, results: list[ToolResult], scope: Scope) -> PipelineAnswer:
     text = _with_foreign_codes_marked(_model_markers(_markdown(_prepared_description(text, results)), results), results, scope)
     parts = _without_needless_lists(_with_missing(_placed(text, results), results), results, scope)
     parts = _without_second_verdict(_deduplicated(parts, scope), results, scope)
+    if note := _before_unsaid("\n".join(text for text, _ in parts), results, scope):
+        parts.insert(0, (note, -1))
     if note := _choices_unsaid("\n".join(text for text, _ in parts), results):
         parts.append((note, -1))
     if note := _borrowed_unsaid("\n".join(text for text, _ in parts), results, scope):
