@@ -574,6 +574,7 @@ body[data-auth-state="admin"] #system-header-controls:not([popover]) :is(#system
   #system-admin :is(#admin-programs-table, #admin-courses-table, #admin-revisions-table, #admin-crawler-docs-table, #admin-users, #admin-audit-table, #admin-ann-table, #admin-module-switches table) :is(th, td):last-child{ position: sticky; right: 0; background: linear-gradient(var(--bg-card), var(--bg-card)), var(--bg-base); box-shadow: -1px 0 0 var(--border-subtle); }
   #system-admin table[data-cards] th:last-child{ background: linear-gradient(var(--soft-surface), var(--soft-surface)), var(--bg-base) !important; }
   #system-admin table[data-cards] td.admin-row-actions{ white-space: normal; min-width: 150px; }
+  #system-admin table[data-cards] td.admin-row-actions button{ margin: 2px 4px 2px 0; }
   #system-admin #admin-ann-table th{ white-space: normal; }
   #system-admin #admin-ann-table td div{ max-width: 220px !important; }
 }

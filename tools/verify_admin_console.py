@@ -109,7 +109,7 @@ if __name__ == '__main__':
             server = subprocess.Popen([sys.executable, '-m', 'tools.verify_admin_console', '--server'], cwd=ROOT, env=ENV,
                                       stdout=log, stderr=subprocess.STDOUT, creationflags=creationflags)
             try:
-                for attempt in range(40):
+                for attempt in range(120):  # a busy CI machine can need more than ten seconds
                     if server.poll() is not None:
                         raise RuntimeError('Temporary server exited')
                     try:
