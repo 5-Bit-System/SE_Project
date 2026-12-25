@@ -18,9 +18,9 @@
       confirm: 'Xóa bảng điểm và thông tin VNU đã lưu? Tài khoản Sổ học tập vẫn được giữ.',
       unparsed: 'Các hàng nguồn cần kiểm tra', waiting: 'Đang đăng nhập VNU và lấy hồ sơ, bảng điểm. Vui lòng chờ, quá trình có thể mất đến 2 phút…',
       saved: 'Đã tải hồ sơ.', empty: 'Chưa có bảng điểm đã lưu. Chọn cập nhật để lấy từ VNU.',
-      updated: 'Bảng điểm lưu lúc', account: 'Tài khoản đã xác minh', close: 'Đóng', table: 'Bảng điểm nguồn',
+      close: 'Đóng', table: 'Bảng điểm nguồn',
       columns: ['Mã môn', 'Tên học phần', 'Tín chỉ', 'Hệ 10', 'Chữ', 'Hệ 4'],
-      back: 'Về Dashboard', source: 'Nguồn VNU', name: 'Họ và tên', program: 'Ngành học', cohort: 'Khóa học',
+      name: 'Họ và tên', program: 'Ngành học', cohort: 'Khóa học',
       earnedCredits: 'Tổng tín chỉ tích lũy', gpa4: 'Điểm trung bình tích lũy hệ 4', unavailable: 'Chưa có thông tin',
       welcomeTitle: 'Hồ sơ học tập của riêng bạn.', welcomeDescription: 'Một nơi để xem lại kết quả từ VNU qua từng học kỳ.', welcomeSource: 'Giữ nguyên điểm và thông tin nguồn', welcomeSync: 'Chủ động cập nhật khi cần', welcomeOwner: 'Quản lý dữ liệu theo tài khoản',
       transcript: 'Bảng điểm nguồn', newest: 'Theo năm học và học kỳ, mới nhất trước.', search: 'Tìm mã hoặc tên học phần', term: 'Học kỳ', allTerms: 'Tất cả học kỳ', rows: 'lượt học', noResults: 'Không có học phần phù hợp.',
@@ -38,6 +38,8 @@
         network_access_denied: 'Máy chủ đang bị chặn truy cập VNU. Vui lòng liên hệ quản trị viên kiểm tra quyền truy cập mạng. Bảng điểm đã lưu được giữ nguyên.',
         portal_unavailable: 'Kết nối VNU gặp lỗi kỹ thuật. Vui lòng thử lại sau; dữ liệu đã lưu được giữ nguyên.',
         structure_changed: 'Bố cục bảng điểm VNU chưa được nhận diện. Dữ liệu đã lưu được giữ nguyên.',
+        vnu_circuit_open: 'Cổng VNU đang tạm thời không khả dụng. Vui lòng thử lại sau.',
+        vnu_portal_disabled: 'Cập nhật từ VNU đang tạm tắt để bảo trì. Bảng điểm đã lưu được giữ nguyên.',
         worker_failed: 'Hệ thống gặp lỗi xử lý bảng điểm. Vui lòng thử lại.',
         worker_output_invalid: 'Hệ thống chưa đọc được kết quả bảng điểm. Vui lòng thử lại.',
         timeout: 'Kết nối quá thời gian chờ. Bảng điểm đã lưu được giữ nguyên.',
@@ -59,9 +61,9 @@
       confirm: 'Delete your saved VNU transcript and profile? Your study account is retained.',
       unparsed: 'Source rows requiring review', waiting: 'Signing in to VNU and retrieving your profile and grades. Please wait; this may take up to 2 minutes…',
       saved: 'Profile loaded.', empty: 'No saved transcript. Choose update to retrieve it from VNU.',
-      updated: 'Transcript saved', account: 'Verified account', close: 'Close', table: 'Source transcript',
+      close: 'Close', table: 'Source transcript',
       columns: ['Course code', 'Course name', 'Credits', '10-point', 'Letter', '4-point'],
-      back: 'Back to Dashboard', source: 'VNU source', name: 'Full name', program: 'Program', cohort: 'Cohort',
+      name: 'Full name', program: 'Program', cohort: 'Cohort',
       earnedCredits: 'Accumulated credits', gpa4: 'Cumulative GPA (4-point scale)', unavailable: 'Unavailable',
       welcomeTitle: 'Your own academic profile.', welcomeDescription: 'A place to revisit your VNU results, semester by semester.', welcomeSource: 'Original grades and source information', welcomeSync: 'Update whenever you need', welcomeOwner: 'Data managed under your account',
       transcript: 'Source transcript', newest: 'By academic year and semester, newest first.', search: 'Search course code or name', term: 'Semester', allTerms: 'All semesters', rows: 'attempts', noResults: 'No matching courses.',
@@ -79,6 +81,8 @@
         network_access_denied: 'The server is blocked from accessing VNU. Contact the administrator to check network permissions. Your saved transcript was retained.',
         portal_unavailable: 'The VNU connection encountered a technical error. Please try again later; saved data was retained.',
         structure_changed: 'The VNU transcript layout was not recognized. Your saved data was retained.',
+        vnu_circuit_open: 'The VNU portal is temporarily unavailable. Please try again later.',
+        vnu_portal_disabled: 'Updates from VNU are paused for maintenance. Your saved transcript was retained.',
         worker_failed: 'The system could not process your transcript. Please try again.',
         worker_output_invalid: 'The system could not read the transcript result. Please try again.',
         timeout: 'Connection timed out. Your saved transcript was retained.',
@@ -86,7 +90,7 @@
     }
   };
   let profile = null, job = null, epoch = 0, loadSequence = 0, busy = false, messageKey = '', errorKey = '', expiryTimer;
-  let signedOut = false;
+  let signedOut = false, readState = 'loading';
   let requestedTerm = null, requestedLetter = null, requestedYear = null;
   let accountId = null;
   let reminderTimer;
@@ -97,6 +101,8 @@
     const loading = key === 'waiting' && !error;
     $('status').textContent = error ? (text().errors[error] || text().errors.fallback) : (text()[key] || '');
     $('status').classList.toggle('is-loading', loading);
+    // A plain "loaded" message is only useful to screen readers; every other message stays on screen.
+    $('status').classList.toggle('sr-only', key === 'saved' && !error);
     $('submit').classList.toggle('is-loading', loading);
     $('submit').textContent = loading ? text().processing : text().login;
     $('login').setAttribute('aria-busy', String(loading));
@@ -104,18 +110,24 @@
     $('reauth-submit').textContent = loading ? text().processing : text().reauthSubmit;
     window.workspaceMotion?.statusFeedback($('status'), error ? 'error' : key === 'waiting' ? 'loading' : 'idle');
   }
+  function announce(state) {
+    readState = state;
+    document.dispatchEvent(new CustomEvent('workspace:portal-status', {detail: state}));
+  }
   function reset() {
     clearTimeout(expiryTimer); clearTimeout(reminderTimer);
     requestedTerm = null; requestedLetter = null; requestedYear = null;
     epoch++; profile = null; job = null; signedOut = true; lock(false); $('table').replaceChildren(); $('summary').textContent = '';
     $('source-details').hidden = true; $('source-details').open = false;
-    $('unparsed').querySelector('pre').textContent = ''; $('identity').textContent = ''; $('updated').textContent = '';
+    $('unparsed').querySelector('pre').textContent = '';
     ['name', 'program', 'cohort', 'earned-credits', 'gpa4'].forEach(key => { $(key).textContent = ''; });
     $('search').value = ''; $('term').replaceChildren(); $('row-count').textContent = '';
     $('profile').hidden = true; $('login').hidden = false; $('confirm').hidden = true; $('cancel').hidden = true;
     $('login').reset(); $('password').type = 'password'; $('show').setAttribute('aria-pressed', 'false');
     $('reauth').reset(); $('reauth').hidden = true;
     render();
+    // Before the null source, so it is not taken for "no transcript".
+    announce('loading');
     document.dispatchEvent(new CustomEvent('workspace:portal-data', {detail: null}));
   }
   async function api(path, method = 'GET', body) {
@@ -124,7 +136,7 @@
       headers: {...(body ? {'Content-Type': 'application/json'} : {}), ...(method !== 'GET' && window.systemAuth?.csrf ? {'X-CSRF-Token': window.systemAuth.csrf} : {})}, body: body ? JSON.stringify(body) : undefined});
     const result = await response.json();
     if (!response.ok) {
-      if (current === epoch && response.status === 401) { reset(); window.systemAuth?.expire(); status('', 'session_expired'); }
+      if (current === epoch && response.status === 401) { reset(); window.systemAuth?.expire(); status('', 'session_expired'); announce('failed'); }
       throw new Error(result.detail);
     }
     return result;
@@ -159,7 +171,7 @@
   }
   function render() {
     const t = text(); $('heading').textContent = t.heading;
-    $('close').textContent = t.back; document.querySelector('#portal-dialog .portal-table-scroll').setAttribute('aria-label', t.table);
+    document.querySelector('#portal-dialog .portal-table-scroll').setAttribute('aria-label', t.table);
     $('welcome').hidden = Boolean(profile);
     document.querySelectorAll('[data-portal-copy]').forEach(node => { node.textContent = t[node.dataset.portalCopy]; });
     $('show').textContent = $('password').type === 'password' ? t.show : t.hide;
@@ -186,8 +198,6 @@
       metric.textContent = value;
       window.workspaceMotion?.rollNumber(metric);
     }
-    $('identity').textContent = profile.subject;
-    $('updated').textContent = `${t.updated}: ${profile.fetched_at ? new Date(profile.fetched_at).toLocaleString(window.workspaceI18n.language === 'en' ? 'en-GB' : 'vi-VN') : '—'}`;
     $('table').replaceChildren(); const head = $('table').createTHead().insertRow();
     t.columns.forEach(value => cell(head, value, 'th').scope = 'col');
     const snap = profile.snapshot;
@@ -241,23 +251,27 @@
   async function load() {
     if (window.systemAuth?.account?.role === 'admin') return;
     const current = epoch, sequence = ++loadSequence;
-    let state, result;
-    try {
-      state = await api('/auth/session');
+    announce('loading');
+    try { await readProfile(current, sequence); }
+    catch (err) {
       if (current !== epoch || sequence !== loadSequence) return;
-      if (state.authenticated !== true) {
-        const expired = Boolean(profile);
-        reset(); status('', expired ? 'session_expired' : ''); return;
-      }
-      result = await api('/me/profile');
-    } catch (err) {
-      if (current !== epoch || sequence !== loadSequence) return;
+      announce('failed');
       throw err;
     }
+  }
+  async function readProfile(current, sequence) {
+    const state = await api('/auth/session');
+    if (current !== epoch || sequence !== loadSequence) return;
+    if (state.authenticated !== true) {
+      const expired = Boolean(profile);
+      reset(); status('', expired ? 'session_expired' : ''); announce('failed'); return;
+    }
+    const result = await api('/me/profile');
     if (current !== epoch || sequence !== loadSequence) return;
     if (!result.subject) {
       profile = null; $('login').hidden = false; $('profile').hidden = true; render(); status('empty');
-      document.dispatchEvent(new CustomEvent('workspace:portal-data', {detail: null})); return;
+      document.dispatchEvent(new CustomEvent('workspace:portal-data', {detail: null}));
+      announce('done'); return;
     }
     profile = result; $('login').hidden = true; $('profile').hidden = false; render();
     if (!errorKey && $('reauth').hidden) status(profile.latest_collection?.save_status === 'retained' ? '' : profile.snapshot ? 'saved' : 'empty', profile.latest_collection?.save_status === 'retained' ? 'incomplete_snapshot' : '');
@@ -270,6 +284,7 @@
         earnedCredits: sourceSummaryValue(result.snapshot?.source_summary, 'Tổng tín chỉ tích lũy'),
       },
     }}));
+    announce('done');
     clearTimeout(expiryTimer);
     if (Number.isFinite(result.expires_in)) expiryTimer = setTimeout(() => window.systemAuth?.refresh().catch(() => {}), result.expires_in * 1000);
   }
@@ -301,7 +316,6 @@
     catch (err) { if (current === epoch) status('', err.message === 'session_expired' ? '' : err.message); }
     finally { if (current === epoch) lock(false); }
   }
-  $('close').onclick = () => window.workspaceNavigate('tab-dashboard');
   document.addEventListener('workspace:open-transcript-term', event => {
     const term = event.detail?.term;
     if (typeof term !== 'string' || !term) return;
@@ -335,14 +349,18 @@
       requestedLetter = null; requestedYear = null; $('password').value = ''; $('reauth-password').value = '';
     }
   });
-  document.addEventListener('workspace:portal-refresh', () => openProfile());
+  document.addEventListener('workspace:portal-refresh', () => {
+    // A failed read may have gone through reset(), which would otherwise block the retry.
+    if (!profile && readState === 'failed') { signedOut = false; status(); }
+    openProfile();
+  });
   document.addEventListener('workspace:vnu-login', async event => {
     const current = epoch;
     if (!event.detail?.warning) return;
     try { await load(); if (current === epoch) status('', event.detail.warning); }
     catch (err) { if (current === epoch) status('', err.message); }
   });
-  document.addEventListener('workspace:session-expired', () => { reset(); status('', 'session_expired'); });
+  document.addEventListener('workspace:session-expired', () => { reset(); status('', 'session_expired'); announce('failed'); });
   document.addEventListener('workspace:account-change', event => {
     const id = event.detail?.role === 'student' && !event.detail.must_change_password ? event.detail.account_id + ':' + event.detail.session_id : null;
     if (id !== accountId) { accountId = id; reset(); if (id) { signedOut = false; openProfile(); } }
@@ -380,6 +398,7 @@
       else {
         const review = profile?.latest_collection;
         if (result.state === 'done' && ['saved', 'unchanged'].includes(review?.save_status) && review.completeness === 'complete') {
+          $('status').classList.remove('sr-only');
           window.workspaceMotion?.statusFeedback($('status'), 'success');
         }
       }

@@ -223,6 +223,7 @@ def test_router_offloads_blocking_runtime_to_worker_thread_and_closes_engine(
     rag_data: HUSRAGData, monkeypatch
 ):
     import asyncio
+    import threading
     from types import SimpleNamespace
 
     from app.services import hus_service
@@ -239,6 +240,14 @@ def test_router_offloads_blocking_runtime_to_worker_thread_and_closes_engine(
     fake_vs = SimpleNamespace(_engine=fake_engine)
     runtime = build_hus_runtime(data=rag_data, chat_model=_FakeModel(), checkpointer=MemorySaver(), vector_store=fake_vs)
     monkeypatch.setattr(hus_router_mod, "get_hus_runtime", lambda: runtime)
+    chat_threads: list[str] = []
+    real_chat = runtime.chat
+
+    def _spy_chat(*args, **kwargs):
+        chat_threads.append(threading.current_thread().name)
+        return real_chat(*args, **kwargs)
+
+    monkeypatch.setattr(runtime, "chat", _spy_chat)
     app = _test_app_with_runtime(runtime)
 
     mock_auth = MagicMock()
@@ -250,7 +259,10 @@ def test_router_offloads_blocking_runtime_to_worker_thread_and_closes_engine(
             assert client.post("/hus/retrieve", json={"question": "MAT3507?", "major": "computer_science"}).status_code == 200
             assert client.delete("/hus/chat/history", params={"major": "computer_science"}).status_code == 200
 
-    assert {"chat", "get_history", "retrieve_context", "clear_history"}.issubset(set(offloaded))
+    assert {"get_history", "retrieve_context", "clear_history"}.issubset(set(offloaded))
+    # A turn may last over 20 seconds, so it runs on Lookup's own threads, not on the pool every page shares.
+    assert len(chat_threads) == 1 and chat_threads[0].startswith("hus-turn"), chat_threads
+    assert not {"chat", "_spy_chat"} & set(offloaded)
 
     runtime.close()
     fake_engine.dispose.assert_called_once()

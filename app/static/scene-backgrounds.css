@@ -68,9 +68,7 @@ body[data-auth-state="auth"] {
 }
 :root[data-theme="dark"] .ambient-scenery { opacity: .54; }
 .ambient-scenery::before, .ambient-scenery::after,
-:is(.dashboard-heading.workspace-page-header, .portal-top.workspace-page-header, .gpa-heading,
-    .course-status-heading, .reference-heading, .rec-question, .lookup-topbar.workspace-page-header,
-    .admin-panel-header)::before {
+:is(.reference-heading, .rec-question, .admin-panel-header)::before {
   content: '';
   position: absolute;
   inset: -42px;
@@ -87,22 +85,18 @@ body[data-auth-state="auth"] {
 :root[data-view="tab-rules"] body[data-auth-state="workspace"] .ambient-scenery::before,
 body[data-auth-state="admin"] .ambient-scenery::before { content: none; }
 
-:is(.dashboard-heading.workspace-page-header, .portal-top.workspace-page-header, .gpa-heading,
-    .course-status-heading, .reference-heading, .rec-question, .lookup-topbar.workspace-page-header,
-    .admin-panel-header) {
+:is(.reference-heading, .rec-question, .admin-panel-header) {
   position: relative;
   isolation: isolate;
   background: linear-gradient(108deg, var(--bg-surface) 22%, var(--backdrop-wash) 100%);
 }
-:is(.portal-top.workspace-page-header, .gpa-heading, .course-status-heading, .reference-heading,
-    .lookup-topbar.workspace-page-header, .admin-panel-header) {
+:is(.reference-heading,
+    .admin-panel-header) {
   padding: clamp(12px, 1.6vw, 21px);
   border: 1px solid color-mix(in srgb, var(--backdrop-tone) 24%, var(--border-subtle));
   border-radius: var(--radius-control);
 }
-:is(.dashboard-heading.workspace-page-header, .portal-top.workspace-page-header, .gpa-heading,
-    .course-status-heading, .reference-heading, .rec-question, .lookup-topbar.workspace-page-header,
-    .admin-panel-header)::before {
+:is(.reference-heading, .rec-question, .admin-panel-header)::before {
   z-index: -1;
   inset: 0;
   border-radius: inherit;
@@ -110,16 +104,6 @@ body[data-auth-state="admin"] .ambient-scenery::before { content: none; }
   opacity: .52;
   /* The moving texture is clipped to the header without clipping focus outlines or menus. */
   animation: header-texture 12s ease-in-out infinite alternate var(--backdrop-play-state, running);
-}
-body[data-auth-state="workspace"] #tab-dashboard .dashboard-heading::before {
-  background-image: var(--aurora-image, var(--backdrop-pattern));
-  background-repeat: no-repeat;
-  background-size: cover;
-  background-position: right center;
-  opacity: .72;
-}
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion-paused="true"]) #tab-dashboard.active { --aurora-image: url('/static/aurora-mesh.webp'); }
 }
 
 @keyframes backdrop-sway { from { transform: translate(-24px, -12px) scale(1.025); } to { transform: translate(25px, 23px) scale(1.08); } }
@@ -132,12 +116,9 @@ body[data-auth-state="workspace"] #tab-dashboard .dashboard-heading::before {
 @media (max-width: 700px) {
   .ambient-scenery { opacity: .31; }
   :root[data-theme="dark"] .ambient-scenery { opacity: .4; }
-  :is(.portal-top.workspace-page-header, .gpa-heading, .course-status-heading,
-      .reference-heading, .lookup-topbar.workspace-page-header, .admin-panel-header) { padding: 12px; }
+  :is(.reference-heading, .admin-panel-header) { padding: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ambient-scenery::before, .ambient-scenery::after,
-  :is(.dashboard-heading.workspace-page-header, .portal-top.workspace-page-header, .gpa-heading,
-      .course-status-heading, .reference-heading, .rec-question, .lookup-topbar.workspace-page-header,
-      .admin-panel-header)::before { animation: none; }
+  :is(.reference-heading, .rec-question, .admin-panel-header)::before { animation: none; }
 }

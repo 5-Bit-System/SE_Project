@@ -26,6 +26,8 @@
   <script src="/static/course-status.js" defer></script>
   <link rel="stylesheet" href="/static/recommendation-workspace.css">
   <script src="/static/recommendation-workspace.js" type="module"></script>
+  <link rel="stylesheet" href="/static/recommendation-planner.css">
+  <script src="/static/recommendation-planner.js" type="module"></script>
   <link rel="stylesheet" href="/static/workspace.css">
   <link rel="stylesheet" href="/static/analytics.css">
   <script src="/static/analytics.js" type="module"></script>
@@ -360,6 +362,11 @@
         <a href="#admin-dashboard-monitoring">Giám sát</a>
       </nav>
       <h4 id="admin-dashboard-system" class="admin-dashboard-heading">Tổng quan hệ thống</h4>
+      <section class="admin-dashboard-card" aria-labelledby="admin-modules-heading" style="margin-bottom: 1.5rem;">
+        <h4 id="admin-modules-heading">Công tắc chức năng</h4>
+        <p class="admin-dashboard-description">Tắt riêng một chức năng khi có sự cố. Các chức năng khác vẫn chạy.</p>
+        <div id="admin-module-switches" class="table-scroll admin-table-container" aria-live="polite"></div>
+      </section>
       <div id="admin-overview-grid" class="admin-overview-grid" aria-live="polite">
         <div class="admin-card-skeleton admin-kpi-card">
           <div class="admin-skeleton-line short"></div>
@@ -1094,7 +1101,7 @@
             </div>
           </div>
 
-          <div style="display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; margin-top: 12px;">
+          <div class="admin-doc-review-grid">
             <!-- Left: Document Preview -->
             <div style="display: flex; flex-direction: column;">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
@@ -1569,7 +1576,7 @@
             <label for="admin-ann-input-source" class="admin-label">Đường dẫn văn bản nguồn (URL) *</label>
             <input type="url" id="admin-ann-input-source" class="admin-input" required placeholder="https://hus.vnu.edu.vn/dao-tao/thong-bao-so-..." style="width: 100%;">
           </div>
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 1rem;">
             <div class="admin-form-group">
               <label for="admin-ann-input-audience" class="admin-label">Đối tượng xem</label>
               <select id="admin-ann-input-audience" class="modern-select" style="width: 100%;">
@@ -1639,16 +1646,7 @@
         <div class="transcript-refresh-actions"><button type="button" id="portal-sync" class="portal-button primary-action" data-portal-copy="sync"></button><button type="button" id="portal-cancel" class="portal-button" hidden data-portal-copy="cancel"></button></div>
       </section>
     <section id="tab-dashboard" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-dashboard">
-      <div id="dashboard-content" class="dashboard-heading workspace-page-header workspace-hero">
-        <div class="workspace-page-intro"><h2>Dashboard học tập</h2><p>Kết quả đã ghi nhận, những lựa chọn phía trước.</p></div>
-        <div class="dashboard-actions">
-          <button type="button" class="portal-button dashboard-gpa-action" data-navigate="tab-gpa">
-            <span class="gpa-motion-mark" data-motion-shared="gpa" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span>Lập kế hoạch GPA</span>
-          </button>
-          <button type="button" class="portal-button primary-action" data-navigate="portal-dialog">Xem bảng điểm VNU</button>
-        </div>
-      </div>
+      <h2 class="sr-only">Dashboard học tập</h2>
       <section id="student-announcements" class="workspace-surface student-announcements"
                aria-labelledby="student-announcements-title" hidden>
         <div class="section-title"><h3 id="student-announcements-title">Thông báo học vụ</h3></div>
@@ -1684,7 +1682,6 @@
             </div>
             <button type="button" id="analytics-detail-close" class="analytics-detail-close" aria-label="Đóng bảng điểm"><span aria-hidden="true">×</span></button>
           </div>
-          <p id="analytics-detail-hint" class="analytics-detail-hint"></p>
           <div class="table-scroll analytics-detail-scroll" role="region" tabindex="0" aria-labelledby="analytics-detail-title">
             <table id="analytics-detail-table" class="transcript-table"></table>
           </div>
@@ -1693,10 +1690,8 @@
       </section>
     </section>
   <section id="portal-dialog" class="tab-panel profile-page" role="tabpanel" aria-labelledby="tab-btn-profile">
-    <div class="portal-top workspace-page-header workspace-hero">
-      <div class="workspace-page-intro"><h2 id="portal-heading" tabindex="-1">Hồ sơ học tập</h2><p id="portal-status" role="status" aria-live="polite"></p></div>
-      <button type="button" id="portal-close" class="portal-button">Về Dashboard</button>
-    </div>
+    <h2 id="portal-heading" class="sr-only" tabindex="-1">Hồ sơ học tập</h2>
+    <p id="portal-status" role="status" aria-live="polite"></p>
     <div id="portal-collection-review" class="source-notice" role="status" hidden></div>
     <div class="profile-login-layout">
     <aside id="portal-welcome" class="profile-welcome"><span class="profile-emblem" aria-hidden="true">◎</span><h3 data-portal-copy="welcomeTitle"></h3><p data-portal-copy="welcomeDescription"></p><ul><li data-portal-copy="welcomeSource"></li><li data-portal-copy="welcomeSync"></li><li data-portal-copy="welcomeOwner"></li></ul></aside>
@@ -1722,7 +1717,6 @@
     </form>
     <section id="portal-profile" hidden>
       <div class="profile-overview">
-        <div class="profile-identity-strip"><div class="profile-account"><span data-portal-copy="account"></span><h3 id="portal-identity"></h3></div><p id="portal-updated"></p><span class="subtle-tag" data-portal-copy="source"></span></div>
         <div class="profile-facts"><div class="profile-fact-name"><span data-portal-copy="name"></span><strong id="portal-name"></strong></div><div class="profile-fact-program"><span data-portal-copy="program"></span><strong id="portal-program"></strong></div><div class="profile-fact-cohort"><span data-portal-copy="cohort"></span><strong id="portal-cohort"></strong></div><div class="profile-fact-credits"><span data-portal-copy="earnedCredits"></span><strong id="portal-earned-credits"></strong></div><div class="profile-fact-gpa"><span data-portal-copy="gpa4"></span><strong id="portal-gpa4"></strong></div></div>
       </div>
       <div class="profile-transcript-card">
@@ -1763,18 +1757,12 @@
     </div>
   </section>
   <section id="tab-gpa" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-gpa">
-      <header class="gpa-heading workspace-page-header workspace-hero">
-        <div class="workspace-page-intro">
-          <div class="gpa-title-group">
-            <h2 id="gpa-heading" tabindex="-1" data-gpa-en="GPA target">GPA mục tiêu</h2>
-            <span class="gpa-motion-mark" data-motion-shared="gpa" aria-hidden="true"><i></i><i></i><i></i></span>
-          </div>
-          <p data-gpa-en="Estimate the grades you need on your remaining credits.">Dự tính điểm cần đạt trên phần tín chỉ còn lại.</p>
-        </div>
-        <button type="button" id="gpa-import" class="portal-button" disabled data-gpa-en="Use VNU transcript">Dùng bảng điểm VNU</button>
-      </header>
+      <h2 id="gpa-heading" class="sr-only" tabindex="-1" data-gpa-en="GPA target">GPA mục tiêu</h2>
     <section id="gpa-planner" class="workspace-surface gpa-planner" aria-labelledby="gpa-heading">
-      <p id="gpa-source" class="gpa-source" role="status"></p>
+      <div class="gpa-source-row">
+        <p id="gpa-source" class="gpa-source" role="status"></p>
+        <button type="button" id="gpa-import" class="portal-button" disabled data-gpa-en="Use VNU transcript">Dùng bảng điểm VNU</button>
+      </div>
       <section id="gpa-gates" class="gpa-gates" aria-labelledby="gpa-gates-label" hidden>
         <div class="gpa-gates-head">
           <span id="gpa-gates-label" class="gpa-gates-badge" data-gpa-en="GPA thresholds (Graduation 2.00 · Custom thesis)">Ngưỡng GPA (Tốt nghiệp 2,00 · Khóa luận tùy chỉnh)</span>
@@ -1886,6 +1874,7 @@
       <div class="source-notice"><span aria-hidden="true">ⓘ</span><p>Dữ liệu điều kiện học có thể thay đổi; kết quả là thông tin tham khảo. Hãy xác nhận lịch mở lớp với nhà trường.</p></div>
     </section>
     <section id="tab-recommend" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-recommend">
+      <div id="recommendation-planner" hidden></div>
       <div id="recommendation-workspace"></div>
       <details id="academic-plan-tools" class="rec-existing-tools">
         <summary><span data-rec-tools-label>Dữ liệu học vụ & phương án đã lưu</span><span aria-hidden="true">↗</span></summary>
@@ -1893,11 +1882,8 @@
       </details>
     </section>
     <section id="tab-lookup" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-lookup">
-      <div class="lookup-topbar workspace-page-header workspace-hero">
-        <div class="lookup-topbar-title workspace-page-intro">
-          <h2>Tra cứu thông tin</h2>
-          <p>Hỏi đáp chương trình &amp; môn học</p>
-        </div>
+      <h2 class="sr-only">Tra cứu thông tin</h2>
+      <div class="lookup-topbar">
         <div class="lookup-context">
           <div class="lookup-major-field">
             <label for="lookup-major" class="sr-only">Ngành đang tra cứu</label>

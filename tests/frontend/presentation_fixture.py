@@ -11,7 +11,8 @@ def open_plan_tools(page):
     """Open the retained academic/saved-plan tools through their visible control."""
     tools = page.locator('#academic-plan-tools')
     if tools.get_attribute('open') is None:
-        trigger = page.locator('[data-rec-open-tools]:visible')
+        # The one-page planner and the previous wizard each have their own button for it.
+        trigger = page.locator('[data-rec-open-tools]:visible, #recommendation-planner [data-key^="tools"]:visible')
         summary = page.locator('#academic-plan-tools > summary:visible')
         trigger.or_(summary).first.wait_for(state='visible')
         if trigger.count() > 0:
@@ -25,6 +26,17 @@ def open_plan_tools(page):
         const content = getComputedStyle(element, '::details-content');
         return content.contentVisibility !== 'hidden' && Number(content.opacity) >= .99;
     }""")
+
+
+def click_header_control(page, selector):
+    """Phones keep the language, theme and sign-out controls inside the account menu."""
+    menu = page.locator('#system-menu-toggle')
+    in_menu = menu.is_visible()
+    if in_menu:
+        menu.click()
+    page.locator(selector).click()
+    if in_menu:
+        page.keyboard.press('Escape')
 
 
 def common_route(route, *, authenticated=True):

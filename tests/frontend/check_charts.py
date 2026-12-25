@@ -6,7 +6,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from tests.frontend.auth_fixture import session_payload
-from tests.frontend.presentation_fixture import common_route
+from tests.frontend.presentation_fixture import click_header_control, common_route
 
 
 def main():
@@ -58,6 +58,8 @@ def main():
             route.fulfill(content_type='application/json', body=json.dumps({
                 'status': 'needs_program_binding',
                 'blocking_reasons': ['source_incomplete', 'program_binding_unverified']}))
+        elif url.endswith('/me/beta-feedback/config'):
+            route.fulfill(json={'enabled': False})
         elif not url.startswith('http://127.0.0.1:8000/'):
             route.abort()
         else:
@@ -193,7 +195,7 @@ def main():
         assert '4' in page.locator('#analytics-trend4').inner_text()
         assert '—' in page.locator('#analytics-table').text_content()  # Missing grade stays missing.
         page.locator('#tab-btn-profile').click()
-        page.locator('#system-logout').click()
+        click_header_control(page, '#system-logout')
         page.evaluate("window.workspaceNavigate('tab-dashboard')")
         assert page.locator('#analytics-trend svg').count() == 0
         assert page.locator('#analytics-trend4 svg').count() == 0

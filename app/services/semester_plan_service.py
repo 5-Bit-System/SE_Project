@@ -56,6 +56,8 @@ def serialize(row):
     for key in ('created_at', 'updated_at'):
         result[key] = result[key].isoformat()
     result['course_codes'] = [course['code'] for course in result['courses']]
+    result['in_progress_course_codes'] = sorted({
+        code for course in result['courses'] for code in course.get('assumed_in_progress', [])})
     return result
 
 
@@ -125,10 +127,12 @@ def save_plan(value, body, plan_id=None):
                 board = course_board(catalog, context, body.max_credits, track, path)
             else:
                 board = reviewed_course_board(catalog, context, body.max_credits, track, path)
-            courses = validate_plan_courses(board, body.course_codes, body.max_credits)
+            courses = validate_plan_courses(board, body.course_codes, body.max_credits,
+                                            body.in_progress_course_codes)
         except AcademicContextError as exc:
             raise PlanError(str(exc)) from None
-        params = {**body.model_dump(exclude={'expected_basis', 'expected_version', 'course_codes'}),
+        params = {**body.model_dump(exclude={'expected_basis', 'expected_version', 'course_codes',
+                                           'in_progress_course_codes'}),
                   'account': actor['account_id'], 'id': str(plan_id or uuid.uuid4()),
                   'program': catalog.program.program_id,
                   'total': sum(course['credits'] for course in courses),

@@ -112,7 +112,6 @@ body[data-auth-state="workspace"] .sidebar-note { display: none; }
 .guide-symbol, .profile-emblem { display: grid; place-items: center; color: var(--accent-primary); background: var(--selected-surface); width: 52px; height: 52px; flex-shrink: 0; border-radius: 12px; font-size: 30px; }
 /* The profile is now a full tab panel; no modal or nested vertical scrolling. */
 #portal-dialog { width: 100%; max-height: none; padding: 0; border: 0; border-radius: 0; background: transparent; }
-#portal-status { min-height: 1.5em; }
 .profile-login-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: stretch; }
 .profile-welcome { padding: var(--space-8); background: var(--selected-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-surface); }
 .profile-welcome h3 { font-size: 28px; margin-top: var(--space-6); max-width: 17ch; letter-spacing: -.4px; font-weight: 700; }
@@ -140,12 +139,7 @@ body[data-auth-state="workspace"] .sidebar-note { display: none; }
 .portal-delete:hover:enabled { background: var(--danger-bg); border-color: var(--accent-rose); }
 #portal-submit { width: 100%; color: #fff; background: var(--action-gradient); border: 0; }
 .profile-overview { padding: 16px 20px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-surface); box-shadow: var(--shadow-panel); }
-.profile-identity-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border-subtle); }
-.profile-account { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
-.profile-account > span { color: var(--text-muted); font-size: var(--text-xs); }
-#portal-identity { font-size: 16px; letter-spacing: -.2px; margin: 0; overflow-wrap: anywhere; }
-#portal-updated { color: var(--text-muted); font-size: var(--text-xs); margin-left: auto; }
-.profile-facts { display: grid; grid-template-columns: 1.2fr 2fr .5fr 1fr 1.3fr; grid-template-areas: "name program cohort credits gpa"; padding-top: 12px; gap: 12px 18px; }
+.profile-facts { display: grid; grid-template-columns: 1.2fr 2fr .5fr 1fr 1.3fr; grid-template-areas: "name program cohort credits gpa"; gap: 12px 18px; }
 .profile-facts > div { display: grid; grid-template-rows: 1fr auto; gap: 4px; min-width: 0; }
 .profile-fact-name { grid-area: name; }
 .profile-fact-program { grid-area: program; }
@@ -162,6 +156,7 @@ body[data-auth-state="workspace"] .sidebar-note { display: none; }
 .profile-table-tools { display: grid; grid-template-columns: 1fr minmax(200px, .6fr); gap: 12px; margin: 0; }
 .profile-table-tools label { min-width: 0; display: grid; gap: 4px; font-size: var(--text-xs); color: var(--text-muted); }
 .profile-table-tools input, .profile-table-tools select { width: 100%; min-width: 0; min-height: 38px; padding: 7px 12px; border: 1px solid var(--border-medium); border-radius: var(--radius-control); background: var(--bg-input); color: var(--text-main); font: inherit; font-size: var(--text-sm); }
+:root[data-theme="dark"] .profile-table-tools :is(input, select) { border-color: #6f7a9c; }
 .portal-grade-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0; color: var(--text-main); font-size: var(--text-sm); }
 .portal-grade-filter .portal-button { padding: 7px 10px; }
 #portal-dialog .portal-table-scroll { max-height: none; background: transparent; overflow-x: auto; border: 0; border-radius: 0; box-shadow: none; }
@@ -212,9 +207,6 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); opacity: 1; 
   .header-right-actions .appearance-control { width: auto; display: grid; gap: var(--space-1); }
   .header-right-actions .theme-switcher { min-width: 0; }
   .header-right-actions .theme-switcher button { min-height: 40px; min-width: 44px; padding-inline: 10px; }
-  .nav-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); overflow: visible; padding-bottom: 0; }
-  .tab-btn { width: 100%; min-width: 0; justify-content: start; min-height: 48px; }
-  .tab-label { min-width: 0; white-space: normal; text-align: left; }
   .workspace-selectors .program-selector-wrapper:nth-child(2) { order: 0; flex-basis: auto; }
   #portal-open { order: 3; width: 100%; }
   .workspace-surface { padding: 20px; }
@@ -224,9 +216,6 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); opacity: 1; 
   #tab-dashboard .kpi-card { padding: 18px; }
   #tab-dashboard .kpi-title { font-size: 10px; }
   .profile-overview { padding: 12px 14px; }
-  .profile-identity-strip { gap: 8px 12px; }
-  .profile-account { flex: 1 1 140px; }
-  #portal-updated { flex-basis: 100%; order: 1; margin-left: 0; }
   .profile-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "name cohort" "program program" "credits gpa"; gap: 12px; }
   .profile-transcript-header { padding: 12px 14px; gap: 8px; }
   .profile-table-tools { grid-template-columns: 1fr; gap: 10px; }
@@ -256,62 +245,12 @@ input::placeholder, textarea::placeholder { color: var(--text-dim); opacity: 1; 
 }
 
 
-/* Keep the GPA tools close to the workspace navigation on small screens. */
-@media (max-width: 600px) {
-  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .workspace-sidebar {
-    min-width: 0;
-    padding: 8px;
-    margin-bottom: 12px;
-  }
-
-  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .sidebar-profile {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: start;
-    gap: 4px 10px;
-    padding: 0 4px 6px;
-    margin-bottom: 6px;
-  }
-
-  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .sidebar-profile > div {
-    min-width: 0;
-  }
-
-  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .workspace-selectors {
-    gap: 6px;
-    padding-bottom: 6px;
-    margin-bottom: 6px;
-  }
-
-  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .nav-tabs {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 4px;
-    overflow: visible;
-    padding-bottom: 0;
-  }
-
-  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .nav-tabs .tab-btn {
-    width: 100%;
-    min-width: 0;
-    min-height: 44px;
-    justify-content: center;
-    padding: 5px 3px;
-  }
-
-  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .nav-tabs .tab-label {
-    min-width: 0;
-    font-size: 12px;
-    line-height: 1.2;
-    text-align: center;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .nav-tabs :is(.tab-icon, .tab-label small) {
-    display: none;
-  }
-
-  body[data-auth-state="workspace"]:has(#tab-btn-gpa[aria-selected="true"]) .nav-tabs #tab-btn-gpa {
-    box-shadow: inset 0 0 0 1px var(--nav-active-text);
-  }
+/* One scrollable tab row keeps the page content near the top on small screens. */
+@media (max-width: 800px) {
+  .workspace-sidebar { padding: 8px; margin-bottom: 12px; }
+  .sidebar-profile { display: flex; justify-content: space-between; padding: 0 4px 6px; margin-bottom: 6px; }
+  .sidebar-profile span { display: none; }
+  .nav-tabs { padding-bottom: 0; scrollbar-width: none; }
+  .tab-btn { min-width: 0; min-height: 44px; }
+  .tab-label { white-space: nowrap; }
 }

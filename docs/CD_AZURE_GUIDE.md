@@ -126,7 +126,7 @@ Vào **GitHub Repo → Settings → Secrets and variables → Actions → New re
    - `docker compose -f docker-compose.prod.yml run --rm --no-deps app python -m database.tools.publish_catalogs`
    - `docker compose -f docker-compose.prod.yml up -d --remove-orphans app caddy`
 5. **Kiểm tra sức khỏe (Health & Readiness):**
-   - Poll tối đa **120 giây** (`40 × 3s`): `GET http://127.0.0.1:8000/health` và `GET http://127.0.0.1:8000/ready/details` (yêu cầu có `"ready":true` hoặc `"ready": true`).
+   - Poll tối đa **120 giây** (`40 × 3s`): `GET http://127.0.0.1:8000/health` và `GET http://127.0.0.1:8000/ready/details` (yêu cầu có `"ready": true` và không có `"degraded": true`). Tra cứu HUS hỏng thì `degraded` là `true`, nên bản deploy đó tự quay về bản cũ.
    - Poll tối đa **60 giây** (`20 × 3s`): `GET https://<AZURE_PUBLIC_DOMAIN>/health` để xác nhận Caddy đã cấp/phục vụ HTTPS thành công.
 6. Khi cả hai kiểm tra đạt, workflow dọn image rác (`docker image prune -f`).
 

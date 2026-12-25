@@ -326,7 +326,9 @@ jobs:
           LOCAL_HEALTHY=0
           for attempt in $(seq 1 40); do
             if curl -fsS "http://127.0.0.1:8000/health" > /dev/null \
-              && curl -fsS "http://127.0.0.1:8000/ready/details" | grep -Eq '"ready"[[:space:]]*:[[:space:]]*true'; then
+              && DETAILS="$(curl -fsS "http://127.0.0.1:8000/ready/details")" \
+              && grep -Eq '"ready"[[:space:]]*:[[:space:]]*true' <<< "$DETAILS" \
+              && ! grep -Eq '"degraded"[[:space:]]*:[[:space:]]*true' <<< "$DETAILS"; then
               LOCAL_HEALTHY=1
               echo "Local health & readiness checks passed on attempt ${attempt}/40."
               break

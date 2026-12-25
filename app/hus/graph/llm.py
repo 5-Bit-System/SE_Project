@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import re
+import time
 from collections.abc import Collection
 from itertools import cycle
 from types import SimpleNamespace
@@ -16,8 +18,13 @@ from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmb
 
 from app.services.api_key_manager import get_key_pool, key_status
 
+LOGGER = logging.getLogger(__name__)
 EMBEDDING_DIMENSIONS = 1024
 MAX_KEYS_PER_MODEL = 3
+# Free quotas also have a limit per day, per key and per model. Such a key is left alone for this model only,
+# and tried again after an hour in case the quota was reset or raised.
+SPENT_KEY_SECONDS = 3600.0
+_spent_until: dict[tuple[str, str], tuple[float, APIError]] = {}
 _DB_CRED_RE = re.compile(r"(://[^:\s/@]+):[^@\s/]+@")
 _GOOGLE_KEY_RE = re.compile(r"\b(?:AIza|AQ\.)[\w.-]{10,}")
 
@@ -25,7 +32,6 @@ _LITE_FALLBACKS = (
     "gemini-flash-lite-latest",
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
-    "gemini-2.5-flash-lite",
 )
 _STANDARD_FALLBACKS = (
     "gemini-3.6-flash",
@@ -87,16 +93,29 @@ class _RotatingClient:
         return self._pool.acquire() or next(self._resting_keys)
 
     def _call(self, method: str, request: dict[str, Any]) -> Any:
+        model, now = str(request.get("model") or "").removeprefix("models/"), time.monotonic()
+        spent = {key: error for (name, key), (until, error) in list(_spent_until.items()) if name == model and until > now}
         tried: set[str] = set()
         error: APIError | None = None
-        key: str | None = self._next_key()
+        key: str | None = self._pool.acquire(spent) or next(
+            (k for k in (next(self._resting_keys) for _ in range(len(self._pool) + 1)) if k not in spent), None)
+        if key is None:
+            raise next(iter(spent.values())).with_traceback(None)  # every key is used up for today: go to the next model at once
         while key and len(tried) < MAX_KEYS_PER_MODEL:
             tried.add(key)
             try:
                 return self._send(method, request, key)
             except APIError as exc:
+                if exc.code == 429 and "PerDay" in str(exc):
+                    _spent_until[model, key] = (time.monotonic() + SPENT_KEY_SECONDS, exc)
+                    LOGGER.warning("One Gemini key is used up for today on %s", model)
+                    error, spent[key] = exc, exc
+                    key = self._pool.acquire(spent.keys() | tried) if len(tried) < MAX_KEYS_PER_MODEL else None
+                    continue
                 if not self._pool.report_status(key, key_status(exc.code, str(exc))):
                     raise
+                LOGGER.warning("Gemini refused one key with HTTP %s (%d of %d tries)",
+                               exc.code, len(tried), MAX_KEYS_PER_MODEL)
                 # Indexing retries only on 429, so do not let a later 403 hide it.
                 if error is None or error.code != 429:
                     error = exc

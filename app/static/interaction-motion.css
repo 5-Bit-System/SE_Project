@@ -9,8 +9,6 @@
 }
 .course-status-column h3 [data-motion-number]::after { display: grid; place-items: center; }
 
-.dashboard-actions .portal-button { transition: translate 180ms var(--motion-ease), box-shadow 220ms ease, background-color 200ms ease, border-color 200ms ease; }
-.dashboard-actions .portal-button:is(:hover, :focus-visible) { translate: 0 -2px; box-shadow: 0 7px 20px #7753cc4d; }
 .chart-point { transform-box: fill-box; transform-origin: center; transition: scale 170ms var(--motion-ease), filter 170ms ease; }
 .chart-point-halo { fill: none; stroke: var(--accent-primary); stroke-width: 2; opacity: 0; pointer-events: none; transition: opacity 170ms ease; }
 .chart-point:is(:hover, :focus-visible) + .chart-point-halo { opacity: .32; }
@@ -19,16 +17,6 @@
 .analytics-trend-four .chart-point:is(:hover, :focus-visible) { filter: drop-shadow(0 0 4px var(--accent-emerald)); }
 .chart-point-tooltip { position: fixed; z-index: 24; pointer-events: none; max-width: min(280px, calc(100vw - 16px)); padding: 8px 11px; background: var(--bg-surface); color: var(--text-main); border: 1px solid var(--border-subtle); border-radius: 9px; box-shadow: var(--shadow-overlay); font-size: var(--text-xs); }
 
-.profile-identity-strip [data-portal-copy="source"] { position: relative; overflow: hidden; }
-#portal-dialog.active .profile-identity-strip [data-portal-copy="source"]::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(115deg, transparent 20%, color-mix(in srgb, var(--accent-primary) 25%, transparent) 48%, transparent 71%);
-  pointer-events: none;
-  animation: vnu-source-sweep 950ms var(--motion-ease) 180ms both;
-}
-@keyframes vnu-source-sweep { from { transform: translateX(-105%); } to { transform: translateX(105%); } }
 #portal-table tr[data-motion-key] td { transition: background-color 180ms ease, box-shadow 180ms ease; }
 #portal-table tr[data-motion-key]:hover td { background: color-mix(in srgb, var(--bg-surface) 91%, var(--accent-purple)); }
 #portal-table tr[data-motion-key]:hover td:first-child { box-shadow: inset 3px 0 var(--accent-purple); }
@@ -89,12 +77,10 @@
 
 :root[data-motion-paused="true"] .lookup-typing i { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
-  :is(.dashboard-actions .portal-button, .chart-point, .chart-point-halo, #portal-table td, .gpa-preset-ring, .gpa-gate-chip,
+  :is(.chart-point, .chart-point-halo, #portal-table td, .gpa-preset-ring, .gpa-gate-chip,
       .gpa-results, .gpa-warning, .rec-choice-icon, .rec-choice > svg:last-child,
       #tab-lookup .lookup-send-btn) { transition: none; }
-  .dashboard-actions .portal-button:is(:hover, :focus-visible) { translate: none; }
   .chart-point:is(:hover, :focus-visible) { scale: 1; }
-  #portal-dialog.active .profile-identity-strip [data-portal-copy="source"]::after,
   .course-status-card.is-prerequisite-highlight, .lookup-typing i { animation: none; }
   .rec-choice:is(:hover, :focus-visible), .rec-choice:is(:hover, :focus-visible) > svg:last-child,
   .rec-choice:is(:hover, :focus-visible) .rec-choice-icon, #tab-lookup .lookup-send-btn:not(:disabled) { transform: none; }

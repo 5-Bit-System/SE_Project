@@ -502,6 +502,7 @@
   const REVIEW_STATUS_LABELS = {
     verified: 'đã kiểm duyệt', include: 'đã kiểm duyệt nội dung', include_markdown: 'đã kiểm duyệt bản văn bản',
     draft_unverified: 'chưa xác minh', needs_review: 'chưa xác minh',
+    official_document: 'tài liệu chính thức của Khoa',
   };
 
   function reviewStatusLabel(status) {
@@ -791,9 +792,20 @@
     messages.appendChild(article);
     messages.scrollTop = messages.scrollHeight;
     if (live && isAssistant) {
+      showAnswerStart(article);
       window.workspaceMotion?.revealGroup(text.children, 'message', {withinViewport: false});
       window.workspaceMotion?.reveal(body.querySelector('.rag-citations'), 'lift', 160);
     } else if (live) window.workspaceMotion?.reveal(article, 'message');
+  }
+
+  // A long new answer must not start above the view: its first lines can carry a notice.
+  function showAnswerStart(article) {
+    const top = article.getBoundingClientRect().top;
+    const hidden = messages.getBoundingClientRect().top - top;
+    if (hidden <= 0) return;
+    const above = article.previousElementSibling;
+    const peek = above ? Math.min(top - above.getBoundingClientRect().top, 56) : 0;
+    messages.scrollTop -= hidden + peek;
   }
 
   function renderConversation(msgList, selected) {
@@ -1008,12 +1020,24 @@
         setStatus('Đã phản hồi hội thoại.');
       } else if (result.hus_answer?.status === 'needs_clarification') {
         setStatus('Cần làm rõ câu hỏi; xem hướng dẫn trong phản hồi.');
+      } else if (['busy', 'provider_error'].includes(result.hus_answer?.diagnostic?.code)) {
+        setStatus('Trợ lý đang bận. Bạn gửi lại câu hỏi sau ít phút.');
       } else if (result.hus_answer?.status === 'no_information') {
         setStatus('Chưa có thông tin đủ căn cứ trong phạm vi đã chọn.');
       } else if (result.hus_answer?.status === 'answered') {
         if (result.hus_answer.facts?.field === 'prerequisites'
             && result.hus_answer.facts?.prerequisite_status === 'unknown') {
           setStatus('Đã đối chiếu nguồn. Điều kiện tiên quyết vẫn chưa rõ.');
+        } else if (Array.isArray(result.hus_answer.facts?.parts)) {
+          setStatus('Đã trả lời từng ý; xem ghi chú nguồn trong mỗi phần.');
+        } else if (result.generation_mode === 'ai_knowledge') {
+          setStatus('AI trả lời bằng kiến thức chung, chưa có trong dữ liệu tra cứu.');
+        } else if (result.hus_answer.dataset === 'f3' && result.hus_answer.facts?.course_source === 'official') {
+          setStatus('Đã trả lời theo đề cương, tài liệu của Khoa.');
+        } else if (result.hus_answer.dataset === 'f3') {
+          setStatus('Kiến thức tham khảo từ AI.');
+        } else if (result.hus_answer.dataset === 'f2') {
+          setStatus('Đã trả lời theo bảng chương trình đào tạo của ngành đã chọn.');
         } else if (result.generation_mode === 'grounded_llm') {
           setStatus('Trợ lý AI HUS đã trả lời dựa trên nguồn đã kiểm chứng.');
         } else {
@@ -1030,7 +1054,7 @@
         setStatus('Vui lòng đăng nhập lại để sử dụng trợ lý tra cứu HUS.', true);
       } else {
         const unavailable = error.message === 'http_503';
-        setStatus(unavailable ? 'Trợ lý AI HUS chưa sẵn sàng. Hãy kiểm tra cấu hình máy chủ trước khi hỏi lại.'
+        setStatus(unavailable ? 'Tra cứu HUS đang tạm dừng. Các chức năng khác vẫn dùng bình thường. Vui lòng thử lại sau.'
           : 'Không nhận được câu trả lời. Bạn có thể nhập và gửi lại câu hỏi.', true);
       }
     } finally {
@@ -1142,7 +1166,7 @@
   async function initialize() {
     try {
       const response = await fetch('/hus/config', {cache: 'no-store'});
-      if (!response.ok) throw new Error('config_unavailable');
+      if (!response.ok) throw new Error(response.status === 503 ? 'http_503' : 'config_unavailable');
       const value = await response.json();
       const ids = new Set();
       if (!Array.isArray(value.majors) || value.majors.length !== 4
@@ -1177,7 +1201,7 @@
         if (selectedMajorId) major.value = selectedMajorId;
       }
       resetScope();
-    } catch {
+    } catch (error) {
       config = null;
       if (major) {
         major.replaceChildren();
@@ -1186,7 +1210,9 @@
         major.appendChild(option);
       }
       if (version) version.textContent = 'Không tải được';
-      setStatus('Không tải được cấu hình dữ liệu HUS. Kiểm tra máy chủ rồi tải lại trang.', true);
+      setStatus(error.message === 'http_503'
+        ? 'Tra cứu HUS đang tạm dừng. Các chức năng khác vẫn dùng bình thường. Vui lòng tải lại trang sau ít phút.'
+        : 'Không tải được cấu hình dữ liệu HUS. Kiểm tra máy chủ rồi tải lại trang.', true);
       updateControls();
     }
   }

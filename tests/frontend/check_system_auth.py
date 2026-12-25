@@ -150,7 +150,7 @@ def main():
                         assert 'synthetic-browser-vnu' in page.locator('#system-account-name').inner_text()
                         page.locator('#system-logout').click()
                         page.locator('#auth-login-form').wait_for(state='visible')
-                        assert page.locator('#portal-identity').inner_text()==''
+                        assert page.locator('#portal-name').inner_text()==''
                         source_failure[0] = True
                         student_login()
                         page.locator('#portal-profile').wait_for(state='visible')

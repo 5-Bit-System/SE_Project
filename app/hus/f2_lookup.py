@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from functools import lru_cache
 from typing import Any
 
 from app.hus.citations import CitationResolver, citation_line
@@ -36,6 +37,7 @@ _DOTTED_GROUP_KEY = re.compile(r"(?<![\w.])([ivx]+(?:\.[0-9]+)+)(?![\w.])", re.I
 _SPELLING = {"ky": "ki", "ly": "li"}  # "kĩ/kỹ", "lí/lý" are both used in titles and questions
 
 
+@lru_cache(maxsize=16384)  # every course title is normalised again for each phrase looked for in a question
 def title_norm(text: str) -> str:
     return " ".join(_SPELLING.get(t, t) for t in tokens(text))
 

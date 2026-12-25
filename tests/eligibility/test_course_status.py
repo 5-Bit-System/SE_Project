@@ -215,21 +215,20 @@ def test_map_follows_available_prerequisite_chains_without_completing_or_plannin
     assert {"B", "C", "CHAIN"} <= available.keys()
     assert available["C"]["eligibility_basis"] == "available_prerequisites"
     assert available["C"]["prerequisite_clauses"] == [["B"]]
-    assert available["C"]["planning_eligible"] is True
+    assert available["C"]["planning_eligible"] is False
     assert available["CHAIN"]["prerequisite_clauses"] == [["C"]]
-    assert available["CHAIN"]["planning_eligible"] is True
+    assert available["CHAIN"]["planning_eligible"] is False
     assert available["C"]["suggested"] is False
     assert [row["code"] for row in view["courses"]["completed"]] == ["A"]
     assert view["progress"]["total"]["earned_credits"] == 3
     assert view["plan"]["course_codes"] == ["B", "E1"]
     assert view["plan"]["suggested_credits"] == 6
     for candidate in (board, view):
-        for orphan in (["C"], ["CHAIN"], ["B", "CHAIN"]):
+        # Same-term prerequisite bundles are rejected, whatever the order.
+        for codes in (["C"], ["CHAIN"], ["B", "CHAIN"], ["B", "C"], ["C", "B"], ["CHAIN", "C", "B"]):
             with pytest.raises(AcademicContextError, match="course_unavailable"):
-                validate_plan_courses(candidate, orphan, 20)
-        assert [row["code"] for row in validate_plan_courses(candidate, ["B", "C"], 20)] == ["B", "C"]
-        assert [row["code"] for row in validate_plan_courses(candidate, ["C", "B"], 20)] == ["C", "B"]
-        assert [row["code"] for row in validate_plan_courses(candidate, ["CHAIN", "C", "B"], 20)] == ["CHAIN", "C", "B"]
+                validate_plan_courses(candidate, codes, 20)
+        assert [row["code"] for row in validate_plan_courses(candidate, ["B"], 20)] == ["B"]
     assert board == before
     assert course_board_display(view) == view
 

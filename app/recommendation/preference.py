@@ -72,7 +72,9 @@ def preference_updates(message: str) -> list[FieldUpdate]:
         types = {"tu chon": "elective", "elective": "elective", "bat buoc": "required", "required": "required"}
         type_events = []
         negated_type = False
-        for phrase, value in types.items():
+        # "trong đó có 12 tín chỉ tự chọn" reports the record, it asks for nothing.
+        breakdown = re.match(r"\s*trong (?:do|so do)\b", effective)
+        for phrase, value in ({} if breakdown else types).items():
             for match in re.finditer(r"(?<!\w)" + phrase + r"(?!\w)", effective):
                 if not _negated(effective[:match.start()]):
                     type_events.append((match.start(), value))

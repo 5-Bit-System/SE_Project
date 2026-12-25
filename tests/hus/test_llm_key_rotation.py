@@ -128,13 +128,27 @@ def test_model_problem_skips_to_next_model_without_trying_other_keys(google, exc
     assert get_key_pool(settings).acquire(settings.gemini_api_keys[1:]) == settings.gemini_api_keys[0]
 
 
+def test_a_daily_quota_rests_the_key_for_that_model_only(google):
+    settings = _settings()
+    spent = errors.ClientError(429, {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": "quota", "details": [
+        {"violations": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}})
+    google.fail = lambda key, model: spent if model == PRIMARY else None
+    model = llm.build_chat_model(settings)
+    assert model.invoke("hi").content == "ok"
+    assert Counter(name for _, name in google.calls) == {PRIMARY: 3, "gemini-flash-lite-latest": 1}
+    google.calls.clear()
+    # Every key is known to be used up, so no time is lost on this model; the keys still work for the next one.
+    assert model.invoke("hi").content == "ok"
+    assert [name for _, name in google.calls] == ["gemini-flash-lite-latest"]
+
+
 def test_attempts_are_bounded_when_every_key_is_exhausted(google):
     google.fail = lambda key, model: _error(429)
     with pytest.raises(Exception, match="429"):
         llm.build_chat_model(_settings(10)).invoke("hi")
     per_model = Counter(name for _, name in google.calls)
     assert max(per_model.values()) == llm.MAX_KEYS_PER_MODEL
-    assert len(per_model) == 4
+    assert len(per_model) == 3
 
 
 def test_structured_output_rotates(google):

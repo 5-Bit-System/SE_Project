@@ -125,7 +125,7 @@ class HUSChatReply(BaseModel):
     mode: Literal["basic_chat", "hus_rag"]
     reply: str
     hus_answer: HUSAnswer | None = None
-    generation_mode: Literal["grounded_llm", "extractive"] | None = Field(
+    generation_mode: Literal["grounded_llm", "extractive", "ai_knowledge"] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
     )

@@ -7,16 +7,17 @@ from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
-from tests.frontend.presentation_fixture import common_route
+from tests.frontend.presentation_fixture import click_header_control, common_route
 
-NAVIGATION = ["tab-btn-dashboard", "tab-btn-profile", "tab-btn-rules", "tab-btn-recommend", "tab-btn-lookup"]
+NAVIGATION = ["tab-btn-dashboard", "tab-btn-profile", "tab-btn-gpa", "tab-btn-rules", "tab-btn-recommend", "tab-btn-lookup"]
 VIETNAMESE = "Đường đến học phần tiếp theo: điều kiện, tín chỉ và kết quả đã ghi nhận."
 
 
 def contrast(page, selector, property_name="color", pseudo=None):
     """WCAG text contrast including ancestor surface fills, rather than token guesses."""
     return page.locator(selector).first.evaluate(r"""(node, {property, pseudo}) => {
-      const rgba = value => (value.match(/[\d.]+/g) || []).map(Number);
+      // color-mix() is reported as "color(srgb 0.98 0.97 1 / 0.8)": channels from 0 to 1.
+      const rgba = value => (value.match(/[\d.]+/g) || []).map((n, i) => value.startsWith('color(srgb') && i < 3 ? n*255 : +n);
       const ancestors = []; for (let n = node; n; n = n.parentElement) ancestors.unshift(n);
       let background = [255, 255, 255];
       for (const n of ancestors) {
@@ -143,7 +144,7 @@ def main():
         page.wait_for_function("document.querySelectorAll('#analytics-trend .chart-point').length === 2")
         assert page.locator(".nav-tabs .tab-btn").evaluate_all("nodes => nodes.map(n=>n.id)") == NAVIGATION
         assert page.locator(".workspace-body > .tab-panel").evaluate_all(
-            "nodes => nodes.map(n=>n.id)") == ["tab-dashboard", "portal-dialog", "tab-rules", "tab-recommend", "tab-lookup"]
+            "nodes => nodes.map(n=>n.id)") == ["tab-dashboard", "portal-dialog", "tab-gpa", "tab-rules", "tab-recommend", "tab-lookup"]
         for weight in (400, 500, 600, 700, 800):
             assert page.evaluate("""async ({weight, text}) => {
               await document.fonts.load(`${weight} 16px "Be Vietnam Pro"`, text);
@@ -151,15 +152,25 @@ def main():
             }""", {"weight": weight, "text": VIETNAMESE})
 
         for theme in ("light", "dark"):
-            page.locator(f'[data-theme-choice="{theme}"]').click()
+            click_header_control(page, f'[data-theme-choice="{theme}"]')
             for width in (1440, 1024, 390):
                 page.set_viewport_size({"width": width, "height": 1000})
                 expected_orientation = "horizontal" if width <= 800 else "vertical"
                 page.wait_for_function("expected => document.querySelector('.nav-tabs').getAttribute('aria-orientation') === expected",
                                        arg=expected_orientation)
-                for name, navigation in zip(("dashboard", "profile", "courses", "recommend", "lookup"), NAVIGATION):
+                for name, navigation in zip(("dashboard", "profile", "gpa", "courses", "recommend", "lookup"), NAVIGATION,
+                                            strict=True):
                     page.locator(f"#{navigation}").click()
                     if name == "courses":
+                        page.wait_for_selector('[data-course-code="TEST004"]', state="attached")
+                        if width == 390:
+                            # Phones start with the three groups folded; a tap opens each of them.
+                            page.evaluate("document.dispatchEvent(new Event('workspace:language-change'))")
+                            groups = page.locator("#course-status-board .course-status-column details")
+                            assert groups.count() == 3
+                            for number in range(3):
+                                if groups.nth(number).get_attribute("open") is None:
+                                    groups.nth(number).locator("summary").click()
                         page.wait_for_selector('[data-course-code="TEST004"]')
                         assert contrast(page, "#course-status-board input[type=search]", pseudo="::placeholder") >= 4.5
                         for state_name in ("completed", "eligible", "blocked"):
@@ -175,34 +186,44 @@ def main():
                             "n => n.getBoundingClientRect().width >= n.viewBox.baseVal.width")
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (theme, width, name)
                     assert page.locator(".tab-panel.active").count() == 1
-                    if name in ("courses", "recommend"):
+                    if name == "courses":
                         assert page.locator(".tab-panel.active .source-notice").is_visible()
-                    heading_selector = ".course-status-heading h2" if name == "courses" else ".tab-panel.active h2"
-                    heading_size = page.locator(heading_selector).first.evaluate(
-                        "n => parseFloat(getComputedStyle(n).fontSize)")
-                    assert 22 <= heading_size <= 26, (theme, width, name, heading_size)
+                    if name == "recommend":
+                        page.wait_for_selector("#recommendation-workspace .rec-question")
+                    # The active menu item names the page; five pages keep only a screen-reader title.
+                    if name != "recommend":
+                        heading = page.locator(".tab-panel.active h2").first
+                        assert heading.text_content().strip()
+                        assert heading.evaluate("n => n.getBoundingClientRect().height <= 1"), (theme, width, name)
+                        assert page.locator(".tab-panel.active .workspace-page-header").count() == 0
                     selectors = [".tab-btn.active", ".sidebar-profile strong"]
-                    if name in ("courses", "recommend"):
+                    if name == "courses":
                         selectors.append(".tab-panel.active .source-notice p")
+                    if name == "recommend":
+                        selectors += ["#recommendation-workspace .rec-question h3", "#recommendation-workspace .rec-question p"]
                     for selector in selectors:
                         value = contrast(page, selector)
                         assert value >= 4.5, (theme, selector, value)
                         reports.append({"theme": theme, "width": width, "screen": name,
                                         "selector": selector, "contrast": value})
                     if width == 390:
-                        nav = page.locator(".nav-tabs")
-                        assert nav.evaluate("n => n.scrollWidth <= n.clientWidth")
+                        # Phones scroll the single tab row to the active tab.
+                        page.wait_for_function("""() => {
+                          const tab = document.querySelector('.tab-btn.active').getBoundingClientRect();
+                          const row = document.querySelector('.nav-tabs').getBoundingClientRect();
+                          return tab.left >= row.left - 1 && tab.right <= row.right + 1;
+                        }""")
                     page.evaluate("scrollTo(0,0)")
                     page.mouse.move(0, 0)
                     page.screenshot(path=str(evidence / f"{name}-{theme}-{width}.png"), full_page=True,
                                     animations="disabled")
-                page.locator('[data-language-choice="en"]').click()
+                click_header_control(page, '[data-language-choice="en"]')
                 assert page.locator("html").get_attribute("lang") == "en"
                 for navigation in NAVIGATION:
                     page.locator(f"#{navigation}").click()
                     assert page.locator("#workspace-program").inner_text() == "Chương trình minh họa"
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-                page.locator('[data-language-choice="vi"]').click()
+                click_header_control(page, '[data-language-choice="vi"]')
 
         # Existing tab keyboard flow and its visible focus remain available.
         page.locator("#tab-btn-dashboard").focus()
@@ -226,11 +247,11 @@ def main():
         assert page.locator("#course-status-board").get_by_role("button", name="Cập nhật", exact=True).is_enabled()
         page.screenshot(path=str(evidence / "courses-error-390.png"), full_page=True, animations="disabled")
         page.locator("#tab-btn-profile").click()
-        page.locator("#system-logout").click()
+        click_header_control(page, "#system-logout")
         page.wait_for_selector("#auth-login-username")
         submit = page.locator('#auth-login-form button[type=submit]')
         for theme in ("light", "dark"):
-            page.locator(f'[data-theme-choice="{theme}"]').click()
+            click_header_control(page, f'[data-theme-choice="{theme}"]')
             page.screenshot(path=str(evidence / f"login-{theme}-390.png"), full_page=True, animations="disabled")
             assert rendered_button_contrast(page, "#auth-login-form button[type=submit]") >= 4.5
             assert contrast(page, "#auth-login-username", "borderTopColor") >= 3

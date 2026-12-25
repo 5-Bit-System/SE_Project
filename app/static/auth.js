@@ -17,6 +17,10 @@
   Object.assign(copy.en, {accountMenu: 'Account menu'});
   const headerControls = $('system-header-controls');
   const menuToggle = $('system-menu-toggle');
+  function usesAccountMenu() {
+    const query = {admin: '(max-width: 1080px)', workspace: '(max-width: 800px), (max-width: 1000px) and (max-height: 540px)'}[mode];
+    return Boolean(account && query) && typeof matchMedia === 'function' && matchMedia(query).matches;
+  }
   function positionAccountMenu() {
     const button = menuToggle.getBoundingClientRect();
     const top = Math.min(button.bottom + 10, innerHeight - 80);
@@ -28,10 +32,7 @@
     if (event.newState === 'open') positionAccountMenu();
   });
   window.addEventListener('resize', () => {
-    if (account?.role === 'admin' && mode === 'admin') {
-      const compact = typeof matchMedia === 'function' && matchMedia('(max-width: 1080px)').matches;
-      if (compact !== !menuToggle.hidden) render();
-    }
+    if (usesAccountMenu() !== !menuToggle.hidden) render();
     if (headerControls.matches(':popover-open')) positionAccountMenu();
   });
   headerControls.addEventListener('toggle', event => {
@@ -52,6 +53,8 @@
     network_access_denied:'Máy chủ đang bị chặn truy cập VNU. Vui lòng liên hệ quản trị viên kiểm tra quyền truy cập mạng.',
     portal_unavailable:'Chưa kết nối được VNU. Vui lòng thử lại sau.', timeout:'Kết nối VNU quá thời gian chờ. Vui lòng thử lại.',
     browser_unavailable:'Chưa khởi động được kết nối VNU. Vui lòng thử lại sau.', busy:'Đang có nhiều lượt kết nối. Vui lòng thử lại sau.',
+    vnu_circuit_open:'Cổng VNU đang tạm thời không khả dụng. Vui lòng thử lại sau.',
+    vnu_portal_disabled:'Đăng nhập qua VNU đang tạm tắt để bảo trì. Vui lòng thử lại sau.',
     worker_failed:'Kết nối VNU gặp lỗi xử lý. Vui lòng thử lại.', worker_output_invalid:'Chưa xác minh được phản hồi VNU. Vui lòng thử lại.',
     invalid_login:'Tài khoản hoặc mật khẩu quản trị chưa đúng.',
     vnu_already_linked:'Danh tính VNU đang có liên kết khác. Vui lòng liên hệ quản trị viên.',
@@ -73,6 +76,8 @@
     network_access_denied:'The server is blocked from accessing VNU. Contact the administrator to check network permissions.',
     portal_unavailable:'VNU is unavailable. Please try again later.', timeout:'The VNU connection timed out. Please try again.',
     browser_unavailable:'The VNU connection could not start. Please try again later.', busy:'Connections are busy. Please try again later.',
+    vnu_circuit_open:'The VNU portal is temporarily unavailable. Please try again later.',
+    vnu_portal_disabled:'VNU sign-in is paused for maintenance. Please try again later.',
     worker_failed:'The VNU connection could not be processed. Please try again.', worker_output_invalid:'The VNU response could not be verified. Please try again.',
     invalid_login:'The administrator account or password is incorrect.',
     vnu_already_linked:'This VNU identity has a conflicting account link. Please contact an administrator.',
@@ -269,12 +274,11 @@
     $('system-session-loading').setAttribute('aria-busy', String(restoringSession));
     document.body.dataset.authState = restoringSession ? 'loading' : mode === 'admin' && account ? 'admin' : mode === 'workspace' && account ? 'workspace' : 'auth';
     $('system-account').hidden = !account; $('system-account-name').textContent = account ? (account.vnu_subject || account.email || account.display_name) + ' · ' + t(account.role === 'admin' ? 'adminRole':'studentRole') : '';
-    const compactAdminHeader = typeof matchMedia === 'function' && matchMedia('(max-width: 1080px)').matches;
-    const adminMenu = account?.role === 'admin' && mode === 'admin' && compactAdminHeader;
-    menuToggle.hidden = !adminMenu;
+    const accountMenu = usesAccountMenu();
+    menuToggle.hidden = !accountMenu;
     menuToggle.setAttribute('aria-label', t('accountMenu'));
     headerControls.setAttribute('aria-label', t('accountMenu'));
-    if (adminMenu) {
+    if (accountMenu) {
       headerControls.setAttribute('popover', 'auto');
     } else {
       if (headerControls.matches(':popover-open')) headerControls.hidePopover();

@@ -111,7 +111,10 @@ html[data-motion-paused="true"] .login-study-scene { --scene-play-state: paused;
 }
 @media (max-width: 900px) {
   :root[data-login-scene] body[data-auth-state="auth"] #system-auth { grid-template-columns: 1fr; justify-items: center; align-content: center; gap: 20px; }
-  :root[data-login-scene] body[data-auth-state="auth"] .auth-intro { width: 100%; max-width: 440px; transform: none; }
+  /* The heading leads the card; the description and features follow it. */
+  :root[data-login-scene] body[data-auth-state="auth"] .auth-intro { display: contents; }
+  :root[data-login-scene] body[data-auth-state="auth"] .auth-intro > * { width: 100%; max-width: 520px; }
+  :root[data-login-scene] body[data-auth-state="auth"] :is(.auth-intro-copy, .auth-feature-list) { order: 1; }
   :root[data-login-scene] body[data-auth-state="auth"] .auth-intro :is(.page-context, [data-auth-copy="description"]) { display: none; }
   :root[data-login-scene] body[data-auth-state="auth"] .auth-intro h2 { margin: 0; font-size: 30px; line-height: 1.25; letter-spacing: -.8px; }
   :root[data-login-scene] body[data-auth-state="auth"] .auth-card { max-width: 440px; }
@@ -348,11 +351,12 @@ html[data-motion-paused="true"] .login-study-scene { --scene-play-state: paused;
 :root[data-login-scene] body[data-auth-state="auth"] .auth-input-wrap { position: relative; }
 :root[data-login-scene] body[data-auth-state="auth"] .auth-input-wrap > svg { position: absolute; top: 50%; left: 13px; width: 17px; height: 17px; transform: translateY(-50%); color: var(--text-dim); pointer-events: none; }
 :root[data-login-scene] body[data-auth-state="auth"] .auth-card .auth-input-wrap input { width: 100%; height: 44px; min-height: 44px; margin: 0; padding: 0 44px 0 41px; border: 1px solid var(--border-medium); border-radius: 10px; outline: 0; color: var(--text-main); background: var(--bg-input); font-size: 13.5px; transition: border-color .16s, box-shadow .16s; }
+:root[data-login-scene][data-theme="dark"] body[data-auth-state="auth"] .auth-card .auth-input-wrap input:not(:focus) { border-color: #6f7a9c; }
 :root[data-login-scene] body[data-auth-state="auth"] .auth-input-wrap input:focus { border-color: var(--border-focus); box-shadow: 0 0 0 3px rgb(109 74 255 / 16%); }
 :root[data-login-scene] body[data-auth-state="auth"] .auth-reveal-password { position: absolute; top: 50%; right: 8px; display: grid; width: 30px; height: 30px; transform: translateY(-50%); place-items: center; border: 0; border-radius: 7px; color: var(--text-dim); background: transparent; }
 :root[data-login-scene] body[data-auth-state="auth"] .auth-reveal-password:hover { color: var(--accent-primary); background: var(--hover-surface); }
 :root[data-login-scene] body[data-auth-state="auth"] .auth-reveal-password svg { width: 17px; height: 17px; }
-:root[data-login-scene] body[data-auth-state="auth"] .auth-card form > button[type="submit"] { display: flex; min-height: 44px; align-items: center; justify-content: center; margin-top: 16px; padding: 10px 16px; border: 0; border-radius: 10px; color: #fff; background: linear-gradient(105deg, #6548e8, #7b5ff0); box-shadow: 0 8px 20px rgb(101 72 232 / 26%); font-size: 13.5px; font-weight: 700; transition: transform .14s ease, box-shadow .14s ease; }
+:root[data-login-scene] body[data-auth-state="auth"] .auth-card form > button[type="submit"] { display: flex; min-height: 44px; align-items: center; justify-content: center; margin-top: 16px; padding: 10px 16px; border: 0; border-radius: 10px; color: #fff; background: linear-gradient(105deg, #6548e8, #775bee); box-shadow: 0 8px 20px rgb(101 72 232 / 26%); font-size: 13.5px; font-weight: 700; transition: transform .14s ease, box-shadow .14s ease; }
 :root[data-login-scene] body[data-auth-state="auth"] .auth-card form > button[type="submit"]:hover { background: linear-gradient(105deg, #593bdc, #6c4ce2); transform: translateY(-1px); box-shadow: 0 10px 24px rgb(101 72 232 / 34%); }
 :root[data-login-scene] body[data-auth-state="auth"] .auth-privacy-note { display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--soft-surface); }
 :root[data-login-scene] body[data-auth-state="auth"] .auth-privacy-note svg { width: 16px; height: 16px; flex: 0 0 16px; margin-top: 2px; color: var(--accent-purple); }
@@ -406,14 +410,11 @@ html[data-motion-paused="true"] .login-study-scene { --scene-play-state: paused;
   :root[data-login-scene] body[data-auth-state="auth"] { height: auto; }
   :root[data-login-scene] body[data-auth-state="auth"] .header-container { width: calc(100% - 40px); padding-block: 12px; }
   :root[data-login-scene] body[data-auth-state="auth"] #system-auth { width: min(700px, calc(100% - 40px)); grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; justify-items: center; align-items: start; align-content: start; gap: 24px; padding-block: 28px; }
-  /* In the single-column scene, keep the sign-in action above the non-interactive introduction. */
-  :root[data-login-scene] body[data-auth-state="auth"] #system-auth > .auth-card { grid-row: 1; min-width: 0; }
-  :root[data-login-scene] body[data-auth-state="auth"] #system-auth > .auth-intro { grid-row: 2; min-width: 0; }
-  :root[data-login-scene] body[data-auth-state="auth"] .auth-intro { width: 100%; max-width: 620px; transform: none; }
-  :root[data-login-scene] body[data-auth-state="auth"] .auth-intro .page-context { display: flex; margin-bottom: 14px; font-size: 11px; }
-  :root[data-login-scene] body[data-auth-state="auth"] .auth-intro h2 { max-width: 600px; font-size: clamp(38px, 7vw, 54px); }
-  :root[data-login-scene] body[data-auth-state="auth"] .auth-intro > p.auth-intro-copy[data-auth-copy="description"] { display: block; max-width: 600px; margin-top: 12px; font-size: 15px; }
-  :root[data-login-scene] body[data-auth-state="auth"] .auth-feature-list { margin: 14px 0 0; }
+  :root[data-login-scene] body[data-auth-state="auth"] #system-auth > .auth-card { min-width: 0; }
+  :root[data-login-scene] body[data-auth-state="auth"] .auth-intro .page-context { display: flex; margin-bottom: 0; font-size: 11px; }
+  :root[data-login-scene] body[data-auth-state="auth"] .auth-intro h2 { max-width: 520px; font-size: clamp(24px, 7.4vw, 44px); }
+  :root[data-login-scene] body[data-auth-state="auth"] .auth-intro > p.auth-intro-copy[data-auth-copy="description"] { display: block; max-width: 520px; margin-top: 0; font-size: 15px; }
+  :root[data-login-scene] body[data-auth-state="auth"] .auth-feature-list { margin: 0; }
   :root[data-login-scene] body[data-auth-state="auth"] .auth-study-preview { display: none; }
   :root[data-login-scene] body[data-auth-state="auth"] .auth-card { max-width: 520px; }
 }
@@ -431,7 +432,6 @@ html[data-motion-paused="true"] .login-study-scene { --scene-play-state: paused;
   :root[data-login-scene] body[data-auth-state="auth"] .theme-switcher button span { font-size: 17px; }
   :root[data-login-scene] body[data-auth-state="auth"] .header-right-actions .theme-switcher button[data-language-choice] { min-width: 36px; font-size: 11px; }
   :root[data-login-scene] body[data-auth-state="auth"] #system-auth { width: calc(100% - 32px); gap: 18px; padding-block: 20px; }
-  :root[data-login-scene] body[data-auth-state="auth"] .auth-intro h2 { font-size: clamp(36px, 9vw, 48px); }
   :root[data-login-scene] body[data-auth-state="auth"] .auth-intro > p.auth-intro-copy[data-auth-copy="description"] { font-size: 14px; }
   :root[data-login-scene] body[data-auth-state="auth"] .auth-feature-list { gap: 10px 16px; }
   :root[data-login-scene] body[data-auth-state="auth"] .auth-feature-list li { font-size: 12px; }

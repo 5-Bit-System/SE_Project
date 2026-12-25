@@ -88,16 +88,24 @@ if (typeof document !== 'undefined') {
     Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, String(value)));
     return node;
   }
+  const phone = matchMedia('(max-width: 520px)');
+  phone.addEventListener('change', render);
   const termLabel = group => {
     if (!group.term) return t('Chưa xếp học kỳ', 'Unassigned semester');
     const semester = group.term.match(/K[ỲÌ]\s*(\d+)/i)?.[1];
     return semester && group.year ? `${t('HK', 'S')}${semester} · ${group.year}` : group.term;
   };
+  // Chart axes have little room: "HK1 22–23". Full labels stay in tooltips and tables.
+  const axisLabel = group => termLabel(group).replace(/ · \d{2}(\d{2})\s*[-–]\s*\d{2}(\d{2})$/, ' $1–$2');
   function svgRoot(label, width, height) {
     const root = svgElement('svg', {viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': label});
     return root;
   }
-  function empty(target, message) { target.replaceChildren(element('p', message, 'analytics-empty')); }
+  // No grades may be claimed missing before the transcript has been read.
+  const pending = () => !source && Boolean(window.workspaceProfilePending?.());
+  function empty(target, message) {
+    target.replaceChildren(element('p', pending() ? t('Đang tải…', 'Loading…') : message, 'analytics-empty'));
+  }
   function syncDetailControls() {
     document.querySelectorAll('#dashboard-analytics [aria-controls="analytics-detail"]').forEach(control => {
       const active = detailSelection?.kind === 'term'
@@ -114,7 +122,6 @@ if (typeof document !== 'undefined') {
     $('detail-table').replaceChildren();
     $('detail-title').textContent = '';
     $('detail-meta').textContent = '';
-    $('detail-hint').textContent = '';
     syncDetailControls();
     if (restoreFocus) (trigger?.isConnected ? trigger : $('year')).focus({preventScroll: true});
   }
@@ -129,7 +136,6 @@ if (typeof document !== 'undefined') {
     const title = `${t('Bảng điểm', 'Transcript')} · ${label}`;
     $('detail-title').textContent = title;
     $('detail-close').setAttribute('aria-label', t('Đóng bảng điểm', 'Close transcript'));
-    $('detail-hint').textContent = t('Vuốt ngang trong bảng để xem đầy đủ các cột.', 'Swipe across the table to see all columns.');
     $('detail-meta').textContent = selection.kind === 'term'
       ? `${t('Hệ', 'Scale')} ${selection.scale} · ${rows.length} ${t('lượt học', 'attempts')} · ${t('Gồm cả lượt chưa có điểm', 'Includes ungraded attempts')}`
       : `${year ? `${t('Năm học', 'Academic year')} ${year}` : t('Tất cả năm học', 'All academic years')} · ${rows.length} ${t('lượt học', 'attempts')}`;
@@ -196,12 +202,12 @@ if (typeof document !== 'undefined') {
       empty(container, four ? t('Chưa có điểm hệ 4 hợp lệ để vẽ biểu đồ.', 'No valid 4-point grades to plot.')
         : t('Chưa có điểm hệ 10 hợp lệ để vẽ biểu đồ.', 'No valid 10-point grades to plot.')); return;
     }
-    const manyTerms = stats.groups.length > 5;
-    const width = manyTerms ? Math.max(540, stats.groups.length * 116 + 100) : 440, height = 248, left = 46, right = width - 34;
+    const terms = stats.groups.length, manyTerms = terms > 5;
+    const width = phone.matches ? Math.max(316, terms * 40 + 36) : manyTerms ? Math.max(540, stats.groups.length * 116 + 100) : 440, height = 248, left = 46, right = width - 34;
     const baseline = 192, plotHeight = 156;
     const svg = svgRoot(four ? t('Điểm trung bình gia quyền theo tín chỉ từng học kỳ, thang 0 đến 4', 'Credit-weighted mean by semester, from 0 to 4')
       : t('Điểm trung bình gia quyền theo tín chỉ từng học kỳ, thang 0 đến 10', 'Credit-weighted mean by semester, from 0 to 10'), width, height);
-    svg.style.minWidth = `${width}px`;
+    svg.style.minWidth = `${phone.matches ? terms * 40 : width}px`;
     svg.setAttribute('role', 'group');
     for (const value of four ? [0, 1, 2, 3, 4] : [0, 2, 4, 6, 8, 10]) {
       const y = baseline - value * plotHeight / scale;
@@ -217,8 +223,14 @@ if (typeof document !== 'undefined') {
     }
     stats.groups.forEach((group, index) => {
       const x = xAt(index);
-      const label = svgElement('text', {x, y: 226, 'text-anchor': 'middle', class: 'chart-axis'});
-      label.textContent = termLabel(group); svg.append(label);
+      const label = svgElement('text', {x, y: 226, 'text-anchor': 'middle', class: 'chart-axis chart-term'});
+      // Phones stack "HK1" over "22–23", naming each year once, so every semester fits.
+      const lines = phone.matches ? termLabel(group).replace(/\b20(?=\d\d)/g, '').split(' · ') : [axisLabel(group)];
+      if (phone.matches && index && group.year === stats.groups[index - 1].year) lines.length = 1;
+      lines.forEach((line, row) => {
+        const part = svgElement('tspan', {x, dy: row * 15}); part.textContent = line; label.append(part);
+      });
+      svg.append(label);
       // No numeric zero or connecting line is invented for a semester without grades.
       if (group[meanKey] === null) { flush(); return; }
       segment.push(`${x},${baseline - group[meanKey] * plotHeight / scale}`);
@@ -326,11 +338,12 @@ if (typeof document !== 'undefined') {
     if ($('kpi-label-terms')) $('kpi-label-terms').textContent = t('Học kỳ / Tín chỉ ghi nhận', 'Semesters / Recorded credits');
     if ($('kpi-mean10')) $('kpi-mean10').textContent = stats.weightedMean10 === null ? '—' : `${number(stats.weightedMean10)} / 10`;
     if ($('kpi-mean4')) $('kpi-mean4').textContent = stats.weightedMean4 === null ? '—' : `${number(stats.weightedMean4)} / 4`;
-    if ($('kpi-attempts')) $('kpi-attempts').textContent = String(stats.count || 0);
+    if ($('kpi-attempts')) $('kpi-attempts').textContent = pending() ? '—' : String(stats.count || 0);
     if ($('kpi-terms')) $('kpi-terms').textContent = stats.groups.length ? `${stats.groups.length} ${t('kỳ', 'sem')} · ${number(totalCredits)} ${t('TC', 'cr')}` : '—';
     $('status').textContent = source ? t('Nguồn: bảng điểm VNU đã lưu', 'Source: saved VNU transcript')
       + (source.fetched_at ? ` · ${t('Cập nhật', 'Updated')}: ${new Date(source.fetched_at).toLocaleString(window.workspaceI18n.language === 'en' ? 'en-GB' : 'vi-VN')}` : '')
       + (source.snapshot?.completeness !== 'complete' ? t(' · Chưa xác minh độ đầy đủ', ' · Completeness unverified') : '')
+      : pending() ? t('Đang tải bảng điểm…', 'Loading your transcript…')
       : t('Đăng nhập VNU để xem biểu đồ từ bảng điểm đã lưu trong hồ sơ của bạn.', 'Sign in with VNU to view charts from your saved transcript.');
     trend(stats, 10); trend(stats, 4); distribution(stats); credits(stats);
     if (detailSelection?.kind === 'term' && !stats.groups.some(group => group.term === detailSelection.term)) closeDetail();
@@ -357,6 +370,11 @@ if (typeof document !== 'undefined') {
     if (!event.detail || source?.snapshot?.digest !== event.detail.snapshot?.digest) closeDetail();
     source = event.detail; if (!source) $('year').value = ''; render();
   });
+  // Without a source these decide between "loading" and "no transcript".
+  const settle = () => { if (!source) render(); };
+  document.addEventListener('workspace:portal-status', settle);
+  document.addEventListener('workspace:account-change', settle);
+  window.systemAuth?.ready?.finally(settle);
   document.addEventListener('workspace:language-change', render);
   $('year').addEventListener('change', render);
   $('detail-close').addEventListener('click', () => closeDetail(true));

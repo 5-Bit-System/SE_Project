@@ -12,11 +12,23 @@
   const copy = (vi, en) => window.workspaceI18n.language === 'en' ? en : vi;
   let authenticated = false, reasons = [], status = 'signed-out';
   let sourceProgram = null, sourceCohort = null;
+  // Until the session and then the transcript read have answered, "not connected" would be a guess.
+  let sessionKnown = !window.systemAuth?.ready, portalRead = null, readAccount = null;
+
+  function profilePending() {
+    const account = window.systemAuth?.account;
+    if (!account) return !sessionKnown;
+    return account.role === 'student' && !account.must_change_password
+      && portalRead !== 'done' && portalRead !== 'failed';
+  }
+
+  window.workspaceProfilePending = profilePending;
 
   function renderProfile() {
     document.getElementById('workspace-program-label').textContent = copy('Ngành học', 'Program');
     document.getElementById('workspace-cohort-label').textContent = copy('Khóa học', 'Cohort');
-    const empty = authenticated ? copy('Chưa có thông tin', 'Unavailable') : copy('Chưa kết nối VNU', 'Not connected to VNU');
+    const empty = authenticated ? copy('Chưa có thông tin', 'Unavailable')
+      : profilePending() ? copy('Đang tải…', 'Loading…') : copy('Chưa kết nối VNU', 'Not connected to VNU');
     document.getElementById('workspace-program').textContent = sourceProgram || empty;
     document.getElementById('workspace-cohort').textContent = sourceCohort || empty;
     // Source labels are display information, not a reviewed catalog binding.
@@ -98,6 +110,15 @@
   }
   window.addEventListener('popstate', restoreRoute);
   window.addEventListener('hashchange', restoreRoute);
+  document.addEventListener('workspace:account-change', event => {
+    // A new sign-in forgets the last read's outcome; a refresh of the same session starts no new read.
+    const account = event.detail;
+    const key = account ? `${account.account_id}:${account.session_id}:${Boolean(account.must_change_password)}` : null;
+    if (key !== readAccount) { readAccount = key; portalRead = null; }
+    renderProfile();
+  });
+  document.addEventListener('workspace:portal-status', event => { portalRead = event.detail; renderProfile(); });
+  window.systemAuth?.ready?.finally(() => { sessionKnown = true; renderProfile(); });
   document.addEventListener('workspace:account-change', () => {
     if ((location.hash.startsWith('#admin/') || location.hash.startsWith('#admin-dashboard-')) && window.systemAuth?.account?.role === 'student') restoreRoute();
   });

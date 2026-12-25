@@ -35,6 +35,7 @@ def test_ready_when_warmup_skipped_by_config(monkeypatch):
         body = response.json()
         assert body["status"] == "ready"
         assert body["ready"] is True
+        assert body["degraded"] is False
         assert isinstance(body["startup_ms"], (int, float))
         assert body["subsystems"]["storage"]["ready"] is True
         assert body["subsystems"]["auth"]["ready"] is True
@@ -103,23 +104,38 @@ def test_ready_returns_503_when_not_ready(monkeypatch):
         assert body["ready"] is False
 
 
-def test_lifespan_fails_fast_when_warmup_raises_rag_data_error(monkeypatch):
+def test_lifespan_survives_warmup_rag_data_error(monkeypatch):
     monkeypatch.setenv("HUS_WARMUP_ON_STARTUP", "true")
     get_settings.cache_clear()
 
     def broken_warmup():
-        raise RAGDataError("corrupted manifest")
+        raise RAGDataError("corrupted manifest secret-path")
 
     monkeypatch.setattr(main_module, "warmup_hus_rag", broken_warmup)
 
-    with pytest.raises(RAGDataError, match="corrupted manifest"):
+    with TestClient(main_module.app) as client:
+        response = client.get("/ready/details")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["ready"] is True
+        assert body["status"] == "degraded"
+        assert body["degraded"] is True
+        assert body["subsystems"]["storage"]["ready"] is True
+        assert body["subsystems"]["auth"]["ready"] is True
+        assert body["subsystems"]["hus_rag"]["ready"] is False
+        assert body["subsystems"]["hus_rag"]["detail"] == "RAGDataError"
+        assert "secret-path" not in response.text
+
+
+@pytest.mark.parametrize("check", ["check_storage_ready", "check_auth_ready"])
+def test_lifespan_still_fails_on_core_check(monkeypatch, check):
+    def broken():
+        raise RuntimeError("core down")
+
+    monkeypatch.setattr(main_module, check, broken)
+    with pytest.raises(RuntimeError, match="core down"):
         with TestClient(main_module.app):
             pass
-
-    state = main_module.get_readiness_state()
-    assert state["ready"] is False
-    assert state["subsystems"]["hus_rag"]["ready"] is False
-    assert state["subsystems"]["hus_rag"]["detail"] == "RAGDataError"
 
 
 def test_invalid_hus_warmup_env_raises_value_error(monkeypatch):
