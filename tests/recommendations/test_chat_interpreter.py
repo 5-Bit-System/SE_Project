@@ -14,6 +14,7 @@ from app.models import Catalog, Course, Program
 from app.recommendation import chat_interpreter as chat
 from app.recommendation import llm as rec_llm
 from app.recommendation.scoring import fits_direction, matched_topics
+from app.schemas.recommendation_chat import InterpretRequest
 from app.services.api_key_manager import _shared_pool
 
 SOURCE = Path(__file__).resolve().parents[2] / "data" / "hus" / "rag" / "f2" / "hus_source.json"
@@ -621,3 +622,21 @@ def test_google_request_takes_timeout_and_json_type(monkeypatch):
     rec_llm._google_text("m", "k", "p", timeout=3.0, temperature=0.0, json_response=True)
     assert sent[0] == ({"temperature": 0.1, "maxOutputTokens": 1200}, 20.0)
     assert sent[1] == ({"temperature": 0.0, "maxOutputTokens": 1200, "responseMimeType": "application/json"}, 3.0)
+
+
+@pytest.mark.parametrize("message, expected", [
+    ("công nghệ phần mềm", ["MAT1207"]),
+    ("cong nghe phan mem", ["MAT1207"]),
+    ("MAT1207", ["MAT1207"]),
+    ("thực tập thực tế phát triển phần mềm", ["MAT3374"]),
+    ("Công nghệ phần mềm, Thực tập thực tế phát triển phần mềm", ["MAT1207", "MAT3374"]),
+    ("mình đang học công nghệ phần mềm và cơ sở dữ liệu", ["MAT1207", "MAT3507"]),
+])
+def test_studying_offers_every_course_of_the_programme(message, expected):
+    program = catalog("cs")
+    options = [{"id": course.code, "label": course.name} for course in program.courses]
+    assert 60 <= len(options) <= 100
+    question = {"kind": "studying", "options": options}
+    InterpretRequest(program_id=program.program.program_id, message=message, question=question)
+    action = chat.read_by_rules(program, message, list_codes=[], question=question)
+    assert action == choose(*expected)

@@ -37,6 +37,8 @@ from tests.frontend.recommendation_chat_fixture import (
     Server,
     act,
     checked,
+    missing,
+    named,
     release,
     run,
     studying_server,
@@ -90,7 +92,8 @@ def questions_in_order_and_payload(open_chat):
 
     question = chat.expect_question('studying')
     assert checked(chat.option('B200')), 'the saved plan of the running term is preselected'
-    assert 'G600' not in chat.options() and 'A100' not in chat.options(), chat.options()
+    # A course with an unmet prerequisite can be declared too; it comes after the others.
+    assert chat.options()[-2:] == ['G600', 'K100'] and 'A100' not in chat.options(), chat.options()
     assert server.variants == [] and server.chat_writes == [], 'nothing is written before the first answer'
     search = question.locator('[data-t="other"]')
     search.fill('toi uu')  # without diacritics
@@ -121,7 +124,7 @@ def questions_in_order_and_payload(open_chat):
     chat.expect_question('credits')
     assert chat.options() == [], chat.options()
     marks = chat.question().locator('[data-t="credits-mark"]').evaluate_all('nodes => nodes.map(n => n.dataset.v)')
-    assert marks[1:-1] == ['16', '18'] and marks[0] == '14', marks  # the offered numbers, then the maximum
+    assert marks == ['10', '15', '20', '25', '30'], marks
     # Back keeps the earlier answer marked.
     chat.click(chat.question().locator('[data-t="back"]'))
     chat.expect_question('priority')
@@ -161,7 +164,7 @@ def questions_in_order_and_payload(open_chat):
     totals(chat, 5, 15)
     assert required_rows(chat) == 4
     assert chat.choices()['path'] == PATHS['thesis'], chat.choices()
-    chat.said('bạn cần qua .* trong kỳ này thì mới đăng ký được')
+    chat.said('thường học sau Cơ sở dữ liệu, môn bạn đang học')  # the usual order, not a condition
     chat.said('mở lớp')
     expect(chat.planner).not_to_contain_text(STUDYING_UNKNOWN)
     # One request for the reasons of the first list.
@@ -526,31 +529,42 @@ def add_by_chip_and_by_name(open_chat):
     assert offered[0] in chat.codes() and offered[0] in server.state()['own']
     expect(chat.row(offered[0])).to_contain_text('Đang giữ')
     chat.undo()
-    before = chat.text()
-    chat.say('thêm khai thác dữ liệu')
-    assert 'K100' not in chat.codes()
-    assert NAMES['H700'] in chat.new_text(before), 'the refusal names the missing prerequisite'
     chat.say('thêm pháp luật')
     assert 'M120' in chat.codes() and server.state()['own'] == ['M120'], chat.codes()
     totals(chat, 6, 18)
     # The chosen credits are reached, so the page no longer suggests adding; the student can still ask for it.
     expect(chat.planner.get_by_role('button', name=CHIP_ADD, exact=True)).to_have_count(0)
-    # The programme allows 22 credits a term (3 x 120 / 16): one more course fits, then none does.
     chat.say('thêm môn')
     chat.expect_question('which')
     extra = chat.options()[0]
     chat.choose(extra)
     totals(chat, 7, 21)
     full = chat.codes()
+    server.no_alternatives = True
     chat.say('thêm môn')
     assert chat.asking() is None, chat.options()
     chat.said('chưa tìm được môn nào để thêm')
+    server.no_alternatives = False
+    # By hand the list may grow to 30 credits, whatever the programme's usual frame is.
+    for total in (24, 27, 30):
+        if total == 27:
+            chat.say('thêm khai thác dữ liệu')  # a course ahead of its prerequisite, added by name
+        else:
+            chat.say('thêm môn')
+            chat.expect_question('which')
+            chat.choose(next(value for value in chat.options() if value not in ('none', 'P140')))
+        totals(chat, total // 3, total)
+    assert 'K100' in chat.codes(), chat.codes()
+    full = chat.codes()
+    chat.say('thêm môn')
+    assert chat.asking() is None, chat.options()
+    chat.said('mức tối đa 30')
     chat.say('thêm lập trình song song')
-    chat.said('vượt 22 tín chỉ')
+    chat.said('vượt 30 tín chỉ')
     assert chat.codes() == full
     # The added courses are pinned in the next calculation.
     chat.chip(CHIP_LIGHTER)
-    assert sorted(server.variants[-1]['pinned_course_codes']) == sorted(['M120', extra]), server.variants[-1]
+    assert {'M120', extra} <= set(server.variants[-1]['pinned_course_codes']), server.variants[-1]
     assert {'M120', extra} <= set(chat.codes()), chat.codes()
 
 
@@ -1219,6 +1233,194 @@ TEXT_MARKS = """root => { let n = 0; for (const node of root.querySelectorAll('*
     node.dataset.contrast = String(n++); } } return n; }"""
 
 
+# ---------- studying ahead, the credits slider, one box for each course ----------
+
+INTERNSHIP = named('R150', 'Thực tập thực tế', reasons=missing(['B200']), strict_prerequisites=True)
+
+
+class InternshipServer(Server):
+    def board(self, query):
+        board = super().board(query)
+        board['courses']['blocked'].append(copy.deepcopy(INTERNSHIP))
+        return board
+
+
+class AlmostDoneServer(Server):
+    """22 credits left: 15 next term, then the thesis alone in the last one."""
+
+    def board(self, query):
+        board = super().board(query)
+        board['progress'] = {'total': {'earned_credits': 98, 'required_credits': 120, 'remaining_credits': 22}}
+        board['courses']['eligible'].append({**named('KL99', 'Khóa luận tốt nghiệp', requirement_type='graduation'), 'credits': 7})
+        for path in board['selections']['paths']:
+            path['course_codes'] = ['KL99']
+        return board
+
+    def variants_response(self, payload, codes=None):
+        return super().variants_response(payload, WITHOUT_STUDYING if codes is None else codes)
+
+
+def studying_with_prerequisite_together(open_chat):
+    """G600 rests on B200 and both are being taken: by click, by search and by a typed sentence."""
+    for way in ('click', 'search', 'typed'):
+        server = Server()
+        chat = open_chat(server)
+        chat.settle()
+        question = chat.expect_question('studying')
+        if way == 'typed':
+            chat.other('mình đang học cơ sở dữ liệu và quản trị dữ liệu lớn')
+        else:
+            for code, words in (('B200', 'co so du lieu'), ('G600', 'quan tri du lieu lon')):
+                if way == 'search':
+                    question.locator('[data-t="other"]').fill(words)
+                    expect(chat.option(code)).to_be_visible()
+                chat.option(code).click()
+        assert checked(chat.option('B200')) and checked(chat.option('G600')), way
+        chat.done()
+        chat.expect_question('priority')
+        chat.stop()
+        assert server.variants[-1]['in_progress_course_codes'] == ['B200', 'G600'], server.variants[-1]
+        assert not {'B200', 'G600'} & set(chat.codes()), (way, chat.codes())
+
+
+def courses_ahead_and_the_internship(open_chat):
+    server = InternshipServer()
+    chat = open_chat(server)
+    chat.begin()
+    first = chat.codes()
+    before = chat.text()
+    chat.say('thêm thực tập')
+    assert chat.codes() == first and NAMES['B200'] in chat.new_text(before), chat.new_text(before)
+    before = chat.text()
+    chat.say('thêm khai thác dữ liệu')  # rests on H700, which is only in the list
+    assert 'K100' in chat.codes(), chat.codes()
+    said = [line for line in chat.new_text(before).split('\n') if NAMES['H700'] in line]
+    assert len(said) == 1, chat.new_text(before)
+    chat.undo()
+    assert chat.codes() == first, chat.codes()
+    chat.say('thêm khai thác dữ liệu')
+    chat.say('18 tín chỉ')
+    assert 'K100' in server.variants[-1]['pinned_course_codes'] and 'K100' in chat.codes(), chat.codes()
+    chat.save()
+    assert 'K100' in server.writes[-1][2]['course_codes'], server.writes[-1]
+    chat.reload()
+    assert 'K100' in chat.codes(), chat.codes()
+    expect(chat.row('K100')).not_to_contain_text('chưa lưu được')
+    listed = chat.codes()
+    chat.swap('K100')
+    chosen = next(value for value in chat.options() if value != 'keep')
+    chat.choose(chosen)
+    assert 'K100' not in chat.codes() and chosen in chat.codes(), chat.codes()
+    chat.undo()
+    assert chat.codes() == listed, chat.codes()
+
+
+BOXES = """nodes => nodes.map(node => { const style = getComputedStyle(node), box = node.getBoundingClientRect();
+    return {top: box.top, bottom: box.bottom, style: style.borderTopStyle, color: style.borderTopColor,
+        widths: ['Top', 'Right', 'Bottom', 'Left'].map(side => parseFloat(style[`border${side}Width`])),
+        radius: parseFloat(style.borderTopLeftRadius),
+        cut: [node, ...node.querySelectorAll('*')].some(part => part.clientWidth && part.scrollWidth > part.clientWidth + 1)};
+    })"""
+MARKS = """root => { const input = root.querySelector('input[type=range]').getBoundingClientRect();
+    return [...root.querySelectorAll('[data-t="credits-mark"]')].filter(mark => !mark.hidden).map(mark => {
+        const box = mark.getBoundingClientRect();
+        return [mark.dataset.v, (box.left + box.width / 2 - input.left - 15) / (input.width - 30)]; }); }"""
+
+
+def boxed(chat):
+    boxes = chat.planner.locator('[data-t="list"] [data-t="row"]').evaluate_all(BOXES)
+    assert len(boxes) == len(chat.codes()) and boxes, boxes
+    for box in boxes:
+        assert box['style'] == 'solid' and min(box['widths']) >= 1 and box['radius'] >= 6, box
+        assert not box['color'].endswith(' 0)') and not box['cut'], box
+    assert all(8 <= after['top'] - before['bottom'] <= 12 for before, after in zip(boxes, boxes[1:])), boxes
+
+
+def slider_geometry(chat):
+    question = chat.question()
+    return [round(question.locator(part).bounding_box()[edge]) for part, edge in
+            (('[data-t="credits-slider"]', 'y'), ('[data-t="done"]', 'y'), ('[data-t="credits-frame"]', 'height'))]
+
+
+def to_credits(chat):
+    chat.settle()
+    chat.answer_studying(())
+    chat.choose('balanced')
+    chat.expect_question('credits')
+    return chat.question().locator('[data-t="credits-slider"]')
+
+
+def to_list(chat):
+    chat.skip()
+    chat.skip()
+    expect(chat.t('list')).to_have_count(1)
+
+
+def credits_from_10_to_30_in_boxes(open_chat):
+    for size in (None, 'phone'):
+        server = Server()
+        chat = open_chat(server, **({'size': size} if size else {}))
+        slider = to_credits(chat)
+        expect(slider).to_have_attribute('min', '10')
+        expect(slider).to_have_attribute('max', '30')
+        marks = chat.question().evaluate(MARKS)
+        assert [value for value, _ in marks] == ['10', '15', '20', '25', '30'], marks
+        assert all(abs(at - (int(value) - 10) / 20) < 0.01 for value, at in marks), marks
+        places = []
+        for value in (10, 16, 30):
+            slider.fill(str(value))
+            expect(slider).to_have_value(str(value))
+            places.append(slider_geometry(chat))
+        assert places[0] == places[1] == places[2], places
+        expect(chat.question().locator('[data-t="credits-frame"]')).to_contain_text('22')
+        shot(chat, 'slider_30')
+        chat.credits(30)
+        to_list(chat)
+        assert server.variants[-1]['max_credits'] == 30, server.variants[-1]
+        totals(chat, 10, 30)
+        boxed(chat)
+        if not size:
+            expect(chat.t('save')).to_be_in_viewport()
+            shot(chat, 'boxes_light')
+            click_header_control(chat.page, '[data-theme-choice="dark"]')
+            boxed(chat)
+            shot(chat, 'boxes_dark')
+            later = chat.planner.locator('.rc-road-term > summary').first
+            if later.count():
+                later.click()
+                later.scroll_into_view_if_needed()
+                shot(chat, 'boxes_later_terms')
+        else:
+            fits(chat, 'phone boxes')
+            expect(chat.t('save')).to_be_in_viewport()
+            chat.click(chat.t('view'))
+            shot(chat, 'boxes')
+
+
+def slider_says_what_is_left(open_chat):
+    for size in (None, 'phone'):
+        server = AlmostDoneServer()
+        chat = open_chat(server, **({'size': size} if size else {}))
+        slider = to_credits(chat)
+        places = []
+        for value in (10, 16, 30):
+            slider.fill(str(value))
+            places.append(slider_geometry(chat))
+        assert places[0] == places[1] == places[2], places
+        hint = chat.question().locator('.rc-slider-hint')
+        expect(hint).to_be_visible()
+        expect(hint).to_contain_text('15')
+        assert hint.evaluate('node => node.scrollHeight <= parseFloat(getComputedStyle(node).minHeight) + 1'), hint.inner_text()
+        shot(chat, 'almost_done_30')
+        chat.credits(30)
+        to_list(chat)
+        assert chat.codes() == WITHOUT_STUDYING, chat.codes()
+        # The list does not move, so no sentence may claim that it had to change.
+        before = chat.text()
+        chat.say('18 tín chỉ')
+        assert chat.codes() == WITHOUT_STUDYING and 'phải gọn lại' not in chat.new_text(before), chat.new_text(before)
+
+
 def fits(chat, where):
     over = chat.page.evaluate('document.documentElement.scrollWidth - innerWidth')
     assert over <= 0, f'{where}: sideways scroll of {over}px'
@@ -1361,6 +1563,8 @@ DESKTOP = (
     save_from_the_chat_box, resume_after_reload, resume_restores_only_preference_questions,
     changed_transcript_recomputes, new_data_recalculates_the_later_terms, going_back_asks_what_became_new,
     new_sign_in_keeps_the_conversation, start_over, load_failure_never_starts_over, switched_off_module_is_named, conflict_loads_the_newer_chat,
+    studying_with_prerequisite_together, courses_ahead_and_the_internship, credits_from_10_to_30_in_boxes,
+    slider_says_what_is_left,
     save_failure_retries_later, account_change_leaves_nothing, session_expiry_clears_the_screen, data_states,
     list_failure_and_empty_list, english, dark_contrast, keyboard_only, old_wizard_switch,
 )

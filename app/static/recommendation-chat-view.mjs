@@ -391,7 +391,12 @@ export function createView(host, handlers) {
     });
     q.input.addEventListener('input', () => { if (q.find) filterOptions(q); });
     q.slider = spec.slider ? createSlider({press: button, onInput: value => { acted = false; handlers.slide(value); }}) : null;
-    if (q.slider) q.options = q.slider.node;
+    if (q.slider) {
+      q.options = q.slider.node;
+      q.frame = el('p', 'rc-slider-frame');
+      q.frame.dataset.t = 'credits-frame';
+      q.slider.node.append(q.frame);
+    }
     q.done = button('rc-primary rc-done', 'done', () => handlers.done(q.slider ? q.slider.value() : tickedIds(q)));
     q.none = button('rc-quiet-btn', 'none', () => handlers.none());
     q.buttons = el('div', 'rc-q-buttons');
@@ -495,7 +500,10 @@ export function createView(host, handlers) {
     const wantedTicks = (spec.checked || []).map(String);
     const checked = JSON.stringify(wantedTicks);
     const ticksChanged = q.sig.checked !== checked;
-    if (q.slider) q.slider.render({...spec.slider, value: spec.value, label: spec.title, off: Boolean(vm.busy)});
+    if (q.slider) {
+      q.slider.render({...spec.slider, value: spec.value, label: spec.title, off: Boolean(vm.busy)});
+      setText(q.frame, spec.note || '');   // the line keeps its room, so nothing moves under the thumb
+    }
     else if (q.sig.options !== options) {
       buildOptions(q, spec, ticksChanged ? wantedTicks : tickedIds(q));
     } else if (ticksChanged) {

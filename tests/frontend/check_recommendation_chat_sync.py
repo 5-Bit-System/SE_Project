@@ -247,7 +247,7 @@ def panel_credits_reach_the_chat(open_chat):
     chat = open_chat(SyncServer())
     chat.begin()
     server = chat.server
-    for typed, applied in (('18', 18), ('5', 14)):
+    for typed, applied in (('18', 18), ('5', 10)):
         before = len(server.variants)
         chat.open_tools()
         chat.panel.locator('#course-credit-budget').fill(typed)
@@ -256,8 +256,8 @@ def panel_credits_reach_the_chat(open_chat):
         wait_request(chat, before, max_credits=applied)
         chat.settle()
         assert server.state()['settings']['credits'] == applied
-    chat.said('từ 14 đến')  # out of range is said, with the number used
-    assert all(payload['max_credits'] >= 14 for payload in server.variants), server.variants
+    chat.said('từ 10 đến')  # out of range is said, with the number used
+    assert all(payload['max_credits'] >= 10 for payload in server.variants), server.variants
 
 
 def credits_out_of_range_in_the_chat(open_chat):
@@ -267,7 +267,7 @@ def credits_out_of_range_in_the_chat(open_chat):
     chat.begin()
     codes, calls = chat.codes(), len(server.variants)
     chat.say('40 tín chỉ')
-    chat.said('14.{0,20}22')  # 3 * 120 / 16
+    chat.said('10.{0,20}30')  # the range a student may choose
     assert chat.codes() == codes and len(server.variants) == calls
     assert server.state()['settings']['credits'] == 16
 
@@ -294,7 +294,7 @@ def reasons_are_specific_and_name_assumptions(open_chat):
     chat = open_chat(SyncServer())
     chat.begin(('B200',))
     server = chat.server
-    chat.said(f'bạn cần qua {NAMES["B200"]} trong kỳ này')  # the list assumes the course taken now is passed
+    chat.said(f'thường học sau {NAMES["B200"]}, môn bạn đang học')  # the usual order, not a condition
     assert [row['needs'] for row in server.replies[0]['courses'] if row['code'] == 'G600'] == [['B200']], server.replies
     before = chat.text()
     chat.say('vì sao tối ưu hóa')
@@ -325,6 +325,7 @@ def reasons_are_specific_and_name_assumptions(open_chat):
     assert 'G600' not in chat.codes()
     after = chat.new_text(before).lower()
     assert 'giả định bạn qua' not in after and 'bạn cần qua' not in after, after
+    assert f'thường học sau {NAMES["B200"]}'.lower() not in after, after
     assert not any(row['needs'] for row in server.replies[-1]['courses']), server.replies[-1]
 
 

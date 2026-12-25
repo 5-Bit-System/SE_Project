@@ -271,6 +271,11 @@ def build_roadmap(
             (len(term.courses) - 1 for term in roadmap.terms if thesis in term.courses), None
         )
 
+    def after_thesis(roadmap: Roadmap) -> int:
+        """Terms that still follow the thesis term; the thesis belongs in the last one."""
+        return next((len(roadmap.terms) - 1 - index for index, term in enumerate(roadmap.terms)
+                     if thesis in term.courses), 0)
+
     def small_terms(roadmap: Roadmap) -> int:
         """Later terms under the regulation minimum; the last term is exempt."""
         return sum(term.credits < minimum for term in roadmap.terms[1:-1])
@@ -281,7 +286,7 @@ def build_roadmap(
         count = companions(base)
         if base.status != "complete" or count is None or thesis.code in first:
             return base
-        if count <= 1 and not small_terms(base):
+        if count <= 1 and not small_terms(base) and not after_thesis(base):
             return base
 
         keep = request.solo_thesis == "keep_terms"
@@ -290,10 +295,10 @@ def build_roadmap(
         def rank(plan: Roadmap) -> tuple:
             others = max(companions(plan) - 1, 0)
             if keep:
-                return (others, small_terms(plan), len(plan.terms))
+                return (after_thesis(plan), others, small_terms(plan), len(plan.terms))
             middle = [term.credits for term in plan.terms[1:-1]] or [0]
             # A short term is worse than a crowded thesis term.
-            return (small_terms(plan), others, len(plan.terms),
+            return (after_thesis(plan), small_terms(plan), others, len(plan.terms),
                     max(middle) - min(middle))
 
         best = base
@@ -308,9 +313,9 @@ def build_roadmap(
                 break
             if rank(plan) < rank(best):
                 best = plan
-            if keep and rank(best) == (0, 0, length):
+            if keep and rank(best) == (0, 0, 0, length):
                 break
-            if not keep and rank(best)[:2] == (0, 0) and len(plan.terms) > len(best.terms):
+            if not keep and rank(best)[:3] == (0, 0, 0) and len(plan.terms) > len(best.terms):
                 break
         return best
 

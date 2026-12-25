@@ -171,13 +171,23 @@ function needsSentences(courses, ctx) {
   for (const course of courses) {
     const name = ctx.name(course), before = ctx.names(course.needs);
     if (!name || !before.length) continue;
-    const key = before.join('|');
-    if (!groups.has(key)) groups.set(key, {before, names: []});
+    // Only an internship insists on its prerequisites; the others usually follow them.
+    const strict = Boolean(ctx.words?.strict?.(codeOf(course)));
+    const key = `${strict}|${before.join('|')}`;
+    if (!groups.has(key)) groups.set(key, {before, strict, names: []});
     groups.get(key).names.push(name);
   }
   const all = [...groups.values()];
-  const out = all.slice(0, 2).map(({names, before}, index) => {
+  const out = all.slice(0, 2).map(({names, before, strict}, index) => {
     const list = nameList(names, ctx.en), first = nameList(before, ctx.en);
+    if (!strict) {
+      if (ctx.en) {
+        const follows = `${list} usually ${many(names, 'follows', 'follow')} ${first}`;
+        return index ? `Likewise, ${follows}.` : `One thing to watch: ${follows}, which you are taking this term.`;
+      }
+      return index ? `Tương tự, ${list} thường học sau ${first}.`
+        : `Riêng ${list} thường học sau ${first}, ${many(before, 'môn', 'những môn')} bạn đang học kỳ này.`;
+    }
     if (ctx.en) {
       return `${index ? 'Likewise,' : 'One thing to watch:'} you can only register for ${list} once you have passed ${first} this term.`;
     }
@@ -185,8 +195,8 @@ function needsSentences(courses, ctx) {
       : `Riêng ${list}, bạn cần qua ${first} trong kỳ này thì mới đăng ký được.`;
   });
   if (all.length > 2) {
-    out.push(ctx.en ? 'A few other courses also depend on what you are studying now.'
-      : 'Vài môn khác cũng phụ thuộc vào kết quả môn bạn đang học.');
+    out.push(ctx.en ? 'A few other courses also follow what you are studying now.'
+      : 'Vài môn khác cũng nối tiếp các môn bạn đang học.');
   }
   return out;
 }

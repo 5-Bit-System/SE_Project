@@ -52,6 +52,7 @@
 .course-status-badge { font-size: 11px; color: var(--state-color); background: var(--state-bg); border-radius: 6px; padding: 3px 7px; }
 .course-status-badge.course-status-retake { color: var(--state-red); background: var(--danger-bg); font-weight: 600; }
 .course-status-badge.course-status-improvable { color: var(--state-yellow); background: var(--warning-bg); font-weight: 600; }
+.course-status-badge.course-status-ahead { color: var(--text-main); background: transparent; border: 1px dashed var(--state-color); padding-block: 2px; font-weight: 600; }
 .course-status-reasons { font-size: var(--text-xs); padding-left: 16px; color: var(--text-muted); line-height: 1.65; }
 .course-status-reasons li + li { margin-top: 6px; }
 .course-status-empty { padding: 18px 8px; font-size: var(--text-sm); color: var(--text-muted); text-align: center; }

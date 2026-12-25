@@ -13,7 +13,7 @@ const FIELDS = ['program_id', 'selected_track_id', 'selected_graduation_path_id'
   'max_credits', 'credit_tolerance', 'target_remaining_terms', 'limit', 'preference', 'ranking_weights', 'message',
   'history', 'form_input', 'intent_version', 'reset_intent', 'include_narrative', 'thesis_min_gpa4',
   'allow_co_enrollment', 'in_progress_course_codes', 'base_plan_ids', 'language', 'use_shared_intent',
-  'required_first', 'solo_thesis'];
+  'required_first', 'solo_thesis', 'wide_credit_range'];
 
 export const laterCredits = settings => settings.light ? LIGHT_CREDITS : settings.credits;
 
@@ -39,7 +39,7 @@ export function roadmapKey(payload) {
     sorted(values.interest_topics), values.orientation || '', values.workload || '', payload.goal || '',
     sorted(payload.in_progress_course_codes), payload.thesis_min_gpa4 ?? null,
     Boolean(payload.allow_co_enrollment), Boolean(payload.required_first), payload.solo_thesis || '',
-    payload.max_term_credits ?? null]);
+    payload.max_term_credits ?? null, Boolean(payload.wide_credit_range)]);
 }
 
 /* ---------- the server's answer ---------- */

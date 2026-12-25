@@ -172,9 +172,11 @@ class RecommendationRequest(BaseModel):
     pinned_course_codes: list[str] = Field(default_factory=list, max_length=20)
     excluded_course_codes: list[str] = Field(default_factory=list, max_length=50)
     language: Literal["vi", "en"] = "vi"
-    # Chỉ chatbot "Gợi ý kỳ tới" bật hai cờ này; mặc định giữ cách chọn cũ.
+    # Chỉ chatbot "Gợi ý kỳ tới" bật ba cờ này; mặc định giữ cách chọn cũ.
     required_first: bool = Field(default=False, strict=True)
     solo_thesis: Literal["keep_terms", "add_term"] | None = None
+    # Sinh viên tự kéo thanh 10–30 tín chỉ, nên trần khung học kỳ chính chỉ còn là lời nhắc trên trang.
+    wide_credit_range: bool = Field(default=False, strict=True)
 
 
 class WhatIfRequest(RecommendationRequest):

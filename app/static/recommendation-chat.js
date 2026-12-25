@@ -6,7 +6,7 @@ import {defaultTerm} from './recommendation-model.mjs';
 import * as plan from './recommendation-planner-model.mjs';
 import * as chat from './recommendation-chat-model.mjs';
 import {choicesView} from './recommendation-chat-choices.mjs';
-import {inviteFill, pickInvite} from './recommendation-chat-credits.mjs';
+import {creditFrameNote, inviteFill, LIGHT_TERM_CREDITS, pickInvite, proposalMax} from './recommendation-chat-credits.mjs';
 import {answersView, knownFacts, stepsView} from './recommendation-chat-guide.mjs';
 import * as ahead from './recommendation-chat-roadmap.mjs';
 import {createView} from './recommendation-chat-view.mjs';
@@ -467,7 +467,8 @@ function recompute(patch, {reason = ''} = {}) {
     Object.assign(now, {settings: got.settings, studying, list: got.list, revision: got.revision,
       own: own.filter(code => got.list.some(course => course.code === code))});
     if (now.draft) now.draft = {...now.draft, ...patch.settings};
-    const message = chat.recomputedMessage(ctx(), {before, reason: reason || chat.changeReason(ctx(), settingsBefore, Boolean(patch.studying)), warnings: got.warnings, alerts: got.alerts, empty: got.empty, notKept});
+    const message = chat.recomputedMessage(ctx(), {before, reason: reason || (added.length || removed.length || !got.list.length
+      ? chat.changeReason(ctx(), settingsBefore, Boolean(patch.studying)) : ''), warnings: got.warnings, alerts: got.alerts, empty: got.empty, notKept});
     if (added.length || removed.length) sayWithList(message, trace); else tell(message);
     if (patch.settings && 'credits' in patch.settings && now.settings.credits !== settingsBefore.credits) return {after: invite};
     return undefined;
@@ -494,7 +495,7 @@ function finishIntro() {
 async function invite() {
   const run = epoch, mine = state, now = data(), said = now.messages.length;
   const current = () => run === epoch && mine === state && data() === now && now.messages.length === said && !mine.busy && !mine.open && !mine.error;
-  const {list, settings} = now, total = plan.totalCredits(list), {max} = range();
+  const {list, settings} = now, total = plan.totalCredits(list), max = proposalMax(range(), settings.credits);
   const fill = inviteFill({total, max, light: settings.light});
   if (!fill || !current()) return;
   let found;
@@ -517,7 +518,7 @@ function lookAhead({again = false} = {}) {
   const mine = state, now = data();
   let body = null;
   if (now.stage === 'chat' && mine.board?.courses && now.list.length) {
-    try { body = ahead.roadmapPayload(chat.listPayload(ctx(), student()), {list: now.list, term: mine.term, settings: now.settings, max: range().max}); } catch { /* No estimate for this state. */ }
+    try { body = ahead.roadmapPayload(chat.listPayload(ctx(), student()), {list: now.list, term: mine.term, settings: now.settings, max: proposalMax(range(), now.settings.credits)}); } catch { /* No estimate for this state. */ }
   }
   // New academic data can change the later terms even when the list stays the same.
   const key = body ? `${basisOf(mine.board)}|${ahead.roadmapKey(body)}` : '';
@@ -858,10 +859,10 @@ function readAnswer(kind, action, checked = []) {
   if (action.type === 'choose' && action.ids?.length) value = spec.multi ? action.ids.slice(0, spec.multi) : action.ids[0];
   else if (kind === 'credits') {
     const {min, max} = range();
-    if (action.type === 'lighter') value = min;
+    if (action.type === 'lighter') value = LIGHT_TERM_CREDITS;
     else if (action.type === 'heavier') value = Number(spec.options.at(-1)?.id) || max;
     else if (action.type === 'credits') {
-      if (action.value < min || action.value > max) return again(copy(`Chương trình của bạn cho phép từ ${min} đến ${max} tín chỉ một kỳ. Bạn chọn trong khoảng đó nhé.`, `Your programme allows ${min} to ${max} credits a term. Please pick within that.`));
+      if (action.value < min || action.value > max) return again(copy(`Mỗi kỳ chọn được từ ${min} đến ${max} tín chỉ. Bạn chọn trong khoảng đó nhé.`, `You can choose ${min} to ${max} credits a term. Please pick within that.`));
       answer(kind, action.value);
       return true;
     }
@@ -927,7 +928,7 @@ function act({type, codes = [], value, topics, orientation}) {
       return;
     }
     case 'credits':
-      if (value < min || value > max) plain(copy(`Chương trình của bạn cho phép từ ${min} đến ${max} tín chỉ một kỳ, nên tôi giữ nguyên danh sách.`, `Your programme allows ${min} to ${max} credits a term, so I left the list as it is.`));
+      if (value < min || value > max) plain(copy(`Mỗi kỳ chọn được từ ${min} đến ${max} tín chỉ, nên tôi giữ nguyên danh sách.`, `You can choose ${min} to ${max} credits a term, so I left the list as it is.`));
       else recompute({settings: chat.applyAnswer(now.settings, 'credits', value, ctx())});
       return;
     case 'lighter':
@@ -1067,7 +1068,11 @@ function drop(course) {
 }
 function doAdd(course) {
   edited(copy(`Đã thêm ${nameOf(course)}`, `Added ${nameOf(course)}`),
-    now => plan.addCourse(now, course), () => chat.added(ctx(), course));
+    now => plan.addCourse(now, course), () => {
+      // Taken ahead of its prerequisite: allowed, and said once, with the message that adds it.
+      const message = chat.added(ctx(), course), ahead = chat.aheadNote(ctx(), course.code);
+      return ahead ? {...message, quiet: [ahead, ...(message.quiet || [])].slice(0, 10)} : message;
+    });
 }
 function keep(course, on) {
   const now = data();
@@ -1315,7 +1320,8 @@ function questionView() {
   const {open} = state;
   if (!open || (state.busy && !intro()) || state.error) return null;
   const spec = open.spec(), now = data(), shown = {...spec, options: spec.options.map(option => ({...option, id: String(option.id)})), key: open.key, notice: open.notice || (intro() ? state.notice : ''),
-    checked: open.checked, pressed: open.pressed, value: open.value, skip: true, stop: false, back: false};
+    checked: open.checked, pressed: open.pressed, value: open.value, skip: true, stop: false, back: false,
+    note: spec.slider ? creditFrameNote(open.value, range(), lang()) : ''};
   if (!intro()) return {...shown, stop: Boolean(now.step) && (PREFERENCES.has(open.kind) || open.kind === 'confirm')};
   const at = chat.questionOrder(ctx()).indexOf(now.step), needed = now.step === 'track';
   return {...shown, skip: !needed, stop: !needed, back: at > 0 || open.kind === 'confirm'};
