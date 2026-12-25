@@ -147,12 +147,17 @@ _TEMP_PWD_ALL = _TEMP_PWD_UPPER + _TEMP_PWD_LOWER + _TEMP_PWD_DIGITS + _TEMP_PWD
 
 
 def validate_admin_username(value: str) -> str:
-    """Validate an optional administrator login username."""
+    """Validate an optional administrator login username.
+
+    Sign-in sends an administrator username to the local password check and never to VNU, so a
+    username made of digits could lock out the student who has that number.
+    """
     if not isinstance(value, str):
         raise AuthFailure('invalid_username', 400)
     cleaned = value.strip()
     lowered = cleaned.lower()
     if (not _ADMIN_USERNAME_RE.fullmatch(cleaned)
+            or not any(ch.isalpha() for ch in cleaned)
             or lowered.startswith(('vnu:', 'local:'))):
         raise AuthFailure('invalid_username', 400)
     return cleaned

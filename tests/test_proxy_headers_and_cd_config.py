@@ -945,7 +945,7 @@ def test_generate_temporary_password_and_admin_username_validation() -> None:
 
     assert validate_admin_username("admin-ctdt") == "admin-ctdt"
     assert validate_admin_username("  ops_01.hus  ") == "ops_01.hus"
-    for bad in ("ab", "has space", "vnu:12345", "local:abc", "bad@name"):
+    for bad in ("ab", "has space", "vnu:12345", "local:abc", "bad@name", "23001234", "2300-1234"):
         with pytest.raises(AuthFailure) as exc:
             validate_admin_username(bad)
         assert exc.value.code == "invalid_username"

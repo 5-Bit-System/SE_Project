@@ -167,7 +167,7 @@
     createAdminCopied:'Đã sao chép thông tin đăng nhập tạm vào bộ nhớ tạm.',
     email_already_exists:'Email này đã tồn tại trong hệ thống.',
     username_already_exists:'Tên đăng nhập này đã được sử dụng.',
-    invalid_username:'Tên đăng nhập chỉ gồm 3–64 ký tự chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.',
+    invalid_username:'Tên đăng nhập gồm 3–64 ký tự chữ, số, dấu chấm, gạch dưới hoặc gạch ngang và phải có ít nhất một chữ cái.',
     account_not_found:'Không tìm thấy tài khoản.'
   });
   Object.assign(copy.en, {
@@ -227,7 +227,7 @@
     createAdminCopied:'Temporary credentials copied to clipboard.',
     email_already_exists:'This email address is already registered.',
     username_already_exists:'This username is already taken.',
-    invalid_username:'Username must be 3–64 letters, numbers, dots, underscores, or hyphens.',
+    invalid_username:'Username must be 3–64 letters, numbers, dots, underscores, or hyphens, with at least one letter.',
     account_not_found:'Account not found.'
   });
   const t = key => copy[window.workspaceI18n.language === 'en' ? 'en' : 'vi'][key] || copy.vi[key] || copy.vi.fallback;
