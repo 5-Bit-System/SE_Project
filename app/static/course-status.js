@@ -462,8 +462,7 @@
   }
 
   function matchesSearch(course) {
-    return `${course.code} ${course.name} ${course.name_en || ''}`
-      .toLocaleLowerCase().includes(search.toLocaleLowerCase());
+    return window.workspaceI18n.courseMatches(search, course.code, `${course.name} ${course.name_en || ''}`);
   }
 
   function visibleCourses(state) {

@@ -666,7 +666,16 @@
     return messages;
   }
 
+  const fold = text => String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd')
+    .toLowerCase().replace(/\s+/g, ' ').trim();
+  // "thi giac" finds "Thị giác"; "mat 3562" finds the code MAT3562E.
+  function courseMatches(query, code, names) {
+    const wanted = fold(query);
+    return fold(`${code} ${names}`).includes(wanted) || fold(code).includes(wanted.replaceAll(' ', ''));
+  }
+
   window.workspaceI18n = {
+    courseMatches,
     collectionReviewMessages,
     formatSourceSummary,
     get language() { return language; },

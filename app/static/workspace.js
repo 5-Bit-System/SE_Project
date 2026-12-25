@@ -58,6 +58,7 @@
     });
   }
 
+  let movingByKeyboard = false;
   window.workspaceNavigate = target => {
     if (window.systemAuth?.account?.role === 'admin') return;
     if (target === 'tab-transcript') target = 'portal-dialog';
@@ -79,7 +80,8 @@
     document.dispatchEvent(new CustomEvent('workspace:navigate', {detail: selected.dataset.tab}));
     if (selected.dataset.tab === 'tab-gpa') {
       document.dispatchEvent(new CustomEvent('workspace:gpa-open'));
-      requestAnimationFrame(() => {
+      // Arrow keys must stay on the tabs, or the next key press has nothing to move.
+      if (!movingByKeyboard) requestAnimationFrame(() => {
         document.getElementById('gpa-heading')?.focus({preventScroll: true});
       });
     }
@@ -91,7 +93,9 @@
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
         : offset ? (index + offset + buttons.length) % buttons.length : null;
       if (next === null) return;
-      event.preventDefault(); buttons[next].focus(); buttons[next].click();
+      event.preventDefault(); buttons[next].focus();
+      movingByKeyboard = true;
+      try { buttons[next].click(); } finally { movingByKeyboard = false; }
     });
   });
   document.querySelectorAll('[data-navigate]').forEach(button => button.addEventListener('click', () => window.workspaceNavigate(button.dataset.navigate)));

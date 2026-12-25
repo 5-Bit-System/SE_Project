@@ -8,6 +8,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from tests.frontend.auth_fixture import EMPTY_PROFILE, session_payload
 from tests.frontend.presentation_fixture import click_header_control, common_route
+from tests.frontend.test_mobile_layout_ui import DESKTOP, open_app
 
 pytestmark = pytest.mark.ui
 
@@ -208,6 +209,19 @@ def test_gpa_draft_gate_banner_thresholds():
         thesis_input.fill("3,00")
         expect(thesis).to_contain_text("3,00")
         expect(thesis).to_have_attribute("data-status", "below")
+
+        # A bad threshold gives no verdict; it says what to type instead.
+        for bad in ("9", "0", "abc", "3,555"):
+            thesis_input.fill(bad)
+            expect(thesis).to_have_text("Khóa luận: nhập ngưỡng từ 0,01 đến 4,00, tối đa 2 chữ số lẻ")
+            expect(thesis).to_have_attribute("data-status", "invalid")
+            expect(thesis_input).to_have_accessible_description(thesis.inner_text())
+        click_header_control(page, 'button[data-language-choice="en"]')
+        expect(thesis).to_have_text("Thesis: enter a threshold from 0.01 to 4.00, up to 2 decimals")
+        click_header_control(page, 'button[data-language-choice="vi"]')
+        thesis_input.fill("2,50")
+        expect(thesis).to_have_text("Khóa luận ≥ 2,50 · Đạt ngưỡng")
+        expect(thesis).to_have_attribute("data-status", "ok")
 
         page.locator("#gpa-form button[type=reset]").click()
         expect(gates).to_be_hidden()
@@ -414,3 +428,22 @@ def test_gpa_improvement_three_states_what_if_and_i18n(responsive):
 
         assert not errors
         browser.close()
+
+
+def test_more_earned_than_program_credits_asks_to_check_both_fields():
+    with open_app("student", DESKTOP) as page:
+        page.locator("#tab-btn-gpa").click()
+        label = page.locator("#gpa-progress-label")
+        page.locator("#gpa-current").fill("3,00")
+        page.locator("#gpa-total").fill("129")
+
+        page.locator("#gpa-earned").fill("140")
+        expect(label).to_have_text(
+            "Đã tích lũy 140 tín chỉ, nhiều hơn tổng 129 của chương trình. Hãy kiểm tra lại hai ô tín chỉ.")
+        click_header_control(page, 'button[data-language-choice="en"]')
+        expect(label).to_have_text(
+            "140 credits earned is more than the 129 program credits. Please check both credit fields.")
+        click_header_control(page, 'button[data-language-choice="vi"]')
+
+        page.locator("#gpa-earned").fill("129")
+        expect(label).to_have_text("Đã tích lũy 129/129 tín chỉ · còn 0")
