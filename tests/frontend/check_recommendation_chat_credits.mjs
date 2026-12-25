@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {capCredits, creditNote, inviteFill, pickInvite, inviteText} from '../../app/static/recommendation-chat-credits.mjs';
+import {capCredits, creditNote, inviteFill, pickInvite} from '../../app/static/recommendation-chat-credits.mjs';
 
 /* capCredits */
 const payload = Object.freeze({credits: 18, credit_tolerance: 2, topics: ['a']});
@@ -52,12 +52,4 @@ assert.equal(pickInvite(candidates, {total: 17, max: 20, listed}).code, 'LATER')
 assert.equal(pickInvite(candidates, {total: 18, max: 20, listed}), null);
 assert.equal(pickInvite(candidates, {total: 16, max: 30}).code, 'IN', 'no listed');
 for (const odd of [null, undefined, {}, 'abc', []]) assert.equal(pickInvite(odd, {total: 1, max: 30, listed}), null);
-
-/* inviteText */
-assert.equal(inviteText('Xác suất thống kê', 4, {total: 16, lang: 'vi'}),
-  'Nếu học được 20 tín chỉ, bạn nên thêm Xác suất thống kê (4 tín chỉ), là môn bắt buộc bạn chưa học.');
-assert.equal(inviteText('Probability', 4, {total: 16, lang: 'en'}),
-  'If you can take 20 credits, you should add Probability (4 credits), a required course you have not taken yet.');
-assert.match(inviteText('P', 1, {total: 16, lang: 'en'}), /\(1 credit\)/);
-
 console.log('recommendation chat credits: OK');

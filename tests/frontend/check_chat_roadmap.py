@@ -385,10 +385,126 @@ def english(open_chat):
             assert course['name_en'] in shown, (course['name_en'], shown)
 
 
+# ---------- the thesis term ----------
+
+KEEP_TERMS = {'companions': 3, 'suggested_credits': 20, 'reason': 'keep_terms'}
+SMALL_TERM = {'companions': 2, 'suggested_credits': None, 'reason': 'small_term'}
+THESIS_WORDS = {
+    'vi': {'keep': 'vì tách ra thì bạn ra trường muộn hơn một kỳ', 'small': 'quá ít để mở riêng một kỳ',
+           'button': 'Đổi sang 20 tín chỉ mỗi kỳ'},
+    'en': {'keep': 'would make you graduate one term later', 'small': 'too few to fill a term of their own',
+           'button': 'Switch to 20 credits a term'},
+}
+
+
+class NoThesisField(Server):
+    """A server from before the thesis term was described."""
+
+    def roadmap(self, payload):
+        body = super().roadmap(payload)
+        del body['thesis']
+        return body
+
+
+def with_thesis(open_chat, thesis, lang='vi'):
+    server = Server()
+    server.road_thesis = thesis
+    server, chat = started(open_chat, server)
+    if lang == 'en':
+        click_header_control(chat.page, '[data-language-choice="en"]')
+        chat.settle()
+    open_road(chat)
+    return server, chat
+
+
+def thesis_note(chat):
+    return road(chat).locator('.rc-road-thesis')
+
+
+def press_more_credits(chat, server, label):
+    button = chat.t('road-credits')
+    expect(button).to_be_visible()
+    expect(button).to_have_text(label)
+    if not wide(chat):
+        assert button.bounding_box()['height'] >= 44, button.bounding_box()
+    asked, lists = len(server.roads), len(server.variants)
+    chat.click(button)
+    expect(chat.log.locator('.rc-student').last).to_have_text(label)
+    assert len(server.variants) > lists and len(server.roads) > asked, (server.variants[lists:], server.roads[asked:])
+    assert server.variants[-1]['max_credits'] == 20, server.variants[-1]
+    body = request_body(server, chat)
+    assert (body['later_credits'], body['max_credits'], body['max_term_credits']) == (20, 20, 22), body
+    settings = server.state()['settings']
+    assert (settings['credits'], settings['light']) == (20, False), settings
+
+
+def thesis_offers_more_credits(open_chat):
+    for lang, expected in THESIS_WORDS.items():
+        server, chat = with_thesis(open_chat, KEEP_TERMS, lang)
+        expect(thesis_note(chat)).to_contain_text(expected['keep'])
+        assert server.roads[-1]['max_term_credits'] == 22, server.roads[-1]
+        press_more_credits(chat, server, expected['button'])
+
+
+def thesis_button_leaves_a_light_term(open_chat):
+    server = Server()
+    server.road_thesis = KEEP_TERMS
+    chat = open_chat(server)
+    chat.settle()
+    chat.answer_studying(())
+    chat.expect_question('priority')
+    chat.choose('light')
+    chat.expect_question('topics')
+    chat.skip()
+    chat.expect_question('orientation')
+    chat.skip()
+    assert server.state()['settings']['light'], server.state()['settings']
+    assert server.variants[-1]['max_credits'] == 14, server.variants[-1]
+    open_road(chat)
+    press_more_credits(chat, server, THESIS_WORDS['vi']['button'])
+
+
+def thesis_notes_without_a_button(open_chat):
+    for thesis, key in ((SMALL_TERM, 'small'), ({**KEEP_TERMS, 'suggested_credits': None}, 'keep')):
+        for lang, expected in THESIS_WORDS.items():
+            server, chat = with_thesis(open_chat, thesis, lang)
+            expect(thesis_note(chat)).to_be_visible()
+            expect(thesis_note(chat)).to_contain_text(expected[key])
+            expect(chat.t('road-credits')).to_be_hidden()
+
+
+def thesis_says_nothing(open_chat):
+    cases = [(Server, None)] + [(Server, {**KEEP_TERMS, 'companions': count, 'reason': ''}) for count in (0, 1)]
+    cases += [(Server, {**KEEP_TERMS, 'companions': 1}), (NoThesisField, None)]
+    for kind, thesis in cases:
+        server = kind()
+        server.road_thesis = thesis
+        server, chat = started(open_chat, server)
+        open_road(chat)
+        shows_answer(chat, server)  # the rest of the answer is still read
+        expect(thesis_note(chat)).to_be_hidden()
+        expect(chat.t('road-credits')).to_be_hidden()
+        before = chat.text()
+        chat.say('bao giờ tôi ra trường')
+        reply = chat.new_text(before)
+        assert 'Dự kiến còn khoảng' in reply and 'khóa luận' not in reply.lower(), (thesis, reply)
+
+
+def thesis_note_in_the_answer(open_chat):
+    for thesis, key in ((KEEP_TERMS, 'keep'), (SMALL_TERM, 'small')):
+        server, chat = with_thesis(open_chat, thesis)
+        before = chat.text()
+        chat.say('bao giờ tôi ra trường')
+        reply = chat.new_text(before)
+        assert THESIS_WORDS['vi'][key] in reply, reply
+
+
 SCENARIOS = [placement, resize_keeps_everything, request_carries_the_list, request_of_a_light_term,
              later_terms_shown, recalculated_only_after_a_change, usable_while_calculating,
              late_answer_is_ignored, failure_and_retry, partial_promises_nothing, typed_question,
-             add_chip_only_below_the_chosen_credits, english]
+             add_chip_only_below_the_chosen_credits, english,
+             thesis_offers_more_credits, thesis_button_leaves_a_light_term, thesis_notes_without_a_button,
+             thesis_says_nothing, thesis_note_in_the_answer]
 
 
 if __name__ == '__main__':

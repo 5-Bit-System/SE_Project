@@ -3,6 +3,7 @@
 Run: python -B -m tests.frontend.check_chat_credits [desktop|phone] [scenario ...]
 """
 
+import math
 import re
 import sys
 from urllib.parse import urlsplit
@@ -19,7 +20,7 @@ from tests.frontend.recommendation_chat_fixture import (
     run,
 )
 
-INVITATION = 'Nếu học được'
+INVITATION = 'Nếu bạn gánh thêm được'
 TOTAL_LINE = 'Tổng là'
 ELECTIVE_EXTRAS = ('L110', 'M120', 'N130')
 
@@ -69,19 +70,21 @@ def press(chat, credits):
     chat.expect_question('priority')
     chat.choose('balanced')
     chat.expect_question('credits')
-    chat.choose(str(credits))
+    chat.credits(credits)
     chat.stop()
     assert chat.stage() == 'chat', chat.stage()
 
 
 def shown_totals(chat):
-    """The "N courses, M credits" of the next term: the messages, the list card and, last, the dock.
+    """The "N courses, M credits" of the next term: the list card and, last, the dock.
 
-    The later terms have totals of their own and are not looked at.
+    The messages give reasons and state no such total; the later terms have totals of their own.
     """
     dock = chat.planner.locator('.rc-dock strong').inner_text()
     found = []
-    for text in (chat.log.inner_text(), chat.t('list').inner_text(), dock):
+    said = chat.planner.locator('.rc-msg .rc-said').all_inner_texts()
+    assert not [text for text in said if re.search(r'\d+ môn[^\d\n]{1,6}\d+ tín chỉ', text)], said
+    for text in (chat.t('list').inner_text(), dock):
         found += re.findall(r'(\d+) môn[^\d\n]{1,6}(\d+) tín chỉ', text)
     assert re.search(r'\d+ tín chỉ', dock), f'no total in the dock: {dock!r}'
     return [(int(count), int(total)) for count, total in found]
@@ -92,12 +95,14 @@ def total_lines(chat):
 
 
 def invitations(chat):
-    return [line for line in chat.planner.inner_text().split('\n') if INVITATION in line]
+    """Each invitation up to its reason, which depends on the course."""
+    lines = [line for line in chat.planner.inner_text().split('\n') if INVITATION in line]
+    return [re.split(r'(?<=cũng phải qua)(?=[,.])', line)[0] for line in lines]
 
 
 def invitation(code, total):
-    return (f'Nếu học được {total} tín chỉ, bạn nên thêm {NAMES[code]} (3 tín chỉ), '
-            'là môn bắt buộc bạn chưa học.')
+    return (f'{INVITATION}, tôi khuyên học luôn {NAMES[code]} (3 tín chỉ), khi đó kỳ tới là {total} tín chỉ. '
+            'Đây là môn bắt buộc đằng nào cũng phải qua')
 
 
 def accept_chip(chat):
@@ -122,7 +127,7 @@ def pressed_number_is_the_maximum(open_chat):
         assert payload.get('credit_tolerance') == 0, (credits, payload.get('credit_tolerance'))
         assert len(chat.codes()) == count, (credits, chat.codes())
         totals = shown_totals(chat)
-        assert len(totals) >= 3, (credits, 'expected the message, the list and the dock', totals)
+        assert len(totals) >= 2, (credits, 'expected the list and the dock', totals)
         assert set(totals) == {(count, 3 * count)} and 3 * count <= credits, (credits, totals)
 
 
@@ -253,11 +258,231 @@ def reload_keeps_number_list_and_invitation(open_chat):
     assert 'J900' not in chat.codes(), chat.codes()
 
 
-BOTH = [pressed_number_is_the_maximum, lower_total_says_by_how_much_and_why]
+# ---------- the slider inside the page ----------
+
+SIZES_TO_FIT = ((360, 740), (390, 844), (768, 1024), (1024, 600), (1440, 900))
+
+
+def slider(chat):
+    return chat.question().locator('[data-t="credits-slider"]')
+
+
+def number(chat):
+    return chat.question().locator('.rc-slider-value b')
+
+
+def button(chat, name):
+    return chat.question().locator(f'[data-t="{name}"]')
+
+
+def to_credits(chat):
+    chat.settle()
+    chat.answer_studying(())
+    chat.expect_question('priority')
+    chat.choose('balanced')
+    chat.expect_question('credits')
+
+
+def facts_say(chat, credits):
+    terms = math.ceil(65 / credits)  # 55 of 120 credits earned, nothing being studied
+    expect(chat.t('facts').locator('[data-t="fact"][data-v="terms"]')).to_contain_text(
+        f'Khoảng {terms} kỳ nếu học {credits} tín chỉ mỗi kỳ')
+
+
+def has_focus(locator):
+    return locator.evaluate('node => node === document.activeElement')
+
+
+def tab_to(chat, locator):
+    for _ in range(80):
+        if has_focus(locator):
+            return
+        chat.page.keyboard.press('Tab')
+    raise AssertionError(f'Tab never reaches {locator}')
+
+
+def slider_opens_at_the_default_within_the_limits(open_chat):
+    server = Algorithm()
+    chat = open_chat(server)
+    chat.settle()
+    chat.answer_studying(())
+    chat.expect_question('priority')
+    expect(chat.question().locator('[data-t="other"]')).to_be_visible()
+    chat.choose('balanced')
+    chat.expect_question('credits')
+    expect(slider(chat)).to_have_value('16')
+    expect(number(chat)).to_have_text('16')
+    expect(slider(chat)).to_have_attribute('min', '14')
+    expect(slider(chat)).to_have_attribute('max', '22')
+    expect(chat.question().locator('[data-t="option"]')).to_have_count(0)
+    expect(chat.question().locator('[data-t="other"]')).to_be_hidden()
+    expect(chat.question().locator('[data-t="other-send"]')).to_be_hidden()
+    expect(button(chat, 'done')).to_have_text('Tiếp tục')
+    facts_say(chat, 16)
+    for value in (14, 17, 22, 19):
+        slider(chat).fill(str(value))
+        expect(number(chat)).to_have_text(str(value))
+        facts_say(chat, value)
+    chat.click(button(chat, 'credits-plus'))
+    facts_say(chat, 20)
+    chat.click(button(chat, 'credits-minus'))
+    chat.click(button(chat, 'credits-minus'))
+    facts_say(chat, 18)
+    chat.click(chat.question().locator('[data-t="credits-mark"][data-v="22"]'))
+    expect(button(chat, 'credits-plus')).to_be_disabled()
+    facts_say(chat, 22)
+    # Sliding alone answers nothing.
+    chat.expect_question('credits')
+    assert server.variants == [], server.variants
+    chat.credits(19)
+    chat.expect_question('topics')
+    expect(chat.question().locator('[data-t="other"]')).to_be_visible()
+
+
+def slider_comes_back_to_the_last_choice(open_chat):
+    chat = open_chat(Algorithm())
+    to_credits(chat)
+    chat.credits(19)
+    chat.expect_question('topics')
+    step = chat.t('steps').locator('[data-t="step"][data-v="credits"]')
+    chat.click(step if step.is_visible() else button(chat, 'back'))
+    chat.expect_question('credits')
+    expect(slider(chat)).to_have_value('19')
+    expect(number(chat)).to_have_text('19')
+    facts_say(chat, 19)
+
+
+def continue_sends_the_chosen_number_and_skip_the_default(open_chat):
+    for skipped, expected in ((False, 19), (True, 16)):
+        server = Algorithm()
+        chat = open_chat(server)
+        to_credits(chat)
+        slider(chat).fill('19')
+        if skipped:
+            chat.skip()
+        else:
+            chat.click(button(chat, 'done'))
+        chat.expect_question('topics')
+        chat.stop()
+        assert [item['max_credits'] for item in server.variants] == [expected], (skipped, server.variants)
+        assert server.state()['settings']['credits'] == expected, server.state()['settings']
+
+
+def slider_by_keyboard_only(open_chat):
+    server = Algorithm()
+    chat = open_chat(server)
+    to_credits(chat)
+    tab_to(chat, slider(chat))
+    for key, value in (('End', 22), ('Home', 14), ('ArrowRight', 15), ('ArrowUp', 16), ('ArrowRight', 17),
+                       ('ArrowRight', 18), ('ArrowRight', 19), ('ArrowLeft', 18)):
+        chat.page.keyboard.press(key)
+        expect(number(chat)).to_have_text(str(value))
+        facts_say(chat, value)
+        assert has_focus(slider(chat)), key
+    tab_to(chat, button(chat, 'done'))
+    chat.page.keyboard.press('Enter')
+    chat.expect_question('topics')
+    chat.stop()
+    assert server.variants[-1]['max_credits'] == 18, server.variants[-1]
+
+
+def slider_again_inside_the_chat(open_chat):
+    server = Algorithm()
+    chat = open_chat(server)
+    press(chat, 18)
+    chat.edit('credits')
+    chat.expect_question('credits')
+    expect(slider(chat)).to_have_value('18')
+    expect(chat.question().locator('[data-t="option"]')).to_have_count(0)
+    expect(chat.question().locator('[data-t="other"]')).to_be_hidden()
+    sent = len(server.variants)
+    slider(chat).focus()
+    for key, value in (('ArrowRight', 19), ('ArrowRight', 20), ('ArrowLeft', 19)):
+        chat.page.keyboard.press(key)
+        chat.settle()
+        expect(number(chat)).to_have_text(str(value))
+        assert has_focus(slider(chat)), ('focus left the slider', key)
+    for name, value in (('credits-plus', 20), ('credits-minus', 19), ('credits-minus', 18), ('credits-minus', 17)):
+        chat.click(button(chat, name))
+        expect(number(chat)).to_have_text(str(value))
+        assert has_focus(button(chat, name)), ('focus left the button', name)
+    box = slider(chat).bounding_box()
+    chat.page.mouse.click(box['x'] + box['width'] - 3, box['y'] + box['height'] / 2)
+    chat.settle()
+    expect(number(chat)).to_have_text('22')
+    assert not has_focus(chat.composer), 'focus jumped to the message box'
+    assert len(server.variants) == sent, 'recalculated before the button'
+    chat.credits(15)
+    assert len(server.variants) == sent + 1, server.variants
+    assert server.variants[-1]['max_credits'] == 15, server.variants[-1]
+    assert server.state()['settings']['credits'] == 15 and len(chat.codes()) == 5, chat.codes()
+    expect(chat.t('credits-slider')).to_have_count(0)
+
+
+def typing_answers_the_open_slider(open_chat):
+    server = Algorithm()
+    chat = open_chat(server)
+    press(chat, 14)
+    chat.edit('credits')
+    chat.expect_question('credits')
+    sent = len(server.variants)
+    chat.say('18 tín chỉ')
+    assert len(server.variants) == sent + 1, server.variants
+    assert server.variants[-1]['max_credits'] == 18, server.variants[-1]
+    assert server.state()['settings']['credits'] == 18 and len(chat.codes()) == 6, chat.codes()
+    expect(chat.t('credits-slider')).to_have_count(0)
+
+
+def slider_fits(chat, where):
+    failures = []
+    for width, height in SIZES_TO_FIT:
+        for theme in ('light', 'dark'):
+            chat.page.set_viewport_size({'width': width, 'height': height})
+            chat.page.evaluate('theme => document.documentElement.dataset.theme = theme', theme)
+            chat.settle()
+            at = (where, width, height, theme)
+            slider(chat).scroll_into_view_if_needed()
+            wide = chat.planner.evaluate("""root => [document.documentElement, root,
+                ...root.querySelectorAll('.rc-panel, .rc-log, .rc-slider')]
+                .filter(node => node.scrollWidth > node.clientWidth + 1)
+                .map(node => [node.className || node.tagName, node.scrollWidth, node.clientWidth])""")
+            if wide:
+                failures.append((at, 'overflow', wide))
+            for name in ('credits-slider', 'credits-minus', 'credits-plus', 'done'):
+                box = button(chat, name).bounding_box()
+                if not box or box['x'] < -1 or box['x'] + box['width'] > width + 1:
+                    failures.append((at, name, 'outside', box))
+                elif name != 'done' and box['height'] < 44:
+                    failures.append((at, name, 'low', box))
+            shown = chat.question().locator('[data-t="credits-mark"]:visible').evaluate_all(
+                'nodes => nodes.map(n => n.dataset.v)')
+            if shown != ['14', '16', '18', '22']:
+                failures.append((at, 'marks', shown))
+    return failures
+
+
+def slider_fits_every_width_and_theme(open_chat):
+    chat = open_chat(Algorithm())
+    to_credits(chat)
+    failures = slider_fits(chat, 'before the chat')
+    chat.page.set_viewport_size({'width': 1440, 'height': 900})
+    chat.settle()
+    chat.stop()
+    chat.edit('credits')
+    chat.expect_question('credits')
+    failures += slider_fits(chat, 'in the chat')
+    assert not failures, '\n'.join(map(str, failures))
+
+
+SLIDER = [slider_opens_at_the_default_within_the_limits, slider_comes_back_to_the_last_choice,
+          continue_sends_the_chosen_number_and_skip_the_default, slider_by_keyboard_only,
+          slider_again_inside_the_chat, typing_answers_the_open_slider]
+BOTH = [pressed_number_is_the_maximum, lower_total_says_by_how_much_and_why, *SLIDER]
 DESKTOP = [*BOTH, invitation_names_one_course_and_waits, no_invitation_for_a_light_term,
            no_invitation_when_only_electives_fit, no_invitation_when_alternatives_fail,
            no_invitation_when_alternatives_are_empty, own_addition_may_go_above,
-           changing_credits_recalculates, reload_keeps_number_list_and_invitation]
+           changing_credits_recalculates, reload_keeps_number_list_and_invitation,
+           slider_fits_every_width_and_theme]
 
 
 def main(argv=None):

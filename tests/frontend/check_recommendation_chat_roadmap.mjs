@@ -80,4 +80,45 @@ for (const lang of ['vi', 'en']) {
   }
 }
 assert.equal(roadmapView({state: 'ready', data: null, lang: 'vi'}).state, 'failed');
+
+// Thesis flags and the highest choosable number of credits.
+assert.ok(!('max_term_credits' in body) && !('required_first' in body) && !('solo_thesis' in body));
+for (const max of [null, undefined, '23', 2.5]) assert.ok(!('max_term_credits' in request({}, {max})));
+const flagged = request({required_first: true, solo_thesis: 'keep_terms'}, {max: 23});
+assert.deepEqual([flagged.required_first, flagged.solo_thesis, flagged.max_term_credits], [true, 'keep_terms', 23]);
+for (const changed of [request({required_first: true}), request({solo_thesis: 'keep_terms'}),
+  request({solo_thesis: 'add_term'}), request({}, {max: 23})]) assert.notEqual(roadmapKey(changed), key);
+assert.notEqual(roadmapKey(request({solo_thesis: 'keep_terms'})), roadmapKey(request({solo_thesis: 'add_term'})));
+assert.equal(request({}, {settings: {credits: 24, light: true}, max: 23}).later_credits, 16);
+
+const thesis = (extra = {}) => ({companions: 3, suggested_credits: 20, reason: 'keep_terms', ...extra});
+assert.equal(data.thesis, null);
+assert.equal(readRoadmap({...raw, thesis: null}).thesis, null);
+assert.deepEqual(readRoadmap({...raw, thesis: thesis()}).thesis, thesis());
+for (const bad of ['x', [], {}, thesis({companions: -1}), thesis({companions: 21}), thesis({companions: '2'}),
+  thesis({suggested_credits: 0}), thesis({suggested_credits: 31}), thesis({suggested_credits: undefined}),
+  thesis({reason: 'other'}), thesis({reason: null})]) assert.equal(readRoadmap({...raw, thesis: bad}), null);
+
+const about = (extra, lang) => roadmapView({state: 'ready', data: readRoadmap({...raw, thesis: thesis(extra)}), lang});
+for (const lang of ['vi', 'en']) {
+  assert.equal(view.thesis, null);
+  for (const companions of [0, 1]) assert.equal(about({companions, reason: '', suggested_credits: null}, lang).thesis, null);
+  for (const state of ['loading', 'failed', 'none']) assert.equal(roadmapView({state, data: null, lang}).thesis, null);
+}
+const why = 'Kỳ làm khóa luận còn phải học thêm vài môn, vì tách ra thì bạn ra trường muộn hơn một kỳ.';
+assert.deepEqual(about({}, 'vi').thesis, {text: `${why} Nếu học được 20 tín chỉ mỗi kỳ, kỳ đó chỉ còn nhiều nhất một môn đi cùng.`,
+  suggest: {credits: 20, label: 'Đổi sang 20 tín chỉ mỗi kỳ'}});
+assert.deepEqual(about({suggested_credits: null}, 'vi').thesis, {text: why, suggest: null});
+assert.deepEqual(about({reason: 'small_term', suggested_credits: null}, 'vi').thesis,
+  {text: 'Vài môn còn lại quá ít để mở riêng một kỳ, nên tôi xếp cùng khóa luận.', suggest: null});
+assert.match(about({}, 'en').thesis.text, /one term later\. If you can take 20 credits a term/);
+assert.deepEqual(about({}, 'en').thesis.suggest, {credits: 20, label: 'Switch to 20 credits a term'});
+assert.equal(about({suggested_credits: 1}, 'en').thesis.suggest.label, 'Switch to 1 credit a term');
+assert.doesNotMatch(about({suggested_credits: null}, 'en').thesis.text, /\d/);
+assert.equal(about({reason: 'small_term', suggested_credits: null}, 'en').thesis.suggest, null);
+for (const lang of ['vi', 'en']) {
+  const message = roadmapMessage({state: 'ready', data: readRoadmap({...raw, thesis: thesis()}), lang});
+  assert.deepEqual(message.quiet, [about({}, lang).note, about({}, lang).thesis.text]);
+  assert.equal(roadmapMessage({state: 'ready', data, lang}).quiet.length, 1);
+}
 console.log('recommendation chat roadmap: ok');

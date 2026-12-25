@@ -4,7 +4,7 @@ Bản mẫu đã được chủ sản phẩm duyệt nằm trong `backups/chatbo
 
 ## Nguyên tắc
 
-1. **Thuật toán chọn môn, AI chỉ đọc câu chat.** AI trả về một thao tác trong danh sách đóng. Tên môn, tín chỉ, lý do trong câu trả lời lấy từ dữ liệu, không do AI viết.
+1. **Thuật toán chọn môn, AI chỉ đọc câu chat.** AI trả về một thao tác trong danh sách đóng. Môn, tín chỉ và lý do lấy từ dữ liệu. Từ bản bổ sung cuối tài liệu, AI viết lại phần lý do thành lời, máy chủ kiểm tra từng câu trước khi hiện.
 2. **Hết AI vẫn dùng được.** Nút bấm và câu lệnh rõ ràng chạy bằng luật. AI chỉ được gọi khi luật không hiểu.
 3. **Không tự bịa quy chế.** Câu hỏi về quy chế, học phí, đề cương được chuyển sang Tra cứu.
 4. Môn học cùng kỳ không bao giờ thay được môn tiên quyết (quyết định cuối của chủ sản phẩm).
@@ -138,3 +138,18 @@ Chi tiết từng hàm: `HOP_DONG_CHATBOT_LO_TRINH_2026_12_25.md`.
 - **Màn câu hỏi.** Mỗi lần một câu; thanh bước ở trên, hàng nút cố định ở dưới, bên phải là số liệu lấy từ bảng điểm và các câu đã trả lời. Bấm một bước đã trả lời để sửa, trả lời xong thì quay về câu đang dở. Số kỳ ước tính đã trừ các môn đang học. Chưa chọn định hướng thì không ghi tổng số câu.
 - **Khung chat.** Từ 1200px: hội thoại bên trái, danh sách và lộ trình bên phải, nút lưu ở chân cột phải. Dưới 1200px: danh sách và lộ trình nằm trong hội thoại, lộ trình đóng sẵn. Mọi kỳ đóng sẵn, chỉ mở khi sinh viên bấm hoặc hỏi "bao giờ tôi ra trường".
 - Tệp thêm: `recommendation-chat-credits.mjs`, `-guide.mjs`, `-roadmap.mjs` (logic thuần), `-steps-view.mjs`, `-roadmap-view.mjs` (DOM), `-intro.css`, `-side.css`; máy chủ: `app/services/recommendation_roadmap.py`, `app/api/recommendation_roadmap.py`.
+
+## Thanh trượt, khối "Bạn đã chọn", kỳ khóa luận, lời bot (bổ sung 2026-12-25, lần 2)
+
+Phần này thay các mô tả cũ ở trên khi hai bên khác nhau.
+
+- **Câu tín chỉ là thanh trượt.** Bước 1 tín chỉ trong `creditRange`, mốc 14/16/18 và hai đầu, mở ở 16 hoặc mức đã chọn. Kéo tới đâu thì số lớn, câu "Cần khoảng N kỳ" và cột phải đổi theo. Chỉ tính là trả lời khi bấm "Tiếp tục". Câu này không có ô "Khác"; trong khung chat gõ "18 tín chỉ" vẫn được.
+- **Khối "Bạn đã chọn".** Một khối ở đầu khung chat thay cho năm cặp câu hỏi và trả lời, luôn đúng với lựa chọn hiện tại. Mở ra là bảng có nút "Sửa" ở từng dòng, gồm cả hình thức tốt nghiệp. Máy tính: ghim trên cùng; điện thoại: cuộn theo hội thoại. Cuộc trò chuyện cũ: các cặp hỏi đáp đầu cuộc được ẩn khi hiện, dữ liệu lưu không đổi.
+- **Kỳ khóa luận.** Trang gửi `solo_thesis`: `keep_terms` khi ưu tiên "Ra trường đúng hạn", `add_term` khi khác. Khóa luận đứng một mình hoặc với một môn. `keep_terms` không làm tăng số kỳ: khi phải xếp chung nhiều môn thì `thesis` trong kết quả lộ trình có mức tín chỉ gợi ý, trang mời bấm, không tự đổi mức. `add_term` có thể thêm một kỳ, nhưng không để kỳ nào trước đó dưới 11 tín chỉ.
+- **Môn bắt buộc trước.** `required_first` chỉ gửi khi ưu tiên "Ra trường đúng hạn". Trong các tổ hợp có tổng tín chỉ không kém mức cao nhất quá 2, tổ hợp có nhiều tín chỉ bắt buộc hơn được chọn.
+- Hai trường trên mặc định tắt, nên trang từng bước (`?planner=old`) không đổi.
+- **Lời bot do AI viết.** `POST /me/recommendation-chat/reply` nhận mã môn và loại lý do, trả `{"text", "source": "llm"|"none"}`. Danh sách hiện ngay, lời đến sau; quá 14 giây, lỗi hoặc không qua kiểm tra thì hiện câu soạn sẵn (`reasonText`). Mỗi lần danh sách đổi gọi tối đa một lần, lời được lưu trong cuộc trò chuyện nên tải lại trang không gọi lại.
+  - Gửi cho AI: tên môn, nhóm tự chọn, chủ đề và kiểu học đã chọn, ưu tiên. Không gửi họ tên, mã sinh viên, điểm hay bảng điểm.
+  - Mỗi câu AI viết phải khai lý do. Máy chủ tự đọc tên môn trong câu rồi đối chiếu với lý do thật của môn đó; câu sai bị bỏ, từ hai câu sai trở lên thì bỏ cả đoạn. Cấm chữ số, tín chỉ, điểm, lời hứa chắc chắn, đường dẫn. Môn bắt buộc bị đẩy sang kỳ sau phải được nói ra.
+- **Tiếng Anh.** `app/curriculum_names.py` dịch tên nhóm tự chọn, định hướng, hình thức tốt nghiệp (`name_en`). Tin nhắn cũ giữ ngôn ngữ lúc được viết.
+- Tệp thêm: `recommendation-chat-slider.mjs/.css`, `-choices.mjs`, `-choices-view.mjs`, `-choices.css`, `-reasons.mjs`; máy chủ: `app/recommendation/chat_writer.py`, `app/curriculum_names.py`.

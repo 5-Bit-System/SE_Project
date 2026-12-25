@@ -91,9 +91,16 @@ assert.equal(chat.answerLabel('topics', ['statistics'], ctx({lang: 'en'})), 'Sta
 assert.equal(chat.answerLabel('priority', 'light', base), 'Học nhẹ trong kỳ này');
 assert.equal(chat.answerLabel('priority', {topics: ['databases'], orientation: ''}, base), 'Học sát hướng: cơ sở dữ liệu');
 assert.equal(chat.answerLabel('track', 't2', base), 'Định hướng 2');
-assert.deepEqual(chat.settingsPhrases(settings({priority: 'direction', topics: ['databases'], orientation: 'practice'}),
-  ['orientation', 'topics', 'credits', 'priority'], base), ['học sát hướng', '16 tín chỉ', 'cơ sở dữ liệu', 'thực hành']);
-assert.deepEqual(chat.settingsPhrases(light, ['priority'], base), ['học nhẹ', '14 tín chỉ']);
+const rows = extra => chat.choiceRows(ctx(extra));
+const byKind = extra => Object.fromEntries(rows(extra).map(item => [item.kind, item]));
+const picked = byKind({settings: settings({priority: 'direction', topics: ['databases'], orientation: 'practice'}),
+  answered: ['orientation', 'topics', 'credits', 'priority']});
+assert.deepEqual(['priority', 'credits', 'topics', 'orientation'].map(kind => picked[kind].value),
+  ['Học sát hướng mình thích', '16 tín chỉ', 'Cơ sở dữ liệu', 'Thực hành']);
+assert.equal(picked.priority.short, 'Học sát hướng');
+const lightRows = byKind({settings: {...base.settings, ...light, path: 'thesis', track: 't1'}, answered: ['priority']});
+assert.deepEqual([lightRows.priority.value, lightRows.priority.short, lightRows.priority.chosen, lightRows.credits.value],
+  ['Học nhẹ trong kỳ này', 'Học nhẹ', true, '14 tín chỉ']);
 
 /* Requests. */
 const extra = {removed: ['B'], cohort: '68', thesisMinGpa4: 2.7};
@@ -108,6 +115,12 @@ assert.deepEqual(chosen.form_input.values, {workload: 'light', target_credits: 1
 assert.deepEqual(chosen.form_input.explicit_fields, ['target_credits', 'interest_topics', 'orientation', 'workload']);
 assert.deepEqual([chosen.max_credits, chosen.language, chosen.in_progress_course_codes], [14, 'en', ['A']]);
 assert.equal(chat.listPayload(ctx({settings: settings({credits: 1})}), extra).max_credits, 14);
+for (const [chosenSettings, required, thesis] of [
+  [{priority: 'graduation'}, true, 'keep_terms'], [{priority: 'balanced'}, false, 'add_term'],
+  [{priority: 'direction'}, false, 'add_term'], [{light: true}, false, 'add_term']]) {
+  const sent = chat.listPayload(ctx({settings: settings(chosenSettings)}), extra);
+  assert.deepEqual([sent.required_first, sent.solo_thesis], [required, thesis], JSON.stringify(chosenSettings));
+}
 const swap = chat.alternativesPayload(ctx({own: ['A', 'E1']}), extra, {replace: 'E1'});
 assert.deepEqual([swap.count, swap.replace_code, swap.course_codes, swap.pinned_course_codes], [3, 'E1', ['A', 'E1'], ['A']]);
 const fill = chat.alternativesPayload(base, extra, {fill: 3});
@@ -161,11 +174,12 @@ for (const code of ['NEXT', 'ZZZ', 'DONE']) {
 }
 
 /* Replies, both languages. */
+const reasonedKinds = ['first', 'recomputed', 'swapped', 'dropped', 'added'];
 for (const lang of ['vi', 'en']) {
   const at = ctx({lang});
-  const messages = [chat.firstMessage(at, {answered: ['studying']}), chat.firstMessage(ctx({lang, list: []}), {}),
+  const messages = [chat.firstMessage(at, {}), chat.firstMessage(ctx({lang, list: []}), {}),
     chat.recomputedMessage(at, {before: [course('B')], reason: ''}), chat.swapped(at, course('B'), course('A')),
-    chat.dropped(at, course('B')), chat.added(at, course('E1')), chat.kept(at, course('A'), true),
+    chat.dropped(at, course('B')), chat.added(at, course('E1')), chat.invitation(at, course('B'), 9), chat.kept(at, course('A'), true),
     chat.kept(at, course('A'), false), chat.undone(at, 'Đã bỏ Môn A'), chat.explainAll(at),
     chat.explainAll(ctx({lang, list: []})), chat.explainOne('A', at), chat.explainOne('NEXT', at), chat.resumed(at)];
   for (const message of messages) {
@@ -173,39 +187,76 @@ for (const lang of ['vi', 'en']) {
     assert.ok((message.text || message.quiet?.length) && !('card' in message));
     assert.doesNotMatch(JSON.stringify(message), /!|undefined|NaN|\[object/);
   }
-  assert.ok(chat.assumptionLine(at));
+  for (const message of messages.filter(item => item.reply)) {
+    assert.ok(reasonedKinds.includes(message.reply.facts.event) && message.text);
+    assert.equal(message.reply.lead, '');
+    assert.doesNotMatch(message.text, /\d+ (môn|tín chỉ|courses?|credits?)/, 'reasons only, no counts');
+  }
+  assert.deepEqual(messages.map(item => item.reply?.facts.event).filter(Boolean), reasonedKinds);
+  assert.ok(chat.choiceRows(at).length);
   assert.ok(chat.dockSummary(at));
 }
-const first = chat.firstMessage(base, {answered: []});
-assert.equal(first.text, 'Kỳ tới bạn nên học 2 môn, 6 tín chỉ, trong đó có 1 môn bắt buộc bạn còn thiếu.');
+const first = chat.firstMessage(ctx({answered: []}), {});
+assert.match(first.text, /môn bắt buộc bạn còn thiếu: Môn A\b/);
+assert.deepEqual(first.reply.facts.courses.map(c => [c.code, c.kind]), [['A', 'required'], ['E1', 'elective']]);
+assert.equal(chat.dockSummary(base), '2 môn · 6 tín chỉ');
 assert.equal(first.quiet[0], 'Tổng là 6 tín chỉ, thấp hơn 10 so với mức mặc định 16, vì các môn còn chọn được cho kỳ tới không ghép được đúng 16.');
-assert.equal(first.quiet.at(-1), 'Đang tính theo: Khóa luận tốt nghiệp. Bạn chưa cho biết các môn đang học, nên danh sách có thể có môn trùng.');
-assert.equal(first.link, 'path');
+assert.equal(first.quiet.at(-1), 'Bạn chưa cho biết các môn đang học, nên danh sách có thể có môn trùng.');
+assert.equal(byKind({answered: []}).path.value, 'Khóa luận tốt nghiệp');
 const full = [course('A'), course('B'), course('E1'), course('E2'), course('F')];
-const answered = chat.firstMessage(ctx({list: full, studying: ['X', 'Y'],
-  settings: settings({creditsTouched: true, priority: 'direction'})}),
-{answered: ['studying', 'priority', 'credits'], warnings: ['Cảnh báo riêng']});
-assert.equal(answered.text, 'Theo câu trả lời của bạn (học sát hướng, 16 tín chỉ), kỳ tới bạn nên học 5 môn, 15 tín chỉ, trong đó có 3 môn bắt buộc.');
+const told = ctx({list: full, studying: ['X', 'Y'], answered: ['studying', 'priority', 'credits'],
+  settings: settings({creditsTouched: true, priority: 'direction'})});
+const answered = chat.firstMessage(told, {warnings: ['Cảnh báo riêng']});
+assert.equal(answered.reply.facts.priority, 'direction');
+assert.match(answered.text, /ưu tiên hướng mình thích/);
+assert.equal(answered.reply.facts.courses.filter(c => c.kind === 'required').length, 3);
+assert.deepEqual([chat.dockSummary(told), chat.answerLabel('credits', told.settings.credits, told)], ['5 môn · 15 tín chỉ', '16 tín chỉ']);
 assert.deepEqual(answered.quiet, ['Tổng là 15 tín chỉ, thấp hơn 1 so với mức bạn chọn, vì các môn còn chọn được cho kỳ tới không ghép được đúng 16.',
-  'Cảnh báo riêng', 'Đang tính theo: Khóa luận tốt nghiệp; giả định bạn qua 2 môn đang học.']);
+  'Cảnh báo riêng']);
+const toldRows = Object.fromEntries(chat.choiceRows(told).map(item => [item.kind, item]));
+assert.deepEqual([toldRows.path.value, toldRows.studying.short], ['Khóa luận tốt nghiệp', 'đang học 2 môn']);
 assert.doesNotMatch(chat.firstMessage(ctx({list: [course('E1')]}), {}).text, /bắt buộc/);
-assert.equal(chat.firstMessage(ctx({settings: settings({track: 't2'})}), {}).link, undefined, 'one path only');
-assert.doesNotMatch(chat.assumptionLine(ctx({answered: ['studying']})), /chưa cho biết/);
-assert.equal(chat.assumptionLine(ctx({board: null, settings: chat.defaultSettings()})), '');
+assert.ok(!('path' in byKind({settings: settings({track: 't2'})})), 'one path only');
+assert.doesNotMatch(JSON.stringify(chat.firstMessage(ctx({answered: ['studying']}), {})), /chưa cho biết/);
+const bare = ctx({board: null, settings: chat.defaultSettings(), answered: []});
+assert.ok(!chat.choiceRows(bare).some(item => ['path', 'studying'].includes(item.kind)));
+assert.doesNotMatch(JSON.stringify(chat.firstMessage(bare, {})), /chưa cho biết|Đang tính theo/);
 assert.ok(chat.firstMessage(ctx({settings: settings({topics: ['databases']})}), {}).quiet
   .includes('Chưa có môn nào trong danh sách khớp với chủ đề hoặc kiểu học bạn chọn.'));
+const none = chat.firstMessage(ctx({list: []}), {empty: ['Hết môn.']});
+assert.deepEqual([none.text, none.quiet[0], 'reply' in none], ['Tôi chưa chọn được môn nào cho kỳ tới.', 'Hết môn.', false]);
 const redo = chat.recomputedMessage(base, {before: [course('A'), course('B')], reason: 'Bảng điểm đã thay đổi.',
   warnings: ['Không giữ được FAIL vì trùng nhóm', 'Khác'], notKept: [course('FAIL')]});
-assert.equal(redo.text, 'Bảng điểm đã thay đổi. Tôi tính lại theo: cân bằng các yếu tố, 16 tín chỉ. Thêm: Môn E1. Bỏ: Môn B.');
-assert.equal(redo.quiet[0], 'Môn B là môn bắt buộc, bạn vẫn phải học ở kỳ sau.');
-assert.deepEqual(redo.quiet.slice(1, 3), ['Không giữ được môn bạn chọn: Môn FAIL.', 'Không giữ được FAIL vì trùng nhóm']);
+assert.ok(redo.text.startsWith('Bảng điểm đã thay đổi.\n\n'));
+assert.equal(redo.reply.lead, 'Bảng điểm đã thay đổi.');
+assert.deepEqual([redo.reply.facts.added, redo.reply.facts.removed, redo.reply.facts.later], [['E1'], ['B'], ['B']]);
+assert.match(redo.text, /thêm Môn E1, và không còn Môn B\./);
+assert.match(redo.text, /Môn B là môn bắt buộc, nên bạn vẫn phải học ở một kỳ sau\./);
+assert.deepEqual(redo.quiet.slice(0, 2), ['Không giữ được môn bạn chọn: Môn FAIL.', 'Không giữ được FAIL vì trùng nhóm']);
 assert.equal(redo.quiet.filter(line => line.includes('trùng nhóm')).length, 1);
-const still = chat.recomputedMessage(base, {before: base.list});
-assert.match(still.text, /^Tôi tính lại theo:.*không thay đổi/);
+// Required courses that are studied now, electives and courses no longer on the board are not "later".
+assert.deepEqual(chat.recomputedMessage(ctx({studying: ['B']}), {before: [course('A'), course('B'), course('E2'), course('GONE'), course('F')]})
+  .reply.facts.later, ['F']);
+const still = chat.recomputedMessage(base, {before: base.list, reason: 'Lý do.'});
+assert.match(still.text, /^Lý do\.\n\n.*danh sách vẫn giữ nguyên/);
+assert.ok(!('reply' in still), 'nothing moved');
+assert.ok(!('reply' in chat.recomputedMessage(ctx({list: []}), {before: base.list})), 'nothing left');
 for (const message of [redo, chat.swapped(base, course('B'), course('E1')), chat.dropped(base, course('B')),
   chat.added(base, course('E1')), chat.undone(base, 'Đã bỏ Môn B')]) assert.ok(!('line' in message), 'the controller owns the trace');
-assert.match(chat.dropped(base, course('B')).text, /còn 2 môn, 6 tín chỉ.*môn bắt buộc/);
-assert.match(chat.swapped(ctx({list: [course('A')]}), course('E1'), course('A')).quiet.join(' '), /vẫn còn thiếu 6/);
+const gone = chat.dropped(base, course('B'));
+assert.match(gone.text, /bỏ Môn B.*môn bắt buộc/s);
+assert.deepEqual([gone.reply.facts.removed, gone.reply.facts.later, gone.reply.facts.courses.map(c => c.code)], [['B'], ['B'], ['A', 'E1']]);
+assert.deepEqual(gone.quiet, ['Có 1 môn khác cần môn này làm tiên quyết.']);
+assert.deepEqual(chat.dropped(base, course('E2')).reply.facts.later, []);
+const traded = chat.swapped(ctx({list: [course('A')]}), course('E1'), course('A'));
+assert.match(traded.quiet.join(' '), /vẫn còn thiếu 6/);
+assert.deepEqual([traded.reply.facts.added, traded.reply.facts.removed, traded.reply.facts.later], [['A'], ['E1'], []]);
+assert.deepEqual(chat.swapped(base, 'B', 'E1').reply.facts.later, ['B']);
+assert.deepEqual(chat.added(base, 'E1').reply.facts.added, ['E1']);
+// What a taken course still depends on is in the facts and said in the reason.
+const waits = chat.added(ctx({studying: ['A'], list: [course('NEXT')]}), course('NEXT'));
+assert.deepEqual(waits.reply.facts.courses[0].needs, ['A']);
+assert.match(waits.text, /cần qua Môn A/);
 assert.equal(chat.undone(base, 'Đã bỏ Môn B').text, 'Đã hoàn tác. Danh sách trở lại 2 môn, 6 tín chỉ.');
 assert.equal(chat.explainAll(base).items.length, 2);
 assert.deepEqual(chat.resumed(base), {who: 'bot', resumed: true, local: true,
@@ -231,6 +282,8 @@ const state = {...chat.freshState(), stage: 'chat', step: 'topics', answered: ['
     {...chat.explainAll(base), card: true, resumed: true}, chat.resumed(base), {who: 'bot', text: 'tạm', local: true}]};
 const packed = chat.packState(state);
 assert.equal(packed.runtime, undefined);
+const telling = chat.packState({...state, messages: [{...chat.firstMessage(base, {}), card: true, token: 7, writing: true}]});
+assert.ok(!['token', 'writing', 'reply'].some(key => key in telling.messages[0]) && telling.messages[0].text);
 assert.deepEqual(packed.messages.map(m => Boolean(m.card)), [false, false, true]);
 assert.ok(!packed.messages.some(m => 'extra' in m || 'resumed' in m || 'local' in m));
 assert.deepEqual(chat.readState(through(packed)), packed);
@@ -290,4 +343,151 @@ assert.equal(split.messages[0].text, 'a'.repeat(1999));
   // Without the options nothing is known, so the wish is passed on instead of denied.
   assert.deepEqual(wish({topics: ['far']}, {options: null}), {topics: ['far'], orientation: ''});
 }
+/* Facts for the writer: codes, ids and closed words only. */
+const secretGroup = {id: 'g9', name: 'Tự chọn về TENNHOM', name_en: 'Electives in GROUPNAME', required_credits: 6, earned_credits: 0};
+const manyCodes = Array.from({length: 25}, (_, i) => `M${i}`);
+const wideBoard = {...board, student: {name: 'Nguyễn Văn A', mssv: '21000000', gpa4: 3.21},
+  courses: {completed: [], blocked: [],
+    eligible: manyCodes.map(code => row(code, {requirement_type: 'elective', groups: [secretGroup]}))}};
+const wide = ctx({board: wideBoard, list: manyCodes.map(code => course(code, {requirement_type: 'elective',
+  needs_in_progress: manyCodes.map(c => ({code: c, name: 'TEN'})), unlocks: manyCodes.map(c => ({code: c, name: 'TEN'}))})),
+  settings: settings({topics: ['statistics'], orientation: 'practice'}), answered: ['priority']});
+const crowded = chat.recomputedMessage(wide, {before: manyCodes.map(code => course(`OLD${code}`))}).reply.facts;
+assert.deepEqual([crowded.courses.length, crowded.added.length, crowded.removed.length], [20, 20, 20]);
+assert.deepEqual([crowded.courses[0].needs.length, crowded.courses[0].opens.length, crowded.courses[0].group], [5, 5, 'g9']);
+assert.equal(crowded.priority, 'balanced', 'answered, so it is told');
+assert.equal(chat.firstMessage(base, {}).reply.facts.priority, '', 'a default is not told');
+assert.equal(chat.firstMessage(ctx({settings: settings({light: true})}), {}).reply.facts.priority, 'light');
+assert.deepEqual(Object.keys(crowded).sort(),
+  ['added', 'courses', 'event', 'later', 'orientation', 'priority', 'removed', 'thesis', 'topics']);
+assert.deepEqual(Object.keys(crowded.courses[0]).sort(), ['code', 'group', 'kind', 'needs', 'opens', 'orientation', 'topics']);
+const allowed = new Set([...manyCodes, ...manyCodes.map(code => `OLD${code}`), 'g9', 'statistics', 'practice', 'balanced',
+  'recomputed', 'elective', '']);
+const onlyClosed = value => {
+  if (typeof value === 'boolean') return;
+  if (value && typeof value === 'object') return Object.values(value).forEach(onlyClosed);
+  assert.ok(allowed.has(value), `fact ${JSON.stringify(value)}`);
+};
+onlyClosed(crowded);
+assert.deepEqual(['retake', 'improvement', 'graduation', 'other'], chat.firstMessage(ctx({list: [course('A', {is_retake: true}),
+  course('B', {is_improvement: true}), course('F', {requirement_type: 'graduation'}), course('E3', {requirement_type: ''})]}), {})
+  .reply.facts.courses.map(c => c.kind));
+
+/* Thesis. */
+const thesisRow = row('KL', {name: 'Khóa luận tốt nghiệp', requirement_type: 'graduation'});
+const thesisBoard = {...board, selections: {...board.selections,
+  paths: [{id: 'thesis', name: 'Khóa luận', course_codes: ['KL']}, {id: 'courses', name: 'Thay thế', course_codes: ['A']}]},
+  courses: {...board.courses, eligible: [...board.courses.eligible, thesisRow]}};
+const kl = course('KL', {name: 'Khóa luận tốt nghiệp', requirement_type: 'graduation'});
+const withThesis = extra => ctx({board: thesisBoard, ...extra});
+const thesisOf = message => message.reply.facts.thesis;
+assert.equal(thesisOf(chat.firstMessage(withThesis({list: [course('A'), kl]}), {})), 'now');
+assert.equal(thesisOf(chat.firstMessage(withThesis(), {})), 'later');
+assert.equal(thesisOf(chat.firstMessage(withThesis({studying: ['KL']}), {})), '', 'being studied');
+assert.equal(thesisOf(chat.firstMessage(withThesis({settings: settings({path: 'courses'})}), {})), '', 'no thesis in this option');
+assert.equal(thesisOf(chat.firstMessage(base, {})), '');
+assert.equal(thesisOf(chat.added(withThesis({list: [course('A'), kl]}), kl)), 'now');
+assert.equal(thesisOf(chat.dropped(withThesis(), kl)), 'later');
+assert.equal(thesisOf(chat.added(withThesis({list: [course('A'), kl]}), course('A'))), '', 'the thesis did not move');
+assert.equal(thesisOf(chat.recomputedMessage(withThesis(), {before: [course('A'), course('E1'), kl]})), 'later');
+
+/* Invitation. */
+const invite = chat.invitation(base, course('B'), 9);
+assert.ok(!('reply' in invite) && invite.text.includes('Môn B (3 tín chỉ)') && invite.text.includes('9 tín chỉ'));
+assert.match(invite.text, /bắt buộc.*mở đường cho Môn TWO/);
+assert.match(chat.invitation(ctx({lang: 'en'}), course('B'), 9).text, /Course B \(3 credits\).*9 credits.*Course TWO/);
+assert.match(chat.invitation(ctx({settings: settings({priority: 'graduation'})}), course('F'), 9).text, /học sớm/);
+assert.match(chat.invitation(ctx({settings: settings({topics: ['statistics']})}), course('A', {unlocks: []}), 9).text, /mảng thống kê/);
+
+/* Why the list was worked out again. */
+const reasonFor = (now, was, studyingChanged = false, lang = 'vi') =>
+  chat.changeReason(ctx({lang, settings: settings(now)}), settings(was), studyingChanged);
+for (const lang of ['vi', 'en']) {
+  const cases = [
+    [{light: true, credits: 14}, {}, false, /nhẹ nhàng/, /lighter term/],
+    [{path: 'courses', priority: 'graduation'}, {}, false, /hướng ra trường/, /how you will graduate/],
+    [{track: 't2'}, {}, false, /hướng ra trường/, /how you will graduate/],
+    [{priority: 'graduation', credits: 18}, {}, false, /ra trường đúng hạn/, /graduate on time/],
+    [{priority: 'direction'}, {}, false, /hướng mình thích/, /your own direction/],
+    [{}, {priority: 'graduation'}, false, /cân nhắc đều/, /everything evenly/],
+    [{}, {light: true}, false, /cân nhắc đều/, /everything evenly/],
+    [{credits: 14, topics: ['statistics']}, {}, false, /ít tín chỉ hơn/, /fewer credits/],
+    [{credits: 18}, {}, false, /nhiều hơn/, /more credits/],
+    [{topics: ['statistics']}, {}, true, /sở thích/, /interests/],
+    [{orientation: 'practice'}, {}, false, /sở thích/, /interests/],
+    [{}, {}, true, /đang học thay đổi/, /are taking changed/],
+  ];
+  for (const [now, was, studyingChanged, vi, en] of cases) {
+    assert.match(reasonFor(now, was, studyingChanged, lang), lang === 'vi' ? vi : en, JSON.stringify([now, was]));
+  }
+  assert.equal(reasonFor({}, {}, false, lang), '');
+}
+
+/* The credits slider. */
+const slider = chat.questionSpec('credits', base).slider;
+assert.deepEqual([slider.min, slider.max, slider.marks, slider.unit], [14, 25, [14, 16, 18], 'tín chỉ']);
+assert.deepEqual(Object.keys(slider.hints).map(Number), Array.from({length: 12}, (_, i) => 14 + i));
+assert.equal(slider.hints[25], 'Cần khoảng 3 kỳ để đủ tín chỉ');
+assert.equal(chat.questionSpec('credits', ctx({lang: 'en'})).slider.unit, 'credits');
+assert.ok(!('slider' in chat.questionSpec('priority', base)));
+
+/* Leading answers of chats stored by the previous version. */
+const pair = [{who: 'bot', q: 'Câu'}, {who: 'user', text: 'Đáp'}];
+const listed = {who: 'bot', card: true, text: 'Danh sách'};
+assert.equal(chat.leadingAnswers([...pair, ...pair, listed, ...pair]), 4);
+assert.equal(chat.leadingAnswers([listed, ...pair]), 0, 'only leading pairs');
+assert.equal(chat.leadingAnswers([...pair, {who: 'bot', q: 'Câu', text: 'Nói thêm'}, pair[1], listed]), 2);
+assert.equal(chat.leadingAnswers([...pair, pair[0], listed]), 2, 'a question without an answer stays');
+assert.equal(chat.leadingAnswers([]), 0);
+assert.equal(chat.leadingAnswers([listed]), 0, 'new chat');
+const capped = [...pair, listed, ...Array.from({length: 197}, () => ({who: 'user', text: 'x'}))];
+assert.deepEqual([capped.length, chat.leadingAnswers(capped), chat.leadingAnswers(capped.slice(0, 199))], [200, 0, 2]);
+
+/* The "Bạn đã chọn" block. */
+const named = {...board, selections: {track_required: true,
+  tracks: [{id: 't1', name: 'Định hướng 1', name_en: 'Track 1'}, {id: 't2', name: 'Định hướng 2'}],
+  paths: [{id: 'thesis', name: 'Khóa luận tốt nghiệp', name_en: 'Graduation thesis'},
+    {id: 'courses', name: 'Học phần thay thế', allowed_track_ids: ['t1']}]}};
+const view = extra => chat.choiceRows(ctx({board: named, ...extra}))
+  .map(item => [item.kind, item.chosen, item.value, item.short]);
+const untouched = {settings: chat.defaultSettings(), answered: []};
+assert.deepEqual(view(untouched), [['studying', false, '', 'không học môn nào'], ['track', false, '', ''], ['path', false, '', ''],
+  ['priority', false, 'Cân bằng các yếu tố', 'Cân bằng'], ['credits', false, '16 tín chỉ', ''],
+  ['topics', false, '', ''], ['orientation', false, '', '']]);
+assert.deepEqual(view({...untouched, lang: 'en'}), [['studying', false, '', 'not taking any course'], ['track', false, '', ''], ['path', false, '', ''],
+  ['priority', false, 'Balance everything', 'Balanced'], ['credits', false, '16 credits', ''],
+  ['topics', false, '', ''], ['orientation', false, '', '']]);
+const everything = {answered: [...chat.KINDS], studying: ['A'], settings: settings({priority: 'graduation', credits: 18,
+  creditsTouched: true, topics: ['statistics'], orientation: 'practice'})};
+assert.deepEqual(view(everything), [['studying', true, 'Môn A', 'đang học 1 môn'], ['track', true, 'Định hướng 1', ''],
+  ['path', true, 'Khóa luận tốt nghiệp', ''], ['priority', true, 'Ra trường đúng hạn hoặc sớm hơn', 'Ra trường đúng hạn'],
+  ['credits', true, '18 tín chỉ', ''], ['topics', true, 'Thống kê', ''], ['orientation', true, 'Thực hành', '']]);
+assert.deepEqual(view({...everything, lang: 'en'}), [['studying', true, 'Course A', 'taking 1 course'], ['track', true, 'Track 1', ''],
+  ['path', true, 'Graduation thesis', ''], ['priority', true, 'Graduate on time or sooner', 'Graduate on time'],
+  ['credits', true, '18 credits', ''], ['topics', true, 'Statistics', ''], ['orientation', true, 'Practice', '']]);
+assert.ok(chat.choiceRows(ctx(everything)).every(item => item.label));
+assert.deepEqual(byKind({answered: ['studying', 'topics']}).studying.value, 'Không học môn nào');
+assert.deepEqual([byKind({answered: ['topics']}).topics.chosen, byKind({answered: ['topics']}).topics.value], [false, '']);
+for (const lang of ['vi', 'en']) {
+  const lightTerm = view({lang, answered: ['priority'], settings: {...chat.defaultSettings(), light: true, credits: 14, creditsTouched: true}});
+  assert.ok(lightTerm.some(item => item[0] === 'credits' && item.join(' ').includes('14')), 'a light term shows the number it uses');
+  assert.deepEqual(lightTerm.find(item => item[0] === 'priority').slice(1),
+    lang === 'vi' ? [true, 'Học nhẹ trong kỳ này', 'Học nhẹ'] : [true, 'A light term', 'A light term']);
+  // A programme without tracks, and one with a single graduation option.
+  const plainBoard = {...named, selections: {paths: named.selections.paths.slice(0, 1)}};
+  const single = chat.choiceRows(ctx({board: plainBoard, lang})).map(item => item.kind);
+  assert.ok(!single.includes('track') && !single.includes('path'), lang);
+}
+
+/* English names of groups, tracks and graduation options. */
+assert.deepEqual(chat.questionSpec('track', ctx({board: named, lang: 'en'})).options.map(o => o.label), ['Track 1', 'Định hướng 2']);
+assert.deepEqual(chat.questionSpec('path', ctx({board: named, lang: 'en'})).options.map(o => o.label), ['Graduation thesis', 'Học phần thay thế']);
+assert.equal(chat.questionSpec('path', ctx({board: named})).options[0].label, 'Khóa luận tốt nghiệp');
+assert.equal(chat.answerLabel('track', 't1', ctx({board: named, lang: 'en'})), 'Track 1');
+const englishGroup = {...group, name_en: 'Electives in Computer Science'};
+const englishBoard = {...board, courses: {...board.courses, eligible: [elective('E1', {groups: [englishGroup]})]}};
+assert.match(chat.whyLine(course('E1'), ctx({board: englishBoard, lang: 'en'})), /^Elective for Computer Science, /);
+assert.ok(chat.whyDetails(course('E1'), ctx({board: englishBoard, lang: 'en'})).some(line => line.includes('“Electives in Computer Science”')));
+assert.match(chat.firstMessage(ctx({board: englishBoard, lang: 'en', list: [course('E1')]}), {}).text, /Computer Science group/);
+
 console.log('recommendation chat model checks passed');

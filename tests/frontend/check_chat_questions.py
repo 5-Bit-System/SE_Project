@@ -26,6 +26,8 @@ VIETNAMESE = re.compile('[À-ỹ]')
 # The fixture's board has 55 of 120 credits; B200 (3 credits) is ticked as being studied.
 # Terms needed for the other 62 credits, by credits per term.
 TERMS = {'14': 5, '16': 4, '18': 4}
+# The programme's limits (120 credits) and the marks of the credits slider between them.
+MARKS = ['14', '16', '18', '22']
 # Text of a node without its decorative marks or hints.
 OWN_TEXT = """(node, drop) => { const copy = node.cloneNode(true);
     copy.querySelectorAll(drop).forEach(item => item.remove());
@@ -69,6 +71,20 @@ def squash(text):
 def label_of(chat, value):
     """The words of an option without its hint, ignoring how a number and its unit are spaced."""
     return squash(chat.option(value).evaluate(OWN_TEXT, 'small'))
+
+
+def slider(chat):
+    return chat.question().locator('[data-t="credits-slider"]')
+
+
+def marks(chat):
+    return chat.question().locator('[data-t="credits-mark"]').evaluate_all('nodes => nodes.map(n => n.dataset.v)')
+
+
+def slider_hint(chat, value):
+    """What the slider says under the number once it stands on `value`."""
+    slider(chat).fill(value)
+    return chat.question().locator('.rc-slider-hint').text_content().strip()
 
 
 def started(open_chat, server=None):
@@ -127,7 +143,7 @@ def go_back_by_step(open_chat):
     server, chat = started(open_chat)
     chat.done()
     chat.choose('balanced')
-    chat.choose('16')
+    chat.credits(16)
     chat.expect_question('topics')
     jumped = press_earlier(chat, 'priority')
     chat.expect_question('priority')
@@ -136,8 +152,8 @@ def go_back_by_step(open_chat):
     chat.choose('direction')
     if not jumped:  # walking back is walked forward again, with the answer still marked
         chat.expect_question('credits')
-        assert checked(chat.option('16'))
-        chat.choose('16')
+        expect(slider(chat)).to_have_value('16')
+        chat.credits(16)
     chat.expect_question('topics')  # after a jump: where the student was, not credits again
     chat.stop()
     payload = server.variants[-1]
@@ -160,7 +176,7 @@ def facts(open_chat):
     chat.done()
     expect(fact(chat, 'terms')).to_contain_text('Khoảng 4 kỳ nếu học 16 tín chỉ mỗi kỳ')  # ceil(62 / 16)
     chat.choose('balanced')
-    chat.choose('14')
+    chat.credits(14)
     expect(fact(chat, 'terms')).to_contain_text('Khoảng 5 kỳ nếu học 14 tín chỉ mỗi kỳ')
 
     _, chat = started(open_chat, without_totals())
@@ -176,8 +192,10 @@ def answers(open_chat):
     chat.done()
     words['priority'] = label_of(chat, 'balanced')
     chat.choose('balanced')
-    words['credits'] = label_of(chat, '18')
-    chat.choose('18')
+    slider(chat).fill('18')
+    words['credits'] = squash(chat.question().locator('.rc-slider-value').text_content())
+    assert words['credits'] == '18tínchỉ', words['credits']
+    chat.credits(18)
     chat.expect_question('topics')
     chat.skip()
     chat.expect_question('orientation')
@@ -206,10 +224,11 @@ def hints(open_chat):
     assert re.search(r'tối đa 14 tín chỉ', texts['light']), texts['light']
     chat.choose('balanced')
     chat.expect_question('credits')
-    assert chat.options() == list(TERMS), chat.options()
+    assert marks(chat) == MARKS, marks(chat)
     for value, terms in TERMS.items():
-        assert hint(chat, value) == f'Cần khoảng {terms} kỳ để đủ tín chỉ', (value, hint(chat, value))
-    chat.choose('16')
+        said = slider_hint(chat, value)
+        assert said == f'Cần khoảng {terms} kỳ để đủ tín chỉ', (value, said)
+    chat.credits(16)
     chat.expect_question('topics')
     # B200 is being taken: it drops out of next term and G600, which needs it, comes in.
     pool = {row['code'] for row in ELIGIBLE} - {'B200'} | {'G600'}
@@ -224,9 +243,9 @@ def hints(open_chat):
     chat.done()
     chat.choose('balanced')
     chat.expect_question('credits')
-    assert chat.options() == list(TERMS), chat.options()
-    for value in chat.options():
-        expect(chat.option(value).locator('small')).to_have_count(0)
+    assert marks(chat) == MARKS, marks(chat)
+    for value in TERMS:
+        assert slider_hint(chat, value) == '', (value, slider_hint(chat, value))
 
 
 def assert_actions_fit(chat, width, height):
@@ -257,7 +276,7 @@ def actions_bar(open_chat):
     _, chat = started(open_chat)
     sizes = ((1440, 900), (1536, 730)) if chat.size == 'desktop' else ((390, 844), (360, 740))
     answer = {'studying': chat.done, 'priority': lambda: chat.choose('balanced'),
-              'credits': lambda: chat.choose('16'), 'topics': chat.skip, 'orientation': None}
+              'credits': lambda: chat.credits(16), 'topics': chat.skip, 'orientation': None}
     failures = []
     for kind, go_on in answer.items():
         chat.expect_question(kind)
@@ -296,10 +315,11 @@ def english(open_chat):
     assert_english(chat, chat.options())
     chat.choose('balanced')
     chat.expect_question('credits')
-    assert_english(chat, chat.options())
+    assert_english(chat)
     for value, terms in TERMS.items():
-        assert hint(chat, value) == f'About {terms} terms to finish your credits', (value, hint(chat, value))
-    chat.choose('16')
+        said = slider_hint(chat, value)
+        assert said == f'About {terms} terms to finish your credits', (value, said)
+    chat.credits(16)
     chat.expect_question('topics')
     assert_english(chat, chat.options())
 

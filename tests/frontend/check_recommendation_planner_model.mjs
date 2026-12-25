@@ -33,7 +33,7 @@ assert.deepEqual(model.assumedInProgress(board, ['CHAIN'], ['NEXT', 'A']).sort()
 assert.deepEqual(model.unlockedBy(board, 'A').map(course => course.code).sort(), ['LATER', 'NEXT']);
 
 // The visible reason counts what the group lacks after the courses taken now.
-assert.deepEqual(model.groupNeed(board, {code: 'G1'}), {id: 'g', name: 'Nhóm', credits: 3, taking: 0});
+assert.deepEqual(model.groupNeed(board, {code: 'G1'}), {id: 'g', name: 'Nhóm', name_en: null, credits: 3, taking: 0});
 assert.equal(model.groupNeed(board, {code: 'G1'}, ['G2']), null);
 assert.equal(model.groupNeed(board, {code: 'A'}), null);
 
@@ -44,9 +44,14 @@ const swapBoard = {courses: {eligible: [row('W1', {groups: [wide]}), row('W2', {
 const short = (next, {list = ['W1'], studying = [], type = 'elective'} = {}) => model.shortAfterSwap(swapBoard,
   {code: 'W1', requirement_type: type}, {code: next}, {studying, list: list.map(code => ({code}))});
 assert.equal(short('W2'), null, 'same group');
-assert.deepEqual(short('X1'), {name: 'Rộng', credits: 9});
-assert.deepEqual(short('A', {list: ['W1', 'W2']}), {name: 'Rộng', credits: 6}, 'other listed course counts');
-assert.deepEqual(short('X1', {list: ['W1', 'W2'], studying: ['W3']}), {name: 'Rộng', credits: 3});
+assert.deepEqual(short('X1'), {name: 'Rộng', name_en: null, credits: 9});
+assert.deepEqual(short('A', {list: ['W1', 'W2']}), {name: 'Rộng', name_en: null, credits: 6}, 'other listed course counts');
+assert.deepEqual(short('X1', {list: ['W1', 'W2'], studying: ['W3']}), {name: 'Rộng', name_en: null, credits: 3});
+// The English group name is passed on when the board has one.
+const named = {...wide, name_en: 'Wide'};
+const namedBoard = {courses: {eligible: [row('W1', {groups: [named]}), row('A')]}};
+assert.equal(model.groupNeed(namedBoard, {code: 'W1'}).name_en, 'Wide');
+assert.equal(model.shortAfterSwap(namedBoard, {code: 'W1', requirement_type: 'elective'}, {code: 'A'}).name_en, 'Wide');
 assert.equal(model.shortAfterSwap({courses: {eligible: [row('S', {groups: [group]}), row('T', {groups: [group]}), row('A')]}},
   {code: 'S', requirement_type: 'elective'}, {code: 'A'}, {list: [{code: 'S'}, {code: 'T'}]}), null, 'other listed course fills the gap');
 assert.equal(short('X1', {type: 'required'}), null, 'required course');

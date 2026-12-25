@@ -5,8 +5,8 @@ Run: python -B -m tests.frontend.check_recommendation_chat_sync [desktop] [scena
 
 Carried over from the check of the replaced one-page planner. Old assertions with no meaning
 in the chat:
-- the "Tùy chỉnh" settings bar and its selects: the graduation option is changed with "Đổi" on the
-  "Đang tính theo" line, the other settings by chat;
+- the "Tùy chỉnh" settings bar and its selects: the graduation option is changed with "Sửa" in the
+  "Bạn đã chọn" block at the top of the chat, the other settings by chat;
 - the credit stepper output (`.rp-step output`): the stored settings and the request are read instead;
 - the study direction select (ai/software/data): replaced by topics and orientation from /options;
 - list section titles ("Tự chọn", "Nên học sớm"): the chat list is one flat list;
@@ -25,6 +25,7 @@ from tests.frontend.presentation_fixture import click_header_control
 from tests.frontend.recommendation_chat_fixture import (
     CHIP_ASK,
     NAMES,
+    PATHS,
     RETRY,
     TECHNICAL,
     Server,
@@ -170,6 +171,7 @@ def expect_path(chat, path):
               'chat state': chat.server.state()['settings']['path']}
     assert set(actual.values()) == {path}, f'expected path {path!r} everywhere, got {actual}'
     # What the chat says its list was made from follows the same selections.
+    assert PATHS[path] in chat.choices()['path'], chat.choices()
     state = chat.server.state()
     settings = state['settings']
     assert state['revision'] == chat.server.plan_basis(settings['track'], settings['path']), (settings, state['revision'])
@@ -177,8 +179,8 @@ def expect_path(chat, path):
 
 
 def chat_path(chat, path):
-    """The "Đổi" button of the "Đang tính theo" line."""
-    chat.click(chat.link('path').last)
+    """The "Sửa" button of the graduation option in the block of choices."""
+    chat.edit('path')
     chat.expect_question('path')
     chat.choose(path)
 
@@ -292,7 +294,8 @@ def reasons_are_specific_and_name_assumptions(open_chat):
     chat = open_chat(SyncServer())
     chat.begin(('B200',))
     server = chat.server
-    chat.said('giả định bạn qua 1 môn đang học')
+    chat.said(f'bạn cần qua {NAMES["B200"]} trong kỳ này')  # the list assumes the course taken now is passed
+    assert [row['needs'] for row in server.replies[0]['courses'] if row['code'] == 'G600'] == [['B200']], server.replies
     before = chat.text()
     chat.say('vì sao tối ưu hóa')
     assert NAMES['K100'] in chat.new_text(before), chat.new_text(before)
@@ -306,7 +309,8 @@ def reasons_are_specific_and_name_assumptions(open_chat):
     chat.click(chat.planner.get_by_role('button', name=CHIP_ASK, exact=True).last)
     chat.expect_question('priority')
     chat.choose('direction')
-    chat.choose('16')
+    chat.expect_question('credits')
+    chat.credits(16)
     chat.option('artificial_intelligence').click()
     chat.done()
     chat.skip()
@@ -319,7 +323,9 @@ def reasons_are_specific_and_name_assumptions(open_chat):
     before = chat.text()
     chat.say('18 tín chỉ')
     assert 'G600' not in chat.codes()
-    assert 'giả định bạn qua' not in chat.new_text(before).lower(), chat.new_text(before)
+    after = chat.new_text(before).lower()
+    assert 'giả định bạn qua' not in after and 'bạn cần qua' not in after, after
+    assert not any(row['needs'] for row in server.replies[-1]['courses']), server.replies[-1]
 
 
 def panel_path_during_the_questions(open_chat):

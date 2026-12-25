@@ -22,6 +22,7 @@ from app.schemas.recommendation_chat import (
     MAX_STATE_BYTES,
     InterpretRequest,
     OptionsRequest,
+    ReplyRequest,
     SaveChat,
 )
 from tests.frontend.auth_fixture import session_payload
@@ -143,6 +144,10 @@ class Server:
         self.chat_reads, self.chat_writes, self.chat_deletes, self.messages, self.choice_requests = [], [], [], [], []
         self.held, self.held_messages, self.held_chat, self.held_board = [], [], [], []
         self.roads, self.held_roads = [], []
+        self.replies, self.held_replies = [], []
+        self.reply_mode = 'none'     # the model's reasons: none (prepared words stay) | text | hold | fail
+        self.reply_text = 'Lời giải thích do mô hình viết.\n\nĐoạn thứ hai của lời giải thích.'
+        self.road_thesis = None      # what the later terms say about the thesis
         self.road_mode = 'ready'     # later terms: ready | hold | fail | conflict | partial
         self.problems = []
         self.requests = 0
@@ -243,6 +248,10 @@ class Server:
         payload = route.request.post_data_json
         action = self.sentences.get(payload['message'].strip().lower())
         route.fulfill(json={'action': action or act('unknown'), 'source': 'rules' if action else 'none'})
+
+    def answer_reply(self, route):
+        written = self.reply_mode != 'none'
+        route.fulfill(json={'text': self.reply_text if written else None, 'source': 'llm' if written else 'none'})
 
     # ---------- courses ----------
     def context_revision(self, query):
@@ -373,7 +382,7 @@ class Server:
         rest = [code for code in ROWS if code not in {code for codes in groups for code in codes}] if partial else []
         return {'context_revision': payload.get('expected_revision', self.revision),
                 'status': 'partial' if partial else 'complete', 'reason': 'no_course_fits' if partial else '',
-                'terms': terms,
+                'terms': terms, 'thesis': self.road_thesis,
                 'missing': {'credits': 3 * len(rest), 'groups': [{'name': GROUP['name'], 'credits': 3}] if partial else [],
                             'courses': [{'code': code, 'name': ROWS[code]['name'], 'name_en': ROWS[code]['name_en'],
                                          'credits': 3} for code in rest]}}
@@ -417,6 +426,16 @@ class Server:
             self.check_csrf(request)
             self.check_body(InterpretRequest, request)
             self.message_route(route)
+        elif path == '/me/recommendation-chat/reply':
+            self.check_csrf(request)
+            self.check_body(ReplyRequest, request)
+            self.replies.append(request.post_data_json)
+            if self.reply_mode == 'hold':
+                self.held_replies.append(route)
+            elif self.reply_mode == 'fail':
+                route.fulfill(status=503, json={'detail': 'temporary'})
+            else:
+                self.answer_reply(route)
         elif path == '/me/recommendation-chat/roadmap':
             self.check_csrf(request)
             self.check_body(RoadmapOperation, request)
@@ -499,7 +518,7 @@ def checked(option):
 OPEN_QUESTION = """root => {
   const shown = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
   const open = [...root.querySelectorAll('[data-t="question"]')]
-    .filter(question => [...question.querySelectorAll('[data-t="other"]')].some(shown)).pop();
+    .filter(question => [...question.querySelectorAll('[data-t="other"], [data-t="credits-slider"]')].some(shown)).pop();
   return open ? open.dataset.q : null;
 }"""
 
@@ -548,7 +567,7 @@ class Chat:
         return self.planner.evaluate(OPEN_QUESTION)
 
     def question(self):
-        return self.t('question').filter(has=self.page.locator('[data-t="other"]:visible')).last
+        return self.t('question').filter(has=self.page.locator('[data-t="other"]:visible, [data-t="credits-slider"]:visible')).last
 
     def expect_question(self, kind):
         wait_until(self.page, lambda: self.asking() == kind, f'question {kind!r} (open: {self.asking()!r})')
@@ -610,7 +629,8 @@ class Chat:
         elif stage == 'chat':
             assert lists <= 1, f'{lists} list cards'
             assert self.planner.locator('[data-t="undo"]:visible').count() <= 1, 'more than one Undo'
-            assert self.planner.locator('[data-t="other"]:visible').count() <= 1, 'more than one open question'
+            assert self.planner.locator('[data-t="other"]:visible, [data-t="credits-slider"]:visible').count() <= 1, 'more than one open question'
+            assert self.t('choices').count() == 1, 'the chat shows the choices of the student once'
             save = self.planner.locator('[data-t="save"]:visible')
             if lists and save.count():
                 dock = save.evaluate("""node => { let at = node;
@@ -627,6 +647,25 @@ class Chat:
 
     def choose(self, value, settle=True):
         self.click(self.option(value), settle)
+
+    def credits(self, value, settle=True):
+        """Answers the credits question: the slider, then the button that goes on."""
+        slider = self.question().locator('[data-t="credits-slider"]')
+        slider.fill(str(value))
+        expect(slider).to_have_value(str(value))
+        self.click(self.question().locator('[data-t="done"]'), settle)
+
+    def edit(self, kind):
+        """Opens the block at the top of the chat and changes one of the choices in it."""
+        toggle = self.t('choices-toggle')
+        if toggle.get_attribute('aria-expanded') != 'true':
+            toggle.click()
+        self.click(self.planner.locator(f'[data-t="choices"] [data-t="edit"][data-v="{kind}"]'))
+
+    def choices(self):
+        """What the block says, kind by kind."""
+        return self.planner.locator('[data-t="choices"] [data-t="edit"]').evaluate_all(
+            "nodes => Object.fromEntries(nodes.map(node => [node.dataset.v, node.parentElement.querySelector('.rc-choices-value').textContent]))")
 
     def done(self):
         self.click(self.question().locator('[data-t="done"]'))
