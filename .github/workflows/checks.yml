@@ -154,6 +154,7 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('requirements-lock.txt') }}
       - run: python -m playwright install chromium
       - run: node --test tests/frontend/chat.test.cjs
+      - run: node --test tests/frontend/announcements.test.cjs
       - run: node --test tests/frontend/gpa-planner.test.mjs
       - name: Playwright browser UI tests
         run: python -m pytest -q -m ui --junitxml=reports/pytest-ui.xml
