@@ -486,7 +486,12 @@ function initPlanner() {
       const bar = node('gpa-progress-bar');
       bar.max = total; bar.value = Math.min(earned, total);
       node('gpa-progress-fill').style.width = `${bar.position * 100}%`;
-      node('gpa-progress-label').textContent = copy(
+      // Extra courses can really push earned credits past the total, so ask instead of rejecting the numbers.
+      node('gpa-progress').classList.toggle('is-over', earned > total);
+      node('gpa-progress-label').textContent = earned > total ? copy(
+        `Đã tích lũy ${earned} tín chỉ, nhiều hơn tổng ${total} của chương trình. Hãy kiểm tra lại hai ô tín chỉ.`,
+        `${earned} credits earned is more than the ${total} program credits. Please check both credit fields.`,
+      ) : copy(
         'Đã tích lũy ' + earned + '/' + total + ' tín chỉ · còn ' + remaining,
         earned + '/' + total + ' credits earned · ' + remaining + ' remaining',
       );
