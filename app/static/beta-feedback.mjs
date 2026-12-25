@@ -215,6 +215,10 @@ export function mountBetaStudent(host, options) {
     const files = [...e.clipboardData.files];
     if (files.length) { e.preventDefault(); add(files); }
   });
+  // The blank-description message is answered once there is text, or once the form is closed.
+  const clearRequired = () => { if (status.textContent === t.required) status.textContent = ''; };
+  input.addEventListener('input', () => { if (input.value.trim()) clearRequired(); });
+  dialog.addEventListener('close', clearRequired);
   let confirmation = false;
   launch.addEventListener('click', () => {
     if (confirmation) {
