@@ -6,6 +6,7 @@ import copy
 import logging
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -25,7 +26,7 @@ from app.hus.v2.workflow import (
     _history,
     _older_cohort,
 )
-from app.hus.v3 import tools_courses, tools_program, tools_text
+from app.hus.v3 import eligibility, tools_courses, tools_program, tools_text
 from app.hus.v3.agent import AgentOutcome, run_agent, write_again
 from app.hus.v3.comparison import without_two_curricula
 from app.hus.v3.contracts import (
@@ -62,6 +63,7 @@ _ASKS_SYLLABUS = re.compile(
     r"(?:tính|chấm|cách|cơ cấu) điểm|điểm (?:quá trình|thành phần|giữa|cuối)|trọng số|(?:giữa|cuối) k[ỳì]|hình thức thi"
     r"|giáo trình|tài liệu|sách", re.IGNORECASE)
 _ASKS_TABLE = re.compile(r"tín(?!\w)|(?<!\w)tc(?!\w)|học trước|tiên quyết|bắt buộc|tự chọn|khối|số tiết", re.IGNORECASE)
+_PREREQUISITE_WORDS = re.compile(r"học trước|tiên quyết", re.IGNORECASE)
 _REFUSES = re.compile(r"(?:không|chưa) (?:có|thể|hỗ trợ)|ngoài phạm vi|xin lỗi", re.IGNORECASE)
 RUNNERS: dict[str, Callable[[dict[str, Any], Scope], ToolResult]] = {
     COURSE_INFO: tools_courses.course_info,
@@ -109,6 +111,8 @@ class V3Nodes:
                       req.allow_generated_reference)
 
         def run_tool(name: str, args: dict[str, Any]) -> ToolResult:
+            if name == PREREQUISITES:
+                args = _with_wanted(args, scope)
             result = RUNNERS[name](args, scope)
             # "Môn triết học gì?" is read as "which course is triết học": one course found, so its content is meant.
             # Grading and books are only in the syllabus, though the model may look in the programme table.
@@ -118,6 +122,9 @@ class V3Nodes:
             if meant:
                 content = tools_text.course_text({"mon": result.course_codes, "nganh": args.get("nganh")}, scope)
                 return content if content.found else result
+            if name == COURSE_INFO or name == PROGRAM and len(result.course_codes) == 1:
+                major = args.get("nganh")
+                return _checked(result, scope.for_major(major if isinstance(major, str) else None))
             return result
 
         if self.base.structured_model is None and self.backup_model is None:
@@ -131,6 +138,7 @@ class V3Nodes:
                     outcome.model_calls, outcome.failed)
         if outcome.failed and not outcome.results:
             return self._by_code(state)
+        _one_verdict(outcome.results, scope)
         without_two_curricula(outcome.results, scope)
         shown = [i for i, r in enumerate(outcome.results, 1) if r.found and (r.block or not r.course_codes)]
         if outcome.text and shown and all(outcome.results[i - 1].complete for i in shown):
@@ -179,23 +187,92 @@ class V3Nodes:
             generation_mode=state.get("generation_mode"))}
 
 
+def _with_wanted(args: dict[str, Any], scope: Scope) -> dict[str, Any]:
+    """The model once put the course asked about among those not passed, and named none to take."""
+    if not isinstance(args, dict) or args.get("mon_muon_hoc") or not (read := eligibility.asked(scope)):
+        return args
+    learned, _ = scope.courses(tools_courses.values(args.get("da_hoc")))
+    return args | read if read["mon_muon_hoc"] and not set(read["mon_muon_hoc"]) & set(learned) else args
+
+
+def _checked(looked_up: ToolResult, scope: Scope) -> ToolResult:
+    """The verdict of code where the model only looked up the course a student asks to take."""
+    args = eligibility.asked(scope, looked_up.course_codes) if looked_up.found else None
+    if not args:
+        return looked_up
+    said = {*args["da_hoc"], *args["chua_hoc"]}
+    others = [c for c in looked_up.course_codes if c not in said]
+    targets = args["mon_muon_hoc"] or others
+    # "Qua X, Y thì học được chưa" about the course of an earlier message: Y is not the one looked up.
+    if not targets or others and not set(targets) & set(others):
+        return looked_up
+    verdict = tools_courses.prerequisites(args | {"mon_muon_hoc": targets}, scope)
+    if not verdict.found:
+        return looked_up
+    verdict = tools_courses.with_facts(verdict, looked_up)
+    # Only the asked courses, not the missing ones: "môn đó" in the next question means them.
+    verdict.course_codes = targets
+    verdict.substituted = True
+    return verdict
+
+
+def _asks_table_facts(scope: Scope) -> bool:
+    return bool(_ASKS_TABLE.search(_PREREQUISITE_WORDS.sub("", scope.question)))
+
+
+def _one_verdict(results: list[ToolResult], scope: Scope) -> None:
+    """The model's own check wins over a substituted one: it may know what earlier messages said."""
+    shown = any(r.tool == PREREQUISITES and r.found and not r.substituted for r in results)
+    for result in results:
+        if not result.substituted:
+            continue
+        if shown:  # a look-up again; its text still backs what the model says
+            result.tool, result.must_show = COURSE_INFO, False
+            result.block, result.table_block = result.table_block if _asks_table_facts(scope) else "", ""
+        shown = True
+
+
+def _with_table_facts(results: list[ToolResult], scope: Scope) -> list[ToolResult]:
+    """Without the model's words, the facts asked for beside a verdict are shown from the data."""
+    if not _asks_table_facts(scope):
+        return results
+    return [replace(r, block=f"{r.block}\n\n{r.table_block}") if r.table_block else r for r in results]
+
+
+def _from_data(results: list[ToolResult], scope: Scope, *, busy: bool) -> PipelineAnswer:
+    """The looked-up data itself. "Học Y được chưa?" is answered by the verdict, then whatever else was looked up."""
+    results = _with_table_facts(results, scope)
+    if not (any(r.tool == PREREQUISITES and r.found for r in results) and eligibility.asks_to_take(scope)):
+        return without_model(results, scope, busy=busy)
+    shown = sorted((r.tool != PREREQUISITES, i) for i, r in enumerate(results, 1) if r.found and r.block)
+    answer = build("\n\n".join(f"{{{{KQ{i}}}}}" for _, i in shown), results, scope)
+    answer.generation_mode = "extractive"
+    return answer
+
+
 def settle(outcome: AgentOutcome, scope: Scope) -> PipelineAnswer:
     """The model's text when it agrees with the data, else the looked-up data itself."""
     found = [r for r in outcome.results if r.found]
     if outcome.failed:
-        return without_model(outcome.results, scope)
+        return _from_data(outcome.results, scope, busy=True)
     outcome.text = with_slips_mended(outcome.text)
     outcome.text = without_absent_claims(outcome.text, outcome.results, scope.question)
     if found or _REFUSES.search(outcome.text):  # otherwise a closing question asks what the student meant
         outcome.text = without_small_talk(outcome.text)
     outcome.text = with_school_site(outcome.text, scope.question)
-    if wrong := problems(outcome.text, outcome.results, scope):
+    wrong = problems(outcome.text, outcome.results, scope)
+    if (not any(r.verdict for r in found) and eligibility.gives_verdict(outcome.text)
+            and eligibility.asks_to_take(scope)):
+        wrong.append("a verdict without a prerequisite check")
+    if wrong:
         LOGGER.warning("Lookup v3 text rejected: %s", "; ".join(wrong)[:300])
         if found:
-            return without_model(outcome.results, scope, busy=False)
+            return _from_data(outcome.results, scope, busy=False)
         return PipelineAnswer(OUT_OF_SCOPE, status="no_information", generation_mode=None, diagnostic="output_rejected")
     if found:
-        return build(outcome.text, outcome.results, scope)
+        # "Học Y được chưa, mấy tín?": the credits are shown when the model left them out.
+        told = _ASKS_TABLE.search(_PREREQUISITE_WORDS.sub("", outcome.text))
+        return build(outcome.text, outcome.results if told else _with_table_facts(outcome.results, scope), scope)
     # A refusal may end with "bạn cần mình giúp gì không?"; that is no question about what the student meant.
     asks = outcome.text.rstrip().endswith("?") and not _REFUSES.search(outcome.text)
     return PipelineAnswer(without_markers(outcome.text), status="needs_clarification" if asks else "no_information",
