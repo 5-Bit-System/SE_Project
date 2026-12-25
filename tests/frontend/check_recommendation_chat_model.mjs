@@ -606,3 +606,71 @@ assert.match(chat.firstMessage(ctx({board: englishBoard, lang: 'en', list: [cour
     {warnings: [excluded]}).quiet.includes(excluded));
 }
 console.log('recommendation chat model checks passed');
+
+/* A typed number below the lowest target: nothing changes, the reply fits the list. */
+{
+  const list = credits => ctx({list: [course('A', {credits})]});
+  for (const text of ['tối đa 8 tín chỉ', 'không quá 8 tín chỉ', 'Toi da 8 tin chi', 'nhiều nhất 8 tín chỉ']) {
+    assert.equal(chat.belowMinimum(list(7), 8, text),
+      'Danh sách đang 7 tín chỉ, không vượt mức 8 bạn đưa ra, nên tôi giữ nguyên.', text);
+    assert.equal(chat.belowMinimum(list(16), 8, text),
+      'Mức thấp nhất tôi chọn được cho một kỳ là 10 tín chỉ. Danh sách đang 16 tín chỉ nên tôi giữ nguyên; muốn thấp hơn nữa, bạn bỏ bớt một môn nhé.', text);
+  }
+  assert.equal(chat.belowMinimum(ctx({...list(7), lang: 'en'}), 8, 'max 8 credits'),
+    'The list has 7 credits, within the limit of 8 you gave, so I left it as it is.');
+  assert.match(chat.belowMinimum(ctx({...list(16), lang: 'en'}), 8, 'max 8 credits'), /lowest target.*10 credits.*16 credits.*remove a course/);
+  assert.equal(chat.belowMinimum(list(7), 8, '8 tín chỉ'),
+    'Mức thấp nhất tôi chọn được cho một kỳ là 10 tín chỉ. Danh sách đang 7 tín chỉ nên tôi giữ nguyên.');
+  assert.match(chat.belowMinimum(list(16), 8, '8 tín chỉ'), /bỏ bớt một môn/);
+  assert.equal(chat.belowMinimum(list(7), 10, 'tối đa 10'), '');
+  assert.equal(chat.belowMinimum(list(7), 31, 'tối đa 31'), '');
+  assert.equal(chat.belowMinimum(ctx({list: []}), 8, 'tối đa 8'), '');
+  assert.equal(chat.belowMinimum(ctx({board: null}), 8, 'tối đa 8'), '');
+}
+
+/* Why nothing can be added. */
+{
+  const thesisRow = row('KL', {name: 'Khóa luận tốt nghiệp', requirement_type: 'graduation', credits: 7});
+  const make = ({eligible, blocked = [], earned, total = 129}) => ({can_plan: true,
+    progress: {total: {earned_credits: earned, required_credits: total}, selected_graduation_path_id: 'p'},
+    selections: {paths: [{id: 'p', course_codes: ['KL']}]}, courses: {completed: [], eligible, blocked}});
+  const why = (board, extra = {}) => chat.noAddReason({board, settings: {...chat.defaultSettings(), path: 'p'},
+    studying: [], list: [], removed: [], lang: 'vi', ...extra});
+  const listed = (code, credits) => ({code, credits, name: `Môn ${code}`});
+
+  // Only the thesis is left and it is already the list.
+  const last = make({eligible: [thesisRow], earned: 122});
+  assert.equal(why(last, {list: [listed('KL', 7)]}),
+    'Bạn chỉ còn khóa luận, môn này đã có trong danh sách và chiếm riêng kỳ tới, nên không còn gì để thêm.');
+  assert.match(why(last, {list: [listed('KL', 7)], lang: 'en'}), /^Only the thesis is left/);
+  // The thesis waits for a term of its own: the list holds all the rest.
+  const held = make({eligible: [...['A', 'B', 'C', 'D', 'E'].map(code => row(code)), thesisRow], earned: 107});
+  const rest = ['A', 'B', 'C', 'D', 'E'].map(code => listed(code, 3));
+  assert.match(why(held, {list: rest}), /chỉ còn khóa luận 7 tín chỉ, để riêng một kỳ cuối/);
+  assert.match(why(held, {list: rest, lang: 'en'}), /only the thesis of 7 credits is left/);
+  // Completed, being studied and listed cover everything.
+  const covered = make({eligible: [row('A', {credits: 8}), row('B', {credits: 7}), row('C', {credits: 7}),
+    elective('E1', {groups: [{...group, required_credits: 3}]})], earned: 104});
+  const args = {studying: ['A', 'B', 'E1'], list: [listed('C', 7)]};
+  assert.equal(why(covered, args),
+    'Tính cả môn đã học, môn đang học và danh sách này, bạn đã đủ môn bắt buộc, nhóm tự chọn và tín chỉ, nên không cần thêm môn nào.');
+  assert.match(why(covered, {...args, lang: 'en'}), /nothing to add/);
+  // Credits still short with nothing to explain it, and a free course left over: not proven.
+  assert.equal(why(make({eligible: [row('A')], earned: 100}), {list: [listed('A', 3)]}), '');
+  // A course that could be added but was not offered: not proven.
+  assert.equal(why(make({eligible: [row('A')], earned: 100})), '');
+  // Prerequisites first: the internship insists, another course may be added by name.
+  const internship = row('TT', {strict_prerequisites: true, reasons: needs(['X'])});
+  assert.equal(why(make({eligible: [], blocked: [internship], earned: 126})),
+    'Các môn bạn còn thiếu (Môn TT) cần học môn tiên quyết trước, nên tôi chưa thêm được.');
+  assert.match(why(make({eligible: [], blocked: [row('N', {reasons: needs(['X'])})], earned: 126})),
+    /tiên quyết trước.*gõ “thêm” cùng tên môn/);
+  assert.match(why(make({eligible: [], blocked: [row('Z', {reasons: [{kind: 'not_offered'}]})], earned: 126}), {lang: 'en'}),
+    /^The courses you still need \(Course Z\) cannot be registered now/);
+  // Every remaining course would pass the maximum.
+  assert.match(why(make({eligible: [row('BIG'), row('A', {credits: 28})], earned: 98}), {list: [listed('A', 28)]}),
+    /vượt 30 tín chỉ. Bạn bỏ bớt một môn/);
+  assert.equal(why(null), '');
+  assert.equal(why({...last, can_plan: false}), '');
+}
+console.log('recommendation chat refusals: OK');

@@ -24,10 +24,34 @@ export function proposalMax(range, credits) {
   return Math.min(range?.max, Math.max(usual, Number.isFinite(credits) ? credits : usual));
 }
 
+// How the total still needed comes down to what is left to plan; `taking` are the credits being studied now.
+const takingPart = (left, taking, lang) => say(lang, `trong đó ${taking} đang học kỳ này`,
+  `${taking} of them being taken this term`);
+export function breakdownSentence({left, taking}, lang) {
+  if (!(taking > 0) || !(left > 0)) return '';
+  return say(lang, `Còn ${left + taking} tín chỉ, ${takingPart(left, taking, lang)}, nên còn ${left} để xếp.`,
+    `${creditWord(lang, left + taking)} left, ${takingPart(left, taking, lang)}, so ${left} to plan.`);
+}
+// True when one of the last two replies already gave that explanation, so it is not repeated at once.
+export function breakdownSaid(messages, {left, taking}, lang) {
+  if (!(taking > 0)) return false;
+  const marker = takingPart(left, taking, lang);
+  return (Array.isArray(messages) ? messages : []).filter(message => message?.who === 'bot').slice(-2)
+    .some(message => (message.quiet || []).some(line => line.includes(marker)));
+}
+
 // Why next term cannot take more: the thesis waits for its own last term, or nothing else is left.
 // `total`: the credits really listed; before there is a list the number is only near, as courses come whole.
-export function placeableSentence({left, thesis, total}, lang) {
+export function placeableSentence({left, thesis, total, taking = 0}, lang) {
   const about = number => total ? String(total) : say(lang, `khoảng ${number}`, `about ${number}`);
+  if (taking > 0 && left > 0) {
+    const all = left + taking, part = takingPart(left, taking, lang);
+    return thesis?.held
+      ? say(lang, `Bạn còn ${all} tín chỉ, ${part}, nên còn ${left} để xếp; khóa luận ${thesis.credits} để riêng kỳ cuối, nên kỳ tới chỉ xếp ${about(thesis.rest)}.`,
+        `You have ${creditWord(lang, all)} left, ${part}, which leaves ${left} to plan; the thesis (${thesis.credits}) is kept for your last term, so next term holds ${about(thesis.rest)}.`)
+      : say(lang, `Bạn còn ${all} tín chỉ, ${part}, nên chỉ còn ${left} để xếp và kỳ tới chỉ xếp ${about(left)}.`,
+        `You have ${creditWord(lang, all)} left, ${part}, so only ${left} remain to plan and next term holds ${about(left)}.`);
+  }
   return thesis?.held
     ? say(lang, `Bạn còn ${left} tín chỉ, trong đó khóa luận ${thesis.credits} để riêng kỳ cuối, nên kỳ tới chỉ xếp ${about(thesis.rest)}.`,
       `You have ${creditWord(lang, left)} left, ${thesis.credits} of them the thesis kept for your last term, so next term holds ${about(thesis.rest)}.`)
@@ -54,7 +78,8 @@ export function shortReason({total, credits, left, thesis, open = true, required
 // `edited`: the student has just changed the list, so the total is their own doing and needs no reason.
 // `left`, `thesis` (the unfinished thesis, unless listed) and `open` (another course could still be listed)
 // tell the reasons for a short list apart.
-export function creditNote({total, credits, touched, edited = false, lang, left, thesis, open = true, required = 0}) {
+export function creditNote({total, credits, touched, edited = false, lang, left, thesis, open = true, required = 0,
+  taking = 0, told = false}) {
   if (!total || !Number.isFinite(total) || !Number.isFinite(credits) || total === credits) return '';
   const gap = Math.abs(total - credits);
   // Without an answer the number is this page's default, not the student's choice.
@@ -68,14 +93,20 @@ export function creditNote({total, credits, touched, edited = false, lang, left,
         `The total is ${creditWord(lang, total)}, ${gap} above ${against}.`);
   }
   const reason = shortReason({total, credits, left, thesis, open, required});
+  // Said a moment ago: the short sentence is enough.
+  const studied = told ? 0 : taking;
   if (reason === 'finished') {
+    if (left > 0 && studied > 0) {
+      return say(lang, `Bạn còn ${left + studied} tín chỉ, ${takingPart(left, studied, lang)}, nên chỉ cần xếp thêm ${left} là đủ chương trình, kỳ tới không cần học tới ${credits}.`,
+        `You have ${creditWord(lang, left + studied)} left, ${takingPart(left, studied, lang)}, so you only need to plan ${left} more to complete the programme, and next term does not have to reach ${credits}.`);
+    }
     return left > 0
       ? say(lang, `Bạn chỉ còn ${left} tín chỉ nữa là đủ chương trình, nên kỳ tới không cần học tới ${credits}.`,
         `You only need ${creditWord(lang, left)} more to complete the programme, so next term does not have to reach ${credits}.`)
       : say(lang, `Tính cả các môn đang học, bạn đã đủ tín chỉ của chương trình, nên kỳ tới không cần học tới ${credits}.`,
         `With the courses you are taking now you have enough credits for the programme, so next term does not have to reach ${credits}.`);
   }
-  if (reason === 'thesis') return placeableSentence({left, thesis, total}, lang);
+  if (reason === 'thesis') return placeableSentence({left, thesis, total, taking: studied}, lang);
   if (reason === 'only_thesis') {
     return say(lang, `Các môn khác bạn còn thiếu đã nằm trong danh sách, còn khóa luận ${thesis.credits} tín chỉ để riêng kỳ cuối, nên kỳ tới chỉ xếp ${total}.`,
       `The list already holds the other courses you still need, and the thesis of ${creditWord(lang, thesis.credits)} is kept for your last term, so next term holds ${total}.`);
