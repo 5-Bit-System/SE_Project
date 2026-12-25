@@ -19,6 +19,12 @@
     "Đang kiểm tra dữ liệu HUS…": "Checking HUS data…",
     "Hỗ trợ tra cứu mã môn, tên môn viết tắt (GT1, ĐSTT, CSDL, TTNT…), tín chỉ, tiên quyết và tài liệu PDF quyết định gốc.": "Look up course codes, abbreviated course names (GT1, ĐSTT, CSDL, TTNT…), credits, prerequisites and the original decision PDFs.",
     "Chưa có đoạn chat": "No chats yet",
+    "Xóa đoạn chat": "Delete chat",
+    "Xóa đoạn chat này?": "Delete this chat?",
+    "Xóa": "Delete",
+    "Giữ lại": "Keep",
+    "Đang xóa…": "Deleting…",
+    "Không xóa được đoạn chat. Bạn thử lại sau.": "Could not delete the chat. Please try again later.",
     "Không tải được lịch sử.": "Could not load history.",
     "Chưa có dữ liệu": "No data yet",
     "Vui lòng đăng nhập để sử dụng trợ lý tra cứu HUS.": "Please sign in to use the HUS lookup assistant.",
@@ -454,6 +460,7 @@
     if (Object.hasOwn(en, value)) return source.replace(value, en[value]);
     const rules = [
       [/^(\d+) đoạn chat$/, '$1 chats'],
+      [/^Xóa đoạn chat: (.+)$/, 'Delete chat: $1'],
       [/^ngành (.+)\.$/, (_, name) => `programme ${translate(name)}.`],
       [/^Đã tải lịch sử hội thoại (.+)\.$/, (_, name) => `Loaded chat history for ${translate(name)}.`],
       [/^Trạng thái nguồn: (.+)$/, (_, state) => 'Source status: ' + translate(state)],

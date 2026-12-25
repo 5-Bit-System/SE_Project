@@ -63,7 +63,7 @@ def test_lookup_restores_full_width_chat_and_session_drawer(width):
         expect(toggle).to_contain_text("1")
         expect(drawer).to_be_hidden()
         expect(page.locator("#lookup-catalog")).to_have_count(0)
-        expect(page.locator(".rag-message-user")).to_contain_text(previous_title)
+        expect(page.locator(".rag-message-user")).to_have_count(0)  # a new sign-in starts blank
 
         page.locator("#lookup-new-chat").click()
         expect(page.locator(".rag-message-assistant > .rag-message-content ul li")).to_have_count(4)
@@ -85,7 +85,7 @@ def test_lookup_restores_full_width_chat_and_session_drawer(width):
             expect(backdrop).to_be_visible()
         else:
             expect(backdrop).to_be_hidden()
-        page.get_by_role("button", name=previous_title).click()
+        page.get_by_role("button", name=previous_title, exact=True).click()
         expect(page.locator(".rag-message-user")).to_contain_text(previous_title)
         browser.close()
 

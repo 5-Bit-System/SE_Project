@@ -219,7 +219,8 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
 #tab-lookup .lookup-history-new-btn:focus-visible,
 #tab-lookup .lookup-history-clear-btn:focus-visible,
 #tab-lookup .lookup-session-select:focus-visible,
-#tab-lookup .lookup-session-delete:focus-visible {
+#tab-lookup .lookup-session-delete:focus-visible,
+#tab-lookup .lookup-session-confirm button:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
@@ -418,6 +419,7 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
 
 #tab-lookup .lookup-session-item {
   display: flex;
+  flex-shrink: 0;
   align-items: stretch;
   gap: 4px;
   border: 1px solid var(--border-subtle);
@@ -500,6 +502,55 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
   background: var(--danger-bg);
   border-color: var(--accent-rose);
   color: var(--accent-rose);
+}
+
+#tab-lookup .lookup-session-item.is-confirming {
+  flex-direction: column;
+  border-color: var(--accent-rose);
+}
+
+/* The row is a column while asking: the title keeps its own height. */
+#tab-lookup .lookup-session-item.is-confirming .lookup-session-select {
+  flex: none;
+}
+
+#tab-lookup .lookup-session-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 8px 8px 10px;
+}
+
+#tab-lookup .lookup-session-confirm p {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-main);
+}
+
+#tab-lookup .lookup-session-confirm button {
+  flex: 1 1 0;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-medium);
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#tab-lookup .lookup-session-confirm .lookup-session-remove {
+  border-color: var(--accent-rose);
+  background: var(--danger-bg);
+  color: var(--accent-rose);
+}
+
+#tab-lookup .lookup-session-confirm button[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: default;
 }
 
 /* Main Center Column: Full-Height Chat Panel */
@@ -1242,10 +1293,18 @@ body[data-auth-state="workspace"]:has(#tab-lookup.active) .workspace-body {
 }
 
 @media (pointer: coarse) {
-  #tab-lookup .lookup-panel-close,
-  #tab-lookup .lookup-session-delete {
+  #tab-lookup .lookup-panel-close {
     min-width: 36px;
     min-height: 36px;
+  }
+}
+
+/* Touch screens and phones: full-size targets for deleting a chat. */
+@media (pointer: coarse), (max-width: 520px) {
+  #tab-lookup .lookup-session-delete,
+  #tab-lookup .lookup-session-confirm button {
+    min-width: 40px;
+    min-height: 40px;
   }
 }
 
