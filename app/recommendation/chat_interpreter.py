@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 COURSE_ACTIONS = ("swap", "drop", "keep", "unkeep", "add", "why")
 _LIST_ONLY = ("swap", "drop", "unkeep")
 _ANSWER_ACTIONS = ("yes", "no", "skip", "stop")
-_PLAIN_ACTIONS = ("lighter", "heavier", "undo", "save", "ask", "restart", "track", "path", "lookup")
+_PLAIN_ACTIONS = ("lighter", "heavier", "undo", "save", "ask", "restart", "track", "path", "roadmap", "lookup")
 _PRIORITIES = ("balanced", "graduation", "direction")
 _ORIENTATIONS = ("theory", "practice", "research")
 MAX_CODES = 5
@@ -282,6 +282,18 @@ _CHOICES = {
 }
 _CHOOSE_AGAIN = _phrases("đổi sang", "chuyển sang", "đổi", "thay đổi", "thay", "chuyển", "chọn lại", "chọn", "sửa", "change", "switch", "choose",
                          "edit")
+# Questions about the terms after the next one, the terms left and the time of graduation.
+_ROADMAP = _phrases(
+    "kỳ sau nữa", "các kỳ sau", "những kỳ sau", "các kỳ tiếp theo", "những kỳ tiếp theo", "các kỳ tới",
+    "những kỳ tới", "còn mấy kỳ", "mấy kỳ nữa", "còn bao nhiêu kỳ", "bao nhiêu kỳ nữa", "lộ trình",
+    "kế hoạch đến lúc ra trường", "kế hoạch đến khi ra trường", "when will i graduate", "when do i graduate",
+    "how many terms", "how many semesters", "terms are left", "semesters are left", "later terms",
+    "later semesters", "roadmap")
+_WHEN = _phrases("bao giờ", "khi nào", "bao lâu nữa")
+_GRADUATE = _phrases("ra trường", "tốt nghiệp")
+_WHEN_BETWEEN = _forms("tôi mình em tớ anh chị thì mới được sẽ có thể")
+# "các kỳ sau học gì" is about the roadmap; every other lookup phrase stays a lookup.
+_ROADMAP_LOOKUP = [phrase for phrase in _LOOKUP if phrase not in _phrases("học gì", "học những gì")]
 _WHY = _phrases(
     "vì sao", "tại sao", "sao lại", "sao có", "sao không", "lý do", "giải thích", "why", "explain")
 _DOUBT = _phrases(
@@ -405,12 +417,29 @@ def _credit_figures(tokens: list[str], used: set[int]) -> list[int]:
     return figures
 
 
+def _asks_roadmap(tokens: list[str]) -> bool:
+    spans = _find(tokens, _ROADMAP, set())
+    for when_start, when_end in _find(tokens, _WHEN, set()):
+        for start, end in _find(tokens, _GRADUATE, set()):
+            between = tokens[when_end:start] if start >= when_end else tokens[end:when_start]
+            if all(token in _WHEN_BETWEEN for token in between):
+                spans.append((min(start, when_start), max(end, when_end)))
+    if not spans or any(_negated_before(tokens, start) for start, _ in spans):
+        return False
+    # A command, a reason or another subject in the same sentence is read as before.
+    others = [*_ROADMAP_LOOKUP, *_WHY, *_RESTART, *_UNDO, *_SAVE, *_LIGHTER, *_HEAVIER, *_CHOOSE_AGAIN]
+    others += [phrase for phrases in _VERBS.values() for phrase in phrases]
+    return not _find(tokens, others, set())
+
+
 def _free_action(catalog: Catalog, message: str, list_codes: list[str]) -> dict | None:
     tokens = _words(message)
     if not tokens:
         return None
     courses = _Courses(catalog.courses)
     used: set[int] = set()
+    if _asks_roadmap(tokens):
+        return {"type": "roadmap"}
     if _find(tokens, _LOOKUP, used):
         return {"type": "lookup"}
     for kind, phrases in _CHOICES.items():
@@ -765,7 +794,7 @@ def _answer(catalog: Catalog, message: str, list_codes: list[str], question: dic
     # A command on a course stands on its own; a bare course name may be the answer.
     if free:
         asked = free["type"] != "why" or _find(tokens, [*_WHY, *_DOUBT], set()) or _words(message)[-1] in ("không", "ko")
-        if free["type"] in ("lookup", "undo", "save", "restart") or (asked and free.get("codes")):
+        if free["type"] in ("lookup", "roadmap", "undo", "save", "restart") or (asked and free.get("codes")):
             return free
 
     if not _loose_negator(tokens, set()):
@@ -828,6 +857,7 @@ Allowed actions:
 {{"type":"undo"}} {{"type":"save"}} {{"type":"ask"}} {{"type":"restart"}}
 {{"type":"path"}}  change how to graduate: write a thesis, or take the courses that replace it
 {{"type":"track"}}  change the study track of the programme
+{{"type":"roadmap"}}  the terms after the next one, how many terms are left, when the student will graduate
 {{"type":"lookup"}}  regulations, tuition, syllabus content, lecturers, timetable, rooms
 {{"type":"unknown"}}  anything else or when unsure
 

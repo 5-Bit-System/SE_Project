@@ -178,7 +178,7 @@ for (const lang of ['vi', 'en']) {
 }
 const first = chat.firstMessage(base, {answered: []});
 assert.equal(first.text, 'Kỳ tới bạn nên học 2 môn, 6 tín chỉ, trong đó có 1 môn bắt buộc bạn còn thiếu.');
-assert.equal(first.quiet[0], 'Tổng là 6 tín chỉ, lệch 10 so với mức mặc định 16.');
+assert.equal(first.quiet[0], 'Tổng là 6 tín chỉ, thấp hơn 10 so với mức mặc định 16, vì các môn còn chọn được cho kỳ tới không ghép được đúng 16.');
 assert.equal(first.quiet.at(-1), 'Đang tính theo: Khóa luận tốt nghiệp. Bạn chưa cho biết các môn đang học, nên danh sách có thể có môn trùng.');
 assert.equal(first.link, 'path');
 const full = [course('A'), course('B'), course('E1'), course('E2'), course('F')];
@@ -186,7 +186,7 @@ const answered = chat.firstMessage(ctx({list: full, studying: ['X', 'Y'],
   settings: settings({creditsTouched: true, priority: 'direction'})}),
 {answered: ['studying', 'priority', 'credits'], warnings: ['Cảnh báo riêng']});
 assert.equal(answered.text, 'Theo câu trả lời của bạn (học sát hướng, 16 tín chỉ), kỳ tới bạn nên học 5 môn, 15 tín chỉ, trong đó có 3 môn bắt buộc.');
-assert.deepEqual(answered.quiet, ['Tổng là 15 tín chỉ, lệch 1 so với mức bạn chọn. Thuật toán được phép lệch tối đa 2.',
+assert.deepEqual(answered.quiet, ['Tổng là 15 tín chỉ, thấp hơn 1 so với mức bạn chọn, vì các môn còn chọn được cho kỳ tới không ghép được đúng 16.',
   'Cảnh báo riêng', 'Đang tính theo: Khóa luận tốt nghiệp; giả định bạn qua 2 môn đang học.']);
 assert.doesNotMatch(chat.firstMessage(ctx({list: [course('E1')]}), {}).text, /bắt buộc/);
 assert.equal(chat.firstMessage(ctx({settings: settings({track: 't2'})}), {}).link, undefined, 'one path only');

@@ -1,5 +1,7 @@
 /* DOM for the course-suggestion chat. No network and no course rules: the controller passes a view
    model to render() and receives the student's actions through the handlers. */
+import {createStepsView} from './recommendation-chat-steps-view.mjs';
+import {createRoadmapView} from './recommendation-chat-roadmap-view.mjs';
 
 const TEXT = {
   vi: {
@@ -7,7 +9,9 @@ const TEXT = {
     reset: 'Làm mới', swap: 'Đổi', drop: 'Bỏ', edit: 'Sửa', editLabel: 'Sửa câu trả lời: ', undo: 'Hoàn tác', kept: 'Đang giữ',
     view: 'Xem danh sách', other: 'Khác: tự điền…', otherLabel: 'Câu trả lời khác', find: 'Tìm theo tên hoặc mã môn…',
     findLabel: 'Tìm môn', send: 'Gửi', skip: 'Bỏ qua câu này', skipShort: 'Bỏ qua', stop: 'Dừng hỏi, xem danh sách',
-    previous: 'Quay lại', done: 'Xong', more: count => `Còn ${count} môn khác, gõ để tìm.`, noMatch: 'Không tìm thấy môn khớp. Bấm Gửi để tôi đọc câu này.',
+    previous: 'Quay lại', done: 'Xong', next: 'Tiếp tục',
+    picked: (kind, count, max) => kind === 'studying' ? `Đã chọn ${count} môn` : max ? `Đã chọn ${count}/${max}` : '',
+    sideNote: 'Lưu danh sách kỳ tới, không gồm các kỳ sau.', more: count => `Còn ${count} môn khác, gõ để tìm.`, noMatch: 'Không tìm thấy môn khớp. Bấm Gửi để tôi đọc câu này.',
     retry: 'Thử lại', intro: 'Vài câu hỏi trước khi gợi ý',
     introText: 'Câu trả lời giúp chọn môn sát với bạn hơn. Câu nào chưa chắc, bạn cứ bỏ qua.',
     placeholder: 'Nhắn: đổi môn 3, vì sao…', composer: 'Nhắn tin cho trợ lý', emptyList: 'Danh sách đang trống.',
@@ -21,7 +25,9 @@ const TEXT = {
     reset: 'Start over', swap: 'Swap', drop: 'Remove', edit: 'Edit', editLabel: 'Edit answer: ', undo: 'Undo', kept: 'Kept',
     view: 'View list', other: 'Other: type it…', otherLabel: 'Another answer', find: 'Search by course name or code…',
     findLabel: 'Search courses', send: 'Send', skip: 'Skip this question', skipShort: 'Skip', stop: 'Stop asking, show the list',
-    previous: 'Back', done: 'Done', more: count => `${count} more courses, type to search.`, noMatch: 'No matching course. Press Send and I will read it.',
+    previous: 'Back', done: 'Done', next: 'Continue',
+    picked: (kind, count, max) => kind === 'studying' ? `${count} selected` : max ? `${count} of ${max} selected` : '',
+    sideNote: 'Saves the list for next term, not the later terms.', more: count => `${count} more courses, type to search.`, noMatch: 'No matching course. Press Send and I will read it.',
     retry: 'Try again', intro: 'A few questions first',
     introText: 'Your answers help pick courses that suit you. Skip any you are not sure about.',
     placeholder: 'Type: swap course 3, why…', composer: 'Message the assistant', emptyList: 'The list is empty.',
@@ -31,7 +37,7 @@ const TEXT = {
     link: {lookup: 'Open Lookup', tools: 'View saved plans', profile: 'Open My profile', path: 'Change graduation path'},
   },
 };
-const FIND_SHOWN = 14;
+const FIND_SHOWN = 14, FIND_SHOWN_INTRO = 20;
 
 const el = (tag, cls, text) => {
   const node = document.createElement(tag);
@@ -70,6 +76,7 @@ export function createView(host, handlers) {
   let lastScroll = 0;
   let wasHidden = true;
   const coarse = window.matchMedia('(pointer: coarse)');
+  const wide = window.matchMedia('(min-width: 1200px)');   // two columns, as in recommendation-chat-side.css
 
   host.dataset.llmNarrative = 'true';   // the view writes both languages itself; i18n.js must not rewrite it
 
@@ -150,7 +157,16 @@ export function createView(host, handlers) {
   composer.append(input, send);
   syncSend();
   foot.append(dock, composer);
-  panel.append(log, notice, foot);
+  // Wide screens: the list and the later terms stand beside the conversation instead of inside it.
+  const side = el('aside', 'rc-side');
+  side.dataset.t = 'side';
+  const sideScroll = el('div', 'rc-side-scroll');
+  sideScroll.tabIndex = 0;
+  const sideFoot = el('div', 'rc-side-foot');
+  const sideNote = el('small');
+  sideFoot.append(sideNote);
+  side.append(sideScroll, sideFoot);
+  panel.append(log, notice, foot, side);
 
   const footnote = el('p', 'rc-footnote');
 
@@ -169,6 +185,10 @@ export function createView(host, handlers) {
   dialog.append(dialogTitle, dialogText, dialogActions);
 
   host.replaceChildren(toolbar, panel, footnote, dialog);
+
+  const steps = createStepsView({onStep: kind => handlers.step(kind), press: button});
+  const road = createRoadmapView({onRetry: () => handlers.road(), press: button});
+  const inSide = () => wide.matches && vm.stage === 'chat' && !vm.notice && Boolean(vm.card);
 
   /* ---------- the live list ---------- */
   const card = el('div', 'rc-card');
@@ -269,7 +289,7 @@ export function createView(host, handlers) {
       }
       return list;
     }));
-    if (message.card && vm.card) wanted.push(card);
+    if (message.card && vm.card && !inSide()) wanted.push(card, ...(vm.road ? [road.node] : []));
     if (message.line) {
       const old = part(record, 'line', message.line, () => {
         const node = el('div', 'rc-old');
@@ -336,12 +356,13 @@ export function createView(host, handlers) {
     root.dataset.t = 'question';
     root.dataset.q = spec.kind;
     root.setAttribute('role', 'group');
-    const q = {root, key: spec.key, kind: spec.kind, find: Boolean(spec.find), sig: {}, rows: [], notice: ''};
+    const intro = vm.stage === 'intro';
+    const q = {root, intro, key: spec.key, kind: spec.kind, find: Boolean(spec.find), sig: {}, rows: [], notice: ''};
     q.alert = el('p', 'rc-intro-notice');
     q.step = el('span', 'rc-step');
     q.title = el('p', 'rc-q-title');
     q.hint = el('p', 'rc-hint');
-    q.more = el('p', 'rc-hint');
+    q.more = el('p', 'rc-hint rc-intro-more');
     q.options = el('div', 'rc-options');
     q.form = el('form', 'rc-other');
     q.input = el('input');
@@ -368,8 +389,15 @@ export function createView(host, handlers) {
     q.buttons.append(q.done, q.none);
     q.links = el('div', 'rc-q-links');
     root.append(q.step, q.title, q.hint);
-    // A search field sits above what it filters; "Khác" closes every other question.
-    if (q.find) root.append(q.form, q.options, q.more, q.buttons, q.links);
+    q.count = el('span', 'rc-intro-count');
+    // Before the chat the buttons stay in a row of their own at the bottom of the screen.
+    if (intro) {
+      const actions = el('div', 'rc-intro-actions');
+      actions.dataset.t = 'question-actions';
+      q.buttons.replaceChildren(q.count, q.none, q.done);
+      actions.append(q.links, q.buttons);
+      root.append(...(q.find ? [q.form, q.options] : [q.options, q.form]), q.more, actions);
+    } else if (q.find) root.append(q.form, q.options, q.more, q.buttons, q.links);
     else root.append(q.options, q.form, q.buttons, q.links);
     // The notice stays above the question it is about.
     q.block = el('div', 'rc-ask');
@@ -388,6 +416,7 @@ export function createView(host, handlers) {
       row.box.disabled = off || full;
       row.node.classList.toggle('rc-disabled', row.box.disabled);
     }
+    setText(q.count, count ? T.picked(q.kind, count, typeof max === 'number' ? max : 0) : '');
     q.done.disabled = off || (q.find && count === 0);
     q.none.disabled = off;
     q.go.disabled = off;
@@ -396,6 +425,7 @@ export function createView(host, handlers) {
 
   // Runs on typing and when the caller changes the ticks, so ticking a box never moves or hides a row.
   function filterOptions(q) {
+    const limit = q.intro ? FIND_SHOWN_INTRO : FIND_SHOWN;
     const needle = fold(q.input.value);
     let shown = 0;
     let rest = 0;
@@ -407,8 +437,8 @@ export function createView(host, handlers) {
         if (match) matches++;
         visible = match || Boolean(row.box?.checked);
       } else {
-        visible = shown < FIND_SHOWN || Boolean(row.box?.checked);
-        if (shown < FIND_SHOWN) shown++;
+        visible = shown < limit || Boolean(row.box?.checked);
+        if (shown < limit) shown++;
         else if (!visible) rest++;
       }
       setHidden(row.node, !visible);
@@ -423,6 +453,8 @@ export function createView(host, handlers) {
       let node;
       let box = null;
       const words = el('span', '', option.label);
+      const number = q.intro && q.kind === 'credits' && /^(\d+)(\s.*)$/.exec(option.label);
+      if (number) words.replaceChildren(el('b', 'rc-intro-num', number[1]), number[2]);
       if (option.sub) words.append(el('small', '', option.sub));
       if (spec.multi) {
         node = el('label', 'rc-option');
@@ -448,7 +480,7 @@ export function createView(host, handlers) {
     if (isNew) question = buildQuestion(spec);
     const q = question;
     setAttr(q.root, 'aria-label', spec.title);
-    for (const [node, text] of [[q.alert, spec.notice], [q.step, spec.step], [q.title, spec.title], [q.hint, spec.hint]]) {
+    for (const [node, text] of [[q.alert, spec.notice], [q.step, q.intro ? '' : spec.step], [q.title, spec.title], [q.hint, spec.hint]]) {
       setText(node, text || '');
       setHidden(node, !text);
     }
@@ -472,7 +504,7 @@ export function createView(host, handlers) {
     setAttr(q.input, 'placeholder', q.find ? T.find : T.other);
     setAttr(q.input, 'aria-label', q.find ? T.findLabel : T.otherLabel);
     setText(q.go, T.send);
-    setText(q.done, T.done);
+    setText(q.done, q.intro ? T.next : T.done);
     setHidden(q.done, !spec.multi);
     setText(q.none, spec.none || '');
     setHidden(q.none, !spec.none);
@@ -486,9 +518,10 @@ export function createView(host, handlers) {
         node.textContent = text;
         wanted.push(node);
       };
+      if (spec.back && q.intro) link('back', T.previous, () => handlers.back());
       if (spec.skip) link('skip', spec.stop ? T.skip : T.skipShort, () => handlers.skip());
       if (spec.stop) link('stop', T.stop, () => handlers.stop());
-      if (spec.back) link('back', T.previous, () => handlers.back());
+      if (spec.back && !q.intro) link('back', T.previous, () => handlers.back());
       q.links.replaceChildren(...wanted);
     }
     limitOptions(q);
@@ -561,7 +594,13 @@ export function createView(host, handlers) {
   }).observe(log);
 
   function scrollToCard() {
-    if (card.isConnected) log.scrollTop = Math.max(0, offsetIn(card) - 10);
+    if (sideScroll.contains(card)) sideScroll.scrollTop = 0;
+    else if (card.isConnected) log.scrollTop = Math.max(0, offsetIn(card) - 10);
+  }
+  // The student asked about the later terms: open them, and bring them into view beside the chat.
+  function revealRoad() {
+    road.reveal();
+    if (sideScroll.contains(road.node)) sideScroll.scrollTop += road.node.getBoundingClientRect().top - sideScroll.getBoundingClientRect().top;
   }
   function focusComposer() {
     input.focus({preventScroll: true});
@@ -607,7 +646,13 @@ export function createView(host, handlers) {
     }
 
     setHidden(foot, intro || Boolean(vm.notice));
-    setHidden(dock, !vm.card);
+    const beside = inSide();
+    setHidden(side, !beside);
+    setHidden(dock, !vm.card || beside);
+    if (saveButton.parentElement !== (beside ? sideFoot : dock)) (beside ? sideFoot : dock)[beside ? 'prepend' : 'append'](saveButton);
+    saveButton.className = beside ? 'rc-primary' : 'rc-quiet-btn';
+    setText(sideNote, T.sideNote);
+    setAttr(side, 'aria-label', vm.card?.title || '');
     setText(summary, vm.dock?.summary || '');
     setText(viewButton, T.view);
     setText(saveButton, vm.dock?.saveLabel || '');
@@ -640,6 +685,9 @@ export function createView(host, handlers) {
     const fromIntro = previous?.stage === 'intro' && !intro;
     if (vm.card) renderCard(vm.card);
     else card.remove();
+    if (vm.road) road.update(vm.road, {side: beside, lang: vm.lang});
+    else road.node.remove();
+    if (beside) arrange(sideScroll, [card, ...(vm.road ? [road.node] : [])]);
     const fresh = renderMessages(vm.messages || []);
 
     let newQuestion = false;
@@ -665,7 +713,10 @@ export function createView(host, handlers) {
     if (intro) {
       setText(introTitle, T.intro);
       setText(introText, T.introText);
-      arrange(introBox, [introHead, ...(asked ? [asked] : []), ...tail]);
+      if (vm.guide) steps.update(vm.guide, vm.lang);
+      const first = !vm.guide?.steps.length || vm.guide.steps[0].state === 'now';
+      arrange(introBox, [...(vm.guide ? [steps.steps] : []), ...(first ? [introHead] : []), ...(asked ? [asked] : []), ...tail,
+        ...(vm.guide ? [steps.side] : [])]);
       arrange(thread, [...records.map(record => record.node), introBox]);
     } else {
       arrange(thread, [...records.map(record => record.node), ...(asked ? [asked] : []),
@@ -696,5 +747,7 @@ export function createView(host, handlers) {
     }
   }
 
-  return {render, scrollToCard, focusComposer, closeDialog: () => { if (dialog.open) dialog.close(); }};
+  wide.addEventListener('change', () => { if (vm) render(vm); });
+
+  return {render, scrollToCard, focusComposer, revealRoad, closeDialog: () => { if (dialog.open) dialog.close(); }};
 }

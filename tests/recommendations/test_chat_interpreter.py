@@ -69,6 +69,7 @@ def priority(value):
 
 
 LIGHTER, HEAVIER, LOOKUP = act("lighter"), act("heavier"), act("lookup")
+ROADMAP = act("roadmap")
 
 TABLE = [
     # position in the current list
@@ -241,6 +242,28 @@ TABLE = [
     ("ds", "không đổi hình thức tốt nghiệp", None),
     ("ds", "hình thức tốt nghiệp", None),
     ("ds", "điều kiện tốt nghiệp là gì", LOOKUP),
+    # the terms after the next one
+    ("ds", "kỳ sau nữa học gì", ROADMAP),
+    ("ds", "ky sau nua hoc gi", ROADMAP),
+    ("ds", "các kỳ sau thì sao", ROADMAP),
+    ("ds", "những kỳ tiếp theo học môn gì", ROADMAP),
+    ("ds", "bao giờ tôi ra trường", ROADMAP),
+    ("ds", "bao gio toi ra truong", ROADMAP),
+    ("ds", "khi nào em tốt nghiệp", ROADMAP),
+    ("ds", "còn mấy kỳ nữa thì xong", ROADMAP),
+    ("ds", "còn bao nhiêu kỳ nữa", ROADMAP),
+    ("ds", "cho xem lộ trình", ROADMAP),
+    ("ds", "cho xem lo trinh", ROADMAP),
+    ("ds", "lộ trình các kỳ", ROADMAP),
+    ("ds", "kế hoạch đến lúc ra trường", ROADMAP),
+    ("ds", "when will I graduate", ROADMAP),
+    ("ds", "how many terms are left", ROADMAP),
+    ("ds", "show the later terms", ROADMAP),
+    ("ds", "roadmap", ROADMAP),
+    ("ds", "bao nhiêu tín chỉ thì được tốt nghiệp", None),
+    ("ds", "kỳ sau học gì", LOOKUP),
+    ("ds", "lịch học các kỳ sau", LOOKUP),
+    ("ds", "không cần lộ trình", None),
 ]
 
 
@@ -347,6 +370,9 @@ ANSWERS = [
     (STUDYING_Q, "mình đang học MAT2505, cơ sở dữ liệu", choose("MAT2505", "MAT3507")),
     (STUDYING_Q, "tôi không học môn nào", act("no")),
     (STUDYING_Q, "bỏ qua", act("skip")),
+    (PRIORITY_Q, "bao giờ tôi ra trường", ROADMAP),
+    (PRIORITY_Q, "kế hoạch đến lúc ra trường", ROADMAP),
+    (TOPICS_Q, "còn mấy kỳ nữa", ROADMAP),
 ]
 
 
@@ -453,6 +479,8 @@ VALID = [
     ({"type": "prefer", "topics": ["databases"]}, None, prefer("databases")),
     ({"type": "choose", "ids": ["databases", "statistics"]}, TOPICS_Q, choose("databases", "statistics")),
     ({"type": "yes"}, CONFIRM_Q, act("yes")),
+    ({"type": "roadmap"}, None, ROADMAP),
+    ({"type": "roadmap", "codes": ["MAT9999"], "value": 3}, None, ROADMAP),
     ('```json\n{"type":"undo"}\n```', None, act("undo")),
 ]
 

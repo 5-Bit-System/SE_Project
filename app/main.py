@@ -22,6 +22,7 @@ from app.api.beta_feedback import router as beta_feedback_router
 from app.api.hus import router as hus_router
 from app.api.portal import router as portal_router
 from app.api.recommendation_chat import router as recommendation_chat_router
+from app.api.recommendation_roadmap import router as recommendation_roadmap_router
 from app.api.routes import router as api_router
 from app.config import get_settings
 from app.errors import StorageDataError, StorageUnavailable
@@ -247,6 +248,7 @@ app.include_router(beta_feedback_router)
 app.include_router(portal_router)
 app.include_router(academic_router)
 app.include_router(recommendation_chat_router)
+app.include_router(recommendation_roadmap_router)
 app.include_router(admin_router)
 app.include_router(hus_router, dependencies=[Depends(require_module("lookup"))])
 

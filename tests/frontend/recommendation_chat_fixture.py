@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect, sync_playwright
 
+from app.api.recommendation_roadmap import RoadmapOperation
 from app.schemas.recommendation_chat import (
     MAX_STATE_BYTES,
     InterpretRequest,
@@ -127,6 +128,7 @@ SENTENCES = {
     'đổi hình thức tốt nghiệp': act('path'),
     'đổi định hướng': act('track'),
     'lưu lại giúp tôi': act('save'),
+    'bao giờ tôi ra trường': act('roadmap'),
 }
 
 
@@ -139,6 +141,8 @@ class Server:
         self.plans, self.variants, self.alternatives, self.writes = [], [], [], []
         self.chat_reads, self.chat_writes, self.chat_deletes, self.messages, self.choice_requests = [], [], [], [], []
         self.held, self.held_messages, self.held_chat, self.held_board = [], [], [], []
+        self.roads, self.held_roads = [], []
+        self.road_mode = 'ready'     # later terms: ready | hold | fail | conflict | partial
         self.problems = []
         self.requests = 0
         self.mode = 'ready'          # variants: ready | hold | network | empty
@@ -350,6 +354,29 @@ class Server:
             return
         route.fulfill(status=201 if request.method == 'POST' else 200, json=plan)
 
+    def roadmap(self, payload):
+        """The list of the page, then the other courses of the programme in terms of `later_credits`."""
+        listed = payload['course_codes']
+        left = [code for code in ROWS if code not in {*listed, *payload.get('in_progress_course_codes', [])}]
+        size = max(1, payload['later_credits'] // 3)
+        groups = [listed, *(left[at:at + size] for at in range(0, len(left), size))]
+        partial = self.road_mode == 'partial'
+        if partial:
+            groups = groups[:2]
+        year, semester, terms = payload['academic_year_start'], payload['semester'], []
+        for index, codes in enumerate(groups):
+            terms.append({'year': year, 'semester': semester, 'credits': 3 * len(codes), 'given': index == 0,
+                          'courses': [{'code': code, 'name': ROWS[code]['name'], 'name_en': ROWS[code]['name_en'],
+                                       'credits': 3, 'requirement_type': ROWS[code]['requirement_type']} for code in codes]})
+            year, semester = (year, 2) if semester == 1 else (year + 1, 1)
+        rest = [code for code in ROWS if code not in {code for codes in groups for code in codes}] if partial else []
+        return {'context_revision': payload.get('expected_revision', self.revision),
+                'status': 'partial' if partial else 'complete', 'reason': 'no_course_fits' if partial else '',
+                'terms': terms,
+                'missing': {'credits': 3 * len(rest), 'groups': [{'name': GROUP['name'], 'credits': 3}] if partial else [],
+                            'courses': [{'code': code, 'name': ROWS[code]['name'], 'name_en': ROWS[code]['name_en'],
+                                         'credits': 3} for code in rest]}}
+
     def route(self, route):
         request = route.request
         parsed = urlsplit(request.url)
@@ -389,6 +416,17 @@ class Server:
             self.check_csrf(request)
             self.check_body(InterpretRequest, request)
             self.message_route(route)
+        elif path == '/me/recommendation-chat/roadmap':
+            self.check_csrf(request)
+            self.check_body(RoadmapOperation, request)
+            payload = request.post_data_json
+            self.roads.append(payload)
+            if self.road_mode == 'hold':
+                self.held_roads.append(route)
+            elif self.road_mode in ('fail', 'conflict'):
+                route.fulfill(status=503 if self.road_mode == 'fail' else 409, json={'detail': 'temporary'})
+            else:
+                route.fulfill(json=self.roadmap(payload))
         elif path == '/me/recommendations/variants':
             self.check_csrf(request)
             payload = request.post_data_json

@@ -3,6 +3,8 @@
    Message functions take the state as it is after the change they report. */
 import {constrainRecommendations, splitWarnings} from './recommendation-model.mjs';
 import * as planner from './recommendation-planner-model.mjs';
+import {capCredits, creditNote as creditLine} from './recommendation-chat-credits.mjs';
+import {creditsLeft, optionHint} from './recommendation-chat-guide.mjs';
 
 export const KINDS = ['studying', 'track', 'path', 'priority', 'credits', 'topics', 'orientation'];
 
@@ -289,7 +291,13 @@ export function questionOrder(ctx) {
 const creditChoices = ctx => [14, 16, 18].filter(n => n >= rangeOf(ctx).min && n <= rangeOf(ctx).max);
 
 export function questionSpec(kind, ctx) {
-  const spec = (title, options, extra = {}) => ({kind, title, options, ...extra});
+  // Under each choice, what it changes; nothing where there is nothing true to say.
+  const pool = new Set(nextTermCodes(ctx.board, studyingOf(ctx)));
+  const counts = list => Object.fromEntries(array(list).map(item => [item.id, new Set(array(item.codes).filter(code => pool.has(code))).size]));
+  const hint = {lang: english(ctx) ? 'en' : 'vi', topicCounts: counts(ctx.options?.topics), orientationCounts: counts(ctx.options?.orientations),
+    remaining: creditsLeft(ctx.board, studyingOf(ctx))};
+  const spec = (title, options, extra = {}) => ({kind, title, ...extra,
+    options: options.map(option => { const sub = option.sub || optionHint(kind, option.id, hint); return sub ? {...option, sub} : option; })});
   if (kind === 'studying') {
     return spec(say(ctx, 'Kỳ này bạn đang học những môn nào?', 'Which courses are you taking this term?'),
       planner.studyingCandidates(ctx.board).map(course => ({id: course.code, label: nameOf(ctx, course), sub: course.code})), {
@@ -428,7 +436,7 @@ function withChoices(payload, settings) {
 
 export function listPayload(ctx, extra) {
   const context = requestContext(ctx, extra);
-  return withChoices(planner.generatePayload(ctx.board, context), context.settings);
+  return capCredits(withChoices(planner.generatePayload(ctx.board, context), context.settings));
 }
 
 export function alternativesPayload(ctx, extra, change) {
@@ -622,16 +630,10 @@ function bot(text, {items = [], quiet = [], link} = {}) {
     ...(link ? {link} : {})};
 }
 
-function creditNote(ctx) {
-  const total = planner.totalCredits(listOf(ctx)), {credits, creditsTouched} = settingsOf(ctx);
-  const gap = Math.abs(total - credits);
-  if (!listOf(ctx).length || !gap) return '';
-  // Without an answer the number is this page's default, not the student's choice.
-  const against = creditsTouched ? say(ctx, 'mức bạn chọn', 'the number you chose')
-    : say(ctx, `mức mặc định ${credits}`, `the default of ${credits}`);
-  return say(ctx, `Tổng là ${total} tín chỉ, lệch ${gap} so với ${against}.`,
-    `The total is ${creditWord(ctx, total)}, ${gap} away from ${against}.`)
-    + (gap <= 2 ? say(ctx, ' Thuật toán được phép lệch tối đa 2.', ' The algorithm may differ by at most 2.') : '');
+// The number the student chose is a maximum. `edited`: they changed the list themselves.
+function creditNote(ctx, edited = false) {
+  const {credits, creditsTouched} = settingsOf(ctx);
+  return creditLine({total: planner.totalCredits(listOf(ctx)), credits, touched: creditsTouched, edited, lang: english(ctx) ? 'en' : 'vi'});
 }
 
 function noMatchNote(ctx) {
@@ -744,7 +746,7 @@ export function swapped(ctx, a, b) {
     quiet: [isRequired(old) ? laterNote(ctx, [old]) : '',
       short ? say(ctx, `Khác nhóm: sau khi đổi, nhóm “${short.name}” vẫn còn thiếu ${short.credits} tín chỉ.`,
         `Another group: after the swap, “${short.name}” is still ${creditWord(ctx, short.credits)} short.`) : '',
-      assumeNote(ctx, next), creditNote(ctx)],
+      assumeNote(ctx, next), creditNote(ctx, true)],
   });
 }
 
@@ -762,7 +764,7 @@ export function dropped(ctx, a) {
 export function added(ctx, a) {
   const course = asCourse(ctx, a), name = nameOf(ctx, course);
   return bot(say(ctx, `Đã thêm ${name}. Danh sách: ${sizeText(ctx)}.`, `Added ${name}. The list: ${sizeText(ctx)}.`), {
-    quiet: [assumeNote(ctx, course), creditNote(ctx)],
+    quiet: [assumeNote(ctx, course), creditNote(ctx, true)],
   });
 }
 

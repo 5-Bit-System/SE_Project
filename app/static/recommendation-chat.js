@@ -5,12 +5,15 @@
 import {defaultTerm} from './recommendation-model.mjs';
 import * as plan from './recommendation-planner-model.mjs';
 import * as chat from './recommendation-chat-model.mjs';
+import {inviteFill, inviteText, pickInvite} from './recommendation-chat-credits.mjs';
+import {answersView, knownFacts, stepsView} from './recommendation-chat-guide.mjs';
+import * as ahead from './recommendation-chat-roadmap.mjs';
 import {createView} from './recommendation-chat-view.mjs';
 
 const host = document.getElementById('recommendation-planner');
 const tools = document.getElementById('academic-plan-tools');
 const CHAT = '/me/recommendation-chat';
-const SAVE_DELAY = 600, SAVE_RETRY = 15000, SLOW = 60000;
+const SAVE_DELAY = 600, SAVE_RETRY = 15000, SLOW = 60000, AHEAD_DELAY = 400;
 
 // ?planner=old keeps the previous wizard for this browser tab.
 function optedIn() {
@@ -35,6 +38,8 @@ const blank = account => ({
   preparing: false, again: false, boardKey: '', ensured: '', failedRevision: '', take: null,
   // What is on screen besides the messages.
   open: null, notice: '', chips: 'default', gap: 0, offer: '', busy: '', error: null, together: new Set(), studyingChanged: false,
+  // The question to return to after an earlier answer was changed, and the terms after the next one.
+  resume: '', road: {key: '', state: 'none', data: null, done: null},
   // Writing the chat, and saving the plan.
   dirty: false, writing: false, writeFailed: false, uncertain: false, overwrite: false, savedSeen: false, savedGone: false,
 });
@@ -335,6 +340,7 @@ function change(trace, apply) {
 function settled({store = true, chips = 'default'} = {}) {
   state.chips = chips;
   if (data().stage === 'chat' && data().step && !state.open && !state.busy && !state.error) ask(data().step);
+  if (!state.busy) lookAhead();
   render();
   if (store) persist();
   if (state.busy) return;
@@ -412,6 +418,7 @@ function recompute(patch, {reason = ''} = {}) {
     const own = now.own.filter(code => !studying.includes(code));
     const got = await compute({settings, studying, own});
     if (!current()) return;
+    const creditsBefore = now.settings.credits;
     const before = now.list, notKept = own.filter(code => !got.list.some(course => course.code === code)).map(courseByCode);
     const {added, removed} = plan.listDiff(before, got.list);
     const trace = copy('Đã tính lại danh sách', 'List worked out again');
@@ -426,6 +433,7 @@ function recompute(patch, {reason = ''} = {}) {
     if (now.draft) now.draft = {...now.draft, ...patch.settings};
     const message = chat.recomputedMessage(ctx(), {before, reason, warnings: got.warnings, alerts: got.alerts, empty: got.empty, notKept});
     if (added.length || removed.length) sayWithList(message, trace); else say(message);
+    if (patch.settings && 'credits' in patch.settings && now.settings.credits !== creditsBefore) return invite(current);
   });
 }
 
@@ -443,6 +451,69 @@ function finishIntro() {
       say({who: 'user', text: chat.answerLabel(kind, valueOf(kind), ctx()), edit: kind});
     }
     say({...chat.firstMessage(ctx(), {answered: now.answered, warnings: got.warnings, alerts: got.alerts, empty: got.empty}), card: true});
+    return invite(current);
+  });
+}
+
+// The chosen number is a maximum, so a required course may stay out. Say which one a few credits more would allow.
+async function invite(current) {
+  const {list, settings} = data(), total = plan.totalCredits(list), {max} = range();
+  const fill = inviteFill({total, max, light: settings.light});
+  if (!fill) return undefined;
+  let found;
+  try { found = await alternatives({fill}, Math.min(max, total + fill)); } catch { return undefined; }
+  if (!current()) return undefined;
+  const codes = list.map(course => course.code);
+  const course = pickInvite(found.filter(item => allowed(item.code, codes)), {total, max, listed: codes});
+  if (!course) return undefined;
+  state.offer = course.code;
+  say({who: 'bot', text: inviteText(nameOf(course), course.credits, {total, lang: lang()})});
+  return {chips: 'possible'};
+}
+
+/* ---------- the terms after the next one ---------- */
+
+// An estimate for the list on screen. It never holds up the conversation and is not stored.
+function lookAhead({again = false} = {}) {
+  const mine = state, now = data();
+  let body = null;
+  if (now.stage === 'chat' && mine.board?.courses && now.list.length) {
+    try { body = ahead.roadmapPayload(chat.listPayload(ctx(), student()), {list: now.list, term: mine.term, settings: now.settings}); } catch { /* No estimate for this state. */ }
+  }
+  const key = body ? ahead.roadmapKey(body) : '';
+  if (key === mine.road.key && !again) return mine.road.done;
+  const next = mine.road = {key, state: body ? 'loading' : 'none', data: null, conflict: false, done: null};
+  if (!body) return null;
+  const latest = () => state === mine && mine.road === next;
+  next.done = new Promise(resolve => setTimeout(resolve, AHEAD_DELAY)).then(async () => {
+    if (!latest()) return;
+    try {
+      next.data = ahead.readRoadmap(await request(`${CHAT}/roadmap`, {method: 'POST', body}));
+      next.state = next.data ? 'ready' : 'failed';
+    } catch (failure) { next.state = 'failed'; next.conflict = failure?.status === 409; }
+    if (latest()) render();
+  });
+  return next.done;
+}
+
+async function retryAhead() {
+  if (state.busy) return;
+  const run = epoch;
+  if (state.road.conflict) await reloadBoard();
+  if (run !== epoch) return;
+  if (live.board?.program_id && !live.loading) state.board = live.board;
+  lookAhead({again: true});
+  render();
+}
+
+function tellAhead() {
+  const answerNow = () => say(ahead.roadmapMessage({state: state.road.state, data: state.road.data, lang: lang()}));
+  if (!data().list.length) { plain(copy('Danh sách kỳ tới đang trống, nên tôi chưa tính được các kỳ sau.', 'Next term’s list is empty, so I cannot work out the later terms.')); return; }
+  lookAhead({again: state.road.state === 'failed'});
+  if (state.road.state === 'ready') { answerNow(); view.revealRoad(); settled(); return; }
+  work(copy('Đang tính các kỳ sau…', 'Working out the later terms…'), async current => {
+    await state.road.done;
+    if (current()) { answerNow(); view.revealRoad(); }
   });
 }
 
@@ -557,8 +628,21 @@ function onward(step) {
   const all = chat.KINDS.filter(kind => order.includes(kind) || kind === now.step);
   let next = all[all.indexOf(now.step) + step];
   while (step > 0 && next && state.together.has(next)) next = all[all.indexOf(next) + step];
+  // After changing an earlier answer, go on where the student was.
+  const {resume} = state;
+  if (step > 0) state.resume = '';
+  if (step > 0 && next && order.indexOf(resume) > order.indexOf(next)) next = resume;
   if (next) { ask(next); render(); persist(); prepare(); }
   else if (step > 0) { persist(); finishIntro(); }
+}
+
+// The step bar and "Sửa" beside an answer: back to a question that was answered before.
+function goTo(kind) {
+  const now = data();
+  if (state.busy || !intro() || !state.started || kind === now.step || !now.answered.includes(kind)) return;
+  state.resume ||= now.step;
+  state.error = null;
+  ask(kind); render(); persist();
 }
 
 function nextInFlow() {
@@ -812,6 +896,7 @@ function act({type, codes = [], value, topics, orientation}) {
         orientation: wish.orientation || now.settings.orientation}, ctx())});
       return;
     }
+    case 'roadmap': tellAhead(); return;
     case 'undo': undo(); return;
     case 'save': save(); return;
     case 'ask': startFlow(); return;
@@ -1183,6 +1268,15 @@ function questionView() {
     skip: !needed, stop: !needed, back: at > 0 || open.kind === 'confirm'};
 }
 
+// What stands around the question before the chat: the steps, what the transcript says, the answers so far.
+function guideView() {
+  const now = data(), order = chat.questionOrder(ctx());
+  const labelOf = kind => now.answered.includes(kind) ? chat.answerLabel(kind, valueOf(kind), ctx()) : '';
+  return {steps: stepsView({order: trackMissing() ? order.slice(0, order.indexOf('track') + 1) : order, step: now.step, answered: now.answered, lang: lang()}),
+    facts: knownFacts({board: state.board, credits: now.settings.credits, studying: now.answered.includes('studying') ? now.studying : [], lang: lang()}),
+    answers: answersView({answered: order.filter(kind => now.answered.includes(kind)), labelOf, lang: lang()})};
+}
+
 const CHIPS = {
   ask: ['Hỏi tôi vài câu để gợi ý sát hơn', 'Ask me a few questions', () => startFlow()], lighter: ['Học nhẹ hơn', 'Lighter term', () => act({type: 'lighter'})],
   add: ['Thêm môn', 'Add a course', () => offerAdd()], why: ['Vì sao chọn các môn này?', 'Why these courses?', () => act({type: 'why'})],
@@ -1202,7 +1296,11 @@ function render() {
     undoable: chatting && !state.busy && now.history.length > 0,
     card: chatting ? chat.cardView(ctx(), course => blocked.has(course.code)) : null,
     question: notice ? null : questionView(),
-    chips: chatting && !state.open && !state.busy && !state.error ? (CHIP_SETS[state.chips] || CHIP_SETS.default).map(id => ({id, label: copy(...CHIPS[id])})) : [],
+    guide: !notice && state.board && now.stage === 'intro' ? guideView() : null,
+    road: chatting && now.list.length ? ahead.roadmapView({state: state.road.state, data: state.road.data, lang: lang()}) : null,
+    chips: chatting && !state.open && !state.busy && !state.error ? (CHIP_SETS[state.chips] || CHIP_SETS.default)
+      // A full list does not invite the student past the number they chose; typing a course still works.
+      .filter(id => id !== 'add' || plan.totalCredits(now.list) < now.settings.credits).map(id => ({id, label: copy(...CHIPS[id])})) : [],
     busy: notice ? null : state.busy || null, error: notice ? null : state.error && {text: state.error.text},
     dock: {summary: chatting ? chat.dockSummary(ctx()) : '', saveLabel: chatting && isSaved() ? copy('Đã lưu', 'Saved') : copy('Lưu phương án', 'Save plan'),
       saveOff: !chatting || Boolean(state.busy) || !now.list.length || blocked.size > 0 || isSaved()},
@@ -1226,7 +1324,7 @@ const handlers = {
   none: () => { if (!state.busy) state.open?.done?.([]); },
   other: (text, checked) => typed(text, checked),
   send: text => typed(text),
-  skip: () => skip(), stop: () => stop(), back, undo: () => command(copy('Hoàn tác', 'Undo'), undo), edit,
+  skip: () => skip(), stop: () => stop(), back, step: goTo, road: () => { retryAhead(); }, undo: () => command(copy('Hoàn tác', 'Undo'), undo), edit,
   chip: id => { if (CHIPS[id]) command(copy(...CHIPS[id]), CHIPS[id][2]); },
   swap: code => { const course = listed(code); if (course) command(`${copy('Đổi', 'Swap')} ${nameOf(course)}`, () => swap(course)); },
   drop: code => { const course = listed(code); if (course) command(`${copy('Bỏ', 'Remove')} ${nameOf(course)}`, () => drop(course)); },

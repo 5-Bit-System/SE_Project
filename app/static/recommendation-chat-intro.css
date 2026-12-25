@@ -1,0 +1,225 @@
+/* Question screens of the first visit. Loaded after recommendation-chat.css; colours come from themes.css.
+   Zones: step bar, question (options scroll on their own), fixed action row; facts in a right column. */
+#recommendation-planner .rc-log:has(.rc-intro) { display: flex; flex-direction: column; padding: 0; overflow: hidden; scrollbar-gutter: auto; }
+#recommendation-planner .rc-log:has(.rc-intro) > .rc-thread { flex: 1 1 0; min-height: 0; gap: 0; }
+#recommendation-planner .rc-log .rc-thread > .rc-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 24%, 340px);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "steps side" "head side" "ask side" "tail side";
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+}
+#recommendation-planner .rc-intro > :is(.rc-wait, .rc-error) { grid-area: tail; margin: 0 24px 8px; }
+
+/* Step bar */
+#recommendation-planner .rc-intro-steps { grid-area: steps; min-width: 0; padding: 8px 24px 0; container: rc-steps / inline-size; }
+#recommendation-planner .rc-intro-steps ol { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 0 8px; list-style: none; border-bottom: 1px solid var(--border-subtle); }
+#recommendation-planner .rc-intro-steps li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#recommendation-planner .rc-intro-steps li + li { flex: 1 1 auto; }
+#recommendation-planner .rc-intro-steps li + li::before { content: ""; flex: 1 1 8px; max-width: 56px; height: 1px; background: var(--border-subtle); }
+#recommendation-planner .rc-intro-step { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 2px 6px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-dim); font-size: var(--text-sm); white-space: nowrap; }
+#recommendation-planner .rc-intro-step:disabled { cursor: default; opacity: 1; }
+#recommendation-planner .rc-intro-step:not(:disabled):hover { background: var(--hover-surface); }
+#recommendation-planner .rc-intro-mark { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--border-medium); border-radius: 50%; font-size: var(--text-xs); line-height: 1; }
+#recommendation-planner .rc-intro-step[data-state="done"] { color: var(--text-main); }
+#recommendation-planner .rc-intro-step[aria-current="step"] { color: var(--text-main); font-weight: 700; }
+#recommendation-planner .rc-intro-step[aria-current="step"] .rc-intro-mark { border: 2px solid var(--accent-primary); background: var(--selected-surface); }
+#recommendation-planner .rc-intro-progress { display: none; }
+
+/* Too narrow for every name: only the current step keeps its own; the others stay readable to screen readers. */
+@container rc-steps (max-width: 700px) {
+  #recommendation-planner .rc-intro-step:not([aria-current="step"]) > span:not(.rc-intro-mark) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* Introduction, first question only */
+#recommendation-planner .rc-intro .rc-intro-head { grid-area: head; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 8px; padding: 8px 24px 0; }
+#recommendation-planner .rc-intro .rc-intro-head :is(h3, p) { font-size: var(--text-sm); line-height: 1.5; }
+#recommendation-planner .rc-intro .rc-intro-head p { color: var(--text-muted); }
+
+/* Question */
+#recommendation-planner .rc-intro .rc-ask { grid-area: ask; min-height: 0; min-width: 0; gap: 8px; container: rc-q / inline-size; }
+#recommendation-planner .rc-intro .rc-intro-notice { max-width: none; margin: 8px 24px 0; }
+#recommendation-planner .rc-intro .rc-question {
+  flex: 1 1 0;
+  min-height: 0;
+  max-width: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, auto) auto minmax(0, 1fr) auto;
+  grid-template-areas: "title" "hint" "opts" "other" "." "act";
+  column-gap: 24px;
+  row-gap: 0;
+  padding-top: 12px;
+}
+#recommendation-planner .rc-intro .rc-question[data-q="studying"] { padding-top: 8px; }
+#recommendation-planner .rc-intro .rc-question > :not(.rc-intro-actions) { margin-inline: 24px; }
+#recommendation-planner .rc-intro .rc-question > .rc-step { display: none; }
+#recommendation-planner .rc-intro .rc-q-title { grid-area: title; font-size: 22px; font-weight: 700; line-height: 1.35; }
+#recommendation-planner .rc-intro .rc-hint:not(.rc-intro-more) { grid-area: hint; margin-top: 4px; }
+#recommendation-planner .rc-intro .rc-intro-more { grid-area: more; }
+#recommendation-planner .rc-intro .rc-other { grid-area: other; width: auto; max-width: 640px; margin-top: 16px; gap: 8px; }
+#recommendation-planner .rc-intro .rc-options { grid-area: opts; display: grid; gap: 12px; align-content: start; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin-top: 16px; padding: 3px; margin-inline: 21px !important; }
+#recommendation-planner .rc-intro .rc-option { position: relative; min-width: 0; border-radius: 10px; }
+#recommendation-planner .rc-intro .rc-option:has(input:checked) { border-color: var(--accent-primary); background: var(--selected-surface); box-shadow: inset 0 0 0 1px var(--accent-primary); }
+#recommendation-planner .rc-intro .rc-option:has(input:focus-visible) { outline: 2px solid var(--border-focus); outline-offset: 0; }
+#recommendation-planner .rc-intro .rc-option input:focus-visible { outline: 0; }
+#recommendation-planner .rc-intro .rc-option[aria-pressed="true"] { font-weight: 400; }
+#recommendation-planner .rc-intro .rc-option:focus-visible { outline-offset: 0; }
+
+/* Studying: search above the cards, beside the title when there is room. At most 4 cards across. */
+#recommendation-planner .rc-intro [data-q="studying"] { grid-template-rows: auto auto auto minmax(0, auto) auto minmax(0, 1fr) auto; grid-template-areas: "title" "hint" "search" "opts" "more" "." "act"; }
+#recommendation-planner .rc-intro [data-q="studying"] .rc-other { grid-area: search; margin-top: 12px; }
+#recommendation-planner .rc-intro [data-q="studying"] .rc-options { grid-template-columns: repeat(auto-fill, minmax(max(232px, (100% - 24px) / 4), 1fr)); gap: 6px 8px; margin-top: 8px; }
+#recommendation-planner .rc-intro [data-q="studying"] .rc-option { min-height: 44px; padding: 4px 12px; font-size: var(--text-sm); line-height: 1.35; }
+#recommendation-planner .rc-intro [data-q="studying"] .rc-option > span > small { line-height: 1.35; }
+@container rc-q (min-width: 700px) {
+  #recommendation-planner .rc-intro [data-q="studying"] > .rc-q-title,
+  #recommendation-planner .rc-intro [data-q="studying"] > .rc-hint:not(.rc-intro-more) { margin-right: 0; }
+  #recommendation-planner .rc-intro [data-q="studying"] { grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); grid-template-rows: auto auto minmax(0, auto) auto minmax(0, 1fr) auto; grid-template-areas: "title search" "hint search" "opts opts" "more more" ". ." "act act"; column-gap: 0; }
+  #recommendation-planner .rc-intro [data-q="studying"] > .rc-other { align-self: end; margin: 0 24px 0 16px; }
+}
+
+@media (min-width: 521px) and (max-height: 800px) {
+  #recommendation-planner .rc-intro [data-q="studying"] .rc-options { row-gap: 4px; }
+  #recommendation-planner .rc-intro [data-q="studying"] .rc-option { min-height: 42px; padding-block: 3px; }
+}
+@media (min-width: 801px) and (min-height: 900px) {
+  #recommendation-planner .rc-intro [data-q="studying"] .rc-options { gap: 10px 12px; margin-top: 16px; }
+  #recommendation-planner .rc-intro [data-q="studying"] .rc-option { min-height: 60px; padding: 8px 16px; font-size: var(--text-base); }
+}
+
+/* Card questions */
+#recommendation-planner .rc-intro :is([data-q="priority"], [data-q="track"], [data-q="path"]) .rc-options { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; }
+#recommendation-planner .rc-intro :is([data-q="orientation"], [data-q="credits"], [data-q="topics"]) .rc-options { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; }
+#recommendation-planner .rc-intro :is([data-q="priority"], [data-q="orientation"], [data-q="credits"], [data-q="topics"], [data-q="track"], [data-q="path"]) .rc-option { align-items: flex-start; align-content: flex-start; padding: 20px; min-height: clamp(96px, 16vh, 160px); font-size: 17px; font-weight: 600; line-height: 1.4; }
+#recommendation-planner .rc-intro [data-q="topics"] .rc-option { min-height: clamp(88px, 15vh, 168px); padding: 16px 20px; gap: 12px; }
+#recommendation-planner .rc-intro [data-q="topics"] .rc-option input { margin-top: 3px; }
+#recommendation-planner .rc-intro .rc-option > span > small { font-size: var(--text-sm); font-weight: 400; }
+#recommendation-planner .rc-intro :is([data-q="priority"], [data-q="orientation"], [data-q="topics"]) .rc-option > span > small { margin-top: 6px; }
+#recommendation-planner .rc-intro [data-q="studying"] .rc-option > span > small { margin: 0; font-size: var(--text-xs); }
+#recommendation-planner .rc-intro [data-q="credits"] .rc-option { min-height: clamp(112px, 22vh, 200px); flex-direction: column; justify-content: center; align-items: flex-start; }
+#recommendation-planner .rc-intro [data-q="credits"] .rc-intro-num { margin-right: 8px; font-size: 44px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+#recommendation-planner .rc-intro [data-q="credits"] .rc-option > span > small { margin-top: 4px; }
+
+#recommendation-planner .rc-intro [data-q="orientation"] .rc-option { min-height: clamp(112px, 22vh, 200px); }
+@media (min-width: 1001px) and (max-width: 1280px) {
+  #recommendation-planner .rc-intro .rc-intro-head p { display: none; }
+}
+
+/* Action row */
+#recommendation-planner .rc-intro-actions { grid-area: act; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 57px; margin-top: 6px; padding: 6px 24px; border-top: 1px solid var(--border-subtle); background: var(--bg-card); }
+#recommendation-planner .rc-intro-actions .rc-q-links { gap: 4px 12px; margin-left: -6px; }
+#recommendation-planner .rc-intro-actions .rc-q-buttons { align-items: center; justify-content: flex-end; gap: 12px; margin-left: auto; }
+#recommendation-planner .rc-intro-actions .rc-link { text-decoration-color: var(--border-medium); }
+#recommendation-planner .rc-intro-actions .rc-quiet-btn { min-height: 44px; }
+#recommendation-planner .rc-intro-actions .rc-primary { min-width: 132px; white-space: nowrap; }
+#recommendation-planner .rc-intro-count { color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+
+/* Right column */
+#recommendation-planner .rc-intro-side { grid-area: side; display: flex; flex-direction: column; gap: 20px; min-height: 0; overflow-y: auto; padding: 20px 20px 72px; border-left: 1px solid var(--border-subtle); background: var(--soft-surface); scrollbar-width: thin; }
+#recommendation-planner .rc-intro-side h3 { margin-bottom: 8px; font-size: var(--text-sm); font-weight: 700; }
+#recommendation-planner .rc-intro-side ul { margin: 0; padding: 0; list-style: none; }
+#recommendation-planner .rc-intro-side li + li { margin-top: 12px; }
+#recommendation-planner .rc-intro-fact span { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+#recommendation-planner .rc-intro-fact strong { display: block; font-size: var(--text-base); font-weight: 600; }
+#recommendation-planner .rc-intro-fact[data-v="earned"] strong { font-size: 18px; }
+#recommendation-planner .rc-intro-bar { display: block; height: 4px; margin-top: 6px; overflow: hidden; border-radius: 2px; background: var(--border-subtle); }
+#recommendation-planner .rc-intro-bar > i { display: block; height: 100%; background: var(--text-muted); }
+#recommendation-planner .rc-intro-answers { padding-top: 16px; border-top: 1px solid var(--border-subtle); }
+#recommendation-planner .rc-intro-answer { display: flex; align-items: center; gap: 8px; }
+#recommendation-planner .rc-intro-side .rc-intro-answers li + li { margin-top: 4px; }
+#recommendation-planner .rc-intro-answer > div { flex: 1; min-width: 0; }
+#recommendation-planner .rc-intro-answer span { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+#recommendation-planner .rc-intro-answer p { overflow: hidden; font-size: var(--text-sm); white-space: nowrap; text-overflow: ellipsis; }
+#recommendation-planner .rc-intro-none { color: var(--text-muted); font-size: var(--text-sm); }
+
+/* No room for two columns: the facts become one line above the question. */
+@media (max-width: 1000px) {
+  #recommendation-planner .rc-log .rc-thread > .rc-intro { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr) auto; grid-template-areas: "steps" "side" "head" "ask" "tail"; }
+  #recommendation-planner .rc-intro-side { display: block; overflow: visible; margin: 8px 16px 0; padding: 6px 10px; border: 0; border-radius: var(--radius-control); }
+  #recommendation-planner .rc-intro-side :is(h3, .rc-intro-bar, .rc-intro-answers) { display: none; }
+  #recommendation-planner .rc-intro-side ul { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+  #recommendation-planner .rc-intro-side li + li { margin: 0; }
+  #recommendation-planner .rc-intro-fact :is(span, strong) { display: inline; font-size: var(--text-xs); }
+  #recommendation-planner .rc-intro-fact span { display: none; }
+  #recommendation-planner .rc-intro-fact[data-v="required"] span { display: inline; margin-right: 4px; }
+  #recommendation-planner .rc-intro-steps { padding: 8px 16px 0; }
+  #recommendation-planner .rc-intro .rc-intro-head { padding: 8px 16px 0; }
+  #recommendation-planner .rc-intro .rc-question > :not(.rc-intro-actions) { margin-inline: 16px; }
+  #recommendation-planner .rc-intro .rc-options { margin-inline: 13px !important; }
+  #recommendation-planner .rc-intro-actions { padding-inline: 16px; }
+}
+@media (max-width: 800px) {
+  #recommendation-planner .rc-intro-step { min-height: 44px; }
+}
+@media (min-width: 801px) and (max-width: 1000px) {
+  body:has(.beta-launch:not([hidden])) #tab-recommend #recommendation-planner .rc-intro-actions { padding-right: 68px; }
+}
+@media (max-width: 800px) {
+  #recommendation-planner .rc-intro-steps ol { gap: 4px; }
+  #recommendation-planner .rc-intro-mark { width: 20px; height: 20px; }
+}
+
+/* Tablet: two cards across */
+@container rc-q (max-width: 640px) {
+  #recommendation-planner .rc-intro [data-q="credits"] .rc-intro-num { display: block; }
+  #recommendation-planner .rc-intro [data-q="studying"] .rc-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #recommendation-planner .rc-intro :is([data-q="topics"]) .rc-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #recommendation-planner .rc-intro [data-q="orientation"] .rc-options { grid-template-columns: minmax(0, 1fr); }
+}
+@container rc-q (max-width: 480px) {
+  #recommendation-planner .rc-intro [data-q="studying"] .rc-options,
+  #recommendation-planner .rc-intro :is([data-q="priority"], [data-q="track"], [data-q="path"]) .rc-options { grid-template-columns: minmax(0, 1fr); }
+  #recommendation-planner .rc-intro :is([data-q="priority"], [data-q="orientation"], [data-q="topics"], [data-q="track"], [data-q="path"]) .rc-option { min-height: 64px; padding: 12px; font-size: var(--text-base); gap: 8px; }
+  #recommendation-planner .rc-intro [data-q="credits"] .rc-options { gap: 8px; }
+  #recommendation-planner .rc-intro [data-q="credits"] .rc-option { padding: 12px; min-height: 112px; }
+  #recommendation-planner .rc-intro [data-q="credits"] .rc-intro-num { display: block; font-size: 34px; }
+}
+
+/* Phone */
+@media (max-width: 520px) {
+  #recommendation-planner .rc-intro-steps { padding: 10px 12px 0; }
+  #recommendation-planner .rc-intro-steps ol { display: none; }
+  #recommendation-planner .rc-intro-progress { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+  #recommendation-planner .rc-intro-progress .rc-intro-bar { margin-top: 4px; }
+  #recommendation-planner .rc-intro-progress .rc-intro-bar > i { background: var(--accent-primary); }
+  #recommendation-planner .rc-intro-side { margin: 6px 12px 0; }
+  #recommendation-planner .rc-intro .rc-intro-head { padding: 6px 12px 0; }
+  #recommendation-planner .rc-intro .rc-intro-head p { display: none; }
+  #recommendation-planner .rc-intro .rc-question { padding-top: 8px; }
+  #recommendation-planner .rc-intro .rc-question > :not(.rc-intro-actions) { margin-inline: 12px; }
+  #recommendation-planner .rc-intro .rc-options { margin-top: 8px; margin-inline: 9px !important; gap: 8px; }
+  #recommendation-planner .rc-intro .rc-q-title { font-size: 18px; }
+  #recommendation-planner .rc-intro .rc-other { margin-top: 8px; }
+  #recommendation-planner .rc-intro-actions { gap: 0 8px; margin-top: 4px; padding: 4px 12px 6px; }
+  #recommendation-planner .rc-intro-actions .rc-q-links { width: 100%; justify-content: space-between; gap: 0; }
+  #recommendation-planner .rc-intro-actions .rc-link { padding-inline: 4px; font-size: 12px; }
+  #recommendation-planner .rc-intro-actions .rc-q-buttons { width: 100%; flex-wrap: nowrap; gap: 8px; }
+  #recommendation-planner .rc-intro-count { margin-right: auto; font-size: var(--text-xs); }
+  #recommendation-planner .rc-intro-actions .rc-quiet-btn { padding-inline: 8px; font-size: 12px; }
+  #recommendation-planner .rc-intro-actions .rc-primary { flex-shrink: 0; min-width: 0; padding-inline: 14px; }
+  #recommendation-planner .rc-intro-fact[data-v="terms"] { display: none; }
+  body:has(.beta-launch:not([hidden])) #tab-recommend #recommendation-planner .rc-intro-actions .rc-q-buttons:has(.rc-primary:not([hidden])) { padding-right: 56px; }
+}
+
+/* Short windows and phones: the whole screen scrolls and only the action row stays put. */
+@media (max-height: 540px), (max-width: 520px) {
+  #recommendation-planner .rc-log:has(.rc-intro) { display: block; overflow-y: auto; }
+  #recommendation-planner .rc-log:has(.rc-intro) > .rc-thread { flex: none; min-height: 100%; }
+  #recommendation-planner .rc-log .rc-thread > .rc-intro { flex: 1 0 auto; grid-template-rows: auto auto auto minmax(max-content, 1fr) auto; }
+  #recommendation-planner .rc-intro .rc-question { flex: 1 0 auto; }
+  #recommendation-planner .rc-intro .rc-options { overflow: visible; }
+  #recommendation-planner .rc-intro-actions { position: sticky; bottom: 0; z-index: 1; align-self: end; min-height: 0; padding-block: 4px; }
+  #recommendation-planner .rc-intro-side { align-self: start; }
+}
+@media (max-height: 540px) {
+  #recommendation-planner .rc-intro .rc-intro-head { display: none; }
+  #recommendation-planner :is(.rc-intro .rc-question) { padding-top: 6px; }
+  #recommendation-planner .rc-intro :is([data-q="priority"], [data-q="orientation"], [data-q="credits"], [data-q="topics"]) .rc-option { min-height: 72px; padding: 10px 14px; }
+}
