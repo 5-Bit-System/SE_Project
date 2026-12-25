@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from typing import Any
 
 from app.hus.citations import CitationResolver
@@ -252,3 +253,18 @@ def prerequisites(args: dict, scope: Scope) -> ToolResult:
         course_codes=list(dict.fromkeys([*targets, *(c for c in codes if CODE.fullmatch(c))])),
         citations=table_reply(scope.resolver, table, "", codes, facts={}).citations,
         warnings=[program_review_note(table.program)])
+
+
+def with_facts(verdict: ToolResult, facts: ToolResult) -> ToolResult:
+    """The verdict, then the facts the model looked up: it may still need them."""
+    shift = len(verdict.citations)
+
+    def moved(text: str) -> str:
+        return re.sub(r"\[([1-9]\d*)\]", lambda m: f"[{int(m[1]) + shift}]", text)
+
+    return replace(
+        verdict, text=f"{verdict.text}\n\n{moved(facts.text)}", table_block=moved(facts.block),
+        course_codes=list(dict.fromkeys([*verdict.course_codes, *facts.course_codes])),
+        citations=[*verdict.citations, *(c.model_copy(update={"citation_id": str(shift + i)})
+                                         for i, c in enumerate(facts.citations, 1))],
+        warnings=list(dict.fromkeys([*verdict.warnings, *facts.warnings])))

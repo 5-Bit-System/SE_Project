@@ -35,6 +35,8 @@ class ToolResult:
     dataset: str = "f2"  # f1, f2 or f3
     course_codes: list[str] = field(default_factory=list)  # the courses the result is about
     complete: bool = False  # the block answers the question by itself; words of the model only repeat it
+    substituted: bool = False  # a verdict code gave where the model only looked the course up
+    table_block: str = ""  # of such a verdict: the block of the look-up it stands for
     # An overview only: blocks of which a student takes one (key -> title), and the credits of the programme.
     alternatives: list[dict[str, str]] = field(default_factory=list)
     total_credits: int | None = None
