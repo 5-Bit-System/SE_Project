@@ -63,6 +63,22 @@ def explicit(payload):
     return set(payload['form_input']['explicit_fields'])
 
 
+def totals(chat, courses, credits):
+    """The list card states the credits; check_frame holds the dock to the same numbers."""
+    assert len(chat.codes()) == courses, chat.codes()
+    expect(chat.t('list')).to_contain_text(f'{credits} tín chỉ')
+
+
+def required_rows(chat):
+    return sum(chat.row(code).locator('.rc-why').inner_text().startswith('Bắt buộc') for code in chat.codes())
+
+
+def unchosen(chat):
+    """The kinds in the choices block that the student has not chosen."""
+    return set(chat.planner.locator('[data-t="choices"] [data-muted] [data-t="edit"]').evaluate_all(
+        'nodes => nodes.map(n => n.dataset.v)'))
+
+
 # ---------- the first visit ----------
 
 def questions_in_order_and_payload(open_chat):
@@ -103,14 +119,16 @@ def questions_in_order_and_payload(open_chat):
     chat.choose('direction')
 
     chat.expect_question('credits')
-    assert chat.options() == ['14', '16', '18'], chat.options()
+    assert chat.options() == [], chat.options()
+    marks = chat.question().locator('[data-t="credits-mark"]').evaluate_all('nodes => nodes.map(n => n.dataset.v)')
+    assert marks[1:-1] == ['16', '18'] and marks[0] == '14', marks  # the offered numbers, then the maximum
     # Back keeps the earlier answer marked.
     chat.click(chat.question().locator('[data-t="back"]'))
     chat.expect_question('priority')
     assert checked(chat.option('direction')) and not checked(chat.option('balanced'))
     chat.choose('direction')
     chat.expect_question('credits')
-    chat.choose('16')
+    chat.credits(16)
 
     chat.expect_question('topics')
     assert sorted(chat.options()) == ['artificial_intelligence', 'databases'], chat.options()
@@ -140,17 +158,21 @@ def questions_in_order_and_payload(open_chat):
     assert explicit(payload) == {'interest_topics', 'orientation', 'target_credits'}, explicit(payload)
 
     assert sorted(chat.codes()) == WITH_B200, chat.codes()
-    chat.said(r'Theo câu trả lời của bạn \(.*16 tín chỉ.*\)')
-    chat.said('5 môn, 15 tín chỉ')
-    chat.said('trong đó có 4 môn bắt buộc')
-    expect(chat.planner).to_contain_text(f'Đang tính theo: {PATHS["thesis"]}')
-    chat.said('giả định bạn qua')
+    totals(chat, 5, 15)
+    assert required_rows(chat) == 4
+    assert chat.choices()['path'] == PATHS['thesis'], chat.choices()
+    chat.said('bạn cần qua .* trong kỳ này thì mới đăng ký được')
     chat.said('mở lớp')
     expect(chat.planner).not_to_contain_text(STUDYING_UNKNOWN)
-    # The questions stay as a transcript with a way to change each answer.
-    expect(chat.t('edit')).to_have_count(5)
-    for text in ('Học sát hướng mình thích', '16 tín chỉ', 'Cơ sở dữ liệu', 'Thực hành'):
-        chat.said(re.escape(text))
+    # One request for the reasons of the first list.
+    assert [reply['event'] for reply in server.replies] == ['first'], server.replies
+    # The answers stay in one block with a way to change each of them.
+    expect(chat.t('edit')).to_have_count(6)
+    choices = chat.choices()
+    assert sorted(choices) == ['credits', 'orientation', 'path', 'priority', 'studying', 'topics'], choices
+    for kind, text in (('priority', 'Học sát hướng mình thích'), ('credits', '16 tín chỉ'),
+                       ('topics', 'Cơ sở dữ liệu'), ('orientation', 'Thực hành'), ('studying', NAMES['B200'])):
+        assert text in choices[kind], choices
     expect(chat.planner.locator('[data-t="undo"]')).to_have_count(0)
 
     expect(chat.t('list')).to_contain_text('15 tín chỉ')
@@ -181,9 +203,11 @@ def nothing_answered(open_chat):
     chat = open_chat(server)
     chat.begin()
     assert sorted(chat.codes()) == WITHOUT_STUDYING, chat.codes()
-    chat.said('Kỳ tới bạn nên học 5 môn, 15 tín chỉ')
-    chat.said('trong đó có 4 môn bắt buộc bạn còn thiếu')
-    expect(chat.planner).not_to_contain_text('Theo câu trả lời của bạn')
+    totals(chat, 5, 15)
+    assert required_rows(chat) == 4
+    chat.said('môn bắt buộc bạn còn thiếu')
+    assert {'priority', 'credits', 'topics', 'orientation'} <= unchosen(chat), unchosen(chat)
+    assert server.replies[-1]['priority'] == '', server.replies[-1]
     payload = server.variants[-1]
     assert list(payload['variants']) == ['balanced'] and payload['max_credits'] == 16
     assert 'in_progress_course_codes' not in payload
@@ -293,7 +317,7 @@ def other_confirm_and_no_match(open_chat):
     assert 'graduation' in [item['id'] for item in server.messages[-1]['question']['options']]
     chat.choose('yes')
     chat.expect_question('credits')
-    chat.other('17')  # a number inside the range is taken directly
+    chat.credits(17)  # any number inside the range, not only the marked ones
     chat.expect_question('topics')
     chat.other('tôi thích cơ sở dữ liệu')
     chat.expect_question('confirm')
@@ -318,7 +342,7 @@ def typed_topic_counts_beyond_the_offered_ones(open_chat):
         chat.settle()
         chat.answer_studying(())
         chat.choose('balanced')
-        chat.choose('16')
+        chat.credits(16)
         if not failing:
             chat.expect_question('topics')
             assert 'programming' not in chat.options(), chat.options()
@@ -349,7 +373,9 @@ def stop_keeps_earlier_answers(open_chat):
     chat.stop()
     assert chat.stage() == 'chat'
     assert list(server.variants[-1]['variants']) == ['graduation'] and server.variants[-1]['max_credits'] == 16
-    chat.said(r'Theo câu trả lời của bạn \(.*ra trường')
+    assert 'Ra trường' in chat.choices()['priority'], chat.choices()
+    assert 'priority' not in unchosen(chat) and 'credits' in unchosen(chat), unchosen(chat)
+    assert server.replies[-1]['priority'] == 'graduation', server.replies[-1]
 
 
 def leaving_the_questions_resumes_them(open_chat):
@@ -394,7 +420,7 @@ def swap_with_alternatives(open_chat):
     expect(chat.row('L110')).to_contain_text('Đang giữ')
     expect(chat.t('old')).to_have_count(1)
     expect(chat.t('old')).to_contain_text(f'{NAMES["H700"]} → {NAMES["L110"]}')
-    chat.said('bắt buộc, bạn vẫn phải học ở kỳ sau')
+    chat.said('môn bắt buộc, nên bạn vẫn phải học ở một kỳ sau')
     assert 'H700' in server.state()['removed'] and 'L110' in server.state()['own']
     assert len(server.variants) == calls, 'a swap does not recompute'
 
@@ -439,8 +465,8 @@ def drop_fill_and_undo(open_chat):
     first = chat.codes()
     chat.drop('H700')
     assert chat.codes() == [code for code in first if code != 'H700']
-    chat.said('bắt buộc, bạn vẫn phải học ở kỳ sau')
-    chat.said('4 môn, 12 tín chỉ')
+    chat.said('môn bắt buộc, nên bạn vẫn phải học ở một kỳ sau')
+    totals(chat, 4, 12)
     assert server.state()['removed'] == ['H700']
     expect(chat.planner.get_by_role('button', name=CHIP_FILL, exact=True)).to_be_visible()
     chat.chip(CHIP_FILL)
@@ -469,13 +495,19 @@ def kept_course_survives_recompute(open_chat):
     expect(chat.row('I800')).to_contain_text('Đang giữ')
     assert server.state()['own'] == ['I800']
     chat.drop('J900')
+    before = chat.codes()
     chat.say('18 tín chỉ')
     payload = server.variants[-1]
     assert payload['pinned_course_codes'] == ['I800'] and payload['excluded_course_codes'] == ['J900'], payload
     assert 'I800' in chat.codes() and 'J900' not in chat.codes(), chat.codes()
     expect(chat.row('I800')).to_contain_text('Đang giữ')
-    chat.said('Tôi tính lại theo: .*18 tín chỉ')
-    chat.said('Thêm:')
+    assert chat.choices()['credits'] == '18 tín chỉ', chat.choices()
+    added = [code for code in chat.codes() if code not in before]
+    assert added and server.replies[-1]['event'] == 'recomputed' and server.replies[-1]['added'] == added, server.replies[-1]
+    reasons = chat.planner.locator('.rc-said').filter(has_text='Bạn muốn học nhiều hơn').last  # an invitation may follow
+    expect(reasons).to_be_visible()
+    for code in added:
+        expect(reasons).to_contain_text(NAMES[code])
     chat.say('thôi giữ giải tích số')
     expect(chat.row('I800')).not_to_contain_text('Đang giữ')
     assert server.state()['own'] == []
@@ -500,7 +532,7 @@ def add_by_chip_and_by_name(open_chat):
     assert NAMES['H700'] in chat.new_text(before), 'the refusal names the missing prerequisite'
     chat.say('thêm pháp luật')
     assert 'M120' in chat.codes() and server.state()['own'] == ['M120'], chat.codes()
-    chat.said('6 môn, 18 tín chỉ')
+    totals(chat, 6, 18)
     # The chosen credits are reached, so the page no longer suggests adding; the student can still ask for it.
     expect(chat.planner.get_by_role('button', name=CHIP_ADD, exact=True)).to_have_count(0)
     # The programme allows 22 credits a term (3 x 120 / 16): one more course fits, then none does.
@@ -508,7 +540,7 @@ def add_by_chip_and_by_name(open_chat):
     chat.expect_question('which')
     extra = chat.options()[0]
     chat.choose(extra)
-    chat.said('7 môn, 21 tín chỉ')
+    totals(chat, 7, 21)
     full = chat.codes()
     chat.say('thêm môn')
     assert chat.asking() is None, chat.options()
@@ -528,7 +560,7 @@ def undo_restores_settings_and_edit_recomputes(open_chat):
     chat.settle()
     chat.answer_studying(())
     chat.choose('balanced')
-    chat.choose('16')
+    chat.credits(16)
     chat.skip()
     chat.skip()
     first = chat.codes()
@@ -540,18 +572,19 @@ def undo_restores_settings_and_edit_recomputes(open_chat):
     settings = server.state()['settings']
     assert settings['credits'] == 16 and settings['light'] is False, settings
 
-    # "Sửa" asks that one question again and recomputes. Answers: studying, priority, credits.
+    # "Sửa" asks that one question again and recomputes.
     calls = len(server.variants)
-    chat.click(chat.t('edit').nth(2))
+    chat.edit('credits')
     chat.expect_question('credits')
     assert len(server.variants) == calls
-    chat.choose('18')
+    chat.credits(18)
     assert chat.asking() is None, chat.asking()
     assert server.variants[-1]['max_credits'] == 18 and len(chat.codes()) == 6, chat.codes()
-    chat.said('Tôi tính lại theo: .*18 tín chỉ')
+    assert chat.choices()['credits'] == '18 tín chỉ', chat.choices()
+    chat.said('Bạn muốn học nhiều hơn')
     # The studying answer can be changed too: the course taken now leaves the list.
     taken = chat.codes()[2]
-    chat.click(chat.t('edit').first)
+    chat.edit('studying')
     chat.answer_studying((taken,))
     assert server.variants[-1]['in_progress_course_codes'] == [taken]
     assert taken not in chat.codes(), chat.codes()
@@ -623,7 +656,10 @@ def all_required_list_says_so(open_chat):
     server.pick = lambda payload: ['H700', 'I800']
     chat = open_chat(server)
     chat.begin()
-    chat.said('2 môn, 6 tín chỉ, đều là môn bắt buộc')
+    totals(chat, 2, 6)
+    assert required_rows(chat) == 2
+    assert [course['kind'] for course in server.replies[-1]['courses']] == ['required'] * 2, server.replies[-1]
+    chat.said('môn bắt buộc bạn còn thiếu')
 
 
 def typed_path_change_reopens_the_question(open_chat):
@@ -733,7 +769,8 @@ def double_clicks_act_once(open_chat):
     chat.question().locator('[data-t="stop"]').dblclick()
     chat.settle()
     assert len(server.variants) == 1, len(server.variants)
-    expect(chat.t('edit')).to_have_count(2)
+    # Two answers were given: studying and priority.
+    expect(chat.planner.locator('[data-t="choices"] .rc-choices-row:not([data-muted])')).to_have_count(2)
 
     chat.row('H700').locator('[data-t="swap"]').dblclick()
     chat.settle()
@@ -861,7 +898,7 @@ def resume_after_reload(open_chat):
     chat.swap('H700')
     chat.choose('L110')
     codes, calls, reads = chat.codes(), len(server.variants), len(server.alternatives)
-    edits = chat.t('edit').count()
+    choices = chat.choices()
     for _ in range(2):
         chat.reload()
         assert chat.stage() == 'chat' and chat.asking() is None, (chat.stage(), chat.asking())
@@ -870,7 +907,7 @@ def resume_after_reload(open_chat):
         expect(chat.t('resumed')).to_have_count(1)
         expect(chat.t('resumed')).to_contain_text('Tiếp tục cuộc trò chuyện trước. Danh sách đang có 5 môn, 15 tín chỉ.')
         expect(chat.t('old')).to_have_count(1)
-        expect(chat.t('edit')).to_have_count(edits)
+        assert chat.choices() == choices, chat.choices()
         expect(chat.t('list')).to_have_count(1)
     assert 'Tiếp tục cuộc trò chuyện' not in json.dumps(server.state(), ensure_ascii=False), 'the resume line is not stored'
     shot(chat, 'resumed')
@@ -946,7 +983,7 @@ def going_back_asks_what_became_new(open_chat):
     chat.expect_question('priority')
     chat.choose('balanced')
     chat.expect_question('credits')
-    chat.choose('18')
+    chat.credits(18)
     chat.expect_question('topics')
     chat.skip()
     chat.expect_question('orientation')
@@ -1183,7 +1220,7 @@ def phone_layout(open_chat):
         chat.answer_studying(())
         fits(chat, f'{size} priority')
         chat.choose('balanced')
-        chat.choose('16')
+        chat.credits(16)
         fits(chat, f'{size} topics')
         chat.stop()
         fits(chat, f'{size} list')
@@ -1195,6 +1232,9 @@ def phone_layout(open_chat):
         box = chat.composer.bounding_box()
         assert box['y'] + box['height'] <= height + 1, (size, box)
         shot(chat, f'{size}_list')
+        chat.click(chat.t('choices-toggle'))
+        fits(chat, f'{size} choices')
+        chat.click(chat.t('choices-toggle'))
         chat.swap('H700')
         fits(chat, f'{size} swap')
         chat.click(chat.t('new'))
