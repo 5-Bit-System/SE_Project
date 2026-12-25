@@ -142,15 +142,26 @@ def _parse_json_response(text: str) -> Any:
         return json.loads(cleaned[start : max(ends) + 1])
 
 
-def _google_text(model: str, api_key: str, prompt: str) -> str:
+def _google_text(
+    model: str,
+    api_key: str,
+    prompt: str,
+    *,
+    timeout: float = 20.0,
+    temperature: float = 0.1,
+    json_response: bool = False,
+) -> str:
+    config: dict[str, Any] = {"temperature": temperature, "maxOutputTokens": 1200}
+    if json_response:
+        config["responseMimeType"] = "application/json"
     response = httpx.post(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
         headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
         json={
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.1, "maxOutputTokens": 1200},
+            "generationConfig": config,
         },
-        timeout=20.0,
+        timeout=timeout,
     )
     response.raise_for_status()
     data = response.json()

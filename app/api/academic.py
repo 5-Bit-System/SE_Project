@@ -34,6 +34,7 @@ from app.auth.dependencies import COOKIE, optional_account, require_account
 from app.auth.dependencies import call as auth_call
 from app.catalog import load_catalog
 from app.catalog_contracts import digest
+from app.curriculum_names import english_name
 from app.integrations.daotao import runtime, store
 from app.models import RankingWeights, RecommendationRequest, StructuredPreference
 from app.program_bindings import ProgramBindingError, resolved_program, source_binding
@@ -147,6 +148,9 @@ class AcademicOperation(AcademicQuery):
     base_plan_ids: list[str] = Field(default_factory=list, max_length=10)
     language: Literal["vi", "en"] = "vi"
     use_shared_intent: bool = Field(default=False, strict=True)
+    # Chỉ chatbot "Gợi ý kỳ tới" bật hai cờ này; mặc định giữ cách chọn cũ.
+    required_first: bool = Field(default=False, strict=True)
+    solo_thesis: Literal["keep_terms", "add_term"] | None = None
 
 
 class VariantsOperation(AcademicOperation):
@@ -365,10 +369,11 @@ async def course_status(request: Request):
         request, query, saved, source_session=value,
         preview_unverified_metadata=True,
     )
-    paths = [dict(path.model_dump(), prerequisite_alerts=[])
+    paths = [dict(path.model_dump(), name_en=english_name(path.name), prerequisite_alerts=[])
              for path in catalog.program.graduation_selection.paths]
     selections = {
-        "tracks": [track.model_dump() for track in catalog.program.track_selection.tracks],
+        "tracks": [dict(track.model_dump(), name_en=english_name(track.name))
+                   for track in catalog.program.track_selection.tracks],
         "paths": paths,
         "track_required": catalog.program.track_selection.mode == "exactly_one_track",
         "path_required": catalog.program.graduation_selection.mode == "exactly_one_path",
@@ -982,7 +987,7 @@ def _build_recommendation_request(
             "limit", "selected_track_id", "selected_graduation_path_id",
             "preference", "ranking_weights", "include_narrative",
             "thesis_min_gpa4", "allow_co_enrollment",
-            "include_improvements", "language",
+            "include_improvements", "language", "required_first", "solo_thesis",
         }),
         goal=enhancements["goal"],
         form_input=enhancements["form_input"],

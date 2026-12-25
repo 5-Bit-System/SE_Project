@@ -1,0 +1,56 @@
+/* The "Bạn đã chọn" block at the top of the conversation. Colours come from themes.css. */
+#recommendation-planner .rc-choices { flex-shrink: 0; width: 100%; container: rc-choices / inline-size; line-height: 1.5; }
+/* The block stays at the top; a short conversation still rests on the message box. */
+#recommendation-planner .rc-thread > .rc-choices + * { margin-top: auto; }
+/* Room for it on a large screen: it stays in view while the messages scroll under it. */
+@media (min-width: 900px) and (min-height: 640px) {
+  #recommendation-planner .rc-thread > .rc-choices { position: sticky; top: -8px; z-index: 2; }
+  /* Hides the messages passing above it. */
+  #recommendation-planner .rc-thread > .rc-choices::before { content: ""; position: absolute; z-index: -1; inset: -20px 0 50%; background: var(--bg-card); }
+  #recommendation-planner .rc-choices-box { box-shadow: 0 6px 14px -10px rgb(0 0 0 / .45); }
+  #recommendation-planner .rc-log:has(> .rc-thread > .rc-choices) { scroll-padding-top: 60px; }
+}
+#recommendation-planner .rc-choices-box { overflow: hidden; border: 1px solid var(--border-subtle); border-radius: var(--radius-surface); background: var(--bg-card); }
+#recommendation-planner .rc-choices-head { display: flex; align-items: center; gap: 12px; padding: 5px 6px 5px 14px; background: var(--soft-surface); }
+#recommendation-planner .rc-choices-title { flex-shrink: 0; font-size: var(--text-sm); font-weight: 700; }
+#recommendation-planner .rc-choices-brief { flex: 1; min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; text-overflow: ellipsis; }
+#recommendation-planner :is(.rc-choices-toggle, .rc-choices-edit) { min-height: 36px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--bg-card); font-size: var(--text-sm); white-space: nowrap; }
+#recommendation-planner :is(.rc-choices-toggle, .rc-choices-edit):not(:disabled):hover { background: var(--hover-surface); border-color: var(--border-medium); }
+#recommendation-planner .rc-choices-toggle { flex-shrink: 0; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px; font-weight: 600; }
+#recommendation-planner .rc-choices-chevron { width: 6px; height: 6px; border: solid var(--text-muted); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s ease; }
+#recommendation-planner .rc-choices-toggle[aria-expanded="true"] .rc-choices-chevron { transform: translateY(1px) rotate(225deg); }
+
+#recommendation-planner .rc-choices-rows { display: grid; grid-template-columns: fit-content(34%) minmax(0, 1fr) max-content; column-gap: 16px; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border-subtle); }
+#recommendation-planner .rc-choices-rows[hidden] { display: none; }
+#recommendation-planner .rc-choices-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; margin: 0; padding: 5px 6px 5px 14px; }
+#recommendation-planner .rc-choices-row + .rc-choices-row { border-top: 1px solid var(--border-subtle); }
+#recommendation-planner .rc-choices-label { min-width: 0; color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+#recommendation-planner .rc-choices-value { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; min-width: 0; overflow: hidden; overflow-wrap: anywhere; font-size: var(--text-sm); }
+#recommendation-planner .rc-choices-row[data-muted] .rc-choices-value { color: var(--text-dim); }
+#recommendation-planner .rc-choices-edit { justify-self: end; min-width: 68px; padding: 4px 12px; }
+#recommendation-planner .rc-choices-edit:disabled { opacity: .5; }
+
+/* Narrow: the summary takes its own line (two at most), and each answer sits under its label. */
+@container rc-choices (max-width: 480px) {
+  #recommendation-planner .rc-choices-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 0; padding-left: 12px; }
+  #recommendation-planner .rc-choices-brief { grid-column: 1 / -1; grid-row: 2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; margin: 2px 6px 3px 0; white-space: normal; overflow-wrap: anywhere; }
+  #recommendation-planner .rc-choices-toggle { grid-column: 2; grid-row: 1; }
+  #recommendation-planner .rc-choices-rows { grid-template-columns: minmax(0, 1fr) max-content; column-gap: 10px; }
+  #recommendation-planner .rc-choices-row { grid-template-columns: subgrid; padding-left: 12px; }
+  #recommendation-planner .rc-choices-label { grid-area: 1 / 1; font-size: var(--text-xs); }
+  #recommendation-planner .rc-choices-value { grid-area: 2 / 1; }
+  #recommendation-planner .rc-choices-edit { grid-area: 1 / 2 / 3 / 3; }
+}
+
+@media (max-width: 520px), (pointer: coarse) {
+  #recommendation-planner :is(.rc-choices-toggle, .rc-choices-edit) { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #recommendation-planner .rc-choices-chevron { transition: none; }
+}
+
+@media (forced-colors: active) {
+  #recommendation-planner .rc-choices-chevron { border-color: ButtonText; }
+  #recommendation-planner :is(.rc-choices-toggle, .rc-choices-edit):disabled { color: GrayText; border-color: GrayText; opacity: 1; }
+}

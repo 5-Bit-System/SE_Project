@@ -436,6 +436,16 @@ def early_thesis_reason(
     return None
 
 
+def solo_thesis_reason(language: str = "vi") -> str:
+    """Lý do để dành khóa luận khi các môn khác đủ lập một kỳ riêng."""
+    if language == "en":
+        return (
+            "The graduation thesis is best taken alone or with at most one other course, "
+            "so it is kept for a later semester."
+        )
+    return "Khóa luận nên học một mình hoặc cùng nhiều nhất một môn, nên để dành cho kỳ sau."
+
+
 def gpa_thesis_advisory(
     ctx: TranscriptContext,
     thesis_min_gpa4: float = 2.7,

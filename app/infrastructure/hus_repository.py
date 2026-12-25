@@ -18,7 +18,7 @@ from app.models import Catalog
 from app.transcript import resolve_program_id
 
 logger = logging.getLogger(__name__)
-HEAD = "hus_20261210_18"
+HEAD = "hus_20261225_19"
 
 
 class HusRepository:
