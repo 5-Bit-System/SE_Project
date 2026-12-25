@@ -1,4 +1,6 @@
 /* Source-owned curriculum board; semester selections never become passed facts. */
+import {defaultTerm} from './recommendation-model.mjs';
+
 (() => {
   'use strict';
   const root = document.getElementById('course-status-board');
@@ -11,11 +13,20 @@
   // In-progress courses the chosen follow-ups rest on; the server checks them again on save.
   let studying = [];
   let savedPlans = [], activePlan = null, planBusy = false, plansLoading = false;
-  let planOwnerEpoch = 0, plansSequence = 0, planMessage = '', planTitle = '', planYear = new Date().getFullYear(), planSemester = 1;
+  let planOwnerEpoch = 0, plansSequence = 0, planMessage = '', planTitle = '', planYear, planSemester;
+  // A new plan is for the same term the recommendation page is titled with.
+  const resetPlanTerm = () => { ({year: planYear, semester: planSemester} = defaultTerm()); };
+  resetPlanTerm();
   let planDirty = false;
   // A page set the inputs through configure(): keep the board's automatic list out, without counting as an edit.
   let pageConfigured = false;
   let focusAfterLoad = null;
+  // Outcome of the last Refresh click. The announcer sits outside the board so render() never rebuilds it.
+  let refreshed = null;
+  const announcer = document.createElement('p');
+  announcer.className = 'sr-only';
+  announcer.setAttribute('role', 'status');
+  root.after(announcer);
   let sourceKey = '', sourceOwner = null, restoringDraft = false;
   let recovery = null;
   // State of portal.js's profile read: a null source is only "no transcript" once it is 'done'.
@@ -134,6 +145,7 @@
         await plansRequest(`${url}?expected_version=${activePlan.version}`, 'DELETE');
         if (current !== planOwnerEpoch) return;
         activePlan = null; planDirty = false; pageConfigured = false; planTitle = '';
+        resetPlanTerm();
       } else {
         const result = await plansRequest(url, activePlan ? 'PUT' : 'POST', {
           title: planTitle.trim(), academic_year_start: Number(planYear), semester: Number(planSemester),
@@ -203,7 +215,7 @@
         chosen = new Set(activePlan.course_codes);
         // Changed academic data voids the assumption; the follow-up stays listed for review.
         studying = activePlan.needs_review ? [] : activePlan.in_progress_course_codes || [];
-      } else { planTitle = ''; studying = []; chosen = new Set(board?.plan?.course_codes || []); }
+      } else { planTitle = ''; resetPlanTerm(); studying = []; chosen = new Set(board?.plan?.course_codes || []); }
       load();
     };
     pickerLabel.append(picker); section.append(pickerLabel);
@@ -411,6 +423,7 @@
       node.tabIndex = 0;
       node.setAttribute('role', 'button');
       node.setAttribute('aria-pressed', 'false');
+      node.title = copy('Bấm để làm nổi môn tiên quyết', 'Click to highlight prerequisite courses');
     }
     const courseName = window.workspaceI18n.language === 'en' && course.name_en ? course.name_en : course.name;
     node.append(el('span', course.code, 'course-code-name'), el('h4', courseName, 'course-code-name source-course-name'));
@@ -473,8 +486,22 @@
     return states.reduce((total, state) => total + (visibleCourses(state) || []).filter(matchesSearch).length, 0);
   }
 
+  // Says what a click highlighted; hover and focus alone stay silent.
+  function describePin(line, button, course, cards, courseLookup) {
+    line.replaceChildren(); button.hidden = !course;
+    line.parentElement.classList.toggle('is-pinned', Boolean(course));
+    if (!course) return;
+    const clauses = course.prerequisite_clauses || [];
+    line.append(copy('Đang làm nổi môn tiên quyết của ', 'Highlighting the prerequisites of '),
+      el('strong', courseTitle(course, course.code)), ': ', prerequisiteNames(clauses, courseLookup), '.');
+    const absent = [...new Set(clauses.flat())].filter(code => !cards.has(code));
+    if (absent.length) {
+      line.append(` ${copy('Không hiện trên trang này', 'Not shown on this page')}: ${absent.map(code => courseTitle(courseLookup.get(code), code)).join(', ')}.`);
+    }
+  }
+
   const openGroups = new Set();
-  function renderColumns() {
+  function renderColumns(pinBar) {
     const folded = matchMedia('(max-width: 650px)').matches;
     const columns = el('div', undefined, 'course-status-columns');
     const courseLookup = courseLookupFor(board);
@@ -512,12 +539,32 @@
     const cards = [...columns.querySelectorAll('.course-status-card')];
     const allCards = new Map(cards.map(item => [item.dataset.courseCode, item]));
     let pinned, highlighted = [];
+    const pinLine = el('p'), unpin = el('button', copy('Bỏ chọn', 'Clear'), 'portal-button');
+    pinLine.setAttribute('role', 'status'); unpin.type = 'button';
+    pinBar.replaceChildren(pinLine, unpin);
     const highlight = active => {
       highlighted.forEach(item => item.classList.remove('is-prerequisite-highlight'));
       highlighted = (active?.dataset.prerequisiteCodes.split(' ') || [])
         .map(code => allCards.get(code)).filter(Boolean);
       highlighted.forEach(item => item.classList.add('is-prerequisite-highlight'));
     };
+    const rows = new Map(states.flatMap(state => (visibleCourses(state) || []).map(course => [course.code, course])));
+    const pin = item => {
+      pinned?.setAttribute('aria-pressed', 'false');
+      pinned = item;
+      pinned?.setAttribute('aria-pressed', 'true');
+      highlight(pinned);
+      describePin(pinLine, unpin, rows.get(pinned?.dataset.courseCode), allCards, courseLookup);
+    };
+    pin(null);
+    const clear = () => {
+      const last = pinned;
+      pin(null);
+      last?.focus({preventScroll: true});
+      highlight(null);
+    };
+    unpin.onclick = clear;
+    pinBar.onkeydown = event => { if (event.key === 'Escape') clear(); };
     for (const item of cards) {
       if (!item.dataset.prerequisiteCodes) continue;
       item.addEventListener('pointerenter', () => highlight(item));
@@ -525,13 +572,11 @@
       item.addEventListener('focus', () => highlight(item));
       item.addEventListener('blur', () => highlight(pinned));
       item.addEventListener('click', () => {
-        pinned?.setAttribute('aria-pressed', 'false');
-        pinned = pinned === item ? null : item;
-        pinned?.setAttribute('aria-pressed', 'true');
-        highlight(pinned);
+        pin(pinned === item ? null : item);
         if (!highlighted.some(node => {
           const box = node.getBoundingClientRect();
-          return box.bottom > 0 && box.top < innerHeight;
+          // A card in a folded group has a box too, but nobody can see it.
+          return !node.closest('details:not([open])') && box.bottom > 0 && box.top < innerHeight;
         })) {
           highlighted[0]?.closest('details')?.setAttribute('open', '');
           highlighted[0]?.scrollIntoView({block: 'nearest', inline: 'nearest'});
@@ -539,7 +584,7 @@
       });
       item.addEventListener('keydown', event => {
         if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); item.click(); }
-        if (event.key === 'Escape') { pinned?.setAttribute('aria-pressed', 'false'); pinned = null; highlight(null); }
+        if (event.key === 'Escape') pin(null);
       });
     }
     return columns;
@@ -567,6 +612,9 @@
     section.append(heading, el('p',
       copy('Các khối/nhóm có thể chồng lấp; không cộng các dòng này.',
         'Blocks and groups can overlap; do not add these rows together.'),
+      'course-status-progress-note'), el('p',
+      copy('Số tín chỉ ở đây chỉ tính môn đã hoàn thành, chưa tính môn đang học.',
+        'These credits count completed courses only, not courses in progress.'),
       'course-status-progress-note'));
     const content = el('div', undefined, 'course-status-progress-sections');
     sections.forEach(group => {
@@ -688,6 +736,7 @@
     const searchResults = el('p', '', 'course-status-search-results');
     searchResults.setAttribute('role', 'status'); searchResults.setAttribute('aria-live', 'polite');
     searchResults.setAttribute('aria-atomic', 'true');
+    const pinBar = el('div', undefined, 'course-pin-bar');
     searchInput.addEventListener('input', () => {
       search = searchInput.value; saveDraft();
       const count = searchResultCount();
@@ -696,10 +745,13 @@
           : copy('Không có môn phù hợp.', 'No courses match this search.')
         : copy(`Đã xóa tìm kiếm. Hiện ${count} môn.`, `Search cleared. Showing ${count} courses.`);
       const animateSearch = window.workspaceMotion?.captureList(root, '.course-status-card', {exit: true, enter: true});
-      root.querySelector('.course-status-columns').replaceWith(renderColumns());
+      root.querySelector('.course-status-columns').replaceWith(renderColumns(root.querySelector('.course-pin-bar')));
       animateSearch?.();
     });
     searchLabel.append(searchInput); toolbar.append(searchLabel, refresh); root.append(toolbar, searchResults);
+    const outcome = refreshText();
+    if (outcome) root.append(el('p', outcome, 'course-status-updated'));
+    if (announcer.textContent !== outcome) announcer.textContent = outcome;
     planningToolbar.append(budgetLabel, apply); planningRoot.append(planningToolbar);
     if (displayable && !loading) {
       const summary = el('div', undefined, 'course-status-summary');
@@ -714,14 +766,29 @@
     }
     if (source) planningRoot.append(renderSavedPlans(ready));
     const error = el('p', planError, 'course-plan-error'); error.setAttribute('role', 'status'); planningRoot.append(error);
-    root.append(renderColumns());
+    root.append(pinBar);
+    pinBar.before(renderColumns(pinBar));
     root.append(el('p', board?.preview_only ? copy('Màu trong bản xem trước phản ánh dữ liệu hiện có, chưa xác nhận điều kiện học chính thức. Không dùng kết quả này để đăng ký môn; hãy xác nhận khung và quy định với nhà trường.', 'Preview colors reflect the available data and do not confirm official eligibility. Do not use this result to register; confirm the curriculum and rules with the university.') : copy('Màu vàng gồm môn đủ điều kiện và môn học vượt. Riêng môn thực tập phải qua môn tiên quyết trước. Chưa xác nhận lịch mở lớp.', 'Yellow includes ready courses and courses you can take ahead. Only internships require passing prerequisites first. Course offerings are not confirmed.'), 'course-status-note'));
     placeRecovery();
     document.dispatchEvent(new CustomEvent('workspace:planning-state', {detail: planningSnapshot()}));
   }
 
-  async function load(focusKey = null) {
+  // What the page shows; revision marks and collection times differ without the data differing.
+  const shownData = value => JSON.stringify(value && [value.status, value.can_plan, value.preview_only,
+    value.progress_is_lower_bound, value.blocking_reasons, value.selections, value.courses, value.progress,
+    value.plan, value.review_items, value.prerequisite_courses, value.collection_status?.completeness]);
+
+  function refreshText() {
+    if (!refreshed) return '';
+    const time = [refreshed.at.getHours(), refreshed.at.getMinutes()].map(part => String(part).padStart(2, '0')).join(':');
+    return refreshed.changed
+      ? copy(`Đã cập nhật lúc ${time}, dữ liệu đã thay đổi.`, `Updated at ${time}, the data has changed.`)
+      : copy(`Đã cập nhật lúc ${time}, không có thay đổi.`, `Updated at ${time}, no changes.`);
+  }
+
+  async function load(focusKey = null, before = focusKey === 'refresh' ? shownData(board) : null) {
     if (!source) return;
+    refreshed = null;
     // A later load may replace this one; the control the student used still gets the focus back.
     if (focusKey) focusAfterLoad = focusKey;
     const current = ++sequence; controller?.abort(); controller = new AbortController();
@@ -738,12 +805,13 @@
       if (response.status === 422 && (track || path)) {
         track = ''; path = ''; planDirty = true;
         planMessage = copy('Hướng/nhánh cũ không còn phù hợp. Chọn lại theo chương trình hiện tại.', 'The old track/path is unavailable. Select from your current curriculum.');
-        return load(focusKey);
+        return load(focusKey, before);
       }
       if (!response.ok) throw new Error('course_status_unavailable');
       const result = await response.json();
       if (current !== sequence) return;
       board = result;
+      if (before !== null) refreshed = {at: new Date(), changed: shownData(result) !== before};
       if (!activePlan && !planDirty && !pageConfigured && !restoringDraft) {
         studying = []; chosen = new Set(result.plan?.course_codes || []);
       }
@@ -778,11 +846,11 @@
     controller?.abort(); source = next; sourceKey = nextKey; sourceOwner = next ? sessionIdentity() : null; board = null;
     // True from here so no snapshot reads "plans loaded" before fetchPlans() below starts.
     savedPlans = []; planBusy = false; plansLoading = Boolean(source); planError = '';
-    loading = false; failed = false;
+    loading = false; failed = false; refreshed = null;
     if (!sameSession) {
       activePlan = null; chosen.clear(); studying = []; track = ''; path = ''; search = ''; budget = 20;
       planTitle = ''; planMessage = ''; planDirty = false; pageConfigured = false; restoringDraft = false;
-      planYear = new Date().getFullYear(); planSemester = 1;
+      resetPlanTerm();
       if (source) restoreDraft();
     } else {
       planMessage = copy('Dữ liệu VNU đã đổi. Bản nháp được giữ; kiểm tra lại các môn trước khi lưu.', 'VNU data changed. Your draft is retained; review the courses before saving.');

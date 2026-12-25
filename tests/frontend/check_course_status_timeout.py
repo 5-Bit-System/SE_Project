@@ -7,7 +7,7 @@ from playwright.sync_api import expect, sync_playwright
 
 
 def main():
-    script = Path('app/static/course-status.js').read_text()
+    static = Path('app/static')
     errors, pending = [], []
     mode = 'pending'
 
@@ -21,6 +21,8 @@ def main():
                 document.documentElement.dataset.view='tab-recommend';
                 window.updates=[];document.addEventListener('workspace:planning-state',e=>updates.push(e.detail));
                 </script></body></html>''')
+        elif path.startswith('/static/'):
+            route.fulfill(content_type='text/javascript', body=(static / path.rsplit('/', 1)[1]).read_bytes())
         elif path == '/me/semester-plans':
             route.fulfill(json={'plans': []})
         elif path == '/me/course-status':
@@ -40,7 +42,8 @@ def main():
         page.route('**/*', intercept)
         page.goto('http://127.0.0.1:8000/test')
         page.clock.install()
-        page.add_script_tag(content=script)
+        page.add_script_tag(url='/static/course-status.js', type='module')
+        page.wait_for_function('window.workspacePlanning')
         page.evaluate("document.dispatchEvent(new CustomEvent('workspace:portal-data', {detail:{profile:{},snapshot:{}}}))")
         page.wait_for_function('window.workspacePlanning.snapshot().loading')
         page.wait_for_function('updates.some(x=>x.loading)')
