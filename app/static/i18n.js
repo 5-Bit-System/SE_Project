@@ -423,13 +423,7 @@
       || (userContent && node.parentElement.closest(userContent) && !extra.ownText.includes(written.trim()));
   };
   // Course names by code and by Vietnamese name, from the curriculum board the eligibility page shows.
-  const courseByCode = new Map(), courseByName = new Map();
-  // Preference words the suggestion assistant echoes back in one sentence.
-  const preferenceEn = {
-    'ra trường đúng hạn hoặc sớm': 'graduate on time or early', 'ra trường đúng hạn': 'graduate on time',
-    'cấu trúc dữ liệu & thuật toán': 'data structures & algorithms', 'trí tuệ nhân tạo': 'artificial intelligence',
-    'thực hành': 'practice', 'lý thuyết': 'theory'
-  };
+  const courseByCode = new Map();
 
   const topicEn = {
     "Trí tuệ nhân tạo": "Artificial Intelligence",
@@ -519,11 +513,6 @@
     }
     const rules = [
       [/^(?:HỌC KỲ|HỌC KÌ|Học kỳ) (\d+) ?- ?(\d{4}) ?- ?(\d{4})$/i, 'Semester $1, $2-$3'],
-      [/^Đã tạm hoãn (.+) \(Khóa luận tốt nghiệp\) khỏi gợi ý kỳ tới do bảng điểm hiện chưa ở giai đoạn tốt nghiệp cuối khóa\.$/, '$1 (graduation thesis) is left out of next term: your transcript has not reached the final graduation stage.'],
-      [/^Đã tạm hoãn (.+) \(Khóa luận tốt nghiệp\) khỏi gợi ý kỳ tới vì mục tiêu tốt nghiệp còn (\d+) học kỳ\.$/, '$1 (graduation thesis) is left out of next term: your graduation goal is still $2 terms away.'],
-      [/^Đang tính theo: (.+?); giả định bạn qua (\d+) môn đang học\.$/, (_, choice, n) => `Based on: ${translate(choice)}; assuming you pass the ${n} course(s) you are taking.`],
-      [/^Nếu học được (\d+) tín chỉ, bạn nên thêm (.+) \((\d+) tín chỉ\), là môn bắt buộc bạn chưa học\.$/, (_, total, name, n) => `If you can take ${total} credits, add ${courseByName.get(name) || name} (${n} credits), a required course you have not taken.`],
-      [/^Theo câu trả lời của bạn \((.+)\), kỳ tới bạn nên học (\d+) môn, (\d+) tín chỉ, trong đó có (\d+) môn bắt buộc\.$/, (_, said, courses, total, required) => `Based on your answers (${said.split(', ').map(item => preferenceEn[item.toLowerCase()] || translate(item)).join(', ')}), next term take ${courses} courses, ${total} credits, ${required} of them required.`],
       [/^(\d+) đoạn chat$/, '$1 chats'],
       [/^Xóa đoạn chat: (.+)$/, 'Delete chat: $1'],
       [/^ngành (.+)\.$/, (_, name) => `programme ${translate(name)}.`],
@@ -755,7 +744,6 @@
     for (const course of Object.values(event.detail?.board?.courses || {}).flat()) {
       if (!course?.name_en) continue;
       courseByCode.set(course.code, course.name_en);
-      courseByName.set(course.name, course.name_en);
     }
   });
 
