@@ -26,7 +26,7 @@ function arrange(parent, wanted) {
   }
 }
 
-export function createRoadmapView({onRetry, press}) {
+export function createRoadmapView({onRetry, onCredits, press}) {
   const node = el('details', 'rc-road');
   node.dataset.t = 'roadmap';
   const head = el('summary', 'rc-road-head');
@@ -42,8 +42,13 @@ export function createRoadmapView({onRetry, press}) {
   missing.append(missingText, missingList);
   const list = el('ol', 'rc-road-terms');
   const retry = press('rc-quiet-btn', 'roadmap-retry', onRetry);
-  note.hidden = missing.hidden = list.hidden = retry.hidden = true;
-  body.append(lead, note, missing, list, retry);
+  const thesis = el('div', 'rc-road-thesis');
+  const thesisText = el('p');
+  let credits = null; // the number the button offers now
+  const change = press('rc-quiet-btn', 'road-credits', () => onCredits?.(credits));
+  thesis.append(thesisText, change);
+  note.hidden = missing.hidden = list.hidden = retry.hidden = thesis.hidden = change.hidden = true;
+  body.append(lead, note, missing, list, thesis, retry);
   node.append(head, body);
 
   let wide = null;
@@ -127,6 +132,14 @@ export function createRoadmapView({onRetry, press}) {
     setHidden(list, !shown.length);
     // While loading or failed there are no terms: keep the nodes for the next answer.
     if (road.state === 'ready') for (const key of terms.keys()) if (!shown.includes(key)) terms.delete(key);
+
+    setHidden(thesis, !road.thesis);
+    setText(thesisText, road.thesis?.text);
+    const suggest = road.thesis?.suggest;
+    credits = suggest?.credits ?? null;
+    setText(change, suggest?.label);
+    setAttr(change, 'data-v', credits);
+    setHidden(change, !suggest || !onCredits);
 
     setText(retry, lang === 'en' ? 'Try again' : 'Thử lại');
     setHidden(retry, !road.retry);

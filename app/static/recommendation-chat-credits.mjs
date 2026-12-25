@@ -44,10 +44,3 @@ export function pickInvite(candidates, {total, max, listed}) {
     && typeof course.code === 'string' && course.code !== '' && !taken.has(course.code)
     && Number.isInteger(course.credits) && course.credits > 0 && total + course.credits <= max) || null;
 }
-
-export function inviteText(name, credits, {total, lang}) {
-  const sum = total + credits;
-  return say(lang,
-    `Nếu học được ${sum} tín chỉ, bạn nên thêm ${name} (${credits} tín chỉ), là môn bắt buộc bạn chưa học.`,
-    `If you can take ${creditWord(lang, sum)}, you should add ${name} (${creditWord(lang, credits)}), a required course you have not taken yet.`);
-}

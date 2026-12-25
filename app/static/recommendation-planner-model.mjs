@@ -78,7 +78,7 @@ export function groupNeed(board, course, studying = []) {
   const taking = studying.filter(code => groupsOf(rows.get(code)).some(item => item.id === group.id))
     .reduce((sum, code) => sum + rows.get(code).credits, 0);
   const credits = group.required_credits - group.earned_credits - taking;
-  return credits > 0 ? {id: group.id, name: group.name, credits, taking} : null;
+  return credits > 0 ? {id: group.id, name: group.name, name_en: group.name_en || null, credits, taking} : null;
 }
 // Credits the listed courses put into an elective group.
 export function listedInGroup(board, groupId, list) {
@@ -94,7 +94,7 @@ export function shortAfterSwap(board, course, next, {studying = [], list = []} =
   const inGroup = code => groupsOf(rows.get(code)).some(group => group.id === need.id);
   if (inGroup(next.code)) return null;
   const credits = need.credits - listedInGroup(board, need.id, list.filter(item => item.code !== course.code));
-  return credits > 0 ? {name: need.name, credits} : null;
+  return credits > 0 ? {name: need.name, name_en: need.name_en, credits} : null;
 }
 // Same order-dependent quota rule the server applies when a plan is saved.
 export function fullGroupCode(board, codes) {

@@ -2,11 +2,13 @@
    model to render() and receives the student's actions through the handlers. */
 import {createStepsView} from './recommendation-chat-steps-view.mjs';
 import {createRoadmapView} from './recommendation-chat-roadmap-view.mjs';
+import {createChoicesView} from './recommendation-chat-choices-view.mjs';
+import {createSlider} from './recommendation-chat-slider.mjs';
 
 const TEXT = {
   vi: {
     title: 'Gợi ý kỳ tới', panel: 'Trò chuyện gợi ý môn học', tools: 'Phương án đã lưu', back: 'Quay lại trò chuyện',
-    reset: 'Làm mới', swap: 'Đổi', drop: 'Bỏ', edit: 'Sửa', editLabel: 'Sửa câu trả lời: ', undo: 'Hoàn tác', kept: 'Đang giữ',
+    reset: 'Làm mới', swap: 'Đổi', drop: 'Bỏ', undo: 'Hoàn tác', kept: 'Đang giữ',
     view: 'Xem danh sách', other: 'Khác: tự điền…', otherLabel: 'Câu trả lời khác', find: 'Tìm theo tên hoặc mã môn…',
     findLabel: 'Tìm môn', send: 'Gửi', skip: 'Bỏ qua câu này', skipShort: 'Bỏ qua', stop: 'Dừng hỏi, xem danh sách',
     previous: 'Quay lại', done: 'Xong', next: 'Tiếp tục',
@@ -18,11 +20,11 @@ const TEXT = {
     footnote: 'Gợi ý dựa trên bảng điểm và chương trình đào tạo của bạn. Chưa biết kỳ tới môn nào mở lớp.',
     dialogTitle: 'Làm mới gợi ý?', dialogText: 'Cuộc trò chuyện này sẽ được xóa và tôi hỏi lại từ đầu. Phương án đã lưu vẫn còn.',
     keep: 'Giữ lại',
-    link: {lookup: 'Mở Tra cứu thông tin', tools: 'Xem phương án đã lưu', profile: 'Mở Hồ sơ của tôi', path: 'Đổi hình thức tốt nghiệp'},
+    link: {lookup: 'Mở Tra cứu thông tin', tools: 'Xem phương án đã lưu', profile: 'Mở Hồ sơ của tôi'},
   },
   en: {
     title: 'Next-term suggestions', panel: 'Course suggestion chat', tools: 'Saved plans', back: 'Back to chat',
-    reset: 'Start over', swap: 'Swap', drop: 'Remove', edit: 'Edit', editLabel: 'Edit answer: ', undo: 'Undo', kept: 'Kept',
+    reset: 'Start over', swap: 'Swap', drop: 'Remove', undo: 'Undo', kept: 'Kept',
     view: 'View list', other: 'Other: type it…', otherLabel: 'Another answer', find: 'Search by course name or code…',
     findLabel: 'Search courses', send: 'Send', skip: 'Skip this question', skipShort: 'Skip', stop: 'Stop asking, show the list',
     previous: 'Back', done: 'Done', next: 'Continue',
@@ -34,7 +36,7 @@ const TEXT = {
     footnote: 'Suggestions use your transcript and curriculum. Which courses will open next term is not known yet.',
     dialogTitle: 'Start over?', dialogText: 'This conversation will be deleted and I will ask again from the start. Saved plans are kept.',
     keep: 'Keep it',
-    link: {lookup: 'Open Lookup', tools: 'View saved plans', profile: 'Open My profile', path: 'Change graduation path'},
+    link: {lookup: 'Open Lookup', tools: 'View saved plans', profile: 'Open My profile'},
   },
 };
 const FIND_SHOWN = 14, FIND_SHOWN_INTRO = 20;
@@ -187,7 +189,11 @@ export function createView(host, handlers) {
   host.replaceChildren(toolbar, panel, footnote, dialog);
 
   const steps = createStepsView({onStep: kind => handlers.step(kind), press: button});
-  const road = createRoadmapView({onRetry: () => handlers.road(), press: button});
+  const road = createRoadmapView({onRetry: () => handlers.road(), onCredits: credits => handlers.credits(credits), press: button});
+  // Opening the block is no step of the conversation: the focus stays on its button.
+  const choices = createChoicesView({onEdit: kind => handlers.edit(kind),
+    press: (cls, t, action) => button(cls, t, () => { action(); if (t === 'choices-toggle') acted = false; })});
+  choices.node.setAttribute('aria-live', 'off');
   const inSide = () => wide.matches && vm.stage === 'chat' && !vm.notice && Boolean(vm.card);
 
   /* ---------- the live list ---------- */
@@ -251,7 +257,9 @@ export function createView(host, handlers) {
 
   /* ---------- messages ---------- */
   // Parts that can change on an old message (the card leaving, the undo button) are not part of its identity.
-  const identity = message => JSON.stringify([message.who, message.q || '', message.text || '', message.items || [], message.edit || '']);
+  // Nor are the words of a message that is still being written.
+  const identity = message => message.token ? `written:${message.token}`
+    : JSON.stringify([message.who, message.q || '', message.text || '', message.items || []]);
 
   function part(record, key, sig, make) {
     let found = record.parts.get(key);
@@ -259,26 +267,31 @@ export function createView(host, handlers) {
     return found.node;
   }
 
-  function renderStudent(record, message, editable) {
-    const wanted = [part(record, 'text', message.text || '', () => el('p', 'rc-bubble', message.text))];
-    if (editable) {
-      const edit = part(record, 'edit', message.edit, () => {
-        const node = button('rc-link', 'edit', () => handlers.edit(message.edit));
-        node.dataset.v = message.edit;
-        return node;
-      });
-      setText(edit, T.edit);
-      setAttr(edit, 'aria-label', T.editLabel + message.text);
-      wanted.push(edit);
-    }
-    setAttr(record.node, 'data-t', message.resumed ? 'resumed' : null);
-    arrange(record.node, wanted);
+  function renderStudent(record, message) {
+    arrange(record.node, [part(record, 'text', message.text || '', () => el('p', 'rc-bubble', message.text))]);
+  }
+
+  // The lines to come are drawn in the size of the prepared words, so the list below hardly moves when they arrive.
+  function writingNode(label, text) {
+    const node = el('div', 'rc-writing');
+    node.dataset.t = 'writing';
+    const lines = el('p', 'rc-writing-lines');
+    lines.setAttribute('aria-hidden', 'true');
+    lines.append(el('span', '', text));
+    node.append(el('span', 'rc-writing-label', label), lines);
+    return node;
   }
 
   function renderBot(record, message, undo) {
     const wanted = [];
     if (message.q) wanted.push(part(record, 'q', message.q, () => el('p', 'rc-asked', message.q)));
-    if (message.text) wanted.push(part(record, 'text', message.text, () => el('p', '', message.text)));
+    const {writing} = message, text = writing ? writing.lead : message.text;
+    if (text) wanted.push(part(record, 'text', text, () => {
+      const said = el('div', 'rc-said');
+      said.append(...text.split(/\n{2,}/).map(lines => el('p', '', lines)));
+      return said;
+    }));
+    if (writing) wanted.push(part(record, 'writing', writing.label, () => writingNode(writing.label, message.text)));
     if (message.items?.length) wanted.push(part(record, 'items', JSON.stringify(message.items), () => {
       const list = el('ul', 'rc-items');
       for (const item of message.items) {
@@ -312,7 +325,7 @@ export function createView(host, handlers) {
         const outer = el('span', 'rc-linkwrap');
         outer.dataset.t = 'link';
         outer.dataset.v = id;
-        outer.append(button('rc-quiet-btn', id === 'path' ? 'path' : null, () => handlers.link(id)));
+        outer.append(button('rc-quiet-btn', null, () => handlers.link(id)));
         return outer;
       });
       setText(wrap.firstElementChild, T.link[message.link]);
@@ -323,12 +336,7 @@ export function createView(host, handlers) {
   }
 
   function renderMessages(messages) {
-    const lastEdit = new Map();
-    let lastLine = -1;
-    messages.forEach((message, index) => {
-      if (message.edit) lastEdit.set(message.edit, index);
-      if (message.line) lastLine = index;
-    });
+    const lastLine = messages.findLastIndex(message => message.line);
     const fresh = [];
     let from = 0;
     records = messages.map((message, index) => {
@@ -341,7 +349,7 @@ export function createView(host, handlers) {
         record = {key, parts: new Map(), node: el('div', `rc-msg ${message.who === 'user' ? 'rc-student' : 'rc-bot'}`)};
         fresh.push(record.node);
       }
-      if (message.who === 'user') renderStudent(record, message, Boolean(message.edit) && lastEdit.get(message.edit) === index);
+      if (message.who === 'user') renderStudent(record, message);
       else renderBot(record, message, Boolean(vm.undoable) && index === lastLine);
       return record;
     });
@@ -382,7 +390,9 @@ export function createView(host, handlers) {
       handlers.other(text, tickedIds(q));
     });
     q.input.addEventListener('input', () => { if (q.find) filterOptions(q); });
-    q.done = button('rc-primary rc-done', 'done', () => handlers.done(tickedIds(q)));
+    q.slider = spec.slider ? createSlider({press: button, onInput: value => { acted = false; handlers.slide(value); }}) : null;
+    if (q.slider) q.options = q.slider.node;
+    q.done = button('rc-primary rc-done', 'done', () => handlers.done(q.slider ? q.slider.value() : tickedIds(q)));
     q.none = button('rc-quiet-btn', 'none', () => handlers.none());
     q.buttons = el('div', 'rc-q-buttons');
     q.buttons.append(q.done, q.none);
@@ -452,8 +462,6 @@ export function createView(host, handlers) {
       let node;
       let box = null;
       const words = el('span', '', option.label);
-      const number = q.intro && q.kind === 'credits' && /^(\d+)(\s.*)$/.exec(option.label);
-      if (number) words.replaceChildren(el('b', 'rc-intro-num', number[1]), number[2]);
       if (option.sub) words.append(el('small', '', option.sub));
       if (spec.multi) {
         node = el('label', 'rc-option');
@@ -487,7 +495,8 @@ export function createView(host, handlers) {
     const wantedTicks = (spec.checked || []).map(String);
     const checked = JSON.stringify(wantedTicks);
     const ticksChanged = q.sig.checked !== checked;
-    if (q.sig.options !== options) {
+    if (q.slider) q.slider.render({...spec.slider, value: spec.value, label: spec.title, off: Boolean(vm.busy)});
+    else if (q.sig.options !== options) {
       buildOptions(q, spec, ticksChanged ? wantedTicks : tickedIds(q));
     } else if (ticksChanged) {
       for (const row of q.rows) if (row.box) row.box.checked = wantedTicks.includes(row.id);
@@ -504,10 +513,11 @@ export function createView(host, handlers) {
     setAttr(q.input, 'aria-label', q.find ? T.findLabel : T.otherLabel);
     setText(q.go, T.send);
     setText(q.done, q.intro ? T.next : T.done);
-    setHidden(q.done, !spec.multi);
+    setHidden(q.form, Boolean(q.slider));   // the slider reaches every number there is to type
+    setHidden(q.done, !spec.multi && !q.slider);
     setText(q.none, spec.none || '');
     setHidden(q.none, !spec.none);
-    setHidden(q.buttons, !spec.multi && !spec.none);
+    setHidden(q.buttons, !spec.multi && !spec.none && !q.slider);
     const links = JSON.stringify([vm.lang, spec.skip, spec.stop, spec.back]);
     if (q.sig.links !== links) {
       q.sig.links = links;
@@ -559,7 +569,9 @@ export function createView(host, handlers) {
   }
 
   /* ---------- scrolling and focus: only the log ever scrolls ---------- */
-  const offsetIn = node => node.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop;
+  // On a large screen the choices stay in view above the messages, so what is scrolled to starts below them.
+  const pinned = () => choices.node.isConnected && getComputedStyle(choices.node).position === 'sticky' ? choices.head.offsetHeight + 8 : 0;
+  const offsetIn = node => node.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop - pinned();
 
   function applyScroll() {
     if (!pendingScroll || !log.clientHeight) return;
@@ -613,7 +625,7 @@ export function createView(host, handlers) {
     // Never take focus away from something the student has moved on to.
     if (active && active !== document.body && !host.contains(active)) return;
     if (dialog.open || vm.toolsOpen) return;
-    const first = newQuestion && question?.options.querySelector('.rc-option:not([hidden])');
+    const first = newQuestion && question?.options.querySelector('.rc-option:not([hidden]), input[type=range]');
     if (keyboard && first) (first.querySelector('input') || first).focus({preventScroll: true});
     else if (vm.stage === 'chat' && !coarse.matches) focusComposer();
   }
@@ -722,7 +734,8 @@ export function createView(host, handlers) {
         ...(vm.guide ? [steps.side] : [])]);
       arrange(thread, [...records.map(record => record.node), introBox]);
     } else {
-      arrange(thread, [...records.map(record => record.node), ...(asked ? [asked] : []),
+      choices.render(vm.choices, {off: Boolean(vm.busy)});
+      arrange(thread, [choices.node, ...records.map(record => record.node), ...(asked ? [asked] : []),
         ...(vm.chips?.length ? [chips] : []), ...tail]);
     }
 
@@ -735,7 +748,8 @@ export function createView(host, handlers) {
       document.fonts?.ready.then(() => { if (vm === next) scroll('end'); });
     } else if (fromIntro) {
       const listed = records.find(record => record.node.contains(card));
-      if (listed) scroll('message', listed.node);
+      if (listed && listed === records[0]) scroll('top');   // with the choices above it
+      else if (listed) scroll('message', listed.node);
       else scroll('end');
     } else if (alerted) scroll('message', asked);
     else if (bot && vm.calm) scroll('after', bot);

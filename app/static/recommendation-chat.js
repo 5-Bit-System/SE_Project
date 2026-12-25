@@ -5,7 +5,8 @@
 import {defaultTerm} from './recommendation-model.mjs';
 import * as plan from './recommendation-planner-model.mjs';
 import * as chat from './recommendation-chat-model.mjs';
-import {inviteFill, inviteText, pickInvite} from './recommendation-chat-credits.mjs';
+import {choicesView} from './recommendation-chat-choices.mjs';
+import {inviteFill, pickInvite} from './recommendation-chat-credits.mjs';
 import {answersView, knownFacts, stepsView} from './recommendation-chat-guide.mjs';
 import * as ahead from './recommendation-chat-roadmap.mjs';
 import {createView} from './recommendation-chat-view.mjs';
@@ -13,7 +14,7 @@ import {createView} from './recommendation-chat-view.mjs';
 const host = document.getElementById('recommendation-planner');
 const tools = document.getElementById('academic-plan-tools');
 const CHAT = '/me/recommendation-chat';
-const SAVE_DELAY = 600, SAVE_RETRY = 15000, SLOW = 60000, AHEAD_DELAY = 400;
+const SAVE_DELAY = 600, SAVE_RETRY = 15000, SLOW = 60000, AHEAD_DELAY = 400, REPLY_TIME = 14000;
 
 // ?planner=old keeps the previous wizard for this browser tab.
 function optedIn() {
@@ -40,7 +41,7 @@ const blank = account => ({
   open: null, notice: '', chips: 'default', gap: 0, offer: '', busy: '', error: null, together: new Set(), studyingChanged: false,
   // The question to return to after an earlier answer was changed, the ones already put to the student,
   // and the terms after the next one.
-  resume: '', seen: new Set(), calm: false, road: {key: '', state: 'none', data: null, done: null},
+  resume: '', seen: new Set(), calm: false, hidden: 0, telling: null, road: {key: '', state: 'none', data: null, done: null},
   // Writing the chat, and saving the plan.
   dirty: false, writing: false, writeFailed: false, uncertain: false, overwrite: false, savedSeen: false, savedGone: false,
 });
@@ -48,7 +49,7 @@ let state = blank(''), live = {}, view, epoch = 0, keys = 0, writeTimer;
 
 const data = () => state.data;
 const ctx = (over = {}) => ({board: state.board, settings: data().settings, studying: data().studying,
-  list: data().list, own: data().own, removed: data().removed, options: state.options, lang: lang(), ...over});
+  list: data().list, own: data().own, removed: data().removed, answered: data().answered, options: state.options, lang: lang(), ...over});
 const range = () => plan.creditRange(state.board?.progress?.total?.required_credits);
 const listed = code => data().list.find(course => course.code === code);
 const courseByCode = code => listed(code) || plan.toCourse(plan.boardRows(state.board).get(code), state.board)
@@ -172,6 +173,7 @@ async function loadChat() {
     state.stored = Boolean(stored);
     state.program = found?.program_id || '';
     state.data = stored || chat.freshState();
+    state.hidden = chat.leadingAnswers(state.data.messages);
     state.loaded = 'ready';
   } catch {
     if (run === epoch) state.loaded = 'failed';
@@ -328,7 +330,32 @@ function say(message) {
 // The list leaves a one-line trace behind and moves under the newest message.
 function sayWithList(message, trace) {
   data().messages = data().messages.map(item => item.card ? {...item, card: undefined, line: trace} : item);
-  say({...message, card: true});
+  tell({...message, card: true});
+}
+// The new list is on screen at once, with prepared words kept behind it. The model's version of them takes their
+// place when it arrives and has passed the server's check: one request per change, none when a stored chat opens.
+function tell({reply, ...message}) {
+  if (!reply) { say(message); return; }
+  const mine = state, {track, path} = data().settings, next = {token: ++keys, lead: reply.lead, done: null};
+  say({...message, token: next.token});
+  mine.telling = next;
+  next.done = request(`${CHAT}/reply`, {method: 'POST', timeout: REPLY_TIME, body: {program_id: mine.board.program_id,
+    selected_track_id: track || null, selected_graduation_path_id: path || null, language: lang(), ...reply.facts}})
+    .then(({text}) => text, () => null).then(text => {
+      if (state !== mine || mine.telling !== next) return;
+      mine.telling = null;
+      if (typeof text === 'string' && text) {
+        data().messages = data().messages.map(item => item.token === next.token
+          ? {...item, text: [reply.lead, text].filter(Boolean).join('\n\n')} : item);
+        persist();
+      }
+      render();
+    });
+}
+function messagesView() {
+  const {telling, hidden} = state;
+  return data().messages.slice(hidden).map(item => telling && item.token === telling.token
+    ? {...item, writing: {lead: telling.lead, label: copy('Đang viết lý do…', 'Writing the reasons…')}} : item);
 }
 const taken = label => { const now = data(); return {label, settings: {...now.settings}, studying: [...now.studying],
   list: [...now.list], own: [...now.own], removed: [...now.removed], revision: now.revision}; };
@@ -421,7 +448,7 @@ function recompute(patch, {reason = ''} = {}) {
     const own = now.own.filter(code => !studying.includes(code));
     const got = await compute({settings, studying, own});
     if (!current()) return;
-    const creditsBefore = now.settings.credits;
+    const settingsBefore = now.settings;
     const before = now.list, notKept = own.filter(code => !got.list.some(course => course.code === code)).map(courseByCode);
     const {added, removed} = plan.listDiff(before, got.list);
     const trace = copy('Đã tính lại danh sách', 'List worked out again');
@@ -434,9 +461,9 @@ function recompute(patch, {reason = ''} = {}) {
     Object.assign(now, {settings: got.settings, studying, list: got.list, revision: got.revision,
       own: own.filter(code => got.list.some(course => course.code === code))});
     if (now.draft) now.draft = {...now.draft, ...patch.settings};
-    const message = chat.recomputedMessage(ctx(), {before, reason, warnings: got.warnings, alerts: got.alerts, empty: got.empty, notKept});
-    if (added.length || removed.length) sayWithList(message, trace); else say(message);
-    if (patch.settings && 'credits' in patch.settings && now.settings.credits !== creditsBefore) return {after: invite};
+    const message = chat.recomputedMessage(ctx(), {before, reason: reason || chat.changeReason(ctx(), settingsBefore, Boolean(patch.studying)), warnings: got.warnings, alerts: got.alerts, empty: got.empty, notKept});
+    if (added.length || removed.length) sayWithList(message, trace); else tell(message);
+    if (patch.settings && 'credits' in patch.settings && now.settings.credits !== settingsBefore.credits) return {after: invite};
     return undefined;
   });
 }
@@ -450,11 +477,8 @@ function finishIntro() {
     if (!current()) return;
     state.board = got.board; state.notice = '';
     Object.assign(now, {stage: 'chat', step: '', settings: got.settings, list: got.list, revision: got.revision, own: [], history: [], messages: []});
-    for (const kind of now.answered) {
-      say({who: 'bot', q: chat.questionSpec(kind, ctx()).title});
-      say({who: 'user', text: chat.answerLabel(kind, valueOf(kind), ctx()), edit: kind});
-    }
-    say({...chat.firstMessage(ctx(), {answered: now.answered, warnings: got.warnings, alerts: got.alerts, empty: got.empty}), card: true});
+    state.hidden = 0;
+    tell({...chat.firstMessage(ctx(), {warnings: got.warnings, alerts: got.alerts, empty: got.empty}), card: true});
     return {after: invite};
   });
 }
@@ -462,19 +486,20 @@ function finishIntro() {
 // The chosen number is a maximum, so a required course may stay out. Say which one a few credits more would allow.
 // The list is on screen already; if the student has gone on meanwhile, the invitation is dropped.
 async function invite() {
-  const run = epoch, mine = state, now = data(), last = now.messages.at(-1);
-  const current = () => run === epoch && mine === state && data() === now && now.messages.at(-1) === last && !mine.busy && !mine.open && !mine.error;
+  const run = epoch, mine = state, now = data(), said = now.messages.length;
+  const current = () => run === epoch && mine === state && data() === now && now.messages.length === said && !mine.busy && !mine.open && !mine.error;
   const {list, settings} = now, total = plan.totalCredits(list), {max} = range();
   const fill = inviteFill({total, max, light: settings.light});
   if (!fill || !current()) return;
   let found;
   try { found = await alternatives({fill}, Math.min(max, total + fill)); } catch { return; }
+  await mine.telling?.done;   // it follows the reasons, so it waits until they are written
   if (!current()) return;
   const codes = list.map(course => course.code);
   const course = pickInvite(found.filter(item => allowed(item.code, codes)), {total, max, listed: codes});
   if (!course) return;
   state.offer = course.code;
-  say({who: 'bot', text: inviteText(nameOf(course), course.credits, {total, lang: lang()})});
+  say(chat.invitation(ctx(), course, total + course.credits));
   state.calm = true;
   settled({chips: 'invited'});
 }
@@ -486,7 +511,7 @@ function lookAhead({again = false} = {}) {
   const mine = state, now = data();
   let body = null;
   if (now.stage === 'chat' && mine.board?.courses && now.list.length) {
-    try { body = ahead.roadmapPayload(chat.listPayload(ctx(), student()), {list: now.list, term: mine.term, settings: now.settings}); } catch { /* No estimate for this state. */ }
+    try { body = ahead.roadmapPayload(chat.listPayload(ctx(), student()), {list: now.list, term: mine.term, settings: now.settings, max: range().max}); } catch { /* No estimate for this state. */ }
   }
   // New academic data can change the later terms even when the list stays the same.
   const key = body ? `${basisOf(mine.board)}|${ahead.roadmapKey(body)}` : '';
@@ -552,8 +577,9 @@ function ask(kind, notice = '') {
   state.open = {kind, spec, notice, key: `${kind}:${++keys}`,
     checked: multi ? (kind === 'studying' ? studyingNow() : given || !intro() ? valueOf(kind) : []) : undefined,
     pressed: !multi && given ? String(valueOf(kind)) : undefined,
+    value: kind === 'credits' ? valueOf(kind) : undefined,
     choose: id => answer(kind, kind === 'credits' ? Number(id) : id),
-    done: ids => answer(kind, ids),
+    done: value => answer(kind, value),
     typed: (action, text, checked) => readAnswer(kind, action, checked)};
 }
 
@@ -1005,7 +1031,7 @@ function swap(course) {
     choose('swap', () => copy(`Đổi ${nameOf(course)} bằng môn nào?`, `Swap ${nameOf(course)} for which course?`), [
       ...rows.map(next => {
         const short = plan.shortAfterSwap(state.board, course, next, {studying: data().studying, list: data().list});
-        const note = short && copy(`Khác nhóm: nhóm “${short.name}” vẫn thiếu ${short.credits} tín chỉ`, `Another group: “${short.name}” stays ${short.credits} credits short`);
+        const note = short && copy(`Khác nhóm: nhóm “${short.name}” vẫn thiếu ${short.credits} tín chỉ`, `Another group: “${short.name_en || short.name}” stays ${short.credits} credits short`);
         return {id: next.code, label: () => nameOf(next), sub: optionText(next, total + next.credits, note), run: () => doSwap(course, next)};
       }),
       {id: 'keep', label: () => copy('Giữ môn cũ', 'Keep the current one'), run: () => plain(copy(`Được, tôi giữ ${nameOf(course)}.`, `Fine, ${nameOf(course)} stays.`))},
@@ -1280,7 +1306,7 @@ function questionView() {
   const {open} = state;
   if (!open || (state.busy && !intro()) || state.error) return null;
   const spec = open.spec(), now = data(), shown = {...spec, options: spec.options.map(option => ({...option, id: String(option.id)})), key: open.key, notice: open.notice || (intro() ? state.notice : ''),
-    checked: open.checked, pressed: open.pressed, skip: true, stop: false, back: false};
+    checked: open.checked, pressed: open.pressed, value: open.value, skip: true, stop: false, back: false};
   if (!intro()) return {...shown, stop: Boolean(now.step) && (PREFERENCES.has(open.kind) || open.kind === 'confirm')};
   const at = chat.questionOrder(ctx()).indexOf(now.step), needed = now.step === 'track';
   return {...shown, skip: !needed, stop: !needed, back: at > 0 || open.kind === 'confirm'};
@@ -1291,7 +1317,7 @@ function guideView() {
   const now = data(), order = chat.questionOrder(ctx());
   const labelOf = kind => now.answered.includes(kind) ? chat.answerLabel(kind, valueOf(kind), ctx()) : '';
   return {more: trackMissing(), steps: stepsView({order: trackMissing() ? order.slice(0, order.indexOf('track') + 1) : order, step: now.step, answered: now.answered, lang: lang()}),
-    facts: knownFacts({board: state.board, credits: now.settings.credits, studying: now.answered.includes('studying') ? now.studying : [], lang: lang()}),
+    facts: knownFacts({board: state.board, credits: state.open?.value || now.settings.credits, studying: now.answered.includes('studying') ? now.studying : [], lang: lang()}),
     answers: answersView({answered: order.filter(kind => now.answered.includes(kind)), labelOf, lang: lang()})};
 }
 
@@ -1311,7 +1337,8 @@ function render() {
   const chatting = !notice && now.stage === 'chat';
   const blocked = new Set(chatting && !state.busy ? now.list.filter(rowBlocker).map(course => course.code) : []);
   view.render({
-    lang: lang(), stage: now.stage, term: termName(state.term), notice, messages: chatting ? now.messages : [],
+    lang: lang(), stage: now.stage, term: termName(state.term), notice, messages: chatting ? messagesView() : [],
+    choices: chatting ? choicesView({rows: chat.choiceRows(ctx()), lang: lang()}) : null,
     undoable: chatting && !state.busy && now.history.length > 0,
     card: chatting ? chat.cardView(ctx(), course => blocked.has(course.code)) : null,
     question: notice ? null : questionView(),
@@ -1343,12 +1370,15 @@ const handlers = {
   option: id => { if (!state.busy) state.open?.choose(id); },
   done: ids => { if (!state.busy) state.open?.done?.(ids); },
   none: () => { if (!state.busy) state.open?.done?.([]); },
+  slide: value => { if (state.open?.kind === 'credits') { state.open.value = value; render(); } },
   other: (text, checked) => typed(text, checked),
   send: text => typed(text),
   skip: () => skip(), stop: () => stop(), back, step: goTo, road: () => { retryAhead(); }, undo: () => command(copy('Hoàn tác', 'Undo'), undo), edit,
   chip: id => { if (CHIPS[id]) command(copy(...CHIPS[id]), CHIPS[id][2]); },
   swap: code => { const course = listed(code); if (course) command(`${copy('Đổi', 'Swap')} ${nameOf(course)}`, () => swap(course)); },
   drop: code => { const course = listed(code); if (course) command(`${copy('Bỏ', 'Remove')} ${nameOf(course)}`, () => drop(course)); },
+  credits: value => command(copy(`Đổi sang ${value} tín chỉ mỗi kỳ`, `Switch to ${value} credits a term`),
+    () => recompute({settings: chat.applyAnswer({...data().settings, light: false}, 'credits', value, ctx())})),
   save: () => command(copy('Lưu phương án', 'Save plan'), save),
   reset: () => { startOver(); },
   retry,
@@ -1356,7 +1386,6 @@ const handlers = {
     if (id === 'lookup') window.workspaceNavigate?.('tab-lookup');
     else if (id === 'profile') window.workspaceNavigate?.('portal-dialog');
     else if (id === 'tools') openTools(true);
-    else if (id === 'path') edit('path');
   },
   notice: id => {
     if (id === 'profile') window.workspaceNavigate?.('portal-dialog');

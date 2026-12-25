@@ -34,6 +34,8 @@
 #recommendation-planner .rc-road-rows li { padding: 4px 0; color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 #recommendation-planner .rc-road-rows small { display: block; color: var(--text-dim); font-size: var(--text-xs); }
 #recommendation-planner .rc-road-note { margin-top: 4px; color: var(--text-muted); font-size: var(--text-xs); }
+#recommendation-planner .rc-road-thesis { margin-top: 8px; padding: 8px 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--bg-card); color: var(--text-muted); font-size: var(--text-xs); }
+#recommendation-planner .rc-road-thesis .rc-quiet-btn { margin-top: 8px; }
 #recommendation-planner .rc-road-missing { margin-top: 8px; padding: 8px 12px; border-left: 2px solid var(--accent-amber); border-radius: 0 var(--radius-control) var(--radius-control) 0; background: var(--warning-bg); font-size: var(--text-sm); }
 #recommendation-planner .rc-road-missing strong { font-weight: 600; }
 #recommendation-planner .rc-road-missing ul { margin: 4px 0 0; padding-left: 16px; list-style: disc; color: var(--text-muted); }
@@ -46,7 +48,10 @@
 #recommendation-planner .rc-thread .rc-road > .rc-road-body { padding: 0 12px 12px; }
 #recommendation-planner .rc-thread .rc-road-term > summary { min-height: 44px; flex-wrap: wrap; row-gap: 0; }
 #recommendation-planner .rc-thread .rc-road-terms > li::after { top: 19px; }
-#recommendation-planner .rc-thread [data-t="roadmap-retry"] { min-height: 44px; }
+#recommendation-planner .rc-thread :is([data-t="roadmap-retry"], [data-t="road-credits"]) { min-height: 44px; }
+@media (pointer: coarse), (max-width: 640px) {
+  #recommendation-planner .rc-road [data-t="road-credits"] { min-height: 44px; }
+}
 
 #recommendation-planner .rc-side { display: none; }
 

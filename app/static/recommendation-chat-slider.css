@@ -1,0 +1,95 @@
+/* The credits slider. Loaded after recommendation-chat-intro.css; colours come from themes.css.
+   The thumb centre sits at --thumb/2 + (width - --thumb) * --f; the marks use the same rule. */
+#recommendation-planner .rc-slider {
+  --thumb: 30px;
+  --track: 8px;
+  --fill: var(--accent-primary);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 16px 16px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-surface);
+  background: var(--bg-card);
+  color: var(--text-main);
+  text-align: center;
+}
+#recommendation-planner .rc-slider-head { display: flex; align-items: center; justify-content: center; gap: 12px; }
+#recommendation-planner .rc-slider-step { flex: 0 0 44px; box-sizing: border-box; width: 44px; height: 44px; min-height: 0; padding: 0 0 3px; border: 1px solid var(--border-medium); border-radius: 50%; background: var(--bg-surface); color: var(--text-main); font-size: 24px; font-weight: 400; line-height: 1; touch-action: manipulation; }
+#recommendation-planner .rc-slider-step:not(:disabled):hover { border-color: var(--fill); background: var(--hover-surface); }
+#recommendation-planner .rc-slider-step:disabled { border-color: var(--border-subtle); color: var(--text-dim); opacity: .45; }
+/* A fixed width keeps the two buttons still while the number changes. */
+#recommendation-planner .rc-slider-value { flex: 0 1 184px; min-width: 0; color: var(--text-muted); font-size: var(--text-base); line-height: 1.2; white-space: nowrap; }
+#recommendation-planner .rc-slider-value b { color: var(--fill); font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#recommendation-planner .rc-slider-hint { min-height: 1.5em; margin-top: 2px; color: var(--text-muted); font-size: var(--text-sm); line-height: 1.5; }
+
+/* Track. touch-action leaves vertical scrolling to the page and keeps sideways drags on the slider. */
+#recommendation-planner .rc-slider input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  min-height: 0;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  touch-action: pan-y pinch-zoom;
+  --stop: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--f, 0));
+}
+#recommendation-planner .rc-slider input[type="range"]:focus-visible { outline: 0; }
+#recommendation-planner .rc-slider input[type="range"]::-webkit-slider-runnable-track { height: var(--track); border-radius: 999px; background: linear-gradient(to right, var(--fill) var(--stop), var(--border-subtle) var(--stop)); }
+#recommendation-planner .rc-slider input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; box-sizing: border-box; width: var(--thumb); height: var(--thumb); margin-top: calc((var(--track) - var(--thumb)) / 2); border: 4px solid var(--fill); border-radius: 50%; background: var(--bg-surface); box-shadow: 0 1px 4px rgb(15 17 23 / .35); cursor: grab; transition: box-shadow .15s; }
+#recommendation-planner .rc-slider input[type="range"]::-moz-range-track { height: var(--track); border-radius: 999px; background: var(--border-subtle); }
+#recommendation-planner .rc-slider input[type="range"]::-moz-range-progress { height: var(--track); border-radius: 999px; background: var(--fill); }
+#recommendation-planner .rc-slider input[type="range"]::-moz-range-thumb { box-sizing: border-box; width: var(--thumb); height: var(--thumb); border: 4px solid var(--fill); border-radius: 50%; background: var(--bg-surface); box-shadow: 0 1px 4px rgb(15 17 23 / .35); cursor: grab; }
+#recommendation-planner .rc-slider input[type="range"]:not(:disabled):hover::-webkit-slider-thumb { box-shadow: 0 0 0 6px var(--selected-surface); }
+#recommendation-planner .rc-slider input[type="range"]:active::-webkit-slider-thumb { cursor: grabbing; }
+#recommendation-planner .rc-slider input[type="range"]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--border-focus); outline-offset: 3px; }
+#recommendation-planner .rc-slider input[type="range"]:focus-visible::-moz-range-thumb { outline: 2px solid var(--border-focus); outline-offset: 3px; }
+#recommendation-planner .rc-slider input[type="range"]:disabled { cursor: not-allowed; opacity: .5; }
+
+/* Marks */
+#recommendation-planner .rc-slider-marks { position: relative; height: 44px; }
+#recommendation-planner .rc-slider-mark { position: absolute; top: 0; left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--at, 0)); box-sizing: border-box; width: 36px; height: 44px; min-height: 0; padding: 0; transform: translateX(-50%); border: 0; background: transparent; color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; touch-action: manipulation; }
+#recommendation-planner .rc-slider-mark[hidden] { display: none; }
+/* The visible chip is smaller than the touch area around it. */
+#recommendation-planner .rc-slider-mark::before { content: ""; position: absolute; inset: 7px 2px; z-index: -1; border: 1px solid transparent; border-radius: 999px; }
+#recommendation-planner .rc-slider-marks { isolation: isolate; }
+#recommendation-planner .rc-slider-mark:not(:disabled):hover { color: var(--text-main); }
+#recommendation-planner .rc-slider-mark:not(:disabled):hover::before { border-color: var(--border-medium); background: var(--hover-surface); }
+#recommendation-planner .rc-slider-mark[aria-pressed="true"] { color: var(--text-main); font-weight: 700; }
+#recommendation-planner .rc-slider-mark[aria-pressed="true"]::before { border-color: var(--fill); background: var(--selected-surface); }
+#recommendation-planner .rc-slider-mark:focus-visible { outline: 0; }
+#recommendation-planner .rc-slider-mark:focus-visible::before { outline: 2px solid var(--border-focus); outline-offset: 1px; }
+#recommendation-planner .rc-slider-mark:disabled { opacity: .5; }
+#recommendation-planner .rc-slider-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (max-width: 520px) {
+  #recommendation-planner .rc-slider { padding: 12px 8px 4px; }
+  #recommendation-planner .rc-slider-head { gap: 8px; }
+  #recommendation-planner .rc-slider-value b { font-size: 40px; }
+}
+
+@media (forced-colors: active) {
+  #recommendation-planner .rc-slider input[type="range"] { forced-color-adjust: none; }
+  #recommendation-planner .rc-slider input[type="range"]::-webkit-slider-runnable-track { background: linear-gradient(to right, Highlight var(--stop), CanvasText var(--stop)); }
+  #recommendation-planner .rc-slider input[type="range"]::-webkit-slider-thumb { border-color: Highlight; background: Canvas; box-shadow: none; }
+  #recommendation-planner .rc-slider input[type="range"]::-moz-range-track { background: CanvasText; }
+  #recommendation-planner .rc-slider input[type="range"]::-moz-range-progress { background: Highlight; }
+  #recommendation-planner .rc-slider input[type="range"]::-moz-range-thumb { border-color: Highlight; background: Canvas; }
+  #recommendation-planner .rc-slider input[type="range"]:focus-visible::-webkit-slider-thumb { outline-color: Highlight; }
+  #recommendation-planner .rc-slider input[type="range"]:disabled::-webkit-slider-thumb { border-color: GrayText; }
+  /* Transparent borders are painted in this mode, so the other marks hide theirs. */
+  #recommendation-planner .rc-slider-mark::before { border-color: Canvas; }
+  #recommendation-planner .rc-slider-mark[aria-pressed="true"]::before { border: 3px solid Highlight; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #recommendation-planner .rc-slider input[type="range"]::-webkit-slider-thumb { transition: none; }
+}

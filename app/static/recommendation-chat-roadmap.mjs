@@ -6,22 +6,25 @@ const MAX_ROWS = 20;
 const MAX_MISSING = 100;
 const SHOWN = 5;
 const REASONS = ['', 'no_course_fits', 'term_limit', 'time_limit', 'unknown_total'];
+const THESIS_REASONS = ['', 'keep_terms', 'small_term'];
 
 // AcademicOperation (app/api/academic.py, extra="forbid") without the fields a roadmap does not take.
 const FIELDS = ['program_id', 'selected_track_id', 'selected_graduation_path_id', 'expected_revision', 'goal',
   'max_credits', 'credit_tolerance', 'target_remaining_terms', 'limit', 'preference', 'ranking_weights', 'message',
   'history', 'form_input', 'intent_version', 'reset_intent', 'include_narrative', 'thesis_min_gpa4',
-  'allow_co_enrollment', 'in_progress_course_codes', 'base_plan_ids', 'language', 'use_shared_intent'];
+  'allow_co_enrollment', 'in_progress_course_codes', 'base_plan_ids', 'language', 'use_shared_intent',
+  'required_first', 'solo_thesis'];
 
 export const laterCredits = settings => settings.light ? LIGHT_CREDITS : settings.credits;
 
-export function roadmapPayload(listPayload, {list, term, settings}) {
+export function roadmapPayload(listPayload, {list, term, settings, max}) {
   const body = Object.fromEntries(FIELDS.filter(key => listPayload[key] !== undefined)
     .map(key => [key, listPayload[key]]));
   const weights = listPayload.variants?.[listPayload.primary_variant];
   if (weights) body.ranking_weights = {...weights};
   return {...body, course_codes: [...new Set(list.map(course => course.code))],
-    academic_year_start: term.year, semester: term.semester, later_credits: laterCredits(settings)};
+    academic_year_start: term.year, semester: term.semester, later_credits: laterCredits(settings),
+    ...(Number.isInteger(max) ? {max_term_credits: max} : {})};
 }
 
 const sorted = value => [...(value || [])].sort();
@@ -35,7 +38,8 @@ export function roadmapKey(payload) {
     payload.semester, payload.later_credits, payload.max_credits, entries(payload.ranking_weights),
     sorted(values.interest_topics), values.orientation || '', values.workload || '', payload.goal || '',
     sorted(payload.in_progress_course_codes), payload.thesis_min_gpa4 ?? null,
-    Boolean(payload.allow_co_enrollment)]);
+    Boolean(payload.allow_co_enrollment), Boolean(payload.required_first), payload.solo_thesis || '',
+    payload.max_term_credits ?? null]);
 }
 
 /* ---------- the server's answer ---------- */
@@ -72,6 +76,14 @@ function readGroup(raw) {
   return {name, credits: raw.credits};
 }
 
+// Absent from an older server.
+function readThesis(raw) {
+  if (raw === null || raw === undefined) return null;
+  need(isObject(raw) && within(raw.companions, 0, 20) && THESIS_REASONS.includes(raw.reason)
+    && (raw.suggested_credits === null || within(raw.suggested_credits, 1, 30)));
+  return {companions: raw.companions, suggested_credits: raw.suggested_credits, reason: raw.reason};
+}
+
 export function readRoadmap(raw) {
   try {
     need(isObject(raw) && ['complete', 'partial'].includes(raw.status));
@@ -84,6 +96,7 @@ export function readRoadmap(raw) {
     const credits = missing.credits ?? null;
     need(credits === null || within(credits, 0, 400));
     return {context_revision: clip(raw.context_revision, 100), status: raw.status, reason, terms,
+      thesis: readThesis(raw.thesis),
       missing: {credits, courses: rows(missing.courses ?? [], MAX_MISSING, readCourse),
         groups: rows(missing.groups ?? [], MAX_MISSING, readGroup)}};
   } catch {
@@ -136,10 +149,27 @@ function missingView({reason, terms, missing}, lang) {
   return {text: why[reason] || say(lang, 'Vẫn còn phần chưa xếp được.', 'Part of the curriculum is not arranged.'), items};
 }
 
+function thesisView(thesis, lang) {
+  if (!thesis || thesis.companions <= 1) return null;
+  if (thesis.reason === 'small_term') return {suggest: null, text: say(lang,
+    'Vài môn còn lại quá ít để mở riêng một kỳ, nên tôi xếp cùng khóa luận.',
+    'The few courses left are too few to fill a term of their own, so I put them with the thesis.')};
+  if (thesis.reason !== 'keep_terms') return null;
+  const why = say(lang, 'Kỳ làm khóa luận còn phải học thêm vài môn, vì tách ra thì bạn ra trường muộn hơn một kỳ.',
+    'Your thesis term has a few other courses too, because moving them out would make you graduate one term later.');
+  const credits = thesis.suggested_credits;
+  if (credits === null) return {text: why, suggest: null};
+  const amount = say(lang, `${credits} tín chỉ mỗi kỳ`, `${plural(credits, 'credit')} a term`);
+  return {text: `${why} ${say(lang, `Nếu học được ${amount}, kỳ đó chỉ còn nhiều nhất một môn đi cùng.`,
+    `If you can take ${amount}, at most one other course stays with the thesis.`)}`,
+    suggest: {credits, label: say(lang, `Đổi sang ${amount}`, `Switch to ${amount}`)}};
+}
+
 export function roadmapView({state, data, lang}) {
   const shown = state === 'ready' && !data ? 'failed' : state;
   const view = {state: shown, title: say(lang, 'Các kỳ sau (dự kiến)', 'Later terms (estimate)'),
-    short: '', lead: '', note: '', retry: shown === 'failed', terms: [], missing: null};
+    short: '', lead: '', note: '', retry: shown === 'failed', terms: [], missing: null,
+    thesis: null};
   if (shown === 'loading') return {...view, short: say(lang, 'đang tính', 'working it out'), lead: say(lang, 'Tôi đang tính các kỳ sau, bạn chờ một chút.',
     'I am working out the later terms, one moment.')};
   if (shown === 'failed') return {...view, short: say(lang, 'chưa tính được', 'not worked out'), lead: say(lang, 'Tôi chưa tính được các kỳ sau. Bạn thử lại nhé.',
@@ -161,7 +191,7 @@ export function roadmapView({state, data, lang}) {
       'This is an estimate: it assumes you pass every course, and which term offers which course is not known.'),
     retry: data.reason === 'time_limit',
     terms: data.terms.filter(term => !term.given).map(term => termView(term, lang)),
-    missing: complete ? null : missingView(data, lang)};
+    missing: complete ? null : missingView(data, lang), thesis: thesisView(data.thesis, lang)};
 }
 
 export function roadmapMessage({state, data, lang}) {
@@ -170,5 +200,6 @@ export function roadmapMessage({state, data, lang}) {
     text: `${term.size}. ${term.rows.map(row => row.name).join(', ')}`}));
   if (view.missing) items.push({head: say(lang, 'Còn thiếu', 'Still missing'),
     text: [view.missing.text, view.missing.items.join('; ')].filter(Boolean).join(' ')});
-  return {who: 'bot', text: view.lead, ...(items.length ? {items} : {}), ...(view.note ? {quiet: [view.note]} : {})};
+  const quiet = [view.note, view.thesis?.text].filter(Boolean);
+  return {who: 'bot', text: view.lead, ...(items.length ? {items} : {}), ...(quiet.length ? {quiet} : {})};
 }
