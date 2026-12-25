@@ -73,7 +73,7 @@ export function creditsLeft(board, studying) {
 }
 
 // Required courses of this student not completed and not being studied; null when the board cannot tell.
-function requiredLeft(board, studying) {
+export function requiredLeft(board, studying) {
   const {eligible, blocked} = board?.courses || {};
   if (!Array.isArray(eligible) || !Array.isArray(blocked)) return null;
   // The server marks courses of another track or graduation path in the reasons of a blocked row.

@@ -542,7 +542,8 @@ assert.match(chat.firstMessage(ctx({board: englishBoard, lang: 'en', list: [cour
   const needsMore = 'Bạn cần thêm ít nhất 10 tín chỉ để đủ yêu cầu CTĐT; hệ thống đã điều chỉnh mục tiêu gợi ý sát mức này.';
   const neededEn = 'At least 10 more credits are needed to meet all requirements; the target recommendation credits have been adjusted to match.';
   const chosenTwentyFour = settings({credits: 24, creditsTouched: true});
-  const nearly = {...board, progress: {total: {required_credits: 135, earned_credits: 129}}};
+  const nearly = {...board, progress: {total: {required_credits: 135, earned_credits: 129}},
+    courses: {completed: [], blocked: [], eligible: [row('A'), elective('E1'), elective('E2'), elective('E3')]}};
   const done = ctx({board: nearly, settings: chosenTwentyFour});
   const finished = chat.firstMessage(done, {warnings: [needsMore, 'Cảnh báo riêng']});
   assert.equal(finished.quiet[0], 'Bạn chỉ còn 6 tín chỉ nữa là đủ chương trình, nên kỳ tới không cần học tới 24.');
@@ -550,6 +551,9 @@ assert.match(chat.firstMessage(ctx({board: englishBoard, lang: 'en', list: [cour
   const finishedEn = chat.firstMessage({...done, lang: 'en'}, {warnings: [neededEn]});
   assert.match(finishedEn.quiet[0], /^You only need 6 credits more to complete the programme/);
   assert.ok(!finishedEn.quiet.includes(neededEn));
+  // Credits filled by surplus electives do not finish a programme that still misses a required course.
+  const missing = {...nearly, courses: {...nearly.courses, eligible: [...nearly.courses.eligible, row('F')]}};
+  assert.doesNotMatch(chat.firstMessage({...done, board: missing}, {}).quiet[0], /đủ chương trình/);
 
   const only = {...board, courses: {completed: [], blocked: [], eligible: [row('A'), elective('E1')]}};
   assert.match(chat.firstMessage(ctx({board: only, settings: chosenTwentyFour}), {}).quiet[0],
@@ -574,24 +578,31 @@ assert.match(chat.firstMessage(ctx({board: englishBoard, lang: 'en', list: [cour
     courses: {completed: [], blocked: [], eligible: [...'ABCDF'].map(code => row(code)).concat(kl7)}};
   const five = [...'ABCDF'].map(code => course(code));
   const at = extraCtx => ctx({board: lastBoard, options: null, list: five, ...extraCtx});
-  const sentence = 'Bạn còn 22 tín chỉ, trong đó khóa luận 7 để riêng kỳ cuối, nên kỳ tới xếp nhiều nhất 15.';
+  const sentence = 'Bạn còn 22 tín chỉ, trong đó khóa luận 7 để riêng kỳ cuối, nên kỳ tới chỉ xếp 15.';
+  const hint = sentence.replace('15.', 'khoảng 15.');
   const hints = chat.questionSpec('credits', at()).slider.hints;
   assert.equal(hints[10], 'Cần khoảng 3 kỳ để đủ tín chỉ');
   assert.equal(hints[15], 'Cần khoảng 2 kỳ để đủ tín chỉ');
-  assert.equal(hints[24], sentence);
-  assert.equal(hints[30], sentence);
+  assert.equal(hints[24], hint);
+  assert.equal(hints[30], hint);
   assert.match(chat.questionSpec('credits', at({lang: 'en'})).slider.hints[30],
-    /22 credits left, 7 of them the thesis kept for your last term, so next term holds at most 15/);
+    /22 credits left, 7 of them the thesis kept for your last term, so next term holds about 15/);
   const warned = ['KL: Khóa luận nên học một mình hoặc cùng nhiều nhất một môn, nên để dành cho kỳ sau.',
     'Bạn cần thêm ít nhất 22 tín chỉ để đủ yêu cầu CTĐT; hệ thống đã điều chỉnh mục tiêu gợi ý sát mức này.'];
+  const short = (list, asked) => `Phương án có ${list} tín chỉ, ít hơn mức ${asked}–${asked} tín chỉ bạn chọn. Lý do: `;
   const told = (credits, list = five) => chat.firstMessage(at({list, settings: settings({credits, creditsTouched: true})}),
-    {warnings: warned}).quiet;
+    {warnings: [...warned, `${short(list.reduce((sum, item) => sum + item.credits, 0), credits)}khóa luận KL chưa được xếp trong kỳ này.`]}).quiet;
   for (const credits of [24, 30]) {
     const quiet = told(credits);
     assert.equal(quiet[0], sentence);
-    assert.doesNotMatch(quiet.join(' '), /không ghép được|nên học một mình|cần thêm ít nhất/);
+    assert.doesNotMatch(quiet.join(' '), /không ghép được|nên học một mình|cần thêm ít nhất|Phương án có/);
   }
   assert.doesNotMatch(told(15).join(' '), /tín chỉ, thấp hơn|khóa luận 7/);
   assert.match(told(10, five.slice(0, 3)).join(' '), /không ghép được đúng 10/);
+  assert.doesNotMatch(told(10, five.slice(0, 3)).join(' '), /Phương án có/);
+  // A reason of the student's own making is kept.
+  const excluded = `${short(9, 10)}bạn đã loại D.`;
+  assert.ok(chat.firstMessage(at({list: five.slice(0, 3), settings: settings({credits: 10, creditsTouched: true})}),
+    {warnings: [excluded]}).quiet.includes(excluded));
 }
 console.log('recommendation chat model checks passed');

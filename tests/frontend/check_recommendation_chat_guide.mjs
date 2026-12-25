@@ -71,7 +71,7 @@ assert.deepEqual(guide.answersView(), []);
   const terms = credits => guide.knownFacts({board: last, credits, lang: 'vi'}).find(fact => fact.id === 'terms').value;
   assert.deepEqual([10, 15, 24, 30].map(terms), [3, 2, 2, 2].map((count, i) =>
     `Khoảng ${count} kỳ nếu học ${[10, 15, 24, 30][i]} tín chỉ mỗi kỳ`));
-  const sentence = 'Bạn còn 22 tín chỉ, trong đó khóa luận 7 để riêng kỳ cuối, nên kỳ tới xếp nhiều nhất 15.';
+  const sentence = 'Bạn còn 22 tín chỉ, trong đó khóa luận 7 để riêng kỳ cuối, nên kỳ tới chỉ xếp khoảng 15.';
   assert.deepEqual([10, 15, 24, 30].map(n => hint('credits', String(n), {remaining: 22, thesis})),
     ['Cần khoảng 3 kỳ để đủ tín chỉ', 'Cần khoảng 2 kỳ để đủ tín chỉ', sentence, sentence]);
   // At most one other course is left beside the thesis: one term.
@@ -79,7 +79,7 @@ assert.deepEqual(guide.answersView(), []);
   assert.equal(guide.thesisPlan(single, []).held, false);
   assert.equal(guide.knownFacts({board: single, credits: 30, lang: 'vi'}).find(fact => fact.id === 'terms').value,
     'Khoảng 1 kỳ nếu học 30 tín chỉ mỗi kỳ');
-  assert.equal(hint('credits', '30', {remaining: 10}), 'Bạn chỉ còn 10 tín chỉ, nên kỳ tới xếp nhiều nhất 10.');
+  assert.equal(hint('credits', '30', {remaining: 10}), 'Bạn chỉ còn 10 tín chỉ, nên kỳ tới chỉ xếp khoảng 10.');
   // Unknown data, or a thesis being written now: nothing is held back.
   assert.equal(guide.thesisPlan(last, ['KL']), null);
   assert.equal(guide.thesisPlan({...last, selections: {}}, []), null);

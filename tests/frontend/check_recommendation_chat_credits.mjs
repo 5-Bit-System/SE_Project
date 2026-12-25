@@ -67,12 +67,18 @@ const short = extra => creditNote({total: 10, credits: 24, touched: true, lang: 
 assert.equal(short({left: 10}), 'Bạn chỉ còn 10 tín chỉ nữa là đủ chương trình, nên kỳ tới không cần học tới 24.');
 assert.match(short({left: 0}), /đã đủ tín chỉ của chương trình/);
 assert.match(short({open: false}), /không còn môn nào khác mở được/);
+// Surplus electives fill the credits, but a required course or the thesis is still missing: not finished.
+assert.doesNotMatch(short({left: 10, required: 1}), /đủ chương trình/);
+assert.equal(short({left: 13, total: 17, credits: 30, open: false, thesis: {held: false, rest: 6, credits: 7}}),
+  'Các môn khác bạn còn thiếu đã nằm trong danh sách, còn khóa luận 7 tín chỉ để riêng kỳ cuối, nên kỳ tới chỉ xếp 17.');
 assert.match(short(), /không ghép được đúng 24/);
 const thesis = {held: true, rest: 15, credits: 7};
 for (const credits of [24, 30]) {
   assert.equal(creditNote({total: 15, credits, touched: true, lang: 'vi', left: 22, thesis}),
-    'Bạn còn 22 tín chỉ, trong đó khóa luận 7 để riêng kỳ cuối, nên kỳ tới xếp nhiều nhất 15.');
+    'Bạn còn 22 tín chỉ, trong đó khóa luận 7 để riêng kỳ cuối, nên kỳ tới chỉ xếp 15.');
 }
+// Courses come whole, so the list may end a little above what is needed: the sentence gives its real total.
+assert.match(creditNote({total: 16, credits: 30, touched: true, lang: 'vi', left: 22, thesis}), /nên kỳ tới chỉ xếp 16\.$/);
 assert.equal(creditNote({total: 15, credits: 15, touched: true, lang: 'vi', left: 22, thesis}), '');
 assert.match(creditNote({total: 9, credits: 10, touched: true, lang: 'vi', left: 22, thesis}), /không ghép được đúng 10/);
 console.log('recommendation chat credits: OK');

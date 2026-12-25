@@ -3,9 +3,9 @@
    Message functions take the state as it is after the change they report. */
 import {constrainRecommendations, splitWarnings} from './recommendation-model.mjs';
 import * as planner from './recommendation-planner-model.mjs';
-import {capCredits, creditNote as creditLine, finishesProgramme, LIGHT_TERM_CREDITS,
-  thesisHoldsBack} from './recommendation-chat-credits.mjs';
-import {creditsLeft, optionHint, stepName, thesisPlan} from './recommendation-chat-guide.mjs';
+import {capCredits, creditNote as creditLine, LIGHT_TERM_CREDITS,
+  shortReason} from './recommendation-chat-credits.mjs';
+import {creditsLeft, optionHint, requiredLeft, stepName, thesisPlan} from './recommendation-chat-guide.mjs';
 import {inviteSentence, reasonText} from './recommendation-chat-reasons.mjs';
 
 export const KINDS = ['studying', 'track', 'path', 'priority', 'credits', 'topics', 'orientation'];
@@ -777,25 +777,29 @@ function thesisLeft(ctx) {
 function hasOpenCourse(ctx, thesis) {
   const studying = studyingOf(ctx), others = listOf(ctx).map(course => course.code);
   return nextTermCodes(ctx.board, studying).some(code => !(ctx.removed || []).includes(code)
-    && !(thesis?.held && thesis.code === code) && !planner.addBlocker(ctx.board, code, {studying, others}));
+    && thesis?.code !== code && !planner.addBlocker(ctx.board, code, {studying, others}));
 }
 
 // The number the student chose is a maximum. `edited`: they changed the list themselves.
+function creditFacts(ctx) {
+  const {credits} = settingsOf(ctx), thesis = thesisLeft(ctx), studying = studyingOf(ctx);
+  return {total: planner.totalCredits(listOf(ctx)), credits, left: creditsLeft(ctx.board, studying), thesis,
+    open: hasOpenCourse(ctx, thesis),
+    required: requiredLeft(ctx.board, [...studying, ...listOf(ctx).map(course => course.code)]) || 0};
+}
 function creditNote(ctx, edited = false) {
-  const {credits, creditsTouched} = settingsOf(ctx), thesis = thesisLeft(ctx);
-  return creditLine({total: planner.totalCredits(listOf(ctx)), credits, touched: creditsTouched, edited, lang: langOf(ctx),
-    left: creditsLeft(ctx.board, studyingOf(ctx)), thesis, open: hasOpenCourse(ctx, thesis)});
+  return creditLine({...creditFacts(ctx), touched: settingsOf(ctx).creditsTouched, edited, lang: langOf(ctx)});
 }
 
-// The server's own lines about the credits still needed and the thesis kept back; the credit note
-// or an earlier turn says them better.
-const SAID_BETTER = /^(Bạn cần thêm ít nhất \d+ tín chỉ để đủ yêu cầu CTĐT|At least \d+ more credits are needed|\S+: (Khóa luận nên học một mình|The graduation thesis is best taken alone))/;
+// The server's own lines about the credits still needed, the short list and the thesis kept back;
+// the credit note or an earlier turn says them better.
+const SAID_BETTER = /^(Bạn cần thêm ít nhất \d+ tín chỉ để đủ yêu cầu CTĐT|At least \d+ more credits are needed|Phương án có \d+ tín chỉ, ít hơn mức|This plan has \d+ credits, below the \d+–\d+ credits you chose|\S+: (Khóa luận nên học một mình|The graduation thesis is best taken alone))/;
 const withoutSaid = warnings => warnings.filter(text => !SAID_BETTER.test(text));
+// The waiting thesis alone never explains a short list that still has room for other courses.
+const ONLY_THESIS = /^(Phương án có .* Lý do: khóa luận [\w, ]+ chưa được xếp trong kỳ này|This plan has .* because the graduation thesis [\w, ]+ is not scheduled this term)\.$/;
 function creditLines(ctx, warnings) {
-  const total = planner.totalCredits(listOf(ctx)), {credits} = settingsOf(ctx);
-  const explained = total < credits && (finishesProgramme(total, creditsLeft(ctx.board, studyingOf(ctx)))
-    || thesisHoldsBack(total, credits, thesisLeft(ctx)));
-  return {note: creditNote(ctx), warnings: explained ? withoutSaid(warnings) : warnings};
+  const explained = ['finished', 'thesis', 'only_thesis'].includes(shortReason(creditFacts(ctx)));
+  return {note: creditNote(ctx), warnings: explained ? withoutSaid(warnings) : warnings.filter(text => !ONLY_THESIS.test(text))};
 }
 
 function noMatchNote(ctx) {
