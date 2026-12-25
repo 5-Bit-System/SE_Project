@@ -1019,6 +1019,25 @@ body[data-auth-state="loading"] #system-session-loading {
 @media (max-width: 768px) {
   .admin-doc-review-grid { grid-template-columns: minmax(0, 1fr); }
 }
+.admin-ask {
+  max-width: 480px;
+}
+.admin-ask-text {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.admin-ask .err-msg {
+  margin: 0;
+  color: var(--accent-rose);
+  font-size: 0.85rem;
+}
+.admin-ask .err-msg:empty {
+  display: none;
+}
+.admin-form-group[hidden] {
+  display: none;
+}
 .admin-modal-form {
   display: flex;
   flex-direction: column;

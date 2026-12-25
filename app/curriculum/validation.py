@@ -61,5 +61,5 @@ def validate_payload(payload: dict) -> dict:
         cycle, path = True, ['đồ thị vượt giới hạn độ sâu']
     if cycle:
         errors.append({'column': 'prerequisites', 'message': f'Chu trình tiên quyết: {path}'})
-    return {'valid': not errors, 'errors': errors, 'warnings': [],
+    return {'valid': not errors, 'errors': errors, 'warnings': list(payload.get('import_warnings') or []),
             'stats': {'course_count': len(courses), 'total_credits': total}, 'courses': courses}
