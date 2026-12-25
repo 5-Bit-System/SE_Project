@@ -671,7 +671,12 @@
   // "thi giac" finds "Thị giác"; "mat 3562" finds the code MAT3562E.
   function courseMatches(query, code, names) {
     const wanted = fold(query);
-    return fold(`${code} ${names}`).includes(wanted) || fold(code).includes(wanted.replaceAll(' ', ''));
+    if (fold(`${code} ${names}`).includes(wanted)) return true;
+    // Spaces are ignored only for a code being typed: it has a digit ("ma t" is not one)
+    // and starts where the code starts ("t 3" does not), unless it starts with the number.
+    const typed = wanted.replaceAll(' ', '');
+    if (!/\d/.test(typed)) return false;
+    return /^\d/.test(typed) ? fold(code).includes(typed) : fold(code).startsWith(typed);
   }
 
   window.workspaceI18n = {

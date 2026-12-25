@@ -122,3 +122,27 @@ def test_blank_description_asks_for_text_and_sends_nothing(lang, message):
         expect(modal.get_by_role("status")).to_have_text(message)
         expect(modal.locator("textarea")).to_be_focused()
         assert not [url for url in sent if url.endswith("/me/beta-feedback")]
+
+
+def test_blank_description_message_goes_once_answered_or_closed():
+    with open_app("student", DESKTOP) as page:
+        page.get_by_role("button", name="Báo lỗi beta").click()
+        modal = page.locator(".beta-dialog")
+        field, status = modal.locator("textarea"), modal.locator(".beta-message")
+
+        def send_blank():
+            field.fill("  ")
+            modal.locator("button[type=submit]").click()
+            expect(status).to_have_text("Hãy nhập mô tả lỗi.")
+
+        send_blank()
+        field.fill("    ")
+        expect(status).to_have_text("Hãy nhập mô tả lỗi.")
+        field.fill("Synthetic report details")
+        expect(status).to_have_text("")
+        for close in (lambda: modal.get_by_role("button", name="Đóng").click(), lambda: page.keyboard.press("Escape")):
+            send_blank()
+            close()
+            expect(modal).not_to_be_visible()
+            page.get_by_role("button", name="Báo lỗi beta").click()
+            expect(status).to_have_text("")
