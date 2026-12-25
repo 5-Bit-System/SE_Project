@@ -6,8 +6,10 @@
   const api = '/academic/announcements?audience=students';
   let announcements = [];
   let readIds = new Set();
-  let loading = false;
   let loadedFor = '';
+  let loadedAt = 0;
+  let request = null;
+  let failed = false;
 
   try {
     const stored = JSON.parse(localStorage.getItem(readKey) || '[]');
@@ -27,14 +29,21 @@
     return date.toLocaleDateString(tag, {day: '2-digit', month: '2-digit', year: 'numeric'});
   };
   const badgeText = count => (count > 9 ? '9+' : String(count));
+  const sourceUrl = value => {
+    try {
+      const url = new URL(value);
+      return ['https:', 'http:'].includes(url.protocol) ? url.href : '';
+    } catch { return ''; }
+  };
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {idOf, formatDate, badgeText,
+    module.exports = {idOf, formatDate, badgeText, sourceUrl,
       unreadCount: (items, read) => items.filter(item => {
         const id = idOf(item);
         return Boolean(id) && !new Set((read || []).map(String)).has(id);
       }).length};
   }
   if (typeof document === 'undefined') return;
+  const copy = (vi, en) => window.workspaceI18n?.language === 'en' ? en : vi;
   const status = product => {
     const bell = $('announcement-bell');
     if (!bell) return;
@@ -44,7 +53,12 @@
     count.hidden = unread === 0;
     count.textContent = badgeText(unread);
     $('announcement-bell-btn').setAttribute('aria-label',
-      unread ? `Thông báo học vụ (${unread} chưa đọc)` : 'Thông báo học vụ');
+      unread ? copy(`Thông báo học vụ (${unread} chưa đọc)`, `Academic announcements (${unread} unread)`)
+        : copy('Thông báo học vụ', 'Academic announcements'));
+    $('announcement-panel').setAttribute('aria-label', copy('Danh sách thông báo học vụ', 'List of academic announcements'));
+    $('announcement-panel-title').textContent = copy('Thông báo học vụ', 'Academic announcements');
+    $('announcement-mark-read').textContent = copy('Đánh dấu đã đọc', 'Mark as read');
+    $('announcement-mark-read').hidden = unread === 0;
   };
   const renderList = () => {
     const list = $('announcement-list');
@@ -55,7 +69,7 @@
       const head = document.createElement('div');
       head.className = 'announcement-item-head';
       const title = document.createElement('strong');
-      title.textContent = String(item.title || 'Thông báo');
+      title.textContent = String(item.title || copy('Thông báo', 'Announcement'));
       head.append(title);
       const date = formatDate(item.effective_date || item.created_at);
       if (date) {
@@ -67,41 +81,59 @@
       const body = document.createElement('p');
       body.textContent = String(item.content || '');
       row.append(head, body);
-      if (item.source_url) {
+      const source = sourceUrl(item.source_url);
+      if (source) {
         const link = document.createElement('a');
-        link.href = String(item.source_url);
+        link.href = source;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        link.textContent = 'Nguồn văn bản';
+        link.textContent = copy('Nguồn văn bản', 'Source document');
         row.append(link);
       }
       list.append(row);
     }
-    $('announcement-empty').hidden = announcements.length > 0;
+    $('announcement-empty').textContent = failed
+      ? copy('Không tải được thông báo. Bạn đóng rồi mở lại chuông để thử lại.', 'Could not load announcements. Close and reopen the bell to try again.')
+      : copy('Chưa có thông báo mới.', 'No announcements yet.');
+    $('announcement-empty').hidden = announcements.length > 0 && !failed;
+  };
+  const clear = () => {
+    request?.abort();
+    request = null;
+    announcements = [];
+    loadedFor = '';
+    failed = false;
+    setOpen(false);
+    status(false);
+    renderList();
   };
   const load = async force => {
-    const scope = window.systemAuth?.account?.account_id || '';
-    if (!force && (loading || (scope && scope === loadedFor))) return;
-    if (!window.systemAuth?.account) {
-      announcements = [];
-      loadedFor = '';
-      status(false);
-      renderList();
-      return;
-    }
-    loading = true;
+    const account = window.systemAuth?.account;
+    if (!account || account.must_change_password) { clear(); return; }
+    const scope = account.account_id || '';
+    if (loadedFor && scope !== loadedFor) announcements = [];
+    if (!force && (request || (scope && scope === loadedFor))) return;
+    request?.abort();
+    const controller = new AbortController();
+    request = controller;
     try {
-      const response = await fetch(api, {credentials: 'same-origin', cache: 'no-store'});
-      if (response.ok) {
-        const data = await response.json();
-        announcements = Array.isArray(data) ? data : [];
-        loadedFor = scope;
+      const response = await fetch(api, {credentials: 'same-origin', cache: 'no-store', signal: controller.signal});
+      if (!response.ok) throw new Error('announcements_unavailable');
+      const data = await response.json();
+      if (request !== controller) return;
+      announcements = Array.isArray(data) ? data : [];
+      loadedFor = scope;
+      loadedAt = Date.now();
+      failed = false;
+    } catch {
+      // The previous list stays readable; the panel says that it could not be refreshed.
+      if (request === controller) failed = true;
+    } finally {
+      if (request === controller) {
+        request = null;
+        status(true);
+        renderList();
       }
-    } catch { /* Keep the previous list on a transient failure. */ }
-    finally {
-      loading = false;
-      status(true);
-      renderList();
     }
   };
   const setOpen = open => {
@@ -130,15 +162,16 @@
     }
   });
   document.addEventListener('workspace:account-change', event => {
-    if (!event.detail) {
-      announcements = [];
-      loadedFor = '';
-      setOpen(false);
-      status(false);
-      renderList();
-      return;
-    }
-    void load(false);
+    if (event.detail) void load(false); else clear();
   });
-  document.addEventListener('workspace:language-change', renderList);
+  // A notice published while the page is open reaches the badge on the next page change.
+  document.addEventListener('workspace:navigate', () => {
+    if (loadedFor && Date.now() - loadedAt > 60000) void load(true);
+  });
+  document.addEventListener('workspace:language-change', () => {
+    status(!$('announcement-bell')?.hidden);
+    renderList();
+  });
+  // The sign-in may have finished before this script was read.
+  if (window.systemAuth?.account) void load(false);
 })();

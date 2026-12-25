@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { idOf, formatDate, badgeText, unreadCount } = require('../../app/static/announcements.js');
+const { idOf, formatDate, badgeText, sourceUrl, unreadCount } = require('../../app/static/announcements.js');
 
 test('announcement ids are normalized to strings', () => {
   assert.equal(idOf({ id: 'a1' }), 'a1');
@@ -30,4 +30,10 @@ test('unread count ignores read ids and malformed items', () => {
   assert.equal(unreadCount(items, ['a']), 2);
   assert.equal(unreadCount(items, ['a', 'b', 'c']), 0);
   assert.equal(unreadCount([], ['a']), 0);
+});
+
+test('only web links are offered as a source', () => {
+  assert.equal(sourceUrl('https://hus.vnu.edu.vn/tin'), 'https://hus.vnu.edu.vn/tin');
+  assert.equal(sourceUrl('javascript:alert(1)'), '');
+  assert.equal(sourceUrl(null), '');
 });
