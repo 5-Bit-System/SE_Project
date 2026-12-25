@@ -64,3 +64,9 @@ def test_english_text_is_still_checked(data, text):
     scope = scope_of(data, "How many credits do I need to graduate?")
     answer = settle(AgentOutcome(text, [program({}, scope)], 2), scope)
     assert text not in answer.reply
+
+
+def test_english_is_not_rejected_as_bad_vietnamese():
+    found = ["badly written Vietnamese", "number not in the data: 9"]
+    assert english.relevant(found, "What does the course cover?") == found[1:]
+    assert english.relevant(found, "Môn này học gì?") == found

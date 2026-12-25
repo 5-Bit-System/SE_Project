@@ -22,7 +22,8 @@ INSTRUCTION = """
 
 The student wants English. This overrides the Vietnamese rule above: write every sentence in natural, short English. \
 Keep course names, course codes and document names as they are in Vietnamese. Write numbers as digits followed by \
-"credits", "courses" or "hours". Do not say whether the student may take a course; code shows that."""
+"credits", "courses" or "hours". Do not say whether the student may take a course; code shows that. For what a course covers, do not write \
+only {{KQn}}: write the content yourself in English from that result."""
 
 
 def wanted(question: str) -> bool:
@@ -63,6 +64,11 @@ def checkable(text: str, question: str) -> str:
     for pattern, replacement in _FOR_CHECKS:
         text = re.sub(pattern, replacement, text, flags=re.IGNORECASE)
     return text
+
+
+def relevant(found: list[str], question: str) -> list[str]:
+    """English is not badly written Vietnamese."""
+    return [f for f in found if not (wanted(question) and f == "badly written Vietnamese")]
 
 
 def uncheckable(text: str, question: str) -> list[str]:

@@ -261,7 +261,8 @@ def settle(outcome: AgentOutcome, scope: Scope) -> PipelineAnswer:
     if found or _REFUSES.search(outcome.text):  # otherwise a closing question asks what the student meant
         outcome.text = without_small_talk(outcome.text)
     outcome.text = with_school_site(outcome.text, scope.question)
-    wrong = problems(english.checkable(outcome.text, scope.question), outcome.results, scope)
+    wrong = english.relevant(problems(english.checkable(outcome.text, scope.question), outcome.results, scope),
+                             scope.question)
     wrong += english.uncheckable(outcome.text, scope.question)
     if (not any(r.verdict for r in found) and eligibility.gives_verdict(outcome.text)
             and eligibility.asks_to_take(scope)):
