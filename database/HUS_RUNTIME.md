@@ -14,7 +14,7 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Back up existing DB data before upgrading. Current migration head is
-`hus_20261028_08`. Migration reads `HUS_DATABASE_URL` from shell/root `.env`/local
+`hus_20261225_19`. Migration reads `HUS_DATABASE_URL` from shell/root `.env`/local
 Docker fallback; app uses `DATABASE_URL`, pointing to the same HUS database.
 Other DB tools do not automatically load root `.env`. Use one worker; VNU
 cookies/jobs are in process memory. Never overwrite existing credentials.
@@ -61,13 +61,13 @@ natural keys, and activates all four in one transaction under an advisory lock.
 Repeated imports reuse content hashes. Invalid bundles preserve active versions.
 Removing existing source relationships requires explicit review and is rejected.
 Historical snapshots are retained; the publisher never overwrites their payloads.
-Readiness checks migration head `hus_20261028_08`, exactly four active catalogs,
+Readiness checks migration head `hus_20261225_19`, exactly four active catalogs,
 identity, hashes and domain rules. There is no automatic legacy/JSON fallback.
 
-The KHMTTT cohort-2022 catalog (`khmtt_7480113qtd_2022`, QD3568-2023) is now
-`verified` from the user's explicit full-catalog sign-off recorded in
-`database/data/hus_source.json`; the sign-off is bound to the source PDF SHA-256.
-The other three catalogs remain `draft_unverified`. This is a project review
+All four cohort-2022 catalogs (QD3565-2023, QD3567-2023, QD3568-2023 and
+QD3569-2023) are `verified` from the user's explicit full-catalog sign-offs
+recorded in `database/data/hus_source.json`; each sign-off is bound to the source
+PDF SHA-256. A catalog without a matching sign-off stays `draft_unverified`. This is a project review
 record, not an institutional certification or confirmation of class offerings.
 Missing, complex, or conflicting prerequisite conditions still block affected
 courses. Default source difficulty `2` is preserved as raw provenance only;

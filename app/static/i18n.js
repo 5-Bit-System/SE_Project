@@ -4,6 +4,11 @@
     "Hỏi đáp chương trình & môn học": "Programme & course Q&A",
     "ⓘ Dữ liệu trích xuất từ QĐ ban hành CTĐT ĐHKHTN (QĐ 3565, 3567, 3568, 3569). Đối chiếu PDF gốc trong phần dẫn chứng.": "ⓘ Data extracted from the HUS curriculum decisions (QĐ 3565, 3567, 3568, 3569). Check the original PDF in the sources.",
     "Ngành đang tra cứu": "Programme being looked up",
+    // Official English names, as printed in the programme decisions.
+    "Khoa học máy tính và thông tin": "Computer and Information Science",
+    "Khoa học dữ liệu": "Data Science",
+    "Toán học": "Mathematics",
+    "Toán tin": "Mathematics and Computer Science",
     "Phiên bản dữ liệu": "Data version",
     "Đang tải danh sách ngành…": "Loading programmes…",
     "Đang tải…": "Loading…",
@@ -449,7 +454,7 @@
     if (Object.hasOwn(en, value)) return source.replace(value, en[value]);
     const rules = [
       [/^(\d+) đoạn chat$/, '$1 chats'],
-      [/^Đoạn chat mới · ngành (.+)\.$/, (_, name) => `New chat · programme ${translate(name)}.`],
+      [/^ngành (.+)\.$/, (_, name) => `programme ${translate(name)}.`],
       [/^Đã tải lịch sử hội thoại (.+)\.$/, (_, name) => `Loaded chat history for ${translate(name)}.`],
       [/^Trạng thái nguồn: (.+)$/, (_, state) => 'Source status: ' + translate(state)],
       [/^Trang (\d+)$/, 'Page $1'],

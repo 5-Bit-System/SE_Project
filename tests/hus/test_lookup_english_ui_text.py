@@ -27,6 +27,8 @@ def test_lookup_wording_has_english_copy():
         f"console.log(JSON.stringify({json.dumps(TEXTS)}.map(window.workspaceI18n.translate)))"
     )
     done = subprocess.run(["node", "-e", script], capture_output=True, text=True, encoding="utf-8", check=True)
-    left = [out for out in json.loads(done.stdout) if any(c in out for c in "ăâđêôơưạảấầậắằặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ")
-            and "Khoa học" not in out and "Toán tin" not in out]
+    left = [out for out in json.loads(done.stdout) if any(c in out for c in "ăâđêôơưạảấầậắằặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ")]
     assert left == []
+    said = dict(zip(TEXTS, json.loads(done.stdout), strict=True))
+    assert said["Đoạn chat mới · ngành Khoa học dữ liệu."] == "New chat · programme Data Science."
+    assert said["Đã tải lịch sử hội thoại Toán tin."] == "Loaded chat history for Mathematics and Computer Science."
