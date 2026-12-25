@@ -165,3 +165,16 @@ def test_a_sentence_about_this_course_that_says_more_stays(ask, advice):
     tools = [("kiem_tra_hoc_truoc", {"mon_muon_hoc": ["MAT3533"], "da_hoc": ["MAT2323"]}),
              ("thong_tin_mon", {"mon": ["MAT3533", "MAT2502"]})]
     assert advice in ask("mình học Học máy được chưa?", call(*tools), AIMessage(f"{{{{KQ1}}}}\n\n{advice}"))
+
+
+@pytest.mark.parametrize("more", [
+    "Bạn không cần học Xác suất - Thống kê trước Cơ sở dữ liệu.",
+    "Bạn vẫn có thể học Cơ sở dữ liệu.",
+    "Bạn có thể học Cơ sở dữ liệu trước.",
+])
+def test_a_sentence_about_another_course_than_the_verdict_stays(ask, more):
+    # Not the first sentence: an opening "bạn có thể học ..." against a "Chưa được" rejects the whole text.
+    text = f"{{{{KQ1}}}}\n\nKhai phá dữ liệu có 3 tín chỉ. {more}"
+    reply = ask("mình trượt csdl thì học khai phá dữ liệu được không",
+                call(FAILED, ("thong_tin_mon", {"mon": ["MAT3534"]})), AIMessage(text))
+    assert more in reply

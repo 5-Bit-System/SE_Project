@@ -191,12 +191,13 @@ def _with_wanted(args: dict[str, Any], scope: Scope) -> dict[str, Any]:
     """The model once put the course asked about among those not passed, and named none to take."""
     if not isinstance(args, dict) or args.get("mon_muon_hoc") or not (read := eligibility.asked(scope)):
         return args
-    return args | read if read["mon_muon_hoc"] else args
+    learned, _ = scope.courses(tools_courses.values(args.get("da_hoc")))
+    return args | read if read["mon_muon_hoc"] and not set(read["mon_muon_hoc"]) & set(learned) else args
 
 
 def _checked(looked_up: ToolResult, scope: Scope) -> ToolResult:
     """The verdict of code where the model only looked up the course a student asks to take."""
-    args = eligibility.asked(scope) if looked_up.found else None
+    args = eligibility.asked(scope, looked_up.course_codes) if looked_up.found else None
     if not args:
         return looked_up
     said = {*args["da_hoc"], *args["chua_hoc"]}
@@ -260,7 +261,7 @@ def settle(outcome: AgentOutcome, scope: Scope) -> PipelineAnswer:
         outcome.text = without_small_talk(outcome.text)
     outcome.text = with_school_site(outcome.text, scope.question)
     wrong = problems(outcome.text, outcome.results, scope)
-    if (not any(r.tool == PREREQUISITES for r in found) and eligibility.gives_verdict(outcome.text)
+    if (not any(r.verdict for r in found) and eligibility.gives_verdict(outcome.text)
             and eligibility.asks_to_take(scope)):
         wrong.append("a verdict without a prerequisite check")
     if wrong:
@@ -269,7 +270,9 @@ def settle(outcome: AgentOutcome, scope: Scope) -> PipelineAnswer:
             return _from_data(outcome.results, scope, busy=False)
         return PipelineAnswer(OUT_OF_SCOPE, status="no_information", generation_mode=None, diagnostic="output_rejected")
     if found:
-        return build(outcome.text, outcome.results, scope)
+        # "Học Y được chưa, mấy tín?": the credits are shown when the model left them out.
+        told = _ASKS_TABLE.search(_PREREQUISITE_WORDS.sub("", outcome.text))
+        return build(outcome.text, outcome.results if told else _with_table_facts(outcome.results, scope), scope)
     # A refusal may end with "bạn cần mình giúp gì không?"; that is no question about what the student meant.
     asks = outcome.text.rstrip().endswith("?") and not _REFUSES.search(outcome.text)
     return PipelineAnswer(without_markers(outcome.text), status="needs_clarification" if asks else "no_information",

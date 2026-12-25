@@ -1,12 +1,15 @@
 """A question "I passed or failed X, may I take Y?" gets the verdict of code, whichever tool the model picked."""
 
 import re
+from time import perf_counter
 
 import pytest
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.hus.rag_loader import HUSRAGData
+from app.hus.v3.contracts import Scope
+from app.hus.v3.eligibility import asked, gives_verdict
 from app.schemas.hus import HUSQuestion
 from app.services.hus_service import HUSRAGRuntime
 
@@ -159,3 +162,46 @@ def test_no_verdict_about_a_passed_course_when_another_one_was_looked_up(ask):
     # "được chưa" is about Học máy from an earlier message, not about Giải tích 2.
     reply = ask("mình qua Giải tích 1, Giải tích 2 thì học được chưa", call(info("MAT3533")), AIMessage(WRONG))
     assert not VERDICT.search(body(reply)) and "Đại số tuyến tính" not in body(reply)
+
+
+@pytest.mark.parametrize("tool", [info("MAT3533"), check([], da_hoc=["MAT2501", "MAT2502"])])
+def test_a_list_of_passed_courses_does_not_end_in_the_wanted_one(ask, tool):
+    # Asked after a question about Học máy: Giải tích 2 was passed, and nobody checked Học máy.
+    reply = ask("mình qua Giải tích 1, Giải tích 2 thì học được chưa", call(tool), AIMessage("Được bạn nhé."))
+    assert "Được" not in body(reply)
+
+
+@pytest.mark.parametrize("said", [
+    "Được bạn nhé.", "Được nha bạn, bạn cứ đăng ký.", "Bạn đăng ký được nhé.", "Bạn học được môn này.", "Có, bạn học được.",
+    "Chưa đâu bạn.", "Chưa đủ bạn nhé."])
+def test_every_way_to_say_yes_or_no_needs_a_check(said):
+    assert gives_verdict(said)
+    assert not gives_verdict("Mình chưa có dữ liệu về học phí của môn này.")
+
+
+@pytest.mark.parametrize("question, opening", [
+    ("mình qua gt1 gt2 xstk rồi muốn học học máy, có được không", "Được."),
+    ("mình trượt xstk rồi, giờ muốn học học máy, được không?", "Chưa được."),
+    ("mình trượt xác suất thống kê, vẫn đăng ký học máy được chứ?", "Chưa được."),
+    ("mình qua xstk rồi học học máy được chưa, có cần Giải tích 1 nữa không?", "Được."),
+])
+def test_more_ways_to_ask(ask, question, opening):
+    text = "Chưa được bạn nhé." if opening == "Được." else "Được bạn nhé."
+    reply = ask(question, call(info("MAT3533")), AIMessage(text))
+    assert reply.startswith(f"{opening} Học máy cần học trước Xác suất - Thống kê")
+
+
+def test_the_credits_asked_beside_a_verdict_are_shown_when_the_model_forgets_them(ask):
+    reply = ask("mình qua xstk rồi học học máy được chưa, mấy tín?", call(info("MAT3533")), AIMessage("Được bạn nhé. {{KQ1}}"))
+    assert len(VERDICT.findall(body(reply))) == 1 and "3 tín chỉ" in body(reply)
+
+
+def test_a_long_question_is_read_quickly(data):
+    version = dict(data.program_scopes().values())["computer_science"]
+    question = ("Chào ad, em K68, kỳ trước em trượt Cơ sở dữ liệu nhưng đã qua Xác suất thống kê và Lập trình cơ bản, "
+                "kỳ này em muốn học Khai phá dữ liệu có được không ạ, " + "em cảm ơn ad nhiều lắm, " * 20)
+    scope = Scope(data, None, "computer_science", version, question)
+    asked(scope)
+    started = perf_counter()
+    assert asked(scope) == {"mon_muon_hoc": ["MAT3534"], "da_hoc": ["MAT2323", "MAT2505"], "chua_hoc": ["MAT3507"]}
+    assert perf_counter() - started < 5  # it took over ten seconds

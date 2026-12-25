@@ -19,6 +19,7 @@ from app.hus.v2.evidence import _NOT_TAUGHT_RE
 from app.hus.v2.layout import badly_written_text, tidy_markers
 from app.hus.v2.mentions import named_courses, plain, series_titles
 from app.hus.v2.program_table import CODE
+from app.hus.v3 import eligibility
 from app.hus.v3.contracts import (
     COURSE_INFO,
     COURSE_TEXT,
@@ -573,13 +574,17 @@ def _borrowed_unsaid(body: str, results: list[ToolResult], scope: Scope) -> str:
 
 def _without_second_verdict(parts: list[_Part], results: list[ToolResult], scope: Scope) -> list[_Part]:
     """The verdict block opens the reply; the model's own "Chưa được bạn nhé, vì ..." only says it again."""
+    if len(parts) > 1 and parts[1][1] and results[parts[1][1] - 1].tool == PREREQUISITES and not parts[0][1] and (
+            eligibility.only_verdict(_SLOT.sub("", parts[0][0]))):
+        parts = parts[1:]
     if len(parts) < 2 or not parts[0][1] or parts[1][1] or results[parts[0][1] - 1].tool != PREREQUISITES:
         return parts
     block, text = parts[0][0], parts[1][0]
     line, newline, rest = text.partition("\n")
     first, *others = _SENTENCE_END.split(line)
     repeats = _verdict(first) is not None or (_verdict(block) is False and _SAYS_NO.search(first))
-    if not repeats or not set(_courses_in(first, scope)) <= set(_courses_in(block, scope)):
+    if (not repeats or not set(_courses_in(first, scope)) <= set(_courses_in(block, scope))
+            or _allows_another(first, block, scope)):
         return parts
     kept = re.sub(rf"^(?:{_SLOT.pattern}\s*)+", "", " ".join(others)) + newline + rest
     return [parts[0], *([(kept.strip(), 0)] if kept.strip() else []), *parts[2:]]
@@ -587,14 +592,15 @@ def _without_second_verdict(parts: list[_Part], results: list[ToolResult], scope
 
 # The words that tie course names to their conditions. A line or sentence with any other word says more than the block.
 _LINE_WORDS = frozenset("môn học trước không ghi và hoặc ngoài ngành đích".split())
-_SENTENCE_WORDS = _LINE_WORDS | frozenset(
+_SENTENCE_WORDS = _LINE_WORDS - {"không"} | frozenset(
     "bạn cần phải hoàn thành yêu cầu điều kiện tiên quyết đủ đáp ứng chỉ mới nhưng còn vẫn thiếu chưa đã qua trượt rớt "
     "vì do này đó là có rồi "
     "để khi sau đầu từ theo thứ tự chuỗi đi gồm cụ thể như các những".split())
 # "nên" as "so" and "được" after a no: elsewhere they give advice or answer another question.
 _SO = re.compile(r"(?<!\w)nên(?= (?:bạn )?(?:không|chưa|hoàn toàn|có thể|(?:đăng k[ýí] )?(?:học )?được))")
 _ALLOWED = re.compile(r"(?<!\w)(?:hoàn toàn )?(?:có thể )?(?:đăng k[ýí] )?(?:học )?(?:được|có thể)(?: (?:học|đăng k[ýí]))?(?!\w)")
-_NOT_ALLOWED = re.compile(r"(?<!\w)(?:chưa|không)(?: thể)? (?:đăng k[ýí](?: được)?|(?:học )?được)(?!\w)")
+_NOT_ALLOWED = re.compile(
+    r"(?<!\w)(?:chưa|không)(?:(?: thể)? (?:đăng k[ýí](?: được)?|(?:học )?được)| thể học| đủ)(?!\w)")
 
 
 def _spaced(text: str) -> str:
@@ -636,6 +642,13 @@ def _without_lead(text: str, block: str, scope: Scope) -> str | None:
 _THIS_COURSE = re.compile(r"(?<!\w)môn (?:này|đó)(?!\w)", re.IGNORECASE)
 
 
+def _allows_another(sentence: str, block: str, scope: Scope) -> bool:
+    """"Bạn vẫn học được X", where the verdict is about Y."""
+    asked = set(re.findall(rf"(?m)^- \*\*({CODE.pattern})\*\*", block))
+    named = {*_courses_in(sentence, scope), *scope.table.outside_named(sentence)}
+    return bool(asked and named and not named & asked and _ALLOWED.search(_NOT_ALLOWED.sub(" ", _spaced(sentence))))
+
+
 def _without_restated_sentences(text: str, block: str, scope: Scope) -> str:
     """Drop a sentence that only says the verdict block's condition, or what is missing, once more."""
     lines = []
@@ -648,7 +661,8 @@ def _without_restated_sentences(text: str, block: str, scope: Scope) -> str:
                     sentence = re.sub(rf"^(?:{_SLOT.pattern}\s*)+", "", sentence)
                 dropped = (not _SLOT.sub("", sentence).rstrip(" *").endswith(":")
                            and _restates(sentence, block, scope, _SENTENCE_WORDS,
-                                         naming=not _THIS_COURSE.search(sentence)))
+                                         naming=not _THIS_COURSE.search(sentence))
+                           and not _allows_another(sentence, block, scope))
                 if not dropped and sentence:
                     kept.append(sentence)
             if kept != sentences:

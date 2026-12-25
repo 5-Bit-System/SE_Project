@@ -35,6 +35,7 @@ class ToolResult:
     dataset: str = "f2"  # f1, f2 or f3
     course_codes: list[str] = field(default_factory=list)  # the courses the result is about
     complete: bool = False  # the block answers the question by itself; words of the model only repeat it
+    verdict: bool = False  # it says whether named courses may be taken, not only what a passed course opens
     substituted: bool = False  # a verdict code gave where the model only looked the course up
     table_block: str = ""  # of such a verdict: the block of the look-up it stands for
     # An overview only: blocks of which a student takes one (key -> title), and the credits of the programme.
@@ -62,6 +63,7 @@ class Scope:
     version: str
     question: str
     allow_ai: bool = True  # the student agreed to see course text written by AI
+    names: dict[str, list[str]] = field(default_factory=dict, repr=False)  # courses already found in parts of the question
 
     @cached_property
     def table(self) -> ProgramTable:
