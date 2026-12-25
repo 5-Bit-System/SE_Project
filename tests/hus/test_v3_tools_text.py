@@ -112,3 +112,31 @@ def test_course_name_and_unknown(data, resolver):
 @pytest.mark.parametrize("args", [{}, None, {"mon": None}, {"mon": 5}, {"mon": [None, {}]}, {"mon": {"a": 1}}])
 def test_course_bad_args(data, resolver, args):
     assert not course_text(args, scope(data, resolver, "data_science")).found
+
+
+# Issue 257: a programme or a year the data does not hold is said first, then the standard programme.
+
+CLC_QUESTION = "Vị trí việc làm của chương trình chất lượng cao năm 2019 là gì?"
+COMPARE_QUESTION = "So sánh vị trí việc làm giữa chương trình chuẩn 2015 và chương trình chất lượng cao."
+
+
+def test_a_programme_not_held_is_named(data, resolver):
+    result = program_text({"muc": "viec_lam"}, scope(data, resolver, "computer_science", CLC_QUESTION))
+    assert result.found
+    assert result.origin_note.startswith("Mình chưa có dữ liệu của chương trình chất lượng cao năm 2019")
+    assert "chương trình chuẩn" in result.origin_note
+
+
+def test_a_comparison_says_which_side_is_missing(data, resolver):
+    note = program_text({"muc": "viec_lam"}, scope(data, resolver, "computer_science", COMPARE_QUESTION)).origin_note
+    assert "chương trình chuẩn năm 2015" in note and "chất lượng cao" in note and "chưa so sánh được" in note
+
+
+@pytest.mark.parametrize("major, question", [
+    ("computer_science", "vị trí việc làm của chương trình chuẩn"),
+    ("computer_science", "vị trí việc làm của chương trình 2023"),
+    ("computer_science", "khóa 2022 ra trường làm gì"),
+    ("mathematics", "mục tiêu hệ tài năng là gì")])
+def test_no_note_when_nothing_asked_is_missing(data, resolver, major, question):
+    section = "muc_tieu" if "mục tiêu" in question else "viec_lam"
+    assert program_text({"muc": section}, scope(data, resolver, major, question)).origin_note == ""

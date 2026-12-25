@@ -121,3 +121,15 @@ def test_the_whole_block_is_still_listed(ask):
     answer = ask("khối V.2.2 gồm những môn nào", AIMessage("", tool_calls=[
         {"name": "tra_chuong_trinh", "args": {"kieu": "danh_sach", "khoi": ["V.2.2"]}, "id": "1"}]), AIMessage("{{KQ1}}"))
     assert answer.reply.split("Nguồn [")[0].count("MAT") >= 13
+
+
+# Issue 257: these need no model, so the model cannot drop the warning or refuse.
+
+
+@pytest.mark.parametrize("question", [
+    "Vị trí việc làm của chương trình chất lượng cao năm 2019 là gì?",
+    "So sánh vị trí việc làm giữa chương trình chuẩn 2015 và chương trình chất lượng cao."])
+def test_a_missing_programme_is_said_first_then_the_standard_one(ask, question):
+    answer = ask(question)
+    assert answer.reply.startswith("Mình chưa có dữ liệu của chương trình")
+    assert "chuyên gia" in answer.reply and "Nguồn [1]" in answer.reply

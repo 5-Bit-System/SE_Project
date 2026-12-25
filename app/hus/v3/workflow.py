@@ -133,6 +133,8 @@ class V3Nodes:
                 return _checked(result, scope.for_major(major if isinstance(major, str) else None))
             return result
 
+        if missing := tools_text.missing_programme_answer(scope):
+            return _state_of(prepared(missing, scope), [missing])
         if self.base.structured_model is None and self.backup_model is None:
             return self._by_code(state)
         if advised := elective_advice(self.base.structured_model, scope):
